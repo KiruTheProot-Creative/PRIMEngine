@@ -22,6 +22,13 @@ ParticleSettings particlePreset(const std::string& n) {
     else if (n == "Re-entry fire") {   // (cutscenes) a ship burning into the air: a glowing sheath around it, streaming back as it flies
         p.rate = 260; p.life = 0.45f; p.lifeVar = 0.15f; p.spread = 180; p.speed = 1.5f; p.speedVar = 0.8f; p.gravity = 0; p.drag = 0.5f; p.size0 = 1.6f; p.size1 = 0.3f;
         p.color0 = 0xFFF4D0; p.color1 = 0xFF3A08; p.alpha0 = 0.9f; p.glow = 3.5f; p.area = PArea::Sphere; p.areaSize = { 2.2, 1.2, 2.2 }; p.light = true; p.lightRange = 18; p.lightIntensity = 3; p.maxParticles = 3000; }
+    else if (n == "Re-entry trail") {   // (cutscenes) the long burning trail a ship leaves as it plunges in: slow embers and smoke that hang back
+        p.rate = 180; p.life = 1.8f; p.lifeVar = 0.5f; p.spread = 30; p.dir = { 0, 0, -1 }; p.speed = 0.6f; p.speedVar = 0.4f; p.drag = 0.8f; p.size0 = 1.4f; p.size1 = 3.2f;
+        p.color0 = 0xFFC060; p.color1 = 0x401810; p.alpha0 = 0.85f; p.alpha1 = 0; p.glow = 2.6f; p.area = PArea::Sphere; p.areaSize = { 0.8, 0.8, 0.8 }; p.maxParticles = 3000; }
+    else if (n == "Cloud rush") {   // (cutscenes) soft cloud puffs all round something diving through a cloud layer: they hang still and it rips past them
+        p.rate = 110; p.life = 1.6f; p.lifeVar = 0.4f; p.spread = 180; p.speed = 0.3f; p.speedVar = 0.2f; p.drag = 0.4f; p.size0 = 3.5f; p.size1 = 7.0f;
+        p.color0 = 0xF2F5FA; p.color1 = 0xD8E0EA; p.alpha0 = 0.55f; p.alpha1 = 0; p.glow = 0.2f; p.additive = false; p.shape = PShape::Smoke;
+        p.area = PArea::Box; p.areaSize = { 18, 8, 18 }; p.maxParticles = 2000; }
     else if (n == "Landing dust") {   // (cutscenes) dust and vapour blown out flat from under something landing
         p.rate = 70; p.life = 2.6f; p.lifeVar = 0.8f; p.spread = 85; p.speed = 4.5f; p.speedVar = 1.5f; p.gravity = -0.4f; p.drag = 1.6f; p.size0 = 0.8f; p.size1 = 3.0f;
         p.color0 = 0xB8AFA0; p.color1 = 0x8A8478; p.alpha0 = 0.5f; p.alpha1 = 0; p.glow = 0.6f; p.additive = false; p.shape = PShape::Smoke; p.area = PArea::Disc; p.areaSize = { 3, 0, 3 }; p.spin = 0.3f; }
