@@ -11336,6 +11336,33 @@ struct App {
             for (float x : { 0.765f, 0.82f }) { ImVec2 q = P(x, (ry0 + ry1) * 0.5f); float s = rs * 0.3f; dl->AddTriangleFilled(ImVec2(q.x - s, q.y - s * 0.6f), ImVec2(q.x + s, q.y - s * 0.6f), ImVec2(q.x, q.y + s * 0.7f), rc); }
         }
     }
+    void DrawVeins(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // glowing veins creeping in, a light running through them on the beats, bursting outward
+        VeinsNow now = veinsAt(it, screenT); if (al <= 0.003f) return;
+        static std::map<std::string, std::vector<VeinSeg>> cache;   // (the pattern: the same for the same settings)
+        std::string key = std::to_string(it.veinSeed) + "/" + std::to_string(it.veinCount) + "/" + std::to_string(it.veinReach);
+        auto f = cache.find(key); if (f == cache.end()) { if (cache.size() > 32) cache.clear(); f = cache.emplace(key, veinTree(it)).first; }
+        const std::vector<VeinSeg>& T = f->second;
+        ImVec2 C((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); float H = ImGui::GetIO().DisplaySize.y, px = std::max(0.5f, it.veinThick * H / 1080.f);
+        auto P = [&](float x, float y) { ImVec2 q(a.x + (b.x - a.x) * x, a.y + (b.y - a.y) * y); if (now.burst > 0) { float k = 1.6f * now.burst * now.burst; q.x += (q.x - C.x) * k; q.y += (q.y - C.y) * k; } return q; };
+        float fade = al * (1 - now.burst);
+        auto rgb = [](uint32_t c, float m) { return ImVec4(((c >> 16) & 255) / 255.f * m, ((c >> 8) & 255) / 255.f * m, (c & 255) / 255.f * m, 1); };
+        ImVec4 vein = rgb(it.col.accent, 1), lit = rgb(it.col.picked, 1);
+        if (fade > 0.003f) for (int pass = 0; pass < 2; pass++)   // a soft glow under them, then the veins
+            for (const VeinSeg& s : T) {
+                if (s.at0 >= now.grow) continue;
+                float k = std::min(1.f, (now.grow - s.at0) / std::max(1e-4f, s.at1 - s.at0));   // the growing tip: part of it
+                float x1 = s.x0 + (s.x1 - s.x0) * k, y1 = s.y0 + (s.y1 - s.y0) * k;
+                float pulse = std::min(1.5f, veinPulseAt(it, screenT, s.at1)), m = std::min(1.f, pulse);
+                ImVec4 c(vein.x + (lit.x - vein.x) * m, vein.y + (lit.y - vein.y) * m, vein.z + (lit.z - vein.z) * m, 1);
+                float w = px * s.w * (1.f - 0.55f * s.at1) * (1 + 0.5f * pulse), a0 = fade * (0.75f + 0.25f * m);
+                if (pass == 0) { c.w = a0 * (0.16f + 0.3f * pulse); dl->AddLine(P(s.x0, s.y0), P(x1, y1), ImGui::GetColorU32(c), w * 4.f); }
+                else { c.w = a0; dl->AddLine(P(s.x0, s.y0), P(x1, y1), ImGui::GetColorU32(c), w); }
+            }
+        if (now.glow > 0.003f) {   // the glow in the middle
+            float R = 0.16f * std::min(b.x - a.x, b.y - a.y) * (0.6f + 0.6f * now.glow);
+            for (int k = 7; k >= 1; k--) { ImVec4 c = lit; c.w = al * std::min(1.f, now.glow) * 0.07f * (8 - k) / 7.f; dl->AddCircleFilled(C, R * k / 7.f, ImGui::GetColorU32(c), 48); }
+        }
+    }
     void DrawRings(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // rings turning around the middle, every other one the other way, a glow in the middle
         const ScreenColors& col = it.col; ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); float R = 0.5f * std::max(b.x - a.x, b.y - a.y); if (R < 4) return;
         float t = (float)screenT, spd = it.speed * 6.2831853f, th = std::max(1.f, R / 700.f);
@@ -11740,6 +11767,7 @@ struct App {
                 break; }
             case ScreenItemKind::Frame: DrawFrame(dl, it, a, b, al); break;
             case ScreenItemKind::Rings: DrawRings(dl, it, a, b, al); break;
+            case ScreenItemKind::Veins: DrawVeins(dl, it, a, b, al); break;
             case ScreenItemKind::TargetLines: DrawTargetLines(dl, it, a, b, al); break;
             case ScreenItemKind::Gallery: DrawGallery(dl, it, a, b, ts, al, live); break;
             default: break;
@@ -12842,6 +12870,7 @@ struct App {
                 if (it.kind == ScreenItemKind::Frame) { it.x = it.y = 0; it.w = it.h = 1; it.text = "Title"; it.textSize = 0.036f; it.font = 1; it.col.fill = 0x0B1E26; it.col.fillAlpha = 0.9f; it.col.accent = 0xD2F0F6; it.col.dim = 0x8CB4C0; it.col.picked = 0x0C1418; }
                 if (it.kind == ScreenItemKind::TargetLines) { it.x = 0.3f; it.y = 0.3f; it.w = 0.2f; it.h = 0.4f; it.slots = 7; it.col.accent = 0x0E2630; }
                 if (it.kind == ScreenItemKind::Rings) { it.x = -0.1f; it.y = -0.32f; it.w = 1.2f; it.h = 1.56f; it.speed = 0.035f; it.col.fill = 0x161E23; it.col.accent = 0x7E8E98; it.col.picked = 0xE6FAFF; it.col.dim = 0x2E3A42; }
+                if (it.kind == ScreenItemKind::Veins) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0x2E78FF; it.col.picked = 0xBFE8FF; }
                 if (it.kind == ScreenItemKind::Gallery) { it.x = 0.05f; it.y = 0.15f; it.w = 0.9f; it.h = 0.67f; it.image = "gallery"; it.textSize = 0.026f; it.font = 1; it.col.fill = 0x0A1216; it.col.fillAlpha = 0.7f; }
                 sc.items.push_back(it); scrItem = (int)sc.items.size() - 1; ch = true;
             }
@@ -12880,6 +12909,19 @@ struct App {
         }
         if (it.kind == ScreenItemKind::TargetLines) { Prop("Lines"); ch |= ImGui::SliderInt("##sitl", &it.slots, 1, 12); Hint("They fan out from its top right corner (put that on what is being scanned) to its left and bottom edges, growing out one after another when it appears; a dot at each end."); }
         if (it.kind == ScreenItemKind::Rings) { Prop("Turns"); ch |= ImGui::SliderFloat("##siri", &it.speed, 0, 0.3f, "%.3f turns/s"); Hint("Rings around its middle, every other one turning the other way; a glow in the middle (Picked colour). Make it bigger than the screen for a tunnel."); }
+        if (it.kind == ScreenItemKind::Veins) {
+            Prop("Creep in from"); ch |= ImGui::DragFloat("##svf", &it.veinFrom, 0.01f, 0, 600, "%.2f s");
+            Prop("All the way in at"); ch |= ImGui::DragFloat("##svu", &it.veinFull, 0.01f, 0, 600, "%.2f s");
+            Prop("Burst outward at"); ch |= ImGui::DragFloat("##svb", &it.veinBurst, 0.01f, 0, 600, "%.2f s"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: they never burst (they stay)");
+            Prop("Beats (pulses)"); { char bb[256]; snprintf(bb, sizeof bb, "%s", it.veinPulses.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##svp", "8.75 13.05", bb, sizeof bb)) { it.veinPulses = bb; ch = true; } }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Seconds, apart by spaces. A light runs through the veins on each (and they jump closer); before they creep in, the glow in the middle throbs.");
+            if (ImGui::SmallButton("+ a beat here (the playhead)")) { char bb[32]; snprintf(bb, sizeof bb, "%s%.2f", it.veinPulses.empty() ? "" : " ", (float)screenT); it.veinPulses += bb; ch = true; }
+            Prop("How many"); ch |= ImGui::SliderInt("##svc", &it.veinCount, 1, 30);
+            Prop("Thickness"); ch |= ImGui::SliderFloat("##svt", &it.veinThick, 0.5f, 12, "%.1f px");
+            Prop("How far in"); ch |= ImGui::SliderFloat("##svr", &it.veinReach, 0.1f, 1, "%.2f");
+            Prop("Pattern"); ch |= ImGui::SliderInt("##svs", &it.veinSeed, 1, 200);
+            Hint("Glowing veins creeping in from the edges of its box toward its middle (make it the whole screen). Veins: the Accent colour; the light in them and the glow in the middle: the Picked colour.");
+        }
         if (it.kind == ScreenItemKind::Gallery) {
             Prop("Folder"); ch |= ImGui::InputText("##sigf", &it.image);
             Hint(("Its pictures: PNG, JPG or GIF files in " + ScreensDir() + "/" + (it.image.empty() ? std::string("gallery") : it.image) + " (by name; the name is the caption, _ and - become spaces). Left / right or the arrows flip them.").c_str());
@@ -12890,7 +12932,7 @@ struct App {
             if (it.kind == ScreenItemKind::Button) ch |= ImGui::InputText("##sit", &it.text); else ch |= ImGui::InputTextMultiline("##sit", &it.text, ImVec2(-1, (it.kind == ScreenItemKind::Credits ? 160 : 60) * ui));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("{game} {world} are filled in.%s", it.kind == ScreenItemKind::Credits ? "\nA line starting with \"# \" is a heading." : "");
         }
-        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
+        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
         if (hasText) { const char* al[] = { "Left", "Middle", "Right" }; Prop("Lined up"); ch |= ImGui::Combo("##sia", &it.align, al, 3); }
         if (it.kind == ScreenItemKind::Text) { const char* va[] = { "Top", "Middle", "Bottom" }; Prop("Up / down"); ch |= ImGui::Combo("##siva", &it.valign, va, 3); }
         if (hasText || it.kind == ScreenItemKind::SaveSlots || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) ch |= TextLookUI(it.weight, it.outline, it.outlineColor, &it.font);
@@ -12940,12 +12982,13 @@ struct App {
         ScreenColors& c = it.col;
         if (it.kind == ScreenItemKind::TargetLines) { Prop("Lines"); ch |= ColorU32("##sca", c.accent); }
         else if (it.kind == ScreenItemKind::Rings) { Prop("Dark rings"); ch |= ColorU32("##scf", c.fill); Prop("Bright rings"); ch |= ColorU32("##sca", c.accent); Prop("Edges"); ch |= ColorU32("##scd", c.dim); Prop("Glow"); ch |= ColorU32("##scp", c.picked); }
+        else if (it.kind == ScreenItemKind::Veins) { Prop("Veins"); ch |= ColorU32("##scva", c.accent); Prop("Light, glow"); ch |= ColorU32("##scvp", c.picked); }
         else if (it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) {
             Prop("Text"); ch |= ColorU32("##sct", c.text); Prop("Lines"); ch |= ColorU32("##sca", c.accent); Prop(it.kind == ScreenItemKind::Frame ? "Readouts" : "Dim"); ch |= ColorU32("##scd", c.dim);
             Prop(it.kind == ScreenItemKind::Frame ? (it.style ? "Metal" : "Bezel") : "Backing"); ch |= ColorU32("##scf", c.fill); Prop("Fill strength"); ch |= ImGui::SliderFloat("##scfa", &c.fillAlpha, 0, 1, "%.2f");
             if (it.kind == ScreenItemKind::Gallery || it.style == 1) { Prop(it.kind == ScreenItemKind::Frame ? "Title tab" : "Picked arrow"); ch |= ColorU32("##scp", c.picked); }
         }
-        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery;
+        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery || it.kind == ScreenItemKind::Veins;
         if (!ownColours) {   // (the rest: text, accent, and what each has)
         if (it.kind != ScreenItemKind::Panel && (it.kind != ScreenItemKind::Image || !it.text.empty())) { Prop("Text"); ch |= ColorU32("##sct", c.text); }
         Prop("Accent"); ch |= ColorU32("##sca", c.accent);

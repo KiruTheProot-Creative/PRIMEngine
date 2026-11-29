@@ -19,7 +19,7 @@ const char* bgKindName(BgKind k) {
     int i = (int)k; return i >= 0 && i < (int)BgKind::COUNT ? n[i] : "?";
 }
 const char* screenItemKindName(ScreenItemKind k) {
-    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery" };
+    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins" };
     int i = (int)k; return i >= 0 && i < (int)ScreenItemKind::COUNT ? n[i] : "?";
 }
 const char* screenActName(ScreenAct a) {
@@ -631,6 +631,52 @@ std::vector<StackStep> stepsFromItems(std::vector<ScreenItem>& items) {
     items = rest;
     return st;
 }
+// ---- Veins
+static float vHash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return (x & 0xFFFFFF) / 16777216.f; }
+std::vector<VeinSeg> veinTree(const ScreenItem& it) {
+    std::vector<VeinSeg> out; uint32_t seed = (uint32_t)it.veinSeed * 7919u + 17u; int n = std::clamp(it.veinCount, 1, 40);
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return vHash(seed); };
+    // one vein from (x, y) heading at angle a for `steps` steps of `len` each; at: how far along it starts; w: thickness; depth: branches of branches
+    std::function<void(float, float, float, int, float, float, float, float, int)> grow = [&](float x, float y, float a, int steps, float len, float at, float dat, float w, int depth) {
+        for (int s = 0; s < steps; s++) {
+            float toC = std::atan2(0.5f - y, 0.5f - x), d = toC - a; while (d > 3.14159f) d -= 6.28318f; while (d < -3.14159f) d += 6.28318f;
+            a += d * (depth == 0 ? 0.25f : 0.08f) + (rnd() - 0.5f) * 0.7f;   // wandering, drawn toward the middle
+            float nx = x + std::cos(a) * len, ny = y + std::sin(a) * len;
+            out.push_back({ x, y, nx, ny, w, at, at + dat }); x = nx; y = ny; at += dat; w *= 0.96f;
+            if (depth < 2 && s > 0 && rnd() < (depth == 0 ? 0.34f : 0.2f)) {   // a branch off to one side
+                float side = rnd() < 0.5f ? -1.f : 1.f;
+                grow(x, y, a + side * (0.5f + rnd() * 0.6f), 3 + (int)(rnd() * 4), len * 0.8f, at, dat, w * 0.55f, depth + 1);
+            }
+        }
+    };
+    for (int i = 0; i < n; i++) {
+        float ang = (i + 0.3f + rnd() * 0.4f) / n * 6.28318f, cx = std::cos(ang), cy = std::sin(ang), k = 0.5f / std::max(std::fabs(cx), std::fabs(cy));
+        float x = 0.5f + cx * k, y = 0.5f + cy * k;   // on the edge of the box
+        int steps = 14; float dist = std::sqrt((x - 0.5f) * (x - 0.5f) + (y - 0.5f) * (y - 0.5f)), len = dist * std::clamp(it.veinReach, 0.05f, 1.f) / steps;
+        grow(x, y, std::atan2(0.5f - y, 0.5f - x), steps, len, 0, 1.f / steps, 1, 0);
+    }
+    return out;
+}
+std::vector<float> veinPulseTimes(const ScreenItem& it) {
+    std::vector<float> v; std::istringstream l(it.veinPulses); for (float t; l >> t;) v.push_back(t); std::sort(v.begin(), v.end()); return v;
+}
+VeinsNow veinsAt(const ScreenItem& it, double t) {
+    VeinsNow n; std::vector<float> P = veinPulseTimes(it);
+    double span = std::max(0.1f, it.veinFull - it.veinFrom), lin = std::clamp((t - it.veinFrom) / span, 0.0, 1.0); lin = lin * lin * (3 - 2 * lin);
+    int inRange = 0; double kicks = 0;
+    for (float p : P) if (p > it.veinFrom && p <= it.veinFull) { inRange++; double k = std::clamp((t - p) / 0.25, 0.0, 1.0); kicks += k * k * (3 - 2 * k); }
+    n.grow = t < it.veinFrom ? 0.f : (float)std::min(1.0, inRange ? lin * 0.72 + 0.28 * kicks / inRange : lin);   // creeping, jumping closer on each beat
+    if (it.veinBurst > 0 && t >= it.veinBurst) n.burst = (float)std::clamp((t - it.veinBurst) / 0.7, 0.0, 1.0);
+    double g = 0; for (float p : P) if (t >= p) g += std::exp(-(t - p) * 2.6) * (p < it.veinFrom ? 0.9 : 0.8);   // the glow in the middle: a throb on each beat
+    g += n.grow * 0.35; if (it.veinBurst > 0 && t >= it.veinBurst) g = 1.4 * std::exp(-(t - it.veinBurst) * 2.2);   // ... flaring on the burst, then gone
+    n.glow = (float)std::clamp(g, 0.0, 1.5);
+    return n;
+}
+float veinPulseAt(const ScreenItem& it, double t, float at) {
+    float v = 0; for (float p : veinPulseTimes(it)) { if (t < p || p < it.veinFrom) continue; double e = t - p; if (e > 1.2) continue;
+        double front = e / 0.55; v += (float)(std::exp(-std::pow((at - front) / 0.12, 2)) * (1 - e / 1.2) * 1.6); }
+    return v;
+}
 const char* inFxName(int fx) { static const char* n[IN_FX_COUNT] = { "Fade", "Scan + glitch", "Glitch", "Scan" }; return n[fx >= 0 && fx < IN_FX_COUNT ? fx : 0]; }
 float inFxProgress(const ScreenItem& it, double t) {
     if (it.inFx <= 0 || it.inFx >= IN_FX_COUNT) return 1.f;
@@ -759,6 +805,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
             for (const ItemKey& k : i.keys) f << "key " << k.t << " " << k.x << " " << k.y << " " << k.scale << " " << k.alpha << " " << (k.smooth ? 1 : 0) << "\n";
             if (!i.sound.empty()) f << "isound " << soundUseText(i.sound) << "\n";
             if (i.sharp) f << "isharp 1\n";
+            if (i.kind == ScreenItemKind::Veins) f << "veins " << i.veinFrom << " " << i.veinFull << " " << i.veinBurst << " " << i.veinCount << " " << i.veinThick << " " << i.veinReach << " " << i.veinSeed << " " << escText(i.veinPulses) << "\n";
             if (i.style || i.fillFade > 0) f << "look3 " << i.style << " " << i.fillFade << "\n";
             if (i.inFx || i.cursor || i.code || i.pulse > 0) f << "ifx " << i.inFx << " " << i.inFxTime << " " << (i.cursor ? 1 : 0) << " " << (i.code ? 1 : 0) << " " << i.pulse << "\n";
         }
@@ -833,6 +880,8 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
         else if (k == "anim2" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.fadeOut >> i.valign; i.valign = std::clamp(i.valign, 0, 2); }
         else if (k == "key" && !cur->items.empty()) { ItemKey kk; int sm = 1; if (l >> kk.t >> kk.x >> kk.y >> kk.scale >> kk.alpha >> sm) { kk.smooth = sm != 0; setKey(cur->items.back(), kk); } }
         else if (k == "ifx" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int cu = 0, co = 0; l >> i.inFx >> i.inFxTime >> cu >> co >> i.pulse; i.inFx = std::clamp(i.inFx, 0, IN_FX_COUNT - 1); i.cursor = cu != 0; i.code = co != 0; }
+        else if (k == "veins" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string p;
+            if (l >> i.veinFrom >> i.veinFull >> i.veinBurst >> i.veinCount >> i.veinThick >> i.veinReach >> i.veinSeed >> p) { i.veinPulses = unescText(p); i.veinCount = std::clamp(i.veinCount, 1, 40); i.veinReach = std::clamp(i.veinReach, 0.05f, 1.f); } }
         else if (k == "isharp" && !cur->items.empty()) { int v = 0; l >> v; cur->items.back().sharp = v != 0; }
         else if (k == "look3" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.style >> i.fillFade; i.style = std::clamp(i.style, 0, 1); i.fillFade = std::clamp(i.fillFade, 0.f, 1.f); }
         else if (k == "pointer") { int v = 0; l >> v; cur->pointer = v != 0; }

@@ -2205,6 +2205,22 @@ int main() {
           CHECK(std::fabs(mid.pitch - 10) < 1e-6 && std::fabs(mid.roll - 180) < 1e-6 && std::fabs(end.roll - 360) < 1e-6, "an actor tilts and rolls between its keys (360: a whole barrel roll, not none)");
           Cutscene cc; cc.actors = { sh }; std::vector<Cutscene> l1 = { cc }, l2; saveCutscenes("/tmp/prim_cuts_roll.txt", l1); loadCutscenes("/tmp/prim_cuts_roll.txt", l2);
           CHECK(l2.size() == 1 && l2[0].actors[0].keys[1].pitch == 20 && l2[0].actors[0].keys[1].roll == 360, "an actor's tilt and roll survive saving"); }
+        {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
+            ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";
+            std::vector<VeinSeg> t1 = veinTree(v), t2 = veinTree(v); ScreenItem v2 = v; v2.veinSeed = 7; std::vector<VeinSeg> t3 = veinTree(v2);
+            bool same = t1.size() == t2.size() && !t1.empty() && t1[5].x1 == t2[5].x1, inward = true, onEdge = true;
+            for (const VeinSeg& s : t1) if (s.at0 == 0 && s.w == 1) { onEdge &= std::fabs(std::max(std::fabs(s.x0 - 0.5f), std::fabs(s.y0 - 0.5f)) - 0.5f) < 1e-4f; }
+            float far0 = 0, far1 = 0; int n = 0; for (const VeinSeg& s : t1) if (s.w > 0.5f) { far0 += std::hypot(s.x0 - 0.5f, s.y0 - 0.5f); far1 += std::hypot(s.x1 - 0.5f, s.y1 - 0.5f); n++; }
+            inward = n > 0 && far1 < far0;
+            CHECK(same && onEdge && inward && t1.size() > 9 * 14 && (t3.size() != t1.size() || t3[3].x1 != t1[3].x1), "veins: the same pattern each time, from the edges toward the middle, branching (another seed: another pattern)");
+            VeinsNow a = veinsAt(v, 2), b = veinsAt(v, 8.7), c = veinsAt(v, 9.1), d = veinsAt(v, 17.3), e = veinsAt(v, 18.3);
+            CHECK(a.grow == 0 && a.glow > 0.05f && b.grow > 0 && c.grow > b.grow + 0.05f && d.grow > 0.98f && d.burst == 0 && e.burst == 1,
+                  "veins: none before they creep in (the middle throbs on a beat), they jump closer on a beat, all in before the burst, gone after it");
+            CHECK(veinPulseAt(v, 8.95, 0.35f) > 0.5f && veinPulseAt(v, 8.95, 0.95f) < 0.1f && veinPulseAt(v, 11, 0.5f) == 0, "veins: the light runs along them from the edges after a beat, then is gone");
+            Screen sc; sc.name = "S"; sc.items.push_back(v); ScreenSet set; set.screens.push_back(sc); saveScreens("/tmp/prim_veins.txt", set); ScreenSet back; loadScreens("/tmp/prim_veins.txt", back);
+            const ScreenItem* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "S" && !s2.items.empty()) r = &s2.items[0];
+            CHECK(r && r->kind == ScreenItemKind::Veins && r->veinBurst == 17.5f && r->veinPulses == "1.05 8.75 13.05" && r->veinCount == 9, "veins survive saving");
+        }
         {   // crosshairs: layers, looks per state, gliding between them, per visor, lock-on
             CrosshairSet d = defaultCrosshairs();
             CHECK(d.forVisor(0) && d.forVisor(0)->name == "Simple" && d.forVisor(1)->name == "Scan" && d.find(d.lockOn) && d.find(d.lockOn)->lock && !d.forVisor(2)->lock,

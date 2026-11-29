@@ -38,7 +38,8 @@ struct ScreenBg {
     float stars = 0.5f, nebula = 0.35f; uint32_t nebulaColor = 0x2A1A5A;   // how many stars, a coloured haze behind
 };
 
-enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, COUNT };
+enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, COUNT };
+// Veins: glowing veins creeping in from the edges of its box toward its middle, branching; a light pulses through them on set beats, and they burst outward at the end
 // Frame: a visor frame around the screen (its text: the title in it) - style 0 the scan visor (ticks, notches, crosshairs), 1 a metal plate (bolts, a title tab)
 // TargetLines: scan lines fanning out from its top right corner (a target being scanned), each ending in a dot; Rings: rings turning around its middle, a glow in it
 // Gallery: the pictures in a folder (its picture: the folder in "screens"), one at a time, flipped with left / right   // ScanList: the picked file's scans - a list, and the picked one's text beside it   // ItemModel: the found item's 3D model, turning (Item get screen)   // SaveSlots: the save files, one card each; Sound: plays at its time (not seen)
@@ -100,8 +101,19 @@ struct ScreenItem {
     bool sharp = false;                                  // Picture: sharp pixels when it is drawn bigger (pixel art), not smoothed
     int style = 0;                                       // Frame: 0 scan visor, 1 metal plate; Button / Save files: 0 the visor bar, 1 Corruption (boxes in brackets, the picked one lit with a shimmer)
     float fillFade = 0;                                  // Panel / Button / Save files: the fill fades toward the right (0 even .. 1 gone at the right)
+    // Veins (seconds into the screen): they start creeping in, are all the way in, burst outward (0: never); a light runs through them on each beat
+    float veinFrom = 4.4f, veinFull = 17.2f, veinBurst = 17.5f;
+    int veinCount = 9; float veinThick = 3, veinReach = 0.85f; int veinSeed = 1;   // how many from the edges, how thick (pixels on a 1080-line screen), how far in (0..1), their pattern
+    std::string veinPulses;                              // the beats, in seconds, apart by spaces ("8.75 13.05"); before they creep in: a glow in the middle pulses
     float fadeOutTime() const { return fadeOut < 0 ? fade : fadeOut; }
 };
+// ---- Veins: the pattern (in its box, 0..1), and how it looks t seconds in
+struct VeinSeg { float x0, y0, x1, y1; float w; float at0, at1; };   // w: thickness (1 a main vein); at: how far along from the edge (0..1), where it starts and ends
+std::vector<VeinSeg> veinTree(const ScreenItem& it);     // always the same for the same seed / count / reach
+std::vector<float> veinPulseTimes(const ScreenItem& it);
+struct VeinsNow { float grow = 0, burst = 0, glow = 0; };   // how far along they have crept (0..1); after the burst 0..1 (flying out, gone at 1); the glow in the middle (0..1)
+VeinsNow veinsAt(const ScreenItem& it, double t);
+float veinPulseAt(const ScreenItem& it, double t, float at);   // how bright the light running through them is at that point along (0..)
 // where an item is t seconds into its screen: its keyframes (between two: blended), else where it was put
 struct ItemPose { float x, y, scale, alpha; };
 ItemPose itemPose(const ScreenItem& it, double t);
