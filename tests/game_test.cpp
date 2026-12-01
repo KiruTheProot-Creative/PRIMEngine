@@ -2205,6 +2205,37 @@ int main() {
           CHECK(std::fabs(mid.pitch - 10) < 1e-6 && std::fabs(mid.roll - 180) < 1e-6 && std::fabs(end.roll - 360) < 1e-6, "an actor tilts and rolls between its keys (360: a whole barrel roll, not none)");
           Cutscene cc; cc.actors = { sh }; std::vector<Cutscene> l1 = { cc }, l2; saveCutscenes("/tmp/prim_cuts_roll.txt", l1); loadCutscenes("/tmp/prim_cuts_roll.txt", l2);
           CHECK(l2.size() == 1 && l2[0].actors[0].keys[1].pitch == 20 && l2[0].actors[0].keys[1].roll == 360, "an actor's tilt and roll survive saving"); }
+        {   // the title intro's pieces: the code word cloud, the signal line, Decode, the planet rising
+            ScreenItem c; c.kind = ScreenItemKind::CodeCloud; c.codeBeats = "1.05 2.9 4.0"; c.codeRates = "4.4:3 13:2 15:16 17.4:16"; c.codeBurst = 17.5f;
+            std::vector<CodeWord> w1 = codeCloud(c, 16.f / 9), w2 = codeCloud(c, 16.f / 9);
+            int early = 0, contact = 0, flood = 0; bool sorted = true, overlap = false;
+            for (size_t i = 0; i < w1.size(); i++) { float t = w1[i].t; early += t < 4.4f; contact += t >= 4.4f && t < 8.75f; flood += t >= 15.f && t < 17.5f; if (i && w1[i].t < w1[i - 1].t) sorted = false; }
+            for (size_t i = 0; i < w1.size() && i < 60; i++) for (size_t j = i + 1; j < w1.size() && j < 60; j++)
+                if (!w1[i].upright && !w1[j].upright && w1[i].size == 1 && w1[j].size == 1 && std::fabs(w1[i].y - w1[j].y) < 0.02f && std::fabs(w1[i].x - w1[j].x) * 16 / 9 < 0.01f) overlap = true;
+            std::set<std::string> first; bool repeat = false; for (size_t i = 0; i < w1.size() && i < readyCodeWords().size(); i++) if (!first.insert(w1[i].text).second) repeat = true;
+            CHECK(w1.size() == w2.size() && w1[3].x == w2[3].x && early == 3 && contact >= 10 && contact <= 16 && flood > 25 && sorted && !overlap && !repeat && w1.back().t < 17.5f,
+                  "code cloud: one word on each early beat, ~3 a second in Contact, a flood before the burst, none after; no word again until all have come; the same each time");
+            std::string cw = corruptWord("sig.lock()", 3); bool changed = cw != "sig.lock()" && cw.size() == 10;
+            std::string d0 = decodeText("LEVIATHAN", 0, 1), d5 = decodeText("LEVIATHAN", 0.56f, 1), d1 = decodeText("LEVIATHAN", 1, 1);
+            CHECK(changed && d0 != "LEVIATHAN" && d5.substr(0, 5) == "LEVIA" && d1 == "LEVIATHAN" && decodeText("A B", 0, 2)[1] == ' ', "corrupted words break into glyphs; Decode locks letters in from the left (spaces stay)");
+            ScreenItem g; g.kind = ScreenItemKind::Signal; g.sigBeats = "8.75"; g.sigClip = 15;
+            float quiet = 0, spike = 0, clip = 0; for (int i = 0; i <= 100; i++) { float x = i / 100.f; quiet = std::max(quiet, std::fabs(signalAt(g, 8.5, x))); spike = std::max(spike, std::fabs(signalAt(g, 8.85, x))); clip = std::max(clip, std::fabs(signalAt(g, 16, x))); }
+            CHECK(quiet < 0.05f && spike > 0.4f && clip > 0.95f, "signal line: flat, a spike on a beat, clipping hard later");
+            ScreenBg bg; bg.planetY = 0.85f; bg.riseFrom = 4.4f; bg.riseTime = 4.35f; bg.riseStartY = 1.5f;
+            CHECK(bg.planetYAt(2) == 1.5f && bg.planetYAt(6) < 1.5f && bg.planetYAt(6) > 0.85f && std::fabs(bg.planetYAt(9) - 0.85f) < 1e-5f, "the planet rises into place");
+            Screen sc; sc.name = "S"; sc.bg = bg; sc.bg.kind = BgKind::Space; sc.items.push_back(c); sc.items.push_back(g); ScreenItem dt; dt.kind = ScreenItemKind::Text; dt.inFx = 4; dt.text = "X"; sc.items.push_back(dt);
+            ScreenSet set; set.screens.push_back(sc); saveScreens("/tmp/prim_intro.txt", set); ScreenSet back; loadScreens("/tmp/prim_intro.txt", back);
+            const Screen* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "S") r = &s2;
+            CHECK(r && r->items.size() == 3 && r->items[0].codeRates == c.codeRates && r->items[0].codeBurst == 17.5f && r->items[1].sigBeats == "8.75" && r->items[1].sigClip == 15 && r->items[2].inFx == 4
+                  && r->bg.riseTime == bg.riseTime && r->bg.riseStartY == 1.5f, "the intro's pieces survive saving");
+        }
+        {   // the signal intro preset: calm (few words, the first credits gone before the title), the logo on the choir (17.5 s)
+            Screen si = presetSignalIntro(); const ScreenItem* cw = nullptr; const ScreenItem* kiru = nullptr; const ScreenItem* logo = nullptr; const ScreenItem* four = nullptr;
+            for (const ScreenItem& it : si.items) { if (it.name == "Code words") cw = &it; if (it.name == "Kiru presents") kiru = &it; if (it.name == "Logo: Metroid Prime") logo = &it; if (it.name == "Logo: 4") four = &it; }
+            std::vector<CodeWord> w = cw ? codeCloud(*cw, 16.f / 9) : std::vector<CodeWord>{}; int before = 0, mid = 0; for (const CodeWord& c : w) { before += c.t < 15; mid += c.t >= 4.4f && c.t < 13.05f; }
+            CHECK(cw && w.size() >= 8 && w.size() <= 16 && mid <= 6 && kiru && kiru->hideAt < 8.75f && logo && logo->showAt == 17.5f && four && four->showAt > 18.5f && si.musicMode == 1,
+                  "the signal intro is calm: about a word every two seconds, a soft flood only at the end; the first credits leave before the title; the logo on the choir, its pieces a bar apart");
+        }
         {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
             ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";
             std::vector<VeinSeg> t1 = veinTree(v), t2 = veinTree(v); ScreenItem v2 = v; v2.veinSeed = 7; std::vector<VeinSeg> t3 = veinTree(v2);

@@ -11345,15 +11345,15 @@ struct App {
         ImFont* font = FontOf(it.font); ImVec2 C((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
         float burst = it.codeBurst > 0 && screenT >= it.codeBurst ? (float)std::clamp((screenT - it.codeBurst) / 0.7, 0.0, 1.0) : 0.f;
         if (burst >= 1) return;
-        uint32_t cols[4] = { it.col.accent, it.col.text, it.col.picked, it.col.dim }; uint32_t frame = (uint32_t)(screenT * 20);
+        uint32_t cols[4] = { it.col.accent, it.col.text, it.col.picked, it.col.dim }; uint32_t frame = (uint32_t)(screenT * 8);   // (corrupted letters change 8 times a second)
         for (size_t wi = 0; wi < f->second.size(); wi++) {
             const CodeWord& w = f->second[wi]; if (w.t > screenT) break;
             float age = (float)(screenT - w.t), hgt = (w.size == 3 ? 0.062f : w.size == 2 ? 0.042f : 0.024f) * it.codeSize * bh;
-            size_t n = std::min(w.text.size(), (size_t)(age / 0.08f * w.text.size()) + 1);   // typing in fast
+            size_t n = std::min(w.text.size(), (size_t)(age / 0.3f * w.text.size()) + 1);   // typing in
             bool bad = it.codeCorrupt > 0 && w.corrupts && screenT >= std::max(it.codeCorrupt, w.t + 0.3f);
             std::string s = bad ? corruptWord(w.text, frame + (uint32_t)wi) : w.text; s.resize(n);
             uint32_t c = bad ? it.col.fill : cols[w.color];
-            float flash = age < 0.12f ? 1 - age / 0.12f : 0, alpha = al * (1 - burst);
+            float flash = age < 0.25f ? 1 - age / 0.25f : 0, alpha = al * (1 - burst);
             ImVec2 p(a.x + w.x * bw, a.y + w.y * bh); if (burst > 0) { float k = 1.8f * burst * burst; p.x += (p.x - C.x) * k; p.y += (p.y - C.y) * k; }
             ImVec2 sz = font->CalcTextSizeA(hgt, FLT_MAX, 0, w.text.c_str());
             int v0 = dl->VtxBuffer.Size;
@@ -11631,7 +11631,7 @@ struct App {
                 break;
             case ScreenItemKind::Text: {
                 std::string s = menuFill(it.text, [&](const std::string& n) { return MenuValue(n); });
-                if (it.inFx == 4) { float dp = inFxProgress(it, screenT); if (dp < 1) s = decodeText(s, dp, (uint32_t)(screenT * 24)); }   // Decode: scrambled letters locking in from the left
+                if (it.inFx == 4) { float dp = inFxProgress(it, screenT); if (dp < 1) s = decodeText(s, dp, (uint32_t)(screenT * 12)); }   // Decode: scrambled letters locking in from the left
                 size_t n = s.size();
                 if (it.typeSpeed > 0) {   // typed letter by letter (a sound per letter)
                     n = typedBytes(s, it, screenT);
@@ -12382,6 +12382,13 @@ struct App {
         }
         if (ImGui::BeginPopup("addscr")) {
             if (ImGui::Selectable("Story (typed text, like Super Metroid's intro)")) { mc::Screen s = presetStory(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++); screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true; }
+            if (ImGui::Selectable("Signal intro (the splash timed to the menu theme: a signal, code words, veins, the planet rising, the burst, the title)")) {
+                mc::Screen s = presetSignalIntro(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
+                for (mc::Screen& o : screens.screens) if (o.role == ScreenRole::Intro) o.role = ScreenRole::Custom;   // (it becomes the splash: the old one stays, as your own screen)
+                if (planets.find("Corrupted world") < 0) { planets.planets.push_back(planetPreset("Corrupted world")); planetsDirty = true; }
+                screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true;
+                Toast("The signal intro is your splash now (the old one is kept as your own screen). Its music: sounds/music/MP4L-S-M-0-menu.wav");
+            }
             if (ImGui::Selectable("Phazon intro (the splash: code typing in, ink, a corrupted planet burning in, the title)")) {
                 mc::Screen s = presetPhazonIntro(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
                 for (mc::Screen& o : screens.screens) if (o.role == ScreenRole::Intro) o.role = ScreenRole::Custom;   // (it becomes the splash: the old one stays, as your own screen)
