@@ -19,7 +19,7 @@ const char* bgKindName(BgKind k) {
     int i = (int)k; return i >= 0 && i < (int)BgKind::COUNT ? n[i] : "?";
 }
 const char* screenItemKindName(ScreenItemKind k) {
-    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line" };
+    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line", "Light flare", "Passing shadow", "Drifting dust" };
     int i = (int)k; return i >= 0 && i < (int)ScreenItemKind::COUNT ? n[i] : "?";
 }
 const char* screenActName(ScreenAct a) {
@@ -396,6 +396,48 @@ void applySignalIntro(Screen& s) {
     s.items = items;
 }
 Screen presetSignalIntro() { Screen s = presetPhazonIntro(); s.name = "Signal intro"; applySignalIntro(s); return s; }
+Screen presetEclipseIntro(const std::string& planet, const std::string& logo, const std::string& logo4, const std::string& logoSub) {
+    const float BAR = 1.09375f, HIT = 52.5f;
+    Screen s; s.name = "Eclipse intro"; s.role = ScreenRole::Intro; s.fadeIn = 0.01f;
+    s.musicMode = 1; s.musicFade = 0; s.music.file = "music/MP4L-S-M-0-menu.wav";
+    s.duration = HIT + 4 * BAR + 10.f; s.skippable = true; s.next = "Main menu";
+    s.shakeAt = 48.1f; s.shakeTime = 4.4f; s.shakeAmount = 0.005f;   // (a low rumble before the choir)
+    ScreenBg& b = s.bg; b.kind = BgKind::Space; b.planet = planet; b.planetSize = 0.62f; b.planetX = 0.5f; b.planetY = 1.02f; b.spin = 1.2f; b.axisTilt = 12;
+    b.sunYaw = 179; b.sunPitch = 4; b.sunYaw2 = 145; b.sunPitch2 = 16; b.sunFrom = 21.85f; b.sunTime = 13.15f;   // behind it (a thin rim) -> round to the side (a crescent)
+    b.stars = 0.35f; b.nebula = 0.12f; b.nebulaColor = 0x10203A;
+    b.riseFrom = 17.5f; b.riseTime = 13.1f; b.riseStartY = 1.75f;   // it rises with the strings, until the 4-bar hit at 30.6 s
+    auto text = [&](const char* name, const std::string& t, float y, float size, float at, float speed, float gone, uint32_t col) {
+        ScreenItem i; i.name = name; i.kind = ScreenItemKind::Text; i.text = t; i.x = 0.1f; i.y = y; i.w = 0.8f; i.h = size * 1.6f; i.textSize = size; i.align = 1; i.font = 1;
+        i.col.text = col; i.showAt = at; i.hideAt = gone; i.fade = 0.8f; i.fadeOut = 1.4f; i.typeSpeed = speed; i.weight = 0.1f; return i; };
+    auto flare = [&](const char* name, float x, float y, float sz, const char* keys, const char* beats, float streak, uint32_t col) {
+        ScreenItem f; f.name = name; f.kind = ScreenItemKind::Flare; f.x = x - sz / 2; f.y = y - sz / 2; f.w = sz; f.h = sz; f.flareKeys = keys; f.flareBeats = beats; f.flareStreak = streak; f.col.accent = col; return f; };
+    auto picture = [&](const char* name, const std::string& file, float x, float y, float w, float h, float at, float fade) {
+        ScreenItem p; p.name = name; p.kind = ScreenItemKind::Image; p.image = file; p.x = x; p.y = y; p.w = w; p.h = h; p.showAt = at; p.fade = fade; return p; };
+    ScreenItem dust; dust.name = "Dust"; dust.kind = ScreenItemKind::Dust; dust.x = 0; dust.y = 0; dust.w = 1; dust.h = 1; dust.col.accent = 0xA8C4D8; dust.dustCount = 70; dust.dustSpeed = 0.006f;
+    dust.alpha = 0.55f; dust.showAt = 0; dust.fade = 4;
+    s.items.push_back(dust);
+    // the opening: one far star, flickering on the quiet hits
+    s.items.push_back(flare("Far star", 0.74f, 0.24f, 0.04f, "0:0 1.05:0.35 16.3:0.35 19:0", "1.05 2.9 4.0 5.15 6.95 8.7 13.05", 0.12f, 0xBFE4FF));
+    // the sun behind the planet's rim: comes up with the planet, glints on the 4-bar hits, flickers in the dark part, dies, then bursts out on the choir
+    s.items.push_back(flare("Sun", 0.5f, 0.42f, 0.06f, "26:0 30.6:0.5 35:0.85 39.35:0.6 44.8:0.35 48.1:0.12 51.9:0 52.45:0 52.5:3 54:1.2 58:0.7", "21.85 26.2 30.6 39.35 40.45 43.7 44.8", 0.9f, 0xBFE4FF));
+    // something vast passes in front of the sun in the dark part
+    ScreenItem sh; sh.name = "Leviathan"; sh.kind = ScreenItemKind::Shadow; sh.x = -0.15f; sh.y = 0.18f; sh.w = 1.3f; sh.h = 0.42f; sh.col.fill = 0x020306; sh.col.accent = 0x5E8FBF;
+    sh.shadowFrom = 35.0f; sh.shadowTime = 16.0f; sh.shadowSeed = 7; sh.showAt = 34; sh.hideAt = HIT; sh.fade = 0.1f; sh.fadeOut = 0.05f;
+    s.items.push_back(sh);
+    // the credits, spelled out slowly in the opening, gone in the hush before the strings; a whisper of the name in the dark part
+    s.items.push_back(text("Credit 1", "K I R U   P R E S E N T S", 0.44f, 0.026f, 8.7f, 9, 16.3f, 0xE6F2FA));
+    s.items.push_back(text("Credit 2", "A   F A N   G A M E", 0.5f, 0.018f, 13.05f, 9, 16.3f, 0xA8C4D8));
+    s.items.push_back(text("Credit 3", "based on NINTENDO", 0.535f, 0.014f, 14.2f, 0, 16.3f, 0x7E98AC));
+    s.items.push_back(text("Whisper", "L E V I A T H A N", 0.72f, 0.02f, 43.7f, 5, 48.1f, 0x7E98AC));
+    // the choir: the logo, its pieces a bar apart, "press start"
+    float A = 16.f / 9;
+    s.items.push_back(picture("Logo", logo, 0.16f, 0.26f, 0.5f, 0.5f * A / 3.49f, HIT, 1.4f));
+    s.items.push_back(picture("Logo 4", logo4, 0.68f, 0.26f, 0.2f, 0.2f * A / 1.38f, HIT + BAR, 0.5f));
+    s.items.push_back(picture("Logo subtitle", logoSub, 0.19f, 0.56f, 0.62f, 0.62f * A / 8.24f, HIT + 2 * BAR, 1.0f));
+    s.items.back().inFx = 3; s.items.back().inFxTime = 1.2f;   // (scanned in)
+    ScreenItem ps = text("Press start", "PRESS {START}", 0.82f, 0.022f, HIT + 4 * BAR, 0, 0, 0xE6F2FA); ps.fade = 1.4f; ps.pulse = 2.2f; s.items.push_back(ps);
+    return s;
+}
 Screen presetPhazonIntro() {
     // 1 (0-16 s): a Phazon-blue glow fades in; code types in over it (dark letters, a cursor, made-up scanner lines), glitch streaks run across
     // 2 (16-25 s): ink blots bloom, deepen, a darkness swallows it all; the picture shakes
@@ -692,6 +734,53 @@ float ScreenBg::planetYAt(double t) const {
     double k = std::clamp((t - riseFrom) / riseTime, 0.0, 1.0); k = 1 - (1 - k) * (1 - k) * (1 - k);   // (slowing as it arrives)
     return (float)(riseStartY + (planetY - riseStartY) * k);
 }
+void ScreenBg::sunAt(double t, float& yaw, float& pitch) const {
+    yaw = sunYaw; pitch = sunPitch; if (sunTime <= 0) return;
+    double k = std::clamp((t - sunFrom) / sunTime, 0.0, 1.0); k = k * k * (3 - 2 * k);
+    yaw = (float)(sunYaw + (sunYaw2 - sunYaw) * k); pitch = (float)(sunPitch + (sunPitch2 - sunPitch) * k);
+}
+// ---- Flare, Shadow, Dust
+static std::vector<std::pair<float, float>> timePairs(const std::string& s) {
+    std::vector<std::pair<float, float>> R; std::istringstream l(s);
+    for (std::string p; l >> p;) { size_t c = p.find(':'); if (c == std::string::npos) continue; try { R.push_back({ std::stof(p.substr(0, c)), std::stof(p.substr(c + 1)) }); } catch (...) {} }
+    std::sort(R.begin(), R.end()); return R;
+}
+float flareAt(const ScreenItem& it, double t) {
+    std::vector<std::pair<float, float>> R = timePairs(it.flareKeys); double v = 0;
+    if (!R.empty()) {
+        if (t <= R.front().first) v = R.front().second; else if (t >= R.back().first) v = R.back().second;
+        else for (size_t i = 1; i < R.size(); i++) if (t < R[i].first) { double k = (t - R[i - 1].first) / std::max(1e-4f, R[i].first - R[i - 1].first); k = k * k * (3 - 2 * k); v = R[i - 1].second + (R[i].second - R[i - 1].second) * k; break; }
+    }
+    std::istringstream l(it.flareBeats); for (double b; l >> b;) if (t >= b && t < b + 1.5) v += 0.9 * std::exp(-(t - b) * 4.0);   // a quick flick up on each beat
+    return (float)std::max(0.0, v);
+}
+void shadowAt(const ScreenItem& it, double t, std::vector<ShadowSlice>& body, std::vector<ShadowSpike>& spikes) {
+    body.clear(); spikes.clear(); if (t < it.shadowFrom) return;
+    float L = 1.7f, k = (float)((t - it.shadowFrom) / std::max(0.1f, it.shadowTime));   // its length: 1.7 widths of the box; k 0 -> 1: its head from the right edge until its tail has left on the left
+    float head = 1.f - k * (1.f + L) ; if (head + L < 0) return;
+    float sw = 0.37f + 0.13f * vHash((uint32_t)it.shadowSeed * 17u), ph = 6.28f * vHash((uint32_t)it.shadowSeed * 31u + 5u), tt = (float)t;
+    const int N = 90;
+    for (int i = 0; i <= N; i++) {
+        float u = (float)i / N, x = head + u * L;                          // u: 0 its head .. 1 its tail
+        float mid = 0.5f + 0.14f * std::sin(u * 5.2f + ph + tt * 0.35f) + 0.05f * std::sin(u * 13.f + tt * 0.6f);   // a slow wave along it
+        float thick = sw * (u < 0.08f ? std::sqrt(u / 0.08f) : 1.f) * std::pow(1.f - u, 0.9f) * (0.85f + 0.15f * std::sin(u * 31.f + ph));
+        body.push_back({ x, mid - thick * 0.55f, mid + thick * 0.45f });
+        if (i > 3 && i < N - 8 && i % 4 == 0) {   // the ridge along its back
+            float tall = thick * (0.35f + 0.5f * vHash((uint32_t)i * 13u + (uint32_t)it.shadowSeed));
+            spikes.push_back({ x - 0.012f, x + 0.012f, mid - thick * 0.55f + 0.004f, x + 0.03f, mid - thick * 0.55f - tall * 0.45f });
+        }
+    }
+}
+std::vector<DustMote> dustAt(const ScreenItem& it, double t) {
+    std::vector<DustMote> v; int n = std::clamp(it.dustCount, 0, 400);
+    for (int i = 0; i < n; i++) {
+        float x0 = vHash((uint32_t)i * 7u + 1u), y0 = vHash((uint32_t)i * 13u + 2u), s = vHash((uint32_t)i * 19u + 3u), sp = 0.4f + vHash((uint32_t)i * 23u + 4u);
+        float x = std::fmod(x0 + (float)t * it.dustSpeed * sp * 0.6f + 10.f, 1.f), y = std::fmod(y0 - (float)t * it.dustSpeed * sp + 10.f, 1.f);
+        float tw = 0.55f + 0.45f * std::sin((float)t * (0.8f + s * 1.7f) + i);
+        v.push_back({ x, y, 0.6f + s * s * 2.2f, tw * (0.25f + 0.75f * s) });
+    }
+    return v;
+}
 // ---- CodeCloud
 const std::vector<std::string>& readyCodeWords() {
     static const std::vector<std::string> w = { "sig.lock()", "0x4F5359", "decode(frame)", "while(!contact)", "uplink.open()", "trace(ROOT)", "ACK", "if(gain>0x7F)", "ossyra.scan()",
@@ -905,6 +994,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
         if (b.kind == BgKind::Space || !b.planet.empty())
             f << "space " << escText(b.planet) << " " << b.planetSize << " " << b.planetX << " " << b.planetY << " " << b.spin << " " << b.axisTilt << " " << b.sunYaw << " " << b.sunPitch << " " << b.stars << " " << b.nebula << " " << b.nebulaColor << "\n";
             if (b.riseTime > 0) f << "rise " << b.riseFrom << " " << b.riseTime << " " << b.riseStartY << "\n";
+            if (b.sunTime > 0) f << "sunmove " << b.sunYaw2 << " " << b.sunPitch2 << " " << b.sunFrom << " " << b.sunTime << "\n";
         snd("ssounds", s.sounds);
         f << "music " << s.musicMode << " " << s.musicFade << " " << soundUseText(s.music) << "\n";
         f << "seq " << s.duration << " " << (s.untilVideoEnds ? 1 : 0) << " " << (s.skippable ? 1 : 0) << " " << escText(s.next) << "\n";
@@ -933,6 +1023,9 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
             if (!i.sound.empty()) f << "isound " << soundUseText(i.sound) << "\n";
             if (i.sharp) f << "isharp 1\n";
             if (i.kind == ScreenItemKind::CodeCloud) f << "codecloud " << escText(i.codeWords) << " " << escText(i.codeRates) << " " << escText(i.codeBeats) << " " << i.codeCorrupt << " " << i.codeBurst << " " << i.codeSeed << " " << i.codeSize << "\n";
+            if (i.kind == ScreenItemKind::Flare) f << "flare " << escText(i.flareKeys) << " " << escText(i.flareBeats) << " " << i.flareStreak << "\n";
+            if (i.kind == ScreenItemKind::Shadow) f << "shadow " << i.shadowFrom << " " << i.shadowTime << " " << i.shadowSeed << "\n";
+            if (i.kind == ScreenItemKind::Dust) f << "dust " << i.dustCount << " " << i.dustSpeed << "\n";
             if (i.kind == ScreenItemKind::Signal) f << "signal " << escText(i.sigBeats) << " " << i.sigClip << " " << i.sigAmp << "\n";
             if (i.kind == ScreenItemKind::Veins) f << "veins " << i.veinFrom << " " << i.veinFull << " " << i.veinBurst << " " << i.veinCount << " " << i.veinThick << " " << i.veinReach << " " << i.veinSeed << " " << escText(i.veinPulses) << "\n";
             if (i.style || i.fillFade > 0) f << "look3 " << i.style << " " << i.fillFade << "\n";
@@ -973,6 +1066,8 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
             b.kind = (BgKind)std::clamp(kind, 0, (int)BgKind::COUNT - 1); b.file = unescText(file); b.world = unescText(world); b.camera = unescText(cam); b.loop = loop != 0;
         } else if (k == "space") {
             ScreenBg& b = cur->bg; std::string pl; l >> pl >> b.planetSize >> b.planetX >> b.planetY >> b.spin >> b.axisTilt >> b.sunYaw >> b.sunPitch >> b.stars >> b.nebula >> b.nebulaColor; b.planet = unescText(pl);
+        } else if (k == "sunmove") {
+            ScreenBg& b = cur->bg; l >> b.sunYaw2 >> b.sunPitch2 >> b.sunFrom >> b.sunTime;
         } else if (k == "rise") {
             ScreenBg& b = cur->bg; l >> b.riseFrom >> b.riseTime >> b.riseStartY;
         } else if (k == "item") {
@@ -1013,6 +1108,9 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
         else if (k == "ifx" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int cu = 0, co = 0; l >> i.inFx >> i.inFxTime >> cu >> co >> i.pulse; i.inFx = std::clamp(i.inFx, 0, IN_FX_COUNT - 1); i.cursor = cu != 0; i.code = co != 0; }
         else if (k == "codecloud" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string w, r, b;
             if (l >> w >> r >> b >> i.codeCorrupt >> i.codeBurst >> i.codeSeed >> i.codeSize) { i.codeWords = unescText(w); i.codeRates = unescText(r); i.codeBeats = unescText(b); i.codeSize = std::clamp(i.codeSize, 0.2f, 5.f); } }
+        else if (k == "flare" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string a, b; if (l >> a >> b >> i.flareStreak) { i.flareKeys = unescText(a); i.flareBeats = unescText(b); } }
+        else if (k == "shadow" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.shadowFrom >> i.shadowTime >> i.shadowSeed; i.shadowTime = std::max(0.1f, i.shadowTime); }
+        else if (k == "dust" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.dustCount >> i.dustSpeed; i.dustCount = std::clamp(i.dustCount, 0, 400); }
         else if (k == "signal" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string b; if (l >> b >> i.sigClip >> i.sigAmp) i.sigBeats = unescText(b); }
         else if (k == "veins" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string p;
             if (l >> i.veinFrom >> i.veinFull >> i.veinBurst >> i.veinCount >> i.veinThick >> i.veinReach >> i.veinSeed >> p) { i.veinPulses = unescText(p); i.veinCount = std::clamp(i.veinCount, 1, 40); i.veinReach = std::clamp(i.veinReach, 0.05f, 1.f); } }

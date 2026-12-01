@@ -9765,7 +9765,7 @@ struct App {
         float spin = (float)std::fmod(t * v.spin * D, 6.283185307 * 1000);
         c.a[0] = aspectWH; c.a[1] = (float)std::fmod(t, 3600.0); c.a[2] = (float)pl.pixels; c.a[3] = (float)(pl.seed % 9973) * 0.731f;
         c.pos[0] = v.planetX; c.pos[1] = v.planetYAt(t); c.pos[2] = std::max(0.01f, v.planetSize); c.pos[3] = spin;   // (it may be rising into place)
-        float sy = v.sunYaw * D, sp = v.sunPitch * D; c.sun[0] = std::sin(sy) * std::cos(sp); c.sun[1] = std::sin(sp); c.sun[2] = std::cos(sy) * std::cos(sp); c.sun[3] = std::clamp(v.stars, 0.f, 1.f);
+        float syd, spd; v.sunAt(t, syd, spd); float sy = syd * D, sp = spd * D; c.sun[0] = std::sin(sy) * std::cos(sp);   // (the light may be moving) c.sun[1] = std::sin(sp); c.sun[2] = std::cos(sy) * std::cos(sp); c.sun[3] = std::clamp(v.stars, 0.f, 1.f);
         float at = v.axisTilt * D, lean = pl.ringTilt * D; c.axis[0] = -std::sin(at) * std::cos(lean); c.axis[1] = std::cos(at) * std::cos(lean); c.axis[2] = std::sin(lean);
         col(c.neb, v.nebulaColor, v.nebula);
         col(c.ocean, pl.oceanColor, pl.ocean ? pl.seaLevel : -1.f); col(c.deep, pl.deepColor, pl.oceanShine);
@@ -11362,6 +11362,36 @@ struct App {
             if (w.upright) for (int vi = v0; vi < dl->VtxBuffer.Size; vi++) { ImVec2& q = dl->VtxBuffer[vi].pos; float dx = q.x - p.x, dy = q.y - p.y; q = ImVec2(p.x + dy, p.y - dx); }   // (standing up: turned a quarter)
         }
     }
+    void DrawFlare(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // a light: a core, a glow, a long flat streak
+        float v = flareAt(it, screenT) * al; if (v < 0.003f) return;
+        ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); ImVec2 ds = ImGui::GetIO().DisplaySize; float H = ds.y;
+        uint32_t g = it.col.accent; int gr = (g >> 16) & 255, gg = (g >> 8) & 255, gb = g & 255;
+        auto C = [&](int r, int gg2, int bb, float k) { return IM_COL32(std::min(255, r), std::min(255, gg2), std::min(255, bb), (int)(255 * std::clamp(k, 0.f, 1.f))); };
+        float R = H * 0.05f * (0.4f + 0.6f * std::min(v, 3.f));
+        for (int k = 10; k >= 1; k--) { float f = (float)k / 10; dl->AddCircleFilled(c, R * (0.15f + 2.6f * f * f), C(gr, gg, gb, std::min(1.f, v) * 0.06f * (1.2f - f)), 40); }   // the glow
+        float sl = ds.x * it.flareStreak * (0.3f + 0.7f * std::min(v, 2.f) / 2.f), sh = std::max(1.f, H * 0.0025f * (1 + v));
+        for (int k = 3; k >= 1; k--) dl->AddRectFilledMultiColor(ImVec2(c.x - sl * k / 3, c.y - sh * k), ImVec2(c.x, c.y + sh * k), C(gr, gg, gb, 0), C(gr, gg, gb, v * 0.25f / k), C(gr, gg, gb, v * 0.25f / k), C(gr, gg, gb, 0));
+        for (int k = 3; k >= 1; k--) dl->AddRectFilledMultiColor(ImVec2(c.x, c.y - sh * k), ImVec2(c.x + sl * k / 3, c.y + sh * k), C(gr, gg, gb, v * 0.25f / k), C(gr, gg, gb, 0), C(gr, gg, gb, 0), C(gr, gg, gb, v * 0.25f / k));
+        dl->AddCircleFilled(c, std::max(1.5f, R * 0.18f), C(255, 255, 255, std::min(1.f, v * 1.2f)), 24);   // the core
+        if (v > 1) { ImVec4 w(1, 1, 1, std::clamp((v - 1) / 2.f, 0.f, 1.f) * 0.85f); dl->AddRectFilled(ImVec2(0, 0), ds, ImGui::GetColorU32(w)); }   // blinding: the whole screen washes white
+    }
+    void DrawShadow(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // something vast and dark passing across
+        std::vector<ShadowSlice> body; std::vector<ShadowSpike> spikes; shadowAt(it, screenT, body, spikes); if (body.size() < 2 || al < 0.003f) return;
+        float bw = b.x - a.x, bh = b.y - a.y; auto P = [&](float x, float y) { return ImVec2(a.x + x * bw, a.y + y * bh); };
+        uint32_t d = it.col.fill, e = it.col.accent; ImU32 dark = IM_COL32((d >> 16) & 255, (d >> 8) & 255, d & 255, (int)(255 * std::clamp(al, 0.f, 1.f)));
+        ImU32 edge = IM_COL32((e >> 16) & 255, (e >> 8) & 255, e & 255, (int)(110 * std::clamp(al, 0.f, 1.f)));
+        for (size_t i = 0; i + 1 < body.size(); i++) {   // a faint lit edge along its back, then the body over it
+            const ShadowSlice& p = body[i]; const ShadowSlice& q = body[i + 1];
+            dl->AddQuadFilled(P(p.x, p.top - 0.006f), P(q.x, q.top - 0.006f), P(q.x, q.top + 0.01f), P(p.x, p.top + 0.01f), edge);
+        }
+        for (const ShadowSpike& s : spikes) dl->AddTriangleFilled(P(s.x0, s.base), P(s.x1, s.base), P(s.tipX, s.tipY), dark);
+        for (size_t i = 0; i + 1 < body.size(); i++) { const ShadowSlice& p = body[i]; const ShadowSlice& q = body[i + 1];
+            dl->AddQuadFilled(P(p.x, p.top), P(q.x, q.top), P(q.x, q.bottom), P(p.x, p.bottom), dark); }
+    }
+    void DrawDust(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // specks drifting, twinkling
+        float bw = b.x - a.x, bh = b.y - a.y, H = ImGui::GetIO().DisplaySize.y; uint32_t c = it.col.accent;
+        for (const DustMote& m : dustAt(it, screenT)) dl->AddCircleFilled(ImVec2(a.x + m.x * bw, a.y + m.y * bh), std::max(0.6f, m.size * H / 1080.f), IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(255 * std::clamp(m.bright * al, 0.f, 1.f))), 8);
+    }
     void DrawSignal(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // a signal line across the middle of its box
         float bw = b.x - a.x, bh = b.y - a.y, H = ImGui::GetIO().DisplaySize.y, th = std::max(1.f, 1.4f * H / 1080.f); if (bw < 4) return;
         int n = std::clamp((int)(bw / 4), 32, 600); std::vector<ImVec2> pts(n + 1);
@@ -11804,6 +11834,9 @@ struct App {
             case ScreenItemKind::Rings: DrawRings(dl, it, a, b, al); break;
             case ScreenItemKind::Veins: DrawVeins(dl, it, a, b, al); break;
             case ScreenItemKind::CodeCloud: DrawCodeCloud(dl, it, a, b, al); break;
+            case ScreenItemKind::Flare: DrawFlare(dl, it, a, b, al); break;
+            case ScreenItemKind::Shadow: DrawShadow(dl, it, a, b, al); break;
+            case ScreenItemKind::Dust: DrawDust(dl, it, a, b, al); break;
             case ScreenItemKind::Signal: DrawSignal(dl, it, a, b, al); break;
             case ScreenItemKind::TargetLines: DrawTargetLines(dl, it, a, b, al); break;
             case ScreenItemKind::Gallery: DrawGallery(dl, it, a, b, ts, al, live); break;
@@ -12917,6 +12950,9 @@ struct App {
                 if (it.kind == ScreenItemKind::Veins) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0x2E78FF; it.col.picked = 0xBFE8FF; }
                 if (it.kind == ScreenItemKind::CodeCloud) { it.x = 0.02f; it.y = 0.03f; it.w = 0.96f; it.h = 0.94f; it.col.accent = 0x6FD8FF; it.col.text = 0xE6F6FF; it.col.picked = 0x2E78FF; it.col.dim = 0xFFB050; it.col.fill = 0x8E7BFF; it.codeRates = "0:2"; }
                 if (it.kind == ScreenItemKind::Signal) { it.x = 0; it.y = 0.4f; it.w = 1; it.h = 0.2f; it.col.accent = 0x6FD8FF; }
+                if (it.kind == ScreenItemKind::Flare) { it.x = 0.45f; it.y = 0.45f; it.w = 0.1f; it.h = 0.1f; it.col.accent = 0xBFE4FF; it.flareKeys = "0:1"; }
+                if (it.kind == ScreenItemKind::Shadow) { it.x = -0.1f; it.y = 0.05f; it.w = 1.2f; it.h = 0.5f; it.col.fill = 0x020306; it.col.accent = 0x6FA8D8; it.shadowFrom = 0; it.shadowTime = 12; }
+                if (it.kind == ScreenItemKind::Dust) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0xBFD8EA; }
                 if (it.kind == ScreenItemKind::Gallery) { it.x = 0.05f; it.y = 0.15f; it.w = 0.9f; it.h = 0.67f; it.image = "gallery"; it.textSize = 0.026f; it.font = 1; it.col.fill = 0x0A1216; it.col.fillAlpha = 0.7f; }
                 sc.items.push_back(it); scrItem = (int)sc.items.size() - 1; ch = true;
             }
@@ -12969,6 +13005,25 @@ struct App {
             text("Words", "##scw", it.codeWords, "(the ready-made code words)", "Your own words, apart by spaces (empty: the ready-made made-up code). Each comes once before any comes again.");
             Hint("Made-up code popping up one word at a time, each in a free spot, in a random order: mostly small, some bigger, some standing up. Colours: Accent, Text, Picked, Dim (the four mixed); corrupted words: Fill.");
         }
+        if (it.kind == ScreenItemKind::Flare) {
+            Prop("Brightness"); { char bb[512]; snprintf(bb, sizeof bb, "%s", it.flareKeys.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##sfk", "0:0 30:0.6 52.5:3 55:1", bb, sizeof bb)) { it.flareKeys = bb; ch = true; } }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("\"seconds:brightness\" pairs, changing smoothly between them. 1: bright; above 1: blinding (the whole screen washes white)");
+            if (ImGui::SmallButton("+ the brightness now, here (the playhead)")) { char bb[48]; snprintf(bb, sizeof bb, "%s%.2f:%.2f", it.flareKeys.empty() ? "" : " ", (float)screenT, flareAt(it, screenT)); it.flareKeys += bb; ch = true; }
+            Prop("Flickers on beats"); { char bb[512]; snprintf(bb, sizeof bb, "%s", it.flareBeats.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##sfb", "21.85 26.2", bb, sizeof bb)) { it.flareBeats = bb; ch = true; } }
+            Prop("Streak"); ch |= ImGui::SliderFloat("##sfs", &it.flareStreak, 0, 1.5f, "%.2f of the width");
+            Hint("A light in the middle of its box: a white core, a glow and a long flat streak in the Accent colour.");
+        }
+        if (it.kind == ScreenItemKind::Shadow) {
+            Prop("Comes in at"); ch |= ImGui::DragFloat("##shf", &it.shadowFrom, 0.01f, 0, 600, "%.2f s");
+            Prop("Takes to pass"); ch |= ImGui::DragFloat("##sht", &it.shadowTime, 0.01f, 0.5f, 120, "%.2f s");
+            Prop("Shape"); ch |= ImGui::SliderInt("##shs", &it.shadowSeed, 1, 100);
+            Hint("Something vast and dark passing across its box from right to left: a long body, a ridge along its back, a faint lit edge (Accent). Its body: the Fill colour. Put it over a light to hide it.");
+        }
+        if (it.kind == ScreenItemKind::Dust) {
+            Prop("How many"); ch |= ImGui::SliderInt("##sdc", &it.dustCount, 0, 300);
+            Prop("Drift"); ch |= ImGui::SliderFloat("##sds", &it.dustSpeed, 0, 0.05f, "%.3f");
+            Hint("Specks drifting slowly up through its box, twinkling (Accent colour).");
+        }
         if (it.kind == ScreenItemKind::Signal) {
             Prop("Beats"); { char bb[512]; snprintf(bb, sizeof bb, "%s", it.sigBeats.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##ssb", "1.05 2.9 4.0", bb, sizeof bb)) { it.sigBeats = bb; ch = true; } }
             if (ImGui::SmallButton("+ a beat here (the playhead)##sg")) { char bb[32]; snprintf(bb, sizeof bb, "%s%.2f", it.sigBeats.empty() ? "" : " ", (float)screenT); it.sigBeats += bb; ch = true; }
@@ -12999,7 +13054,7 @@ struct App {
             if (it.kind == ScreenItemKind::Button) ch |= ImGui::InputText("##sit", &it.text); else ch |= ImGui::InputTextMultiline("##sit", &it.text, ImVec2(-1, (it.kind == ScreenItemKind::Credits ? 160 : 60) * ui));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("{game} {world} are filled in.%s", it.kind == ScreenItemKind::Credits ? "\nA line starting with \"# \" is a heading." : "");
         }
-        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins && it.kind != ScreenItemKind::CodeCloud && it.kind != ScreenItemKind::Signal) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
+        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins && it.kind != ScreenItemKind::CodeCloud && it.kind != ScreenItemKind::Signal && it.kind != ScreenItemKind::Flare && it.kind != ScreenItemKind::Shadow && it.kind != ScreenItemKind::Dust) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
         if (hasText) { const char* al[] = { "Left", "Middle", "Right" }; Prop("Lined up"); ch |= ImGui::Combo("##sia", &it.align, al, 3); }
         if (it.kind == ScreenItemKind::Text) { const char* va[] = { "Top", "Middle", "Bottom" }; Prop("Up / down"); ch |= ImGui::Combo("##siva", &it.valign, va, 3); }
         if (hasText || it.kind == ScreenItemKind::SaveSlots || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) ch |= TextLookUI(it.weight, it.outline, it.outlineColor, &it.font);
@@ -13052,12 +13107,15 @@ struct App {
         else if (it.kind == ScreenItemKind::Veins) { Prop("Veins"); ch |= ColorU32("##scva", c.accent); Prop("Light, glow"); ch |= ColorU32("##scvp", c.picked); }
         else if (it.kind == ScreenItemKind::CodeCloud) { Prop("Words 1"); ch |= ColorU32("##sccA", c.accent); Prop("Words 2"); ch |= ColorU32("##sccT", c.text); Prop("Words 3"); ch |= ColorU32("##sccP", c.picked); Prop("Words 4 (few)"); ch |= ColorU32("##sccD", c.dim); Prop("Corrupted"); ch |= ColorU32("##sccF", c.fill); }
         else if (it.kind == ScreenItemKind::Signal) { Prop("Line"); ch |= ColorU32("##sgA", c.accent); }
+        else if (it.kind == ScreenItemKind::Flare) { Prop("Glow, streak"); ch |= ColorU32("##sfA", c.accent); }
+        else if (it.kind == ScreenItemKind::Shadow) { Prop("Body"); ch |= ColorU32("##shF", c.fill); Prop("Lit edge"); ch |= ColorU32("##shA", c.accent); }
+        else if (it.kind == ScreenItemKind::Dust) { Prop("Specks"); ch |= ColorU32("##sdA", c.accent); }
         else if (it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) {
             Prop("Text"); ch |= ColorU32("##sct", c.text); Prop("Lines"); ch |= ColorU32("##sca", c.accent); Prop(it.kind == ScreenItemKind::Frame ? "Readouts" : "Dim"); ch |= ColorU32("##scd", c.dim);
             Prop(it.kind == ScreenItemKind::Frame ? (it.style ? "Metal" : "Bezel") : "Backing"); ch |= ColorU32("##scf", c.fill); Prop("Fill strength"); ch |= ImGui::SliderFloat("##scfa", &c.fillAlpha, 0, 1, "%.2f");
             if (it.kind == ScreenItemKind::Gallery || it.style == 1) { Prop(it.kind == ScreenItemKind::Frame ? "Title tab" : "Picked arrow"); ch |= ColorU32("##scp", c.picked); }
         }
-        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery || it.kind == ScreenItemKind::Veins || it.kind == ScreenItemKind::CodeCloud || it.kind == ScreenItemKind::Signal;
+        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery || it.kind == ScreenItemKind::Veins || it.kind == ScreenItemKind::CodeCloud || it.kind == ScreenItemKind::Signal || it.kind == ScreenItemKind::Flare || it.kind == ScreenItemKind::Shadow || it.kind == ScreenItemKind::Dust;
         if (!ownColours) {   // (the rest: text, accent, and what each has)
         if (it.kind != ScreenItemKind::Panel && (it.kind != ScreenItemKind::Image || !it.text.empty())) { Prop("Text"); ch |= ColorU32("##sct", c.text); }
         Prop("Accent"); ch |= ColorU32("##sca", c.accent);
@@ -13225,6 +13283,13 @@ struct App {
                 Prop("Taking"); ch |= ImGui::DragFloat("##bgrt", &b.riseTime, 0.01f, 0.1f, 120, "%.2f s");
                 Prop("Starting at (height)"); ch |= ImGui::SliderFloat("##bgry", &b.riseStartY, -1, 3, "%.2f");
                 Hint("The planet's middle moves from this height (0 top .. 1 bottom; below 1: under the screen) up to where it sits, slowing as it arrives.");
+            }
+            Prop("The light moves"); { bool r = b.sunTime > 0; if (ImGui::Checkbox("##bgsm", &r)) { b.sunTime = r ? 10 : 0; b.sunYaw2 = b.sunYaw; b.sunPitch2 = b.sunPitch; ch = true; } }
+            if (b.sunTime > 0) {
+                Prop("To (left/right, up/down)"); { float v2[2] = { b.sunYaw2, b.sunPitch2 }; if (ImGui::SliderFloat2("##bgs2", v2, -180, 180, "%.0f deg")) { b.sunYaw2 = v2[0]; b.sunPitch2 = v2[1]; ch = true; } }
+                Prop("Moving from"); ch |= ImGui::DragFloat("##bgsf", &b.sunFrom, 0.01f, 0, 600, "%.2f s");
+                Prop("Taking"); ch |= ImGui::DragFloat("##bgst", &b.sunTime, 0.01f, 0.1f, 120, "%.2f s");
+                Hint("Behind the planet (left/right near 180): only a thin bright rim; turning it round to the side lights it up as a growing crescent.");
             }
             Prop("Spin"); ch |= ImGui::SliderFloat("##bgsp", &b.spin, -60, 60, "%.1f deg/s");
             Prop("Axis leaning"); ch |= ImGui::SliderFloat("##bgat", &b.axisTilt, -90, 90, "%.0f deg");

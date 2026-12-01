@@ -36,11 +36,16 @@ struct ScreenBg {
     float spin = 5, axisTilt = 15;                       // degrees a second; the axis leaning (degrees)
     float sunYaw = -55, sunPitch = 20;                   // where the light comes from (degrees: left / right, up / down)
     float stars = 0.5f, nebula = 0.35f; uint32_t nebulaColor = 0x2A1A5A;   // how many stars, a coloured haze behind
-    float riseFrom = 0, riseTime = 0, riseStartY = 1.4f;   // the planet rises into place: from riseStartY (its middle, 0..1) to where it sits, starting riseFrom seconds in, over riseTime (0: it is there)
+    float riseFrom = 0, riseTime = 0, riseStartY = 1.4f;
+    float sunYaw2 = 0, sunPitch2 = 0, sunFrom = 0, sunTime = 0;   // the light moves: to sunYaw2 / sunPitch2, starting sunFrom seconds in, over sunTime (0: it stays)
+    void sunAt(double t, float& yaw, float& pitch) const;   // the planet rises into place: from riseStartY (its middle, 0..1) to where it sits, starting riseFrom seconds in, over riseTime (0: it is there)
     float planetYAt(double t) const;
 };
 
-enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, COUNT };
+enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, Flare, Shadow, Dust, COUNT };
+// Flare: a light (a star) in the middle of its box: a core, a glow and a long flat streak; how bright it is over time ("time:brightness" pairs), flicking up on beats
+// Shadow: something vast and dark passing across its box (right to left): a long body, thick in front, a ridge along its back, a faint lit edge
+// Dust: specks drifting slowly through its box, twinkling
 // CodeCloud: made-up code words popping up one at a time in free spots of its box (a word cloud), as fast as its rate says; they can corrupt and burst outward
 // Signal: a signal line across the middle of its box: flat and faint, spiking on its beats, clipping hard from a set time
 // Veins: glowing veins creeping in from the edges of its box toward its middle, branching; a light pulses through them on set beats, and they burst outward at the end
@@ -114,6 +119,12 @@ struct ScreenItem {
     std::string codeWords, codeRates, codeBeats; float codeCorrupt = 0, codeBurst = 0; int codeSeed = 1; float codeSize = 1;
     // Signal: its beats (seconds apart by spaces): a spike each; from sigClip on it clips hard (0: never); how tall its spikes are (part of its box's height)
     std::string sigBeats; float sigClip = 0, sigAmp = 0.12f;
+    // Flare: its brightness over time ("time:brightness" pairs; straight lines between them; 1 bright, 3 blinding), a quick flick up on each beat, the streak (part of the screen's width)
+    std::string flareKeys, flareBeats; float flareStreak = 0.5f;
+    // Shadow: when it starts coming in (from the right) and how long it takes to pass, its shape
+    float shadowFrom = 0, shadowTime = 12; int shadowSeed = 1;
+    // Dust: how many specks, how fast they drift (screen heights a second)
+    int dustCount = 60; float dustSpeed = 0.008f;
     float fadeOutTime() const { return fadeOut < 0 ? fade : fadeOut; }
 };
 // ---- Veins: the pattern (in its box, 0..1), and how it looks t seconds in
@@ -128,7 +139,14 @@ struct CodeWord { std::string text; float t, x, y; int size, color; bool upright
 std::vector<CodeWord> codeCloud(const ScreenItem& it, float boxAspect);   // boxAspect: its box's width / height (so the words don't overlap); the same each time
 const std::vector<std::string>& readyCodeWords();
 std::string corruptWord(const std::string& w, uint32_t frame);   // its letters partly broken into glyphs (changing with frame)
-float signalAt(const ScreenItem& it, double t, float x);          // the signal line's height at x (0..1 across its box) t seconds in: -1..1 times its spike height
+float signalAt(const ScreenItem& it, double t, float x);
+float flareAt(const ScreenItem& it, double t);                   // how bright a Flare is t seconds in
+// a Shadow t seconds in: its body as slices from head to tail (top and bottom edge, in its box 0..1; x can be outside while it comes in / leaves) and ridge spikes
+struct ShadowSlice { float x, top, bottom; };
+struct ShadowSpike { float x0, x1, base, tipX, tipY; };
+void shadowAt(const ScreenItem& it, double t, std::vector<ShadowSlice>& body, std::vector<ShadowSpike>& spikes);
+struct DustMote { float x, y, size, bright; };
+std::vector<DustMote> dustAt(const ScreenItem& it, double t);    // where the specks are (its box 0..1)          // the signal line's height at x (0..1 across its box) t seconds in: -1..1 times its spike height
 // a text coming in with "Decode": its letters scrambled, locking in from the left as p goes 0 -> 1 (changing with frame)
 std::string decodeText(const std::string& s, float p, uint32_t frame);
 // where an item is t seconds into its screen: its keyframes (between two: blended), else where it was put
@@ -233,7 +251,12 @@ Screen presetStory();                                     // ready-made: an intr
 // the static (the quiet opening), the planet rising and veins creeping in (the strings, 17.5 s), the title and the corruption (35 s), the burst and the logo
 Screen presetSignalIntro();
 void applySignalIntro(Screen& s);                         // makes a Phazon-intro-like screen the signal intro (its own items kept, re-timed; the new ones put in or replaced)
-Screen presetPhazonIntro();                               // ready-made: the Phazon splash - code typing in over a glow, ink swallowing it, a corrupted planet burning in, the title, "press start"
+Screen presetPhazonIntro();
+// ready-made, made from nothing: the Eclipse intro, timed to the menu theme (one bar 1.094 s, the choir on bar 49 = 52.5 s). The quiet opening: black, drifting
+// dust, one far star, the credits spelled out slowly; the strings (17.5 s): a planet rises black against its sun, only a thin lit rim, the light turning round to a
+// crescent, a glint on every 4-bar hit; the dark part (35 s): something vast passes in front of the sun, the light flickers and dies, a rumble; the choir:
+// the sun bursts out from behind it, blinding white, and the logo is there; "press start". Its logo pictures: logo, logo4, logoSub (files in "screens")
+Screen presetEclipseIntro(const std::string& planet = "", const std::string& logo = "", const std::string& logo4 = "", const std::string& logoSub = "");                               // ready-made: the Phazon splash - code typing in over a glow, ink swallowing it, a corrupted planet burning in, the title, "press start"
 // ---- layouts: a whole menu at once, in one look
 enum class ScreenLayout { Visor, Corruption, COUNT };   // Visor: PRIMEngine's own; Corruption: like Metroid Prime 3's menus (a scan seen through a visor frame, choices in [ brackets ], metal plates, turning rings)
 const char* screenLayoutName(ScreenLayout l);

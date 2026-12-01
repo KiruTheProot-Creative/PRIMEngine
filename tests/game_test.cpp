@@ -2240,6 +2240,24 @@ int main() {
                   && veins && veins->veinFrom == 17.5f && veins->veinBurst == 52.5f && si.bg.riseFrom == 17.5f && si.musicMode == 1,
                   "signal intro: the credits in the opening (gone before the strings), the planet and veins with the strings, the title at 35 s, the logo on the choir");
         }
+        {   // the Eclipse intro: made from nothing, on the theme's beats; the flare, the passing shadow, the dust, the moving sun
+            Screen e = presetEclipseIntro("Ossyra", "a.png", "b.png", "c.png"); auto find = [&](const char* n) -> const ScreenItem* { for (const ScreenItem& it : e.items) if (it.name == n) return &it; return nullptr; };
+            const ScreenItem *sun = find("Sun"), *lev = find("Leviathan"), *logo = find("Logo"), *c1 = find("Credit 1"), *dust = find("Dust");
+            CHECK(sun && flareAt(*sun, 20) < 0.01f && flareAt(*sun, 35) > 0.8f && flareAt(*sun, 52.2) < 0.05f && flareAt(*sun, 52.55) > 2.5f && flareAt(*sun, 26.25) > flareAt(*sun, 25.9) + 0.5f,
+                  "eclipse: the sun comes up behind the planet, flicks up on the hits, dies before the choir and bursts out blinding on it");
+            std::vector<ShadowSlice> body; std::vector<ShadowSpike> sp; shadowAt(*lev, 34.9, body, sp); bool none = body.empty();
+            shadowAt(*lev, 43, body, sp); bool over = false; for (auto& sl : body) if (sl.x > 0.3f && sl.x < 0.7f) over = true;   // (the sun's box is the middle of the screen)
+            bool ridge = !sp.empty();
+            shadowAt(*lev, 51.2, body, sp); bool gone = true; for (auto& sl : body) if (sl.x > 0) gone = false;
+            CHECK(lev && none && over && ridge && gone, "eclipse: the shadow comes in after 35 s, is in front of the sun in the middle of the dark part, and has passed before the choir");
+            float y0, p0, y1, p1; e.bg.sunAt(10, y0, p0); e.bg.sunAt(40, y1, p1);
+            CHECK(y0 == 179 && y1 == 145 && e.bg.planetYAt(10) > 1.7f && e.bg.planetYAt(31) < 1.03f && logo && logo->showAt == 52.5f && logo->image == "a.png" && c1 && c1->hideAt < 17.5f
+                  && dust && dustAt(*dust, 3).size() == 70, "eclipse: the planet rises with the strings, its light turns from behind to the side, the credits leave before the strings, the logo on the choir");
+            ScreenSet set; set.screens.push_back(e); saveScreens("/tmp/prim_eclipse.txt", set); ScreenSet back; loadScreens("/tmp/prim_eclipse.txt", back);
+            const Screen* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "Eclipse intro") r = &s2;
+            CHECK(r && r->items.size() == e.items.size() && r->bg.sunTime == e.bg.sunTime && r->bg.sunYaw2 == 145 && r->items[2].flareKeys == sun->flareKeys && r->items[3].shadowFrom == 35 && r->items[0].dustCount == 70,
+                  "the Eclipse intro survives saving");
+        }
         {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
             ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";
             std::vector<VeinSeg> t1 = veinTree(v), t2 = veinTree(v); ScreenItem v2 = v; v2.veinSeed = 7; std::vector<VeinSeg> t3 = veinTree(v2);
