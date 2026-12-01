@@ -741,6 +741,30 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // elevators: E to ride (standing on it isn't enough), sent to a level, the level names
+        PlatformSettings p; p.trigger = PathTrigger::StandOn; p.pressE = true; p.stopEvery = true; p.speed = 4; p.wait = 0;
+        p.points = { { 0, 0, 0 }, { 0, 6, 0 }, { 0, 12, 0 } }; p.levels = { "", "Reactor" };
+        PlatformRun run; run.reset(p);
+        for (int k = 0; k < 120; k++) run.tick(p, 1.0 / 60, { true }, {});
+        CHECK(run.offsets(p)[0].y == 0 && run.stopHere(p, 0) == 0, "an E elevator stays put while you just stand on it");
+        CHECK(run.sendTo(p, 0, 2) && !run.sendTo(p, 0, 1), "sent to the top level (and not again while it moves)");
+        bool passed = false; for (int k = 0; k < 400; k++) { run.tick(p, 1.0 / 60, { true }, {}); if (run.offsets(p)[0].y > 7) passed = true; }
+        CHECK(passed && std::fabs(run.offsets(p)[0].y - 12) < 1e-6 && run.stopHere(p, 0) == 2, "it rides past the middle level to the top one (at %.2f)", run.offsets(p)[0].y);
+        CHECK(elevatorStops(p).size() == 3 && levelName(p, 1) == "Reactor" && levelName(p, 0) == "Level 1" && levelName(p, 2) == "Level 3", "levels: its own names, else counted from the bottom");
+        p.stopEvery = false; CHECK(elevatorStops(p).size() == 2 && levelName(p, 2) == "Level 2", "without stops at every point: the two ends are its levels");
+        WorldObject o; o.id = 7; o.kind = ObjKind::Platform; o.platform = p; o.platform.startSound.file = "sounds/lift_start.wav"; o.platform.moveSound.file = "sounds/lift hum.wav"; o.platform.announce = false;
+        saveObjects("/tmp/prim_lift.txt", { o }); std::vector<WorldObject> back; loadObjects("/tmp/prim_lift.txt", back);
+        CHECK(back.size() == 1 && back[0].platform.pressE && !back[0].platform.announce && back[0].platform.levels.size() == 2 && back[0].platform.levels[1] == "Reactor"
+              && back[0].platform.moveSound.file == "sounds/lift hum.wav" && back[0].platform.startSound.file == "sounds/lift_start.wav" && back[0].platform.stopSound.empty(), "an elevator's E prompt, level names and sounds survive saving");
+    }
+    {   // the DS: a HUD plane shows less on a 4:3 screen; elements are moved in, keeping their size and their edge
+        HudPlane p; p.pos = { 0, 0, 1 }; p.width = 2.4f; p.height = 1.2f; p.bendX = 0.35f; p.bendY = 0.1f;
+        float a0, a1, b0, b1; planeVisibleU(p, 0.5f, 60, 16.f / 9, a0, a1); planeVisibleU(p, 0.5f, 60, 4.f / 3, b0, b1);
+        CHECK(a0 < b0 && a1 > b1 && std::fabs(a0 + a1 - 1) < 0.01f && std::fabs(b0 + b1 - 1) < 0.01f, "a 4:3 screen shows less of the visor than a wide one (%.2f..%.2f against %.2f..%.2f)", b0, b1, a0, a1);
+        float right = refitX(a1 - 0.1f, 0.1f, a0, a1, b0, b1), left = refitX(a0, 0.1f, a0, a1, b0, b1), mid = refitX(0.45f, 0.1f, a0, a1, b0, b1);
+        CHECK(std::fabs(right + 0.1f - b1) < 1e-4f && std::fabs(left - b0) < 1e-4f && std::fabs(mid - 0.45f) < 1e-4f && refitX(0.3f, 0.1f, 0, 1, 0, 1) == 0.3f,
+              "the radar in the corner stays in the corner, inside the 4:3 screen; the middle stays in the middle");
+    }
     // the HUD (Player editor part 1)
     {
         HudPlane p; p.pos = { 0, 0, 1 }; p.width = 2; p.height = 1; p.bendX = 0; p.bendY = 0;

@@ -256,6 +256,9 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
               << " " << A.fog << " " << A.fogAmount << " " << A.reach << " " << A.blend << " " << escText(A.look);
             if (!A.preset.empty()) f << " ambp " << escText(A.preset);
         }
+        if (o.kind == ObjKind::Platform && (p.pressE || !p.levels.empty() || !p.announce || !p.startSound.empty() || !p.moveSound.empty() || !p.stopSound.empty())) {   // an elevator's prompt, level names, sounds
+            f << " lift " << (p.pressE ? 1 : 0) << " " << (p.announce ? 1 : 0) << " " << p.levels.size(); for (const std::string& n : p.levels) f << " " << escText(n);
+            f << " " << escText(soundUseText(p.startSound)) << " " << escText(soundUseText(p.moveSound)) << " " << escText(soundUseText(p.stopSound)); }
         if (o.kind == ObjKind::GrapplePoint) f << " grp " << o.grapple.mode << " " << o.grapple.length << " " << o.grapple.reach;
         if (o.ship.site) { const ShipSettings& S = o.ship;
             auto pts = [&](const std::vector<V3>& v) { f << " " << v.size(); for (const V3& p : v) f << " " << p.x << " " << p.y << " " << p.z; };
@@ -315,6 +318,10 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                 if (l >> sn >> ar >> op >> S.mapX >> S.mapY >> S.lift.x >> S.lift.y >> S.lift.z >> lc >> tc >> pm) { S.site = true; S.siteName = unescText(sn); S.area = (AreaKind)std::clamp(ar, 0, (int)AreaKind::COUNT - 1); S.open = op != 0; S.landCut = unescText(lc); S.takeoffCut = unescText(tc); S.pilot = unescText(pm);
                     auto pts = [&](std::vector<V3>& v) { size_t n = 0; if (!(l >> n)) return; v.clear(); for (size_t i = 0; i < n && i < 64; i++) { V3 p; if (l >> p.x >> p.y >> p.z) v.push_back(p); } };
                     pts(S.thrusters); pts(S.landThrusters); } continue; }
+            if (t == "lift") { PlatformSettings& P = o.platform; int pe = 0, an = 1; size_t n = 0;
+                if (l >> pe >> an >> n) { P.pressE = pe != 0; P.announce = an != 0; P.levels.clear(); for (size_t i = 0; i < n && i < 256; i++) { std::string x; if (l >> x) P.levels.push_back(unescText(x)); }
+                    std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
+                continue; }
             if (t == "shipturn") { l >> o.ship.pilotTurn; continue; }
             if (t == "lanim") { std::string a[4]; int mg = 0; if (l >> a[0] >> a[1] >> a[2] >> a[3] >> mg) { glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.light.anim); o.light.matchGlow = mg != 0; } }
           else if (t == "glow") { std::string a[4]; if (l >> a[0] >> a[1] >> a[2] >> a[3] && glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.glowAnim)) o.ownGlow = true; }

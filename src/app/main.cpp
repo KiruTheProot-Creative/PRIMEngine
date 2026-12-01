@@ -1330,7 +1330,8 @@ struct App {
         else if (pressed(Act::Map)) { if (mapOpen) CloseMap(); else if (!showSettings) OpenMap(); }   // the map (also from the pause menu)
         else if (!paused) {
             if (pressed(Act::Use) && ShipInReach()) BoardShip(*ShipInReach());   // the gunship: onto its lift, its menu
-            else if (pressed(Act::Use)) { if (WorldObject* st = StationInReach()) { if (st->kind == ObjKind::SaveStation) UseSaveStation(*st); else UseMapStation(*st); } }   // use: a Map / Save Station
+            else if (pressed(Act::Use) && StationInReach()) { WorldObject* st = StationInReach(); if (st->kind == ObjKind::SaveStation) UseSaveStation(*st); else UseMapStation(*st); }   // use: a Map / Save Station
+            else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
             if (pressed(Act::Visor) && !player.ball) NextVisor();                                     // the visors
             if (pressed(Act::Ball) && (!Down(VK_CONTROL) || settings.keys.uses(Act::Ball, VK_CONTROL))) ToggleBall();   // the morph ball
             if (pressed(Act::NextMissile) && weapons.missileTypes.size() > 1 && !player.ball) { if (weapons.switchMode == 0) NextMissile(); else if (weapons.switchMode == 2) Toast("Pick missiles in the menu (Esc)"); }
@@ -3129,8 +3130,47 @@ struct App {
         auto it = platRun.find(o.id); if (it == platRun.end()) { platRun[o.id].reset(o.platform); it = platRun.find(o.id); }
         return it->second.offsets(o.platform);
     }
+    // ---- elevators: E to ride (a prompt; more than two levels: pick one), the level's name when it gets there, its sounds
+    static constexpr int TAG_LIFT = 46;
+    uint32_t liftOn = 0; int liftPick = -1;   // the elevator you stand on (it goes with E), the level picked in its prompt
+    struct LiftSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; bool touched = false; };
+    std::map<uint32_t, LiftSound> liftSounds;
+    void StopLiftSounds() { for (auto& kv : liftSounds) if (kv.second.v) StopVoice(kv.second.v); liftSounds.clear(); }
+    WorldObject* LiftUnderYou() { if (!liftOn || !playMode) return nullptr; for (WorldObject& o : objects) if (o.id == liftOn && o.kind == ObjKind::Platform && o.platform.pressE) return &o; return nullptr; }
+    std::vector<int> LiftChoices(const WorldObject& o, int here) {   // the levels it can go to, the highest first (not the one it is at)
+        std::vector<int> st = elevatorStops(o.platform), r; for (int k : st) if (k != here) r.push_back(k);
+        std::stable_sort(r.begin(), r.end(), [&](int a, int b) { return o.platform.points[a].y > o.platform.points[b].y; });
+        return r;
+    }
+    int LiftHere(const WorldObject& o) { auto it = platRun.find(o.id); return it == platRun.end() ? -1 : it->second.stopHere(o.platform, 0); }
+    void LiftGo() {
+        WorldObject* o = LiftUnderYou(); if (!o) return; int here = LiftHere(*o); if (here < 0) return;
+        std::vector<int> ch = LiftChoices(*o, here); if (ch.empty()) return;
+        int to = ch.size() == 1 ? ch[0] : (std::find(ch.begin(), ch.end(), liftPick) != ch.end() ? liftPick : ch[0]);
+        auto it = platRun.find(o->id); if (it != platRun.end() && it->second.sendTo(o->platform, 0, to)) { liftPick = -1; PlayUi(1); }
+    }
+    void LiftEvents(WorldObject& o, PlatformRun& run, const std::vector<bool>& was, const std::vector<bool>& on) {   // set off / moving / got there: sounds, the level's name
+        const PlatformSettings& P = o.platform; LiftSound& ls = liftSounds[o.id]; ls.touched = true;
+        bool moving = !run.movers.empty() && run.movers[0].moving, before = !was.empty() && was[0];
+        V3 at = o.pos + (run.movers.empty() ? V3{ 0, 0, 0 } : run.offsets(P)[0]);
+        if (moving && !before) { if (!P.startSound.empty()) PlaySoundIn(SND_WORLD, P.startSound, 1, &at); }
+        if (!moving && before) {
+            if (ls.v) { StopVoice(ls.v); ls.v = nullptr; }
+            if (!P.stopSound.empty()) PlaySoundIn(SND_WORLD, P.stopSound, 1, &at);
+            int k = run.stopHere(P, 0);
+            if (k >= 0 && P.announce && !on.empty() && on[0] && k < (int)P.levels.size() && !P.levels[k].empty()) { itemBanner.title = P.levels[k]; itemBanner.text = o.name.empty() ? "" : o.name; itemBanner.t = 0; }   // (named levels only)
+        }
+        if (moving && !P.moveSound.empty()) {   // the hum while it moves: louder the nearer you are
+            double d = length(at - (player.feet + V3{ 0, player.height * 0.5, 0 })); float vol = (float)std::clamp(1.0 - d / 40.0, 0.0, 1.0);
+            if (!ls.v && vol > 0.01f) { ls.use = P.moveSound; ls.v = PlaySoundIn(SND_WORLD, ls.use, vol, nullptr, TAG_LIFT, true); }
+            if (ls.v) ls.v->SetVolume(ls.use.volume * vol * CatVolume(SND_WORLD));
+        }
+        else if (ls.v) { StopVoice(ls.v); ls.v = nullptr; }
+    }
     void UpdatePlatforms(double dt) {
-        if (!PlatformsMoving()) { if (!platRun.empty()) { platRun.clear(); RebuildSolids(); } return; }
+        liftOn = 0;
+        for (auto& kv : liftSounds) kv.second.touched = false;
+        if (!PlatformsMoving()) { if (!platRun.empty()) { platRun.clear(); RebuildSolids(); } if (!liftSounds.empty()) StopLiftSounds(); return; }
         bool any = false; double hw = player.halfW;
         V3 carry{ 0, 0, 0 }; bool carried = false;
         for (WorldObject& o : objects) {
@@ -3148,10 +3188,15 @@ struct App {
             if (o.platform.trigger == PathTrigger::Event) for (size_t k = 0; k < hit.size(); k++) hit[k] = evKick.count(o.id) > 0;
             evKick.erase(o.id);
             if (Gone(o)) std::fill(on.begin(), on.end(), false);
+            std::vector<bool> was; for (const Mover& m : run.movers) was.push_back(m.moving);
+            if (o.platform.pressE && o.platform.trigger == PathTrigger::StandOn && !on.empty() && on[0] && playMode) liftOn = o.id;
             run.tick(o.platform, dt, on, hit);
+            if (playMode) LiftEvents(o, run, was, on);
             std::vector<V3> after = run.offsets(o.platform);
             for (size_t k = 0; k < on.size() && k < after.size() && k < before.size(); k++) if (on[k] && !carried) { carry = after[k] - before[k]; carried = true; }
         }
+        for (auto it = liftSounds.begin(); it != liftSounds.end();) { if (!it->second.touched) { if (it->second.v) StopVoice(it->second.v); it = liftSounds.erase(it); } else ++it; }   // (gone elevators: quiet)
+        if (!liftOn) liftPick = -1;
         if (!any) return;
         RebuildSolids();
         if (carried && !player.flying) {   // ride along (up, down, sideways)
@@ -3222,6 +3267,30 @@ struct App {
         Prop("Waits at stops"); ImGui::SliderFloat("##pwait", &p.wait, 0, 10, "%.1f s");
         Prop("Stops at every point"); reset |= ImGui::Checkbox("##pstop", &p.stopEvery);
         if (p.trigger != PathTrigger::Always) { Prop("Comes back after"); ImGui::SliderFloat("##pback", &p.comeBack, 0, 30, p.comeBack <= 0 ? "never" : "%.0f s empty"); }
+        if (p.trigger != PathTrigger::Always && !p.spawner) {   // elevators: E to ride, level names, sounds
+            ImGui::SeparatorText("Elevator");
+            if (p.trigger == PathTrigger::StandOn) {
+                Prop("Ride with E"); ImGui::Checkbox("##pE", &p.pressE);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Standing on it does nothing by itself: a prompt says where E takes you.\nMore than two levels: the prompt lists them, the mouse wheel or the arrow keys pick one.");
+            }
+            std::vector<int> st = elevatorStops(p);
+            if (st.size() >= 2) {
+                if (p.levels.size() < p.points.size()) p.levels.resize(p.points.size());
+                for (int k : st) {
+                    ImGui::PushID(1000 + k); char lab[40]; snprintf(lab, sizeof lab, "Level at point %d", k + 1);
+                    Prop(lab); ImGui::SetNextItemWidth(-1); ImGui::InputTextWithHint("##lvl", levelName(p, k).c_str(), &p.levels[k]);
+                    ImGui::PopID();
+                }
+                while (!p.levels.empty() && p.levels.back().empty()) p.levels.pop_back();   // (no names: nothing saved)
+            }
+            Prop("Says the level"); ImGui::Checkbox("##pann", &p.announce);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("When it gets there with you on it, the level's name slides in (named levels only).\nIn the DS render mode it shows on the bottom screen's text pop-ups.");
+            Prop("Sets off"); SoundEdit("##psst", p.startSound, false);
+            Prop("While moving"); SoundEdit("##psmv", p.moveSound, false);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Plays over and over while it moves (louder the nearer you are).");
+            Prop("Gets there"); SoundEdit("##psar", p.stopSound, false);
+            Hint(p.stopEvery ? "Every point is a level." : "It goes between its two ends. For more levels: turn on \"Stops at every point\" - each point becomes a level.");
+        }
         if (p.trigger == PathTrigger::Always) {
             Prop("Spawner"); reset |= ImGui::Checkbox("##pspawn", &p.spawner);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("A new one starts at the beginning every few seconds\nand is gone at the end (conveyor belts, falling blocks ...).");
@@ -3238,7 +3307,7 @@ struct App {
             ImGui::SameLine(0, 4); if (ImGui::Button("x", ImVec2(ImGui::GetFrameHeight(), 0))) del = k;
             ImGui::PopID();
         }
-        if (del > 0) { p.points.erase(p.points.begin() + del); reset = true; }
+        if (del > 0) { p.points.erase(p.points.begin() + del); if (del < (int)p.levels.size()) p.levels.erase(p.levels.begin() + del); reset = true; }
         Hint(p.points.size() < 2 ? "No path yet. Take the Platform path tool (T, then slot 4) and click where it should go." : "Point 1 is where it stands. Numbers are blocks from there.");
         if (ImGui::Button("Draw its path")) { toolMode = true; toolSel = 3; }
         if (p.points.size() > 1 && FlowButton("Clear the path")) { p.points.resize(1); reset = true; }
@@ -5809,6 +5878,44 @@ struct App {
         if (cur >= 0) dl->PopTexture();
         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
     }
+    void DrawLiftPrompt(ImDrawList* dl, const WorldObject& o, float cw, float ch) {   // an elevator you stand on: where E takes you (more levels: a list, picked with the wheel / arrow keys)
+        int here = LiftHere(o); if (here < 0) return;
+        std::vector<int> c = LiftChoices(o, here); if (c.empty()) return;
+        const PlatformSettings& P = o.platform; float ui = settings.uiScale;
+        const ImU32 edge = IM_COL32(255, 196, 96, 210), key = IM_COL32(255, 196, 96, 255), txt = IM_COL32(255, 238, 212, 255), dim = IM_COL32(200, 180, 150, 150), back = IM_COL32(26, 16, 4, 180);
+        auto way = [&](int k) { double dy = P.points[k].y - P.points[here].y; return std::string(dy > 0.5 ? "Up to " : dy < -0.5 ? "Down to " : "To "); };
+        float lh = ImGui::GetTextLineHeight();
+        if (c.size() == 1) {
+            std::string t = "E   " + way(c[0]) + levelName(P, c[0]);
+            ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 m(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
+            ImVec2 a(m.x - ts.x * 0.5f - pad.x, m.y - pad.y), b(m.x + ts.x * 0.5f + pad.x, m.y + ts.y + pad.y);
+            dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 0, 1.5f * ui);
+            ImVec2 kp(a.x + pad.x - 5 * ui, m.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
+            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), key, 3 * ui, 0, 1.5f * ui);
+            dl->AddText(ImVec2(m.x - ts.x * 0.5f, m.y), txt, t.c_str());
+            return;
+        }
+        int i = (int)(std::find(c.begin(), c.end(), liftPick) - c.begin()); if (i >= (int)c.size()) i = 0;
+        ImGuiIO& io = ImGui::GetIO();
+        if (io.MouseWheel > 0 || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) { if (i > 0) { i--; PlayUi(0); } }
+        else if (io.MouseWheel < 0 || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { if (i + 1 < (int)c.size()) { i++; PlayUi(0); } }
+        liftPick = c[i];
+        std::vector<int> rows = elevatorStops(P); std::stable_sort(rows.begin(), rows.end(), [&](int a, int b) { return P.points[a].y > P.points[b].y; });
+        std::string head = "ELEVATOR", foot = "Wheel / arrows: pick     E: go";
+        float w = std::max(ImGui::CalcTextSize(foot.c_str()).x, ImGui::CalcTextSize(head.c_str()).x);
+        for (int k : rows) w = std::max(w, ImGui::CalcTextSize((levelName(P, k) + "   (here)").c_str()).x + 22 * ui);
+        float pad = 12 * ui, rh = lh + 6 * ui, h = pad * 2 + lh + 8 * ui + rows.size() * rh + 6 * ui + lh; w += pad * 2;
+        ImVec2 a(vx + cw * 0.5f - w * 0.5f, vy + ch * 0.6f), b(a.x + w, a.y + h);
+        if (b.y > vy + ch - 8 * ui) { a.y -= b.y - (vy + ch - 8 * ui); b.y = a.y + h; }
+        dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 0, 1.5f * ui);
+        float y = a.y + pad; dl->AddText(ImVec2(a.x + pad, y), key, head.c_str()); y += lh + 8 * ui;
+        for (int k : rows) {
+            bool at = k == here, picked = k == liftPick; std::string n = levelName(P, k) + (at ? "   (here)" : "");
+            if (picked) { dl->AddRectFilled(ImVec2(a.x + pad * 0.5f, y - 2 * ui), ImVec2(b.x - pad * 0.5f, y + lh + 2 * ui), IM_COL32(255, 196, 96, 60), 3 * ui); dl->AddText(ImVec2(a.x + pad, y), key, ">"); }
+            dl->AddText(ImVec2(a.x + pad + 18 * ui, y), at ? dim : txt, n.c_str()); y += rh;
+        }
+        y += 6 * ui; dl->AddText(ImVec2(a.x + pad, y), dim, foot.c_str());
+    }
     void DrawHud(ImDrawList* dl) {
         const float cw = (float)rw, ch = (float)rh;   // the 3D picture's size (it sits at vx, vy in the window)
         if ((playMode || bench.loading) && loadingOn) { DrawLoading(dl, vx, vy, cw, ch); return; }   // the loading screen over everything
@@ -5833,6 +5940,7 @@ struct App {
             dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 255, 160, 255), 3 * ui, 0, 1.5f * ui);
             dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(200, 255, 220, 255), t.c_str());
         }
+        if (playMode && !paused && !mapOpen && !hideHud && !ShipInReach() && !StationInReach()) if (WorldObject* lf = LiftUnderYou()) DrawLiftPrompt(dl, *lf, cw, ch);   // "E: Up to Level 2"
         DrawRoomsInWorld(dl);
         if (envWin || (!playMode && showZones)) {   // zone boxes, coloured by environment
             static const ImU32 cols[] = { IM_COL32(120, 220, 120, 255), IM_COL32(255, 200, 90, 255), IM_COL32(150, 220, 255, 255), IM_COL32(200, 160, 255, 255), IM_COL32(255, 90, 50, 255), IM_COL32(120, 255, 170, 255), IM_COL32(230, 140, 90, 255) };
@@ -7316,7 +7424,18 @@ struct App {
             ImDrawList* dl = hudLists[i].get(); dl->_ResetForNewFrame();
             hudPx = W / 1024.f;
             dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
-            for (const HudElement& e : p.elements) if (!DsTakesHud(e)) DrawHudElement(dl, e, (float)W, (float)H, hudVals);   // (the DS: the parts the bottom screen took are not on the visor)
+            for (const HudElement& e : p.elements) {
+                if (DsTakesHud(e)) continue;   // (the DS: the parts the bottom screen took are not on the visor)
+                if (dsFrame && playMode) {   // the DS: the top screen is 4:3 - each element moved in so it sits in what that shows as it sat in what the window shows
+                    HudElement g = e; float v = std::clamp(e.y + e.h * 0.5f, 0.f, 1.f), a0, a1, b0, b1;
+                    planeVisibleU(p, v, hud.fov, (float)std::max(1, cw) / std::max(1, ch), a0, a1);
+                    planeVisibleU(p, v, hud.fov, dsTop[2] / std::max(1.f, dsTop[3]), b0, b1);
+                    const float m = 0.025f; b0 = std::min(b0 + m, 0.5f); b1 = std::max(b1 - m, 0.5f);   // (a little room: the visor sways)
+                    g.x = refitX(e.x, e.w, a0, a1, b0, b1);
+                    DrawHudElement(dl, g, (float)W, (float)H, hudVals);
+                }
+                else DrawHudElement(dl, e, (float)W, (float)H, hudVals);
+            }
             dl->PopTexture(); dl->PopClipRect();
         }
         hudListsReady = true;

@@ -2,6 +2,8 @@
 // Moving platforms and elevators (G2): any object can follow a path of points.
 // Plain C++ (tested on Linux): the path, how platforms move along it, copies, a spawner, carrying the player.
 #include "game.h"
+#include "sound.h"
+#include <string>
 #include <vector>
 
 namespace mc {
@@ -22,7 +24,14 @@ struct PlatformSettings {
     int copies = 1;                  // more of it, spread along the path (always-moving paths)
     bool spawner = false;            // a new one starts at the beginning every `every` seconds and goes away at the end
     float every = 3;
+    // elevators
+    bool pressE = false;             // it goes only when you press E on it (a prompt says where to; more than two levels: pick one)
+    std::vector<std::string> levels; // each point's level name ("Level 2: Reactor"), shown in the prompt and when it gets there ("": none)
+    bool announce = true;            // the level's name shows when it gets there with you on it
+    SoundUse startSound, moveSound, stopSound;   // as it sets off, while it moves (over and over), as it gets there
 };
+std::vector<int> elevatorStops(const PlatformSettings& p);   // the points it stops at (every point, or the two ends)
+std::string levelName(const PlatformSettings& p, int point); // its name, else "Level n" (n: counted from the lowest stop)
 
 // a path as a line through its points
 struct PathLine {
@@ -50,6 +59,8 @@ public:
     // stoodOn / shot: per mover; returns how far each mover's offset moved this step
     void tick(const PlatformSettings& p, double dt, const std::vector<bool>& stoodOn, const std::vector<bool>& shot);
     std::vector<V3> offsets(const PlatformSettings& p) const;
+    bool sendTo(const PlatformSettings& p, size_t mover, int point);   // an elevator sent to a point (E): false when it is there already or moving
+    int stopHere(const PlatformSettings& p, size_t mover) const;       // the point it is standing at (-1: moving / between)
 private:
     float spawnT = 0;
 };

@@ -28,6 +28,22 @@ V3 planePoint(const HudPlane& p, float u, float v) {
     if (b > 1e-4) { double R = p.height / b, ph = ly / R; y = R * std::sin(ph); z -= R * (1 - std::cos(ph)); }
     return rotateDeg({ x, y, z }, p.yaw, p.pitch, p.roll) + p.pos;
 }
+void planeVisibleU(const HudPlane& p, float v, float fovDeg, float aspect, float& u0, float& u1) {
+    double t = std::tan(std::clamp(fovDeg, 5.f, 170.f) * DEG * 0.5) * aspect; u0 = 1; u1 = 0;
+    const int N = 400;
+    for (int i = 0; i <= N; i++) {
+        float u = (float)i / N; V3 q = planePoint(p, u, v);
+        if (q.z > 1e-4 && std::fabs(q.x / q.z) <= t) { u0 = std::min(u0, u); u1 = std::max(u1, u); }
+    }
+    if (u1 < u0) { u0 = 0; u1 = 1; }   // (none of it in view: leave it)
+}
+float refitX(float x, float w, float a0, float a1, float b0, float b1) {
+    if (b1 - b0 >= a1 - a0 - 1e-5f) return x;                     // (the narrow screen shows as much: nothing to do)
+    float freeA = (a1 - a0) - w, freeB = (b1 - b0) - w;
+    if (freeB <= 0) return (b0 + b1 - w) * 0.5f;                  // wider than what shows: in the middle
+    float t = freeA > 1e-5f ? std::clamp((x - a0) / freeA, 0.f, 1.f) : 0.5f;
+    return b0 + t * freeB;
+}
 void partAxes(const HudPart& p, V3& ax, V3& ay, V3& az) {
     ax = rotateDeg({ 1, 0, 0 }, p.yaw, p.pitch, p.roll) * (p.scale * (p.mirror ? -1 : 1));
     ay = rotateDeg({ 0, 1, 0 }, p.yaw, p.pitch, p.roll) * p.scale;

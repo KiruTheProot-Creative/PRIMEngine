@@ -92,6 +92,10 @@ bool loadHud(const std::string& path, HudLayout& h);
 
 // the plane's surface: u, v 0..1 (left to right, top to bottom) -> camera space (bent toward the camera at the edges)
 V3 planePoint(const HudPlane& p, float u, float v);
+// how much of the plane, left to right, the view shows (u0 .. u1) along the row v, for a view angle (vertical, degrees) and a screen shape (width / height)
+void planeVisibleU(const HudPlane& p, float v, float fovDeg, float aspect, float& u0, float& u1);
+// an element moved across so it sits in the part a narrower screen shows (b0 .. b1) as it sat in the part the wider one shows (a0 .. a1): at an edge stays at the edge, same size
+float refitX(float x, float w, float a0, float a1, float b0, float b1);
 // turning by degrees: yaw around y, pitch around x, roll around z (applied roll, pitch, then yaw)
 V3 rotateDeg(V3 p, float yaw, float pitch, float roll);
 // the part's model axes in camera space (mirror flips x)

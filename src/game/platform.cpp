@@ -78,7 +78,7 @@ void PlatformRun::tick(const PlatformSettings& p, double dt, const std::vector<b
         if (p.trigger != PathTrigger::Always && !m.moving) {   // on demand: waiting at a stop
             m.idle = on ? 0 : m.idle + (float)dt;
             if (!on) m.needOff = false;
-            bool go = (p.trigger == PathTrigger::StandOn && on && !m.needOff) || ((p.trigger == PathTrigger::Shot || p.trigger == PathTrigger::Event) && hit);
+            bool go = (p.trigger == PathTrigger::StandOn && on && !m.needOff && !p.pressE) || ((p.trigger == PathTrigger::Shot || p.trigger == PathTrigger::Event) && hit);
             bool home = p.comeBack > 0 && m.idle >= p.comeBack && m.s > 1e-6;
             if (go || home) {
                 int dir = m.dir;
@@ -110,6 +110,31 @@ void PlatformRun::tick(const PlatformSettings& p, double dt, const std::vector<b
     }
 }
 
+bool PlatformRun::sendTo(const PlatformSettings& p, size_t i, int point) {
+    if (i >= movers.size() || point < 0 || point >= (int)p.points.size() || p.spawner) return false;
+    PathLine L = lineOf(p); if (L.length <= 0 || point >= (int)L.at.size()) return false;
+    Mover& m = movers[i]; double t = L.at[point];
+    if (m.moving || std::fabs(t - m.s) < 1e-6) return false;
+    m.dir = t > m.s ? 1 : -1; m.target = t; m.moving = true; m.idle = 0; m.pause = 0; m.needOff = false;
+    return true;
+}
+int PlatformRun::stopHere(const PlatformSettings& p, size_t i) const {
+    if (i >= movers.size() || movers[i].moving) return -1;
+    PathLine L = lineOf(p); if (L.length <= 0) return -1;
+    double s = movers[i].s; if (L.loop && s >= L.length - 1e-6) s = 0;
+    return L.pointAt(s);
+}
+std::vector<int> elevatorStops(const PlatformSettings& p) {
+    std::vector<int> r; int n = (int)p.points.size(); if (n < 2) return r;
+    if (p.stopEvery) for (int i = 0; i < n; i++) r.push_back(i); else r = { 0, n - 1 };
+    return r;
+}
+std::string levelName(const PlatformSettings& p, int point) {
+    if (point >= 0 && point < (int)p.levels.size() && !p.levels[point].empty()) return p.levels[point];
+    std::vector<int> st = elevatorStops(p); if (point < 0 || point >= (int)p.points.size()) return "";
+    int below = 1; for (int k : st) if (k != point && p.points[k].y < p.points[point].y - 1e-6) below++;
+    return "Level " + std::to_string(below);
+}
 std::vector<V3> PlatformRun::offsets(const PlatformSettings& p) const {
     PathLine L = lineOf(p); std::vector<V3> o;
     for (const Mover& m : movers) o.push_back(L.pos(m.s));
