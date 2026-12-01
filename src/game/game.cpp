@@ -67,6 +67,9 @@ bool Settings::load(const std::string& path) {
         else if (k == "anti_alias") { f >> antiAlias; antiAlias = std::clamp(antiAlias, 0, 2); }
         else if (k == "render_scale") { f >> renderScale; renderScale = std::clamp(renderScale, 0.25f, 2.f); }
         else if (k == "upscaler") { f >> upscaler; upscaler = std::clamp(upscaler, 0, 1); }
+        else if (k == "render_mode") { f >> renderMode; renderMode = std::clamp(renderMode, 0, 2); }
+        else if (k == "ds_height") { f >> dsHeight; dsHeight = std::clamp(dsHeight, 144, 720); }
+        else if (k == "ds_bottom") { f >> dsBottom; dsBottom = std::clamp(dsBottom, 0.3f, 1.f); }
         else if (k == "up_sharpness") { f >> upSharp; upSharp = std::clamp(upSharp, 0.f, 1.f); }
         else if (k == "pixel_shadows") { f >> pixelShadows; if (pixelShadows != 16 && pixelShadows != 32) pixelShadows = 0; }
         else if (k == "probes") { f >> probes; probes = std::clamp(probes, 0, 2); }
@@ -131,7 +134,7 @@ bool Settings::save(const std::string& path) const {
       << "\nui_scale " << uiScale << "\nvsync " << (vsync ? 1 : 0) << "\nblock_preview " << (blockPreview ? 1 : 0)
       << "\ntime_of_day " << timeOfDay << "\nday_cycle " << (dayCycle ? 1 : 0) << "\nshadows " << shadowQuality << "\nshadow_distance " << shadowDistance << "\nshadow_soft " << shadowSoft << "\nshadow_softness " << shadowSoftness
       << "\ncloud_cover " << cloudCover << "\nground_fog " << groundFog << "\ncloud_shadows " << (cloudShadows ? 1 : 0)
-      << "\nbloom " << bloom << "\nswaying " << (swaying ? 1 : 0) << "\nreflections " << reflections << "\nreflect_res " << reflectRes << "\nanti_alias " << antiAlias << "\nrender_scale " << renderScale << "\nupscaler " << upscaler << "\nup_sharpness " << upSharp << "\npixel_shadows " << pixelShadows << "\nprobes " << probes << "\nshow_fps " << (showFps ? 1 : 0)
+      << "\nbloom " << bloom << "\nswaying " << (swaying ? 1 : 0) << "\nreflections " << reflections << "\nreflect_res " << reflectRes << "\nanti_alias " << antiAlias << "\nrender_scale " << renderScale << "\nupscaler " << upscaler << "\nrender_mode " << renderMode << "\nds_height " << dsHeight << "\nds_bottom " << dsBottom << "\nup_sharpness " << upSharp << "\npixel_shadows " << pixelShadows << "\nprobes " << probes << "\nshow_fps " << (showFps ? 1 : 0)
       << "\nambient_occlusion " << ambientOcclusion << "\nao_strength " << aoStrength
       << "\nconnect_textures " << (connectTextures ? 1 : 0) << "\ngrass_distance " << grassDistance << "\nbumps " << bumps << "\ncoat " << coat << "\nmaterials " << (materials ? 1 : 0) << "\nhud_glow " << (hudGlow ? 1 : 0) << "\nguess_materials " << (guessMaterials ? 1 : 0)
       << "\nshadow_res " << shadowRes << "\nbrightness " << brightness << "\nfullscreen " << (fullscreen ? 1 : 0)

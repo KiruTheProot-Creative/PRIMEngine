@@ -48,6 +48,9 @@ struct Settings {
     int antiAlias = 0;
     int upscaler = 1;          // fitting the world to the screen: 0 Sharp (this frame only), 1 PrimeScaler (rebuilt from several frames; at 100% the smoothest edges)
     float upSharp = 0.5f;      // PrimeScaler's sharpening
+    int renderMode = 0;        // the look of the whole picture: 0 Normal, 1 DS (a low picture on top, a second smaller screen below with the HUD parts the DS screen takes), 2 Wee (the world at 720p)
+    int dsHeight = 384;        // DS: how tall the top screen's world is drawn (pixels, 144 .. 720), enlarged with hard pixel edges
+    float dsBottom = 0.6f;     // DS: the bottom screen's size, as part of the top screen's (0.3 .. 1)
     int pixelShadows = 0;      // shadows snapped to the texture's pixels: 0 off, 16 or 32 a block
     int probes = 0;            // light probes (bounce light everywhere, through the blocks): 0 off, 1 wide (every 4 blocks), 2 fine (every 2 blocks)
     bool showFps = false;      // frames a second in the corner         // smoothing jagged edges: 0 off, 1 smooth, 2 smoother (looks further along each edge)

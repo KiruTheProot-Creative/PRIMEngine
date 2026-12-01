@@ -11,7 +11,8 @@
 
 namespace mc {
 
-enum class ScreenRole { Custom, MainMenu, Options, Death, Credits, Files, Intro, NewGameIntro, ItemGet, GameSaved, FileMenu, Codex, COUNT };
+enum class ScreenRole { Custom, MainMenu, Options, Death, Credits, Files, Intro, NewGameIntro, ItemGet, GameSaved, FileMenu, Codex, DsBottom, COUNT };
+// DsBottom: the DS render mode's bottom screen (shown under the game while playing); its Minimap, Text pop-ups and HUD element items take those off the top screen
 // FileMenu: after picking a file on the Files screen (if the game has one): play it (continue / start), its codex, options; {file} {fileinfo} {fileaction}
 // Codex: the picked file's scans (a Scan list item)
 // GameSaved: the pop-up after a Save Station saved the game ({savetitle} {savetext}); the game stops behind it
@@ -42,10 +43,12 @@ struct ScreenBg {
     float planetYAt(double t) const;
 };
 
-enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, Flare, Shadow, Dust, COUNT };
+enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, Flare, Shadow, Dust, Minimap, Messages, HudPart, COUNT };
 // Flare: a light (a star) in the middle of its box: a core, a glow and a long flat streak; how bright it is over time ("time:brightness" pairs), flicking up on beats
 // Shadow: something vast and dark passing across its box (right to left): a long body, thick in front, a ridge along its back, a faint lit edge
 // Dust: specks drifting slowly through its box, twinkling
+// Minimap: the minimap around you (mapRange, mapTilt, mapTurns); Messages: the game's text pop-ups (item banners, trigger messages), in its box
+// HudPart: one HUD element (text: its name), drawn in its box instead of on the visor
 // CodeCloud: made-up code words popping up one at a time in free spots of its box (a word cloud), as fast as its rate says; they can corrupt and burst outward
 // Signal: a signal line across the middle of its box: flat and faint, spiking on its beats, clipping hard from a set time
 // Veins: glowing veins creeping in from the edges of its box toward its middle, branching; a light pulses through them on set beats, and they burst outward at the end
@@ -125,6 +128,7 @@ struct ScreenItem {
     float shadowFrom = 0, shadowTime = 12; int shadowSeed = 1;
     // Dust: how many specks, how fast they drift (screen heights a second)
     int dustCount = 60; float dustSpeed = 0.008f;
+    float mapRange = 22, mapTilt = 70; bool mapTurns = true;   // Minimap: how far around you (blocks), how steeply it looks down (90: straight down), turns with you
     float fadeOutTime() const { return fadeOut < 0 ? fade : fadeOut; }
 };
 // ---- Veins: the pattern (in its box, 0..1), and how it looks t seconds in
@@ -256,6 +260,7 @@ Screen presetPhazonIntro();
 // dust, one far star, the credits spelled out slowly; the strings (17.5 s): a planet rises black against its sun, only a thin lit rim, the light turning round to a
 // crescent, a glint on every 4-bar hit; the dark part (35 s): something vast passes in front of the sun, the light flickers and dies, a rumble; the choir:
 // the sun bursts out from behind it, blinding white, and the logo is there; "press start". Its logo pictures: logo, logo4, logoSub (files in "screens")
+Screen presetDsBottom();                                                                    // ready-made: a DS bottom screen - a frame, the minimap, the text pop-ups
 Screen presetEclipseIntro(const std::string& planet = "", const std::string& logo = "", const std::string& logo4 = "", const std::string& logoSub = "");                               // ready-made: the Phazon splash - code typing in over a glow, ink swallowing it, a corrupted planet burning in, the title, "press start"
 // ---- layouts: a whole menu at once, in one look
 enum class ScreenLayout { Visor, Corruption, COUNT };   // Visor: PRIMEngine's own; Corruption: like Metroid Prime 3's menus (a scan seen through a visor frame, choices in [ brackets ], metal plates, turning rings)

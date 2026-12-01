@@ -94,6 +94,10 @@ int main() {
       { std::ofstream o(dir + "/s4.txt"); o << "reflect_reach 0\n"; } Settings c; c.load(dir + "/s4.txt");
       { std::ofstream o(dir + "/s5.txt"); o << "reflect_reach 2\n"; } Settings d; d.load(dir + "/s5.txt");
       CHECK(c.reflectChunks == 5 && !c.reflectFar && d.reflectChunks == 32 && d.reflectFar, "the old near / everything reflection setting still loads"); }
+    { Settings a; a.renderMode = 1; a.dsHeight = 288; a.dsBottom = 0.75f; a.save(dir + "/s4.txt"); Settings b; b.load(dir + "/s4.txt");
+      CHECK(b.renderMode == 1 && b.dsHeight == 288 && b.dsBottom == 0.75f, "the render mode (DS, its resolution and bottom screen size) is saved");
+      Settings c; c.dsHeight = 4000; c.renderMode = 9; c.save(dir + "/s5.txt"); Settings d; d.load(dir + "/s5.txt");
+      CHECK(d.dsHeight == 720 && d.renderMode == 2, "the DS resolution goes no higher than 720p"); }
     // weather
     {
         CHECK(weatherTypes().size() >= 10 && findWeather("intense_storm") >= 0 && findWeather("blizzard") >= 0, "%zu kinds of weather", weatherTypes().size());
@@ -2257,6 +2261,16 @@ int main() {
             const Screen* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "Eclipse intro") r = &s2;
             CHECK(r && r->items.size() == e.items.size() && r->bg.sunTime == e.bg.sunTime && r->bg.sunYaw2 == 145 && r->items[2].flareKeys == sun->flareKeys && r->items[3].shadowFrom == 35 && r->items[0].dustCount == 70,
                   "the Eclipse intro survives saving");
+        }
+        {   // the DS render mode's bottom screen: the ready one has the minimap and the text pop-ups, and survives saving
+            Screen d = presetDsBottom(); bool map = false, msg = false; for (const ScreenItem& it : d.items) { map |= it.kind == ScreenItemKind::Minimap; msg |= it.kind == ScreenItemKind::Messages; }
+            CHECK(d.role == ScreenRole::DsBottom && map && msg && std::string(screenRoleName(ScreenRole::DsBottom)).find("DS") != std::string::npos, "the DS bottom screen: its role, a minimap and the text pop-ups");
+            ScreenItem hp; hp.kind = ScreenItemKind::HudPart; hp.name = "Energy here"; hp.text = "Energy bar"; d.items.push_back(hp);
+            for (ScreenItem& it : d.items) if (it.kind == ScreenItemKind::Minimap) { it.mapRange = 40; it.mapTilt = 90; it.mapTurns = false; }
+            ScreenSet set; set.screens.push_back(d); saveScreens("/tmp/prim_ds.txt", set); ScreenSet back; loadScreens("/tmp/prim_ds.txt", back);
+            int at = back.byRole(ScreenRole::DsBottom); const ScreenItem *m = nullptr, *h = nullptr;
+            if (at >= 0) for (const ScreenItem& it : back.screens[at].items) { if (it.kind == ScreenItemKind::Minimap) m = &it; if (it.kind == ScreenItemKind::HudPart) h = &it; }
+            CHECK(at >= 0 && m && m->mapRange == 40 && m->mapTilt == 90 && !m->mapTurns && h && h->text == "Energy bar", "the DS bottom screen survives saving (the minimap's range and tilt, the HUD element it takes)");
         }
         {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
             ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";

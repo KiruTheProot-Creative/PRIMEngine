@@ -433,7 +433,10 @@ struct App {
     // PrimeScaler: the picture rebuilt at the screen's size from several frames (the camera moves a fraction of a pixel each frame)
     ComPtr<ID3D11PixelShader> psPrimeScale, psPrimeSharpen, psMotionBlur; double frameDt = 1.0 / 60; V3 blurPrevCam{ 0, 0, 0 }; float jitX = 0, jitY = 0; XMMATRIX jitM = XMMatrixIdentity(); float sampBias = 0;
     static float Halton(uint32_t i, uint32_t b) { float f = 1, r = 0; while (i > 0) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }
-    bool PrimeOn() const { return settings.upscaler == 1 || (VrBench() && vrDraw < 0.999f); }
+    bool PrimeOn() const { return !dsFrame && (settings.upscaler == 1 || (VrBench() && vrDraw < 0.999f)); }   // (the DS mode: hard pixels, never rebuilt)
+    // ---- render modes: DS (a low top screen, enlarged with hard pixels, and a smaller bottom screen under it), Wee (the world at 720p)
+    bool dsFrame = false;            // this frame is drawn as the DS: the world in the top screen, the DS bottom screen below
+    float dsTop[4] = { 0, 0, 0, 0 }, dsBot[4] = { 0, 0, 0, 0 };   // the two screens in the window: x, y, width, height
     void SetTextureSharpness(float bias) {   // PrimeScaler below 100%: the textures pick their detail as if drawn at the screen's size (pixel art stays crisp)
         if (std::fabs(bias - sampBias) < 1e-3f && sampBlocks) return;
         sampBias = bias;
@@ -445,7 +448,7 @@ struct App {
     BloomLevel aaSrc;   // anti-aliasing: the finished picture, before its edges are smoothed
     // render scale: the world drawn at sceneW x sceneH (rw x rh while it is drawn), then fitted to the screen (rw x rh the rest of the time)
     BloomLevel primeHist[2]; int primeCur = 0; bool primeOk = false; V3 primePrevCam{ 0, 0, 0 }; uint32_t primeFrame = 0; ID3D11RenderTargetView* primeLastOut = nullptr;
-    int sceneW = 0, sceneH = 0; BloomLevel upSrc; ComPtr<ID3D11PixelShader> psUpscale; ComPtr<ID3D11DepthStencilView> dispDSV; int dispDW = 0, dispDH = 0;
+    int sceneW = 0, sceneH = 0; BloomLevel upSrc; ComPtr<ID3D11PixelShader> psUpscale, psUpscalePoint; ComPtr<ID3D11DepthStencilView> dispDSV; int dispDW = 0, dispDH = 0;
     bool Scaled() const { return sceneW > 0 && (sceneW != rw || sceneH != rh); }
     ID3D11DepthStencilView* DisplayDSV() { return Scaled() && dispDSV ? dispDSV.Get() : dsv.Get(); }   // a depth buffer the screen's size (the HUD over a scaled world)
     void MakeDisplayTargets() {   // at the screen's size: the picture the editor shows / a screen's world background, the HUD's depth, and the scaled world before it is fitted
@@ -588,6 +591,7 @@ struct App {
         b = Compile(src, "PS_ReflComp", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psReflComp));
         b = Compile(src, "PS_AA", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psAA));
         b = Compile(src, "PS_Upscale", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psUpscale));
+        b = Compile(src, "PS_UpscalePoint", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psUpscalePoint));
         b = Compile(src, "VS_Particle", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsParticle));
         { D3D11_INPUT_ELEMENT_DESC pe[] = {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -5745,7 +5749,7 @@ struct App {
                 { ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(42, 1, &n1); }
                 primeCur = nx; primeOk = true; primePrevCam = camPos; primeFrame = frameNo; primeLastOut = outScreen;
             } else {
-                ctx->PSSetShader(psUpscale.Get(), nullptr, 0);
+                ctx->PSSetShader(dsFrame && psUpscalePoint ? psUpscalePoint.Get() : psUpscale.Get(), nullptr, 0);
                 ctx->PSSetShaderResources(40, 1, upSrc.srv.GetAddressOf()); ctx->Draw(3, 0);
                 ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(40, 1, &n1);
             }
@@ -6182,7 +6186,8 @@ struct App {
     }
     void PlayHud(ImDrawList* dl) {
         const float W = (float)rw, H = (float)rh, ui = settings.uiScale;
-        DrawItemBanner(dl);
+        bool dsMsg = DsTakes(ScreenItemKind::Messages);   // (the DS: the text pop-ups are on the bottom screen)
+        if (!dsMsg) DrawItemBanner(dl);
         if (play.hurtFlash > 0) {   // red edges when hurt
             ImU32 r = IM_COL32(200, 0, 0, (int)(play.hurtFlash / 0.4 * 120)), z = IM_COL32(200, 0, 0, 0); float e = 90 * ui;
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + W, vy + e), r, r, z, z);
@@ -6205,7 +6210,7 @@ struct App {
             for (auto& c : inv.counts) { std::string t = c.first + "  x " + std::to_string(c.second); dl->AddCircleFilled(ImVec2(vx + 17, y + 8), 5, IM_COL32(90, 230, 255, 255)); dl->AddText(ImVec2(vx + 28, y), IM_COL32(180, 240, 255, 240), t.c_str()); y += ImGui::GetTextLineHeight() + 4; }
         }
         DrawBossBar(dl); DrawCountdown(dl);
-        if (bigMsgT > 0 && !bigMsg.empty()) {   // a trigger zone's message, big in the middle
+        if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle
             float a = std::min(1.f, bigMsgT / 0.6f);
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.8f); ImVec2 ts = ImGui::CalcTextSize(bigMsg.c_str()); ImVec2 p(vx + (W - ts.x) * 0.5f, vy + H * 0.25f);
             dl->AddRectFilled(ImVec2(p.x - 18, p.y - 10), ImVec2(p.x + ts.x + 18, p.y + ts.y + 10), IM_COL32(0, 0, 0, (int)(130 * a)), 6.f);
@@ -7311,7 +7316,7 @@ struct App {
             ImDrawList* dl = hudLists[i].get(); dl->_ResetForNewFrame();
             hudPx = W / 1024.f;
             dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
-            for (const HudElement& e : p.elements) DrawHudElement(dl, e, (float)W, (float)H, hudVals);
+            for (const HudElement& e : p.elements) if (!DsTakesHud(e)) DrawHudElement(dl, e, (float)W, (float)H, hudVals);   // (the DS: the parts the bottom screen took are not on the visor)
             dl->PopTexture(); dl->PopClipRect();
         }
         hudListsReady = true;
@@ -11846,6 +11851,9 @@ struct App {
             case ScreenItemKind::Signal: DrawSignal(dl, it, a, b, al); break;
             case ScreenItemKind::TargetLines: DrawTargetLines(dl, it, a, b, al); break;
             case ScreenItemKind::Gallery: DrawGallery(dl, it, a, b, ts, al, live); break;
+            case ScreenItemKind::Minimap: DrawScreenMinimap(dl, it, a, b, al); break;
+            case ScreenItemKind::Messages: DrawScreenMessages(dl, it, a, b, font, ts, al); break;
+            case ScreenItemKind::HudPart: DrawScreenHudPart(dl, it, a, b, al); break;
             default: break;
             }
             };
@@ -12340,6 +12348,106 @@ struct App {
         { std::string f; if (AcceptAsset(video ? AssetType::Video : AssetType::Picture, f)) { file = f; ch = true; } }
         return ch;
     }
+    // ---- the DS render mode's bottom screen: a screen (role "DS bottom screen", else a ready-made one), drawn under the game in its own picture
+    std::unique_ptr<ImDrawList> dsList; CompRT dsBotRT; double dsT = 0, dsPrevT = -1; std::map<int, size_t> dsTyped; std::set<int> dsAppeared;
+    mc::Screen dsDefault; bool dsDefaultMade = false, dsBotReady = false;
+    float ScrAspect(const mc::Screen* sc) { return sc && sc->role == ScreenRole::DsBottom ? 4.f / 3.f : (float)std::max(1, cw) / std::max(1, ch_()); }   // (the editor's canvas: the DS bottom screen is 4:3)
+    const mc::Screen& DsScreen() {
+        int i = screens.byRole(ScreenRole::DsBottom); if (i >= 0) return screens.screens[i];
+        if (!dsDefaultMade) { dsDefault = presetDsBottom(); dsDefaultMade = true; }
+        return dsDefault;
+    }
+    bool DsTakes(ScreenItemKind k, const std::string& name = "") {   // the DS bottom screen shows this (so the top screen doesn't)
+        if (!dsFrame) return false;
+        for (const ScreenItem& it : DsScreen().items) if (it.kind == k && (name.empty() || it.text == name)) return true;
+        return false;
+    }
+    bool DsTakesHud(const HudElement& e) { return dsFrame && (DsTakes(ScreenItemKind::HudPart, e.name) || (e.kind == HudKind::Minimap && DsTakes(ScreenItemKind::Minimap))); }
+    void DsLayout() {   // the two screens, 4:3, the bottom one smaller, together in the middle of the window (whole pixels)
+        float W = (float)std::max(64, cw), H = (float)std::max(64, ch), k = std::clamp(settings.dsBottom, 0.3f, 1.f), gap = std::round(H * 0.02f), m = std::round(H * 0.02f);
+        float th = std::floor(std::min((H - 2 * m - gap) / (1 + k), (W - 2 * m) * 0.75f)); th = std::max(48.f, th);
+        float tw = std::floor(th * 4 / 3), bh = std::floor(th * k), bw = std::floor(bh * 4 / 3), y0 = std::floor((H - th - gap - bh) * 0.5f);
+        dsTop[0] = std::floor((W - tw) * 0.5f); dsTop[1] = y0; dsTop[2] = tw; dsTop[3] = th;
+        dsBot[0] = std::floor((W - bw) * 0.5f); dsBot[1] = y0 + th + gap; dsBot[2] = bw; dsBot[3] = bh;
+    }
+    void BuildDsBottom(double dt) {   // its items, with their own clock (the game's own screens keep theirs)
+        dsBotReady = false; int W = (int)dsBot[2], H = (int)dsBot[3]; if (W < 16 || H < 16) return;
+        const mc::Screen& sc = DsScreen();
+        if (!paused) dsT += dt;
+        double keepT = screenT, keepP = screenPrevT; bool keepA = screenAudible; auto keepTyped = std::move(typed); auto keepApp = std::move(appeared); auto keepHits = std::move(screenHits);
+        std::swap(screenList, dsList);
+        screenT = dsT; screenPrevT = dsPrevT; screenAudible = false; typed = std::move(dsTyped); appeared = std::move(dsAppeared); screenHits.clear();
+        BuildScreenList(sc, W, H, false);
+        dsPrevT = screenT; dsTyped = std::move(typed); dsAppeared = std::move(appeared);
+        std::swap(screenList, dsList);
+        screenT = keepT; screenPrevT = keepP; screenAudible = keepA; typed = std::move(keepTyped); appeared = std::move(keepApp); screenHits = std::move(keepHits);
+        dsBotReady = true;
+    }
+    void RenderDsBottom() {
+        if (!dsBotReady || !dsList) return; int W = (int)dsBot[2], H = (int)dsBot[3];
+        MakeCompRT(dsBotRT, W, H, DXGI_FORMAT_R8G8B8A8_UNORM);
+        double keepT = screenT; screenT = dsT;
+        RenderScreenPicture(DsScreen(), dsBotRT.rtv.Get(), W, H, dsList.get(), 1.f, false);
+        screenT = keepT;
+    }
+    void DsShow(ImDrawList* dl) {   // black around, the top screen (the world), the bottom screen
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2((float)cw, (float)ch), IM_COL32(0, 0, 0, 255));
+        ImVec2 a(dsTop[0], dsTop[1]), b(dsTop[0] + dsTop[2], dsTop[1] + dsTop[3]);
+        if (sceneSRV) dl->AddImage((ImTextureID)(intptr_t)sceneSRV.Get(), a, b);
+        ImVec2 c(dsBot[0], dsBot[1]), d(dsBot[0] + dsBot[2], dsBot[1] + dsBot[3]);
+        if (dsBotRT.srv && dsBotRT.w == (int)dsBot[2] && dsBotRT.h == (int)dsBot[3]) dl->AddImage((ImTextureID)(intptr_t)dsBotRT.srv.Get(), c, d);
+        else dl->AddRectFilled(c, d, IM_COL32(4, 16, 26, 255));
+    }
+    static ImU32 ScrCol(uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); }
+    void ScrPlaceholder(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al, const std::string& label) {   // (the editor: where a live part will be)
+        dl->AddRect(a, b, ScrCol(it.col.accent, 0.5f * al), 4.f, ImDrawFlags_None, 1.5f);
+        ImVec2 ts = ImGui::CalcTextSize(label.c_str()); dl->AddText(ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), ScrCol(it.col.accent, 0.8f * al), label.c_str());
+    }
+    void DrawScreenMinimap(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {
+        if (!world || b.x - a.x < 4 || b.y - a.y < 4) { ScrPlaceholder(dl, it, a, b, al, "Minimap"); return; }
+        HudElement e; e.kind = HudKind::Minimap; e.mapRange = it.mapRange; e.mapTilt = it.mapTilt; e.mapTurns = it.mapTurns;
+        DrawMinimapElement(dl, e, a, b, al);
+    }
+    void DrawScreenMessages(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, ImFont* font, float ts, float al) {   // the newest text pop-up, in its box
+        std::string title, text; float k = 0;
+        if (!playMode) { title = "Missile Expansion"; text = "Missile capacity increased by 5"; k = 1; }   // (the editor: a sample)
+        else {
+            if (itemBanner.t >= 0) {   // (the item banner's clock runs here while the bottom screen shows it)
+                itemBanner.t += ImGui::GetIO().DeltaTime; const double life = 3.5;
+                if (itemBanner.t > life) itemBanner.t = -1;
+                else { k = (float)std::clamp(std::min({ 1.0, itemBanner.t / 0.25, (life - itemBanner.t) / 0.4 }), 0.0, 1.0); title = itemBanner.title; text = itemBanner.text; }
+            }
+            if (k <= 0 && bigMsgT > 0 && !bigMsg.empty()) { k = std::min(1.f, (float)bigMsgT / 0.6f); text = bigMsg; }
+        }
+        if (k <= 0.001f) return;
+        float A = al * k, rnd = std::min(8.f, (b.y - a.y) * 0.1f);
+        if (it.filled) dl->AddRectFilled(a, b, ScrCol(it.col.fill, it.col.fillAlpha * A), rnd);
+        if (it.frame) dl->AddRect(a, b, ScrCol(it.col.accent, 0.8f * A), rnd, ImDrawFlags_None, 1.5f);
+        float pad = std::max(4.f, ts * 0.5f), tts = ts * 1.2f, width = b.x - a.x - 2 * pad;
+        auto measureAt = [&](float size) { return [font, size](const char* p0, const char* p1) { return font->CalcTextSizeA(size, FLT_MAX, 0, p0, p1).x; }; };
+        std::vector<TextLine> tl = title.empty() ? std::vector<TextLine>{} : wrapText(title, width, measureAt(tts)), bl = text.empty() ? std::vector<TextLine>{} : wrapText(text, width, measureAt(ts));
+        float total = tl.size() * tts * 1.15f + bl.size() * ts * 1.2f + (!tl.empty() && !bl.empty() ? ts * 0.3f : 0);
+        float y = it.valign == 0 ? a.y + pad : it.valign == 2 ? b.y - pad - total : (a.y + b.y - total) * 0.5f;
+        auto line = [&](const std::string& s, const TextLine& ln, float size, uint32_t col) {
+            float lw = font->CalcTextSizeA(size, FLT_MAX, 0, s.data() + ln.start, s.data() + ln.end).x;
+            float x = it.align == 0 ? a.x + pad : it.align == 2 ? b.x - pad - lw : (a.x + b.x - lw) * 0.5f;
+            dl->AddText(font, size, ImVec2(x, y), ScrCol(col, A), s.data() + ln.start, s.data() + ln.end);
+        };
+        for (const TextLine& ln : tl) { line(title, ln, tts, it.col.accent); y += tts * 1.15f; }
+        if (!tl.empty() && !bl.empty()) y += ts * 0.3f;
+        for (const TextLine& ln : bl) { line(text, ln, ts, it.col.text); y += ts * 1.2f; }
+    }
+    void DrawScreenHudPart(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // one of the HUD's elements, fitted into the box
+        const HudElement* f = nullptr;
+        for (const HudPlane& p : hud.planes) { for (const HudElement& e : p.elements) if (e.name == it.text) { f = &e; break; } if (f) break; }
+        if (!f) { if (!playMode) ScrPlaceholder(dl, it, a, b, al, it.text.empty() ? "HUD element (pick one)" : "No HUD element \"" + it.text + "\""); return; }
+        float W = b.x - a.x, H = b.y - a.y; if (W < 2 || H < 2) return;
+        HudElement g = *f; g.x = 0; g.y = 0; g.w = 1; g.h = 1; g.alpha *= al;
+        float keepPx = hudPx; hudPx = W / (std::max(0.01f, f->w) * 1024.f);   // (its lines as thick as on the visor, for its size)
+        int v0 = dl->VtxBuffer.Size; DrawHudElement(dl, g, W, H, hudVals);
+        for (int i = v0; i < dl->VtxBuffer.Size; i++) { dl->VtxBuffer[i].pos.x += a.x; dl->VtxBuffer[i].pos.y += a.y; }
+        hudPx = keepPx;
+    }
     void BuildScreenPreview() {   // (editor) the picked screen's items, at the preview's size
         mc::Screen* sc = EdScreen(); if (!sc || scrPrevW < 16 || scrPrevH < 16) return;
         double keepT = screenT, keepP = screenPrevT; bool keepA = screenAudible; auto keepTyped = typed; auto keepApp = appeared;   // (the game's own screen keeps its time)
@@ -12420,6 +12528,12 @@ struct App {
             ImGui::EndPopup();
         }
         if (ImGui::BeginPopup("addscr")) {
+            if (ImGui::Selectable("DS bottom screen (the DS render mode's second screen: the minimap, the text pop-ups)")) {
+                mc::Screen s = presetDsBottom(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
+                for (mc::Screen& o : screens.screens) if (o.role == ScreenRole::DsBottom) o.role = ScreenRole::Custom;   // (one bottom screen: the old one stays, as your own screen)
+                screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true;
+                Toast("The DS bottom screen: shown under the game in the DS render mode (Settings > Display > Render mode). Add a \"HUD element\" item to move a HUD part onto it.");
+            }
             if (ImGui::Selectable("Story (typed text, like Super Metroid's intro)")) { mc::Screen s = presetStory(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++); screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true; }
             if (ImGui::Selectable("Eclipse intro (the splash timed to the menu theme: a planet rising black against its sun, something vast passing in front, the sun bursting out on the choir, the logo)")) {
                 auto has = [&](const char* f) { std::error_code ec; return fs::exists(fs::u8path(projectDir + "/screens/" + f), ec); };
@@ -12869,7 +12983,7 @@ struct App {
         float aw = std::max(200.f, ImGui::GetContentRegionAvail().x - propW - sp), ah = ImGui::GetContentRegionAvail().y;
         ImGui::BeginChild("scrcanvas", ImVec2(aw, ah), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         {   // the canvas: the screen as it will look at the playhead; click an item to pick it, drag to move, the corner to resize
-            float aspect = (float)std::max(1, cw) / std::max(1, ch_());
+            float aspect = ScrAspect(&sc);
             float w = aw, h = w / aspect; if (h > ah * 0.58f) { h = ah * 0.58f; w = h * aspect; }
             ImVec2 o = ImGui::GetCursorScreenPos(); ScreenPreviewImage(w, h);
             ImDrawList* dl = ImGui::GetWindowDrawList(); ImGuiIO& io = ImGui::GetIO();
@@ -12968,6 +13082,9 @@ struct App {
                 if (it.kind == ScreenItemKind::Flare) { it.x = 0.45f; it.y = 0.45f; it.w = 0.1f; it.h = 0.1f; it.col.accent = 0xBFE4FF; it.flareKeys = "0:1"; }
                 if (it.kind == ScreenItemKind::Shadow) { it.x = -0.1f; it.y = 0.05f; it.w = 1.2f; it.h = 0.5f; it.col.fill = 0x020306; it.col.accent = 0x6FA8D8; it.shadowFrom = 0; it.shadowTime = 12; }
                 if (it.kind == ScreenItemKind::Dust) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0xBFD8EA; }
+                if (it.kind == ScreenItemKind::Minimap) { it.x = 0.06f; it.y = 0.3f; it.w = 0.88f; it.h = 0.62f; }
+                if (it.kind == ScreenItemKind::Messages) { it.x = 0.06f; it.y = 0.07f; it.w = 0.88f; it.h = 0.2f; it.textSize = 0.07f; it.font = 2; it.col.fillAlpha = 0.75f; }
+                if (it.kind == ScreenItemKind::HudPart) { it.x = 0.06f; it.y = 0.06f; it.w = 0.5f; it.h = 0.12f; for (const HudPlane& p : hud.planes) if (!p.elements.empty()) { it.text = p.elements[0].name; break; } }
                 if (it.kind == ScreenItemKind::Gallery) { it.x = 0.05f; it.y = 0.15f; it.w = 0.9f; it.h = 0.67f; it.image = "gallery"; it.textSize = 0.026f; it.font = 1; it.col.fill = 0x0A1216; it.col.fillAlpha = 0.7f; }
                 sc.items.push_back(it); scrItem = (int)sc.items.size() - 1; ch = true;
             }
@@ -13034,6 +13151,25 @@ struct App {
             Prop("Shape"); ch |= ImGui::SliderInt("##shs", &it.shadowSeed, 1, 100);
             Hint("Something vast and dark passing across its box from right to left: a long body, a ridge along its back, a faint lit edge (Accent). Its body: the Fill colour. Put it over a light to hide it.");
         }
+        if (it.kind == ScreenItemKind::Minimap) {
+            Prop("Shows around you"); ch |= ImGui::SliderFloat("##smr", &it.mapRange, 6, 120, "%.0f blocks");
+            Prop("Looks down"); ch |= ImGui::SliderFloat("##smt", &it.mapTilt, 10, 90, "%.0f degrees");
+            Prop("Turns with you"); ch |= ImGui::Checkbox("##smturn", &it.mapTurns);
+            Hint("The minimap of the rooms around you (the map cameras' rooms), as on the HUD. On the DS bottom screen it takes the minimap off the visor.");
+        }
+        if (it.kind == ScreenItemKind::Messages) {
+            Prop("Backing"); ch |= ImGui::Checkbox("##smf", &it.filled); ImGui::SameLine(); ImGui::TextUnformatted("Frame"); ImGui::SameLine(); ch |= ImGui::Checkbox("##smfr", &it.frame);
+            { const char* al[] = { "Left", "Middle", "Right" }; Prop("Lined up"); ch |= ImGui::Combo("##smal", &it.align, al, 3); }
+            { const char* va[] = { "Top", "Middle", "Bottom" }; Prop("Up / down"); ch |= ImGui::Combo("##smva", &it.valign, va, 3); }
+            Hint("The game's text pop-ups (item banners, trigger zones' messages) show here instead of over the game - the title in the Accent colour, the text below it. The editor shows a sample.");
+        }
+        if (it.kind == ScreenItemKind::HudPart) {
+            Prop("HUD element"); if (ImGui::BeginCombo("##shp", it.text.empty() ? "(pick one)" : it.text.c_str())) {
+                for (const HudPlane& p : hud.planes) for (const HudElement& e : p.elements) { ImGui::PushID(&e); if (ImGui::Selectable((e.name + "   (" + hudKindName(e.kind) + ", on " + p.name + ")").c_str(), it.text == e.name)) { it.text = e.name; ch = true; } ImGui::PopID(); }
+                ImGui::EndCombo();
+            }
+            Hint("This HUD element is drawn here, fitted to the box, and leaves the visor while the DS render mode is on.");
+        }
         if (it.kind == ScreenItemKind::Dust) {
             Prop("How many"); ch |= ImGui::SliderInt("##sdc", &it.dustCount, 0, 300);
             Prop("Drift"); ch |= ImGui::SliderFloat("##sds", &it.dustSpeed, 0, 0.05f, "%.3f");
@@ -13069,7 +13205,7 @@ struct App {
             if (it.kind == ScreenItemKind::Button) ch |= ImGui::InputText("##sit", &it.text); else ch |= ImGui::InputTextMultiline("##sit", &it.text, ImVec2(-1, (it.kind == ScreenItemKind::Credits ? 160 : 60) * ui));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("{game} {world} are filled in.%s", it.kind == ScreenItemKind::Credits ? "\nA line starting with \"# \" is a heading." : "");
         }
-        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins && it.kind != ScreenItemKind::CodeCloud && it.kind != ScreenItemKind::Signal && it.kind != ScreenItemKind::Flare && it.kind != ScreenItemKind::Shadow && it.kind != ScreenItemKind::Dust) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
+        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins && it.kind != ScreenItemKind::CodeCloud && it.kind != ScreenItemKind::Signal && it.kind != ScreenItemKind::Flare && it.kind != ScreenItemKind::Shadow && it.kind != ScreenItemKind::Dust && it.kind != ScreenItemKind::Minimap && it.kind != ScreenItemKind::HudPart) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
         if (hasText) { const char* al[] = { "Left", "Middle", "Right" }; Prop("Lined up"); ch |= ImGui::Combo("##sia", &it.align, al, 3); }
         if (it.kind == ScreenItemKind::Text) { const char* va[] = { "Top", "Middle", "Bottom" }; Prop("Up / down"); ch |= ImGui::Combo("##siva", &it.valign, va, 3); }
         if (hasText || it.kind == ScreenItemKind::SaveSlots || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) ch |= TextLookUI(it.weight, it.outline, it.outlineColor, &it.font);
@@ -13125,6 +13261,8 @@ struct App {
         else if (it.kind == ScreenItemKind::Flare) { Prop("Glow, streak"); ch |= ColorU32("##sfA", c.accent); }
         else if (it.kind == ScreenItemKind::Shadow) { Prop("Body"); ch |= ColorU32("##shF", c.fill); Prop("Lit edge"); ch |= ColorU32("##shA", c.accent); }
         else if (it.kind == ScreenItemKind::Dust) { Prop("Specks"); ch |= ColorU32("##sdA", c.accent); }
+        else if (it.kind == ScreenItemKind::Minimap || it.kind == ScreenItemKind::HudPart) { ImGui::TextDisabled("(its own, from the map / the HUD)"); }
+        else if (it.kind == ScreenItemKind::Messages) { Prop("Text"); ch |= ColorU32("##smct", c.text); Prop("Title, frame"); ch |= ColorU32("##smca", c.accent); Prop("Backing"); ch |= ColorU32("##smcf", c.fill); Prop("Backing strength"); ch |= ImGui::SliderFloat("##smcfa", &c.fillAlpha, 0, 1, "%.2f"); }
         else if (it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) {
             Prop("Text"); ch |= ColorU32("##sct", c.text); Prop("Lines"); ch |= ColorU32("##sca", c.accent); Prop(it.kind == ScreenItemKind::Frame ? "Readouts" : "Dim"); ch |= ColorU32("##scd", c.dim);
             Prop(it.kind == ScreenItemKind::Frame ? (it.style ? "Metal" : "Bezel") : "Backing"); ch |= ColorU32("##scf", c.fill); Prop("Fill strength"); ch |= ImGui::SliderFloat("##scfa", &c.fillAlpha, 0, 1, "%.2f");
@@ -13274,7 +13412,7 @@ struct App {
         float ui = settings.uiScale, propW = 380 * ui, sp = ImGui::GetStyle().ItemSpacing.x;
         float aw = std::max(200.f, ImGui::GetContentRegionAvail().x - propW - sp), ah = ImGui::GetContentRegionAvail().y;
         ImGui::BeginChild("bgprev", ImVec2(aw, ah), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
-        { float aspect = (float)std::max(1, cw) / std::max(1, ch_()); float w = aw, h = w / aspect; if (h > ah * 0.85f) { h = ah * 0.85f; w = h * aspect; } ScreenPreviewImage(w, h); }
+        { float aspect = ScrAspect(EdScreen()); float w = aw, h = w / aspect; if (h > ah * 0.85f) { h = ah * 0.85f; w = h * aspect; } ScreenPreviewImage(w, h); }
         if (sc.bg.kind == BgKind::World || sc.bg.kind == BgKind::Game) Hint("Here the preview shows the editor's own view in its place; playing, it is the world through the camera (or the game itself).");
         ImGui::EndChild();
         ImGui::SameLine();
@@ -13459,7 +13597,7 @@ struct App {
         ImGui::SameLine();
         ImGui::BeginChild("nodeprev", ImVec2(propW, ah), ImGuiChildFlags_Borders);
         ImGui::TextDisabled("WHAT IT LOOKS LIKE");
-        { float w = ImGui::GetContentRegionAvail().x, h = w * std::max(1, ch_()) / std::max(1, cw); ScreenPreviewImage(w, h); }
+        { float w = ImGui::GetContentRegionAvail().x, h = w / ScrAspect(EdScreen()); ScreenPreviewImage(w, h); }
         if (CompNode* n = g.find(scrNode)) {
             ImGui::SeparatorText(nodeInfo(n->type).name);
             if (nodeInfo(n->type).tip && *nodeInfo(n->type).tip) ImGui::TextWrapped("%s", nodeInfo(n->type).tip);
@@ -19948,7 +20086,10 @@ struct App {
         if (resized) OnResize();
         if (pending) { auto f = std::move(pending); pending = nullptr; f(); }
         bool ev = EditorView();
+        dsFrame = settings.renderMode == 1 && screen == Screen::Game && playMode && !ev && !mapOpen && !CurScreen() && !VrBench() && !FlatBench() && !bench.on && !bench.loading;
+        if (dsFrame) DsLayout();
         int wantW = ev ? (int)viewSize.x : cw, wantH = ev ? (int)viewSize.y : ch;   // the editor draws the world at the viewport panel's size
+        if (dsFrame) { wantW = (int)dsTop[2]; wantH = (int)dsTop[3]; }   // (the DS: the top screen's size)
         if (VrBench()) { wantW = VrW(); wantH = VrH(); }   // (the VR benchmark: each eye at the headset's size)
         else if (FlatBench()) { wantW = BENCH_RES[benchRes][0]; wantH = BENCH_RES[benchRes][1]; }   // (the benchmark: a real screen's size)
         wantW = std::max(16, wantW); wantH = std::max(16, wantH);
@@ -19959,6 +20100,8 @@ struct App {
         } else if (settings.targetFps <= 0) dynScale = 1.f;
         {   // render scale: the world's own targets at the scaled size, the screen's at the screen's
             float sc = VrBench() ? std::clamp(vrDraw, 0.4f, 1.f) : std::clamp(settings.renderScale * dynScale, 0.25f, 2.f);
+            if (dsFrame) sc = std::min(1.f, std::clamp(settings.dsHeight, 144, 720) / (float)wantH);   // DS: the world this many pixels tall (hard-edged when enlarged)
+            else if (settings.renderMode == 2 && screen == Screen::Game && !ev && !VrBench() && !FlatBench()) sc = std::min(1.f, 720.f / wantH);   // Wee: at 720p
             int sW = std::max(16, (int)std::lround(wantW * sc)), sH = std::max(16, (int)std::lround(wantH * sc));
             if (wantW != rw || wantH != rh || sW != sceneW || sH != sceneH || dispDW != wantW || dispDH != wantH) {
                 rw = sW; rh = sH; MakeTargets(); sceneW = sW; sceneH = sH;
@@ -19966,6 +20109,7 @@ struct App {
             }
         }
         if (!ev) vx = vy = 0;
+        if (dsFrame) { vx = dsTop[0]; vy = dsTop[1]; }   // (the DS: the 3D picture sits in the top screen)
         if (captureNext && screen == Screen::Game) { captureNext = false; Capture(true); }
         if (toastT > 0) toastT -= dt;
         uiClock += dt; menuSlideT += dt;
@@ -20000,6 +20144,7 @@ struct App {
             PlayerEditor(); CrosshairEditor();
             ScreensEditor(); CutscenesEditor(); GeneratorWindow(); PlanetsEditor(); AudioEditor(); CookWindow(); RoomsWindow(); BenchWindow(); DrawVrEyes();
         } else {
+            if (dsFrame) DsShow(ImGui::GetBackgroundDrawList());   // the two screens (the HUD goes over the top one)
             if (!mapOpen && !CurScreen()) { DrawHud(ImGui::GetForegroundDrawList()); if (!Frozen() && !CutHidesHud()) { DrawScanMarkers(ImGui::GetForegroundDrawList()); DrawLockMarkers(ImGui::GetForegroundDrawList()); DrawGrappleMarker(ImGui::GetForegroundDrawList()); } }
             if (showF3) DrawF3();
             if (CurScreen()) { if (!showSettings) ScreenInput(); }
@@ -20010,6 +20155,7 @@ struct App {
         if (showSettings) SettingsWindow();
         Popups();
         BuildHudLists(); BuildMenuLists();
+        if (dsFrame) BuildDsBottom(dt);
         if (mc::Screen* sc = CurScreen(); sc && !ev) BuildScreenList(*sc, cw, ch, true);
         if (float bl = BlackLevel(); bl > 0.001f && !ev) ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)cw, (float)ch), IM_COL32(0, 0, 0, (int)(bl * 255)));   // starting a file: to black and back
         if (ev && screensEdOpen) BuildScreenPreview();
@@ -20031,10 +20177,12 @@ struct App {
             for (int e = 0; e < 2; e++) { vrEye = e; RenderWorld(vrRTV[e].Get()); }
             vrEye = -1;
         }
-        else if (screen == Screen::Game && rw > 0) RenderWorld(ev ? sceneRTV.Get() : backRTV.Get());
+        else if (screen == Screen::Game && rw > 0) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());
+        if (dsFrame) RenderDsBottom();
         if (ev) { RenderViewer(); RenderHudViews(); RenderWeaponView(); RenderScreenPreview(); }
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
         if (screen != Screen::Game || ev) ctx->ClearRenderTargetView(backRTV.Get(), bg);
+        else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
         D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
         GpuMark("editor and interface");
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

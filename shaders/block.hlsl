@@ -3539,6 +3539,13 @@ float4 PS_Upscale(SkyOut i) : SV_Target
     return float4(c, 1);
 }
 
+float4 PS_UpscalePoint(SkyOut i) : SV_Target   // the DS render mode: each small pixel a hard-edged square (nearest)
+{
+    float2 uv = i.ndc * float2(0.5, -0.5) + 0.5; float sw, sh; gUpSrc.GetDimensions(sw, sh);
+    int2 p = clamp(int2(uv * float2(sw, sh)), int2(0, 0), int2(sw, sh) - 1);
+    return float4(gUpSrc.Load(int3(p, 0)).rgb, 1);
+}
+
 // ---------------------------------------------------------------- PrimeScaler: the picture rebuilt at the screen's size from several frames.
 // Every frame the camera moves a fraction of a pixel (always a different spot), so the frames' pixels land in slightly different places:
 // together they hold more detail than one frame. Each screen pixel keeps what it learned (rgb) and how many frames that is (a), follows

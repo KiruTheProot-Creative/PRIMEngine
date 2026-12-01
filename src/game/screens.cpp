@@ -11,7 +11,7 @@ namespace mc {
 
 const char* screenRoleName(ScreenRole r) {
     static const char* n[] = { "Custom", "Main menu", "Options", "Death screen", "Credits", "Files (save files)", "Splash (shown first)", "Intro of a new game (after an empty file)", "Item get (pop-up while playing)", "Game saved (pop-up after a Save Station)",
-                                  "File menu (after picking a file)", "Codex (the picked file's scans)" };
+                                  "File menu (after picking a file)", "Codex (the picked file's scans)", "DS bottom screen (DS render mode)" };
     int i = (int)r; return i >= 0 && i < (int)ScreenRole::COUNT ? n[i] : "?";
 }
 const char* bgKindName(BgKind k) {
@@ -19,7 +19,7 @@ const char* bgKindName(BgKind k) {
     int i = (int)k; return i >= 0 && i < (int)BgKind::COUNT ? n[i] : "?";
 }
 const char* screenItemKindName(ScreenItemKind k) {
-    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line", "Light flare", "Passing shadow", "Drifting dust" };
+    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line", "Light flare", "Passing shadow", "Drifting dust", "Minimap", "Text pop-ups", "HUD element" };
     int i = (int)k; return i >= 0 && i < (int)ScreenItemKind::COUNT ? n[i] : "?";
 }
 const char* screenActName(ScreenAct a) {
@@ -396,6 +396,17 @@ void applySignalIntro(Screen& s) {
     s.items = items;
 }
 Screen presetSignalIntro() { Screen s = presetPhazonIntro(); s.name = "Signal intro"; applySignalIntro(s); return s; }
+Screen presetDsBottom() {
+    Screen s; s.name = "DS bottom screen"; s.role = ScreenRole::DsBottom; s.fadeIn = 0.01f; s.comp = defaultCompositor();
+    s.bg.kind = BgKind::Color; s.bg.color = 0x04101A; s.bg.color2 = 0x0B2333;
+    ScreenItem fr; fr.name = "Frame"; fr.kind = ScreenItemKind::Panel; fr.x = 0.025f; fr.y = 0.035f; fr.w = 0.95f; fr.h = 0.93f; fr.filled = false; fr.frame = true; fr.corners = true; fr.rounding = 0.03f; fr.border = 1.5f; fr.col.accent = 0x3C8CA8; fr.col.picked = 0x8CE6FF;
+    ScreenItem msg; msg.name = "Text pop-ups"; msg.kind = ScreenItemKind::Messages; msg.x = 0.06f; msg.y = 0.07f; msg.w = 0.88f; msg.h = 0.2f; msg.textSize = 0.07f; msg.font = 2; msg.align = 1; msg.valign = 1;
+    msg.col.text = 0xD8EEF8; msg.col.accent = 0x6CF0FF; msg.col.fill = 0x061622; msg.col.fillAlpha = 0.75f;
+    ScreenItem map; map.name = "Minimap"; map.kind = ScreenItemKind::Minimap; map.x = 0.06f; map.y = 0.3f; map.w = 0.88f; map.h = 0.62f; map.mapRange = 26; map.mapTilt = 70;
+    ScreenItem lbl; lbl.name = "Map label"; lbl.kind = ScreenItemKind::Text; lbl.text = "AREA MAP"; lbl.x = 0.06f; lbl.y = 0.3f; lbl.w = 0.4f; lbl.h = 0.06f; lbl.textSize = 0.045f; lbl.font = 1; lbl.align = 0; lbl.col.text = 0x6CC8E0; lbl.alpha = 0.8f;
+    s.items = { fr, msg, map, lbl };
+    return s;
+}
 Screen presetEclipseIntro(const std::string& planet, const std::string& logo, const std::string& logo4, const std::string& logoSub) {
     const float BAR = 1.09375f, HIT = 52.5f;
     Screen s; s.name = "Eclipse intro"; s.role = ScreenRole::Intro; s.fadeIn = 0.01f;
@@ -1025,6 +1036,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
             if (i.kind == ScreenItemKind::CodeCloud) f << "codecloud " << escText(i.codeWords) << " " << escText(i.codeRates) << " " << escText(i.codeBeats) << " " << i.codeCorrupt << " " << i.codeBurst << " " << i.codeSeed << " " << i.codeSize << "\n";
             if (i.kind == ScreenItemKind::Flare) f << "flare " << escText(i.flareKeys) << " " << escText(i.flareBeats) << " " << i.flareStreak << "\n";
             if (i.kind == ScreenItemKind::Shadow) f << "shadow " << i.shadowFrom << " " << i.shadowTime << " " << i.shadowSeed << "\n";
+            if (i.kind == ScreenItemKind::Minimap) f << "minimap " << i.mapRange << " " << i.mapTilt << " " << (i.mapTurns ? 1 : 0) << "\n";
             if (i.kind == ScreenItemKind::Dust) f << "dust " << i.dustCount << " " << i.dustSpeed << "\n";
             if (i.kind == ScreenItemKind::Signal) f << "signal " << escText(i.sigBeats) << " " << i.sigClip << " " << i.sigAmp << "\n";
             if (i.kind == ScreenItemKind::Veins) f << "veins " << i.veinFrom << " " << i.veinFull << " " << i.veinBurst << " " << i.veinCount << " " << i.veinThick << " " << i.veinReach << " " << i.veinSeed << " " << escText(i.veinPulses) << "\n";
@@ -1110,6 +1122,7 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
             if (l >> w >> r >> b >> i.codeCorrupt >> i.codeBurst >> i.codeSeed >> i.codeSize) { i.codeWords = unescText(w); i.codeRates = unescText(r); i.codeBeats = unescText(b); i.codeSize = std::clamp(i.codeSize, 0.2f, 5.f); } }
         else if (k == "flare" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string a, b; if (l >> a >> b >> i.flareStreak) { i.flareKeys = unescText(a); i.flareBeats = unescText(b); } }
         else if (k == "shadow" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.shadowFrom >> i.shadowTime >> i.shadowSeed; i.shadowTime = std::max(0.1f, i.shadowTime); }
+        else if (k == "minimap" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int t = 1; l >> i.mapRange >> i.mapTilt >> t; i.mapTurns = t != 0; i.mapRange = std::clamp(i.mapRange, 4.f, 200.f); i.mapTilt = std::clamp(i.mapTilt, 10.f, 90.f); }
         else if (k == "dust" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.dustCount >> i.dustSpeed; i.dustCount = std::clamp(i.dustCount, 0, 400); }
         else if (k == "signal" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string b; if (l >> b >> i.sigClip >> i.sigAmp) i.sigBeats = unescText(b); }
         else if (k == "veins" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string p;
