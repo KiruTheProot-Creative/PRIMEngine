@@ -2878,6 +2878,8 @@ cbuffer MapCB : register(b5)
     float4 gMapEye;       // xyz where the map camera is (world), w the clock now (s, the same clock as `born`)
     float4 gMapCenter;    // xyz the player (world), w when the map was opened (the build-up sweep starts there)
     float4 gMapMode;      // x 0 solid, 1 see-through edges (added on top); z 1 = the HUD minimap (see-through, fades out at w blocks)
+    float4 gMapPulse;     // a room being found by its map camera: xyz where the pulse starts, w when (the map clock)
+    float4 gMapPulse2;    // x until when it shows, y how fast it travels (blocks a second)
 };
 struct MapIn { float3 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; float2 size : TEXCOORD1; float born : TEXCOORD2; float4 col : COLOR; };
 struct MapOut { float4 pos : SV_Position; float3 w : TEXCOORD0; float3 n : NORMAL; float2 uv : TEXCOORD1; float2 size : TEXCOORD2; float born : TEXCOORD3; float4 col : COLOR; };
@@ -2921,6 +2923,11 @@ float4 PS_Map(MapOut i, bool front : SV_IsFrontFace) : SV_Target
         c = down ? base * shade * (0.05 + 0.12 * rim + 0.1 * grid + 0.75 * outline) * (0.8 + 0.2 * sin(t * 1.7)) * appear
                  : base * shade * (0.15 + 0.25 * rim + 0.12 * grid + 1.0 * outline) * lines * appear;
         c += base * front_ * (down ? 0.3 : 0.6) + float3(0.7, 1, 1) * front_ * outline * 0.4;
+        if (t >= gMapPulse.w && t < gMapPulse2.x) {                                       // a room being found: its camera's pulse - a bright ring travelling out over its walls and floors
+            float pd = length(i.w - gMapPulse.xyz), pf = (t - gMapPulse.w) * gMapPulse2.y;
+            float ring = saturate(1 - abs(pd - pf) / 1.8) * saturate((gMapPulse2.x - t) / 0.5);
+            c += (base * 0.8 + float3(0.5, 0.9, 1)) * ring * (0.45 + 0.9 * outline);
+        }
     }
     if (mini) { c *= fade * 1.25; return float4(c, saturate(max(c.r, max(c.g, c.b)) * 1.4)); }   // the HUD: premultiplied, see-through where it is dark
     return float4(c, 1);

@@ -216,7 +216,7 @@ struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4
 struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; UINT inst = 0; std::vector<GrassTop> grass; };   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; };
-struct alignas(16) MapCB { float vp[16]; float eye[4]; float center[4]; float mode[4]; };   // the map hologram
+struct alignas(16) MapCB { float vp[16]; float eye[4]; float center[4]; float mode[4]; float pulse[4]; float pulse2[4]; };   // the map hologram (pulse: a room being found - where from, when; pulse2.x: until when, y: blocks a second)
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
 struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
@@ -3045,7 +3045,7 @@ struct App {
                 }
                 break; }
             case ObjKind::Particles: col = IM_COL32(255, 160, 100, 230); label = "Particles"; break;
-            case ObjKind::MapCamera: col = IM_COL32(150, 150, 150, 200); label = "Map camera (not used any more)"; break;
+            case ObjKind::MapCamera: col = IM_COL32(110, 220, 255, 220); label = "Map camera (finds its room)"; break;
             case ObjKind::MapStation: {
                 col = IM_COL32(110, 255, 160, 230); label = "Map Station";
                 if (!o.map.rooms.empty()) label += ": " + std::to_string(o.map.rooms.size()) + (o.map.rooms.size() == 1 ? " room" : " rooms");
@@ -10378,7 +10378,9 @@ struct App {
     // once you walk in, and Map Stations reveal the rooms they are set to
     RoomSet rooms; bool roomsOpenW = false, focusRooms = false, showRooms = true; int roomSel = -1; double roomCheckT = 0, roomSeedT = 0; size_t roomHist = 0;
     uint32_t curRoom = 0; double roomNameAt = -99; std::string roomNameText;
-    struct RoomReveal { uint32_t id = 0; bool own = true; std::vector<I3> cells; size_t at = 0; };
+    struct RoomReveal { uint32_t id = 0; bool own = true; std::vector<I3> cells; size_t at = 0; V3 from{ 0, 0, 0 }; double t0 = -1; };   // (from, t0: the pulse - cells nearest first)
+    static constexpr double PULSE_SPEED = 26;   // blocks a second
+    V3 pulseFrom{ 0, 0, 0 }; double pulseT0 = -1000, pulseEnd = -1000;   // the last pulse (the map draws its ring)
     std::deque<RoomReveal> roomReveals;
     void SaveRooms() { if (world && !worldDir.empty()) saveRooms(worldDir + "/rooms.txt", rooms.list); }
     void LoadRooms() { roomPeek.clear(); rooms = RoomSet{}; if (!worldDir.empty()) loadRooms(worldDir + "/rooms.txt", rooms.list); curRoom = 0; roomSel = -1; roomReveals.clear(); }
@@ -10404,7 +10406,21 @@ struct App {
         return w;
     }
     I3 RoomProbe() const { V3 p = playMode && !cutRun.on ? player.eye() : camPos; return { ifloor(p.x), ifloor(p.y), ifloor(p.z) }; }   // (a cutscene: the room its camera is in)
-    uint32_t RoomHere() const { I3 c = RoomProbe(); uint32_t r = rooms.roomAt(c.x, c.y, c.z); if (!r && playMode && !cutRun.on) { V3 f = player.feet; r = rooms.roomAt(ifloor(f.x), ifloor(f.y + 0.2), ifloor(f.z)); } return r; }
+    uint32_t RoomHere() const { I3 c = RoomProbe(); uint32_t r = rooms.roomAt(c.x, c.y, c.z); if (!r && playMode && !cutRun.on) { V3 f = player.feet; r = rooms.roomAt(ifloor(f.x), ifloor(f.y + 0.2), ifloor(f.z)); }
+        return CameraRoom(r) ? r : 0; }   // (rooms from map cameras: a space without a camera is no room)
+    // ---- map cameras: the room detectors. Each finds the room it stands in (the air round it, closed in by walls and doors); spaces without one stay off the map
+    I3 CameraBlock(const WorldObject& o) const {   // the block of air it stands in (a block or two up if it sits in the floor)
+        I3 b{ ifloor(o.pos.x), ifloor(o.pos.y + 0.3), ifloor(o.pos.z) };
+        if (world) for (int k = 0; k < 3; k++) { BlockId v = world->get(b.x, b.y, b.z); if (v == AIR || !reg.get(v).solid) break; b.y++; }
+        return b;
+    }
+    std::vector<I3> CameraSeeds() const { std::vector<I3> v; for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) v.push_back(CameraBlock(o)); return v; }
+    bool CameraRoom(uint32_t id) const {   // a room a map camera stands in (with cameras off: every room)
+        if (!id) return false; if (!game.mapFromCameras) return true;
+        for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) { I3 b = CameraBlock(o); if (rooms.roomAt(b.x, b.y, b.z) == id) return true; }
+        return false;
+    }
+    const WorldObject* CameraOf(uint32_t id) const { for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) { I3 b = CameraBlock(o); if (rooms.roomAt(b.x, b.y, b.z) == id) return &o; } return nullptr; }
     void UpdateRooms(double dt) {
         if (!world) return;
         peekBudget = loadingOn ? 400 : 6;
@@ -10412,8 +10428,9 @@ struct App {
         if (roomPeek.size() > 6000 && !rooms.busy()) roomPeek.clear();   // (between searches only: a search may be looking at them)
         roomCheckT += dt; bool check = roomCheckT > 0.5; if (check) roomCheckT = 0;
         RoomWorld w = RoomWorldNow();
-        std::vector<I3> seeds = RoomSet::doorSeeds(w.doors);
-        roomSeedT += dt; if (roomSeedT > 0.5) { roomSeedT = 0; seeds.push_back(RoomProbe()); }   // (where you are: twice a second)
+        std::vector<I3> seeds;
+        if (game.mapFromCameras) seeds = CameraSeeds();   // rooms come from the map cameras only: each finds the room it stands in
+        else { seeds = RoomSet::doorSeeds(w.doors); roomSeedT += dt; if (roomSeedT > 0.5) { roomSeedT = 0; seeds.push_back(RoomProbe()); } }   // (where you are: twice a second)
         World* wp = world.get();
         rooms.maxMs = loadingOn ? 60.0 : BgLimit(1.0);   // (in play and in the editor: a millisecond a frame at most - it was up to 16)
         auto rt0 = std::chrono::steady_clock::now();
@@ -10446,6 +10463,13 @@ struct App {
     void QueueRoomReveal(uint32_t id, bool own) {
         const RoomSet::Live* L = rooms.liveOf(id); if (!L || L->shape.empty()) return;
         RoomReveal r; r.id = id; r.own = own; r.cells.reserve(L->shape.cells); L->shape.forEach([&](int x, int y, int z) { r.cells.push_back({ x, y, z }); });
+        if (game.mapFromCameras) {   // a pulse from its camera: nearest first, as fast as the pulse travels
+            const WorldObject* cam = CameraOf(id); r.from = cam ? cam->pos : player.feet; r.t0 = MapClock();
+            auto d2 = [&](const I3& c) { double dx = c.x + 0.5 - r.from.x, dy = c.y + 0.5 - r.from.y, dz = c.z + 0.5 - r.from.z; return dx * dx + dy * dy + dz * dz; };
+            std::sort(r.cells.begin(), r.cells.end(), [&](const I3& a, const I3& b) { return d2(a) < d2(b); });
+            double far = r.cells.empty() ? 0 : std::sqrt(d2(r.cells.back()));
+            pulseFrom = r.from; pulseT0 = r.t0; pulseEnd = r.t0 + far / PULSE_SPEED + 0.6;
+        }
         SeenMap& m = Seen(); for (uint32_t d : L->shape.doorObjs) if (d) m.doors.insert(d);   // its doors show on the map too
         roomReveals.push_back(std::move(r));
     }
@@ -10454,8 +10478,10 @@ struct App {
         SeenMap& m = Seen(); double now = MapClock(); size_t budget = 20000;
         while (!roomReveals.empty() && budget) {
             RoomReveal& r = roomReveals.front(); const RoomSet::Live* L = rooms.liveOf(r.id);
+            double reach = r.t0 < 0 ? 1e30 : (now - r.t0) * PULSE_SPEED;   // (a pulse: only as far as it has travelled)
             for (; r.at < r.cells.size() && budget; r.at++, budget--) {
                 I3 c = r.cells[r.at];
+                if (r.t0 >= 0) { double dx = c.x + 0.5 - r.from.x, dy = c.y + 0.5 - r.from.y, dz = c.z + 0.5 - r.from.z; if (dx * dx + dy * dy + dz * dz > reach * reach) break; }
                 for (const auto& d : { I3{ 1, 0, 0 }, I3{ -1, 0, 0 }, I3{ 0, 1, 0 }, I3{ 0, -1, 0 }, I3{ 0, 0, 1 }, I3{ 0, 0, -1 } }) {
                     int x = c.x + d.x, y = c.y + d.y, z = c.z + d.z;
                     if (L && L->shape.has(x, y, z)) continue;
@@ -10465,6 +10491,7 @@ struct App {
                 }
             }
             if (r.at >= r.cells.size()) roomReveals.pop_front();
+            else if (r.t0 >= 0) break;   // (the pulse goes on next frame)
         }
     }
     bool RoomRevealed(uint32_t id) const { return evRun.flags.count(RoomFlag("roomseen", id)) > 0; }
@@ -15012,6 +15039,7 @@ struct App {
         XMMATRIX view = XMMatrixLookAtLH(XMVectorSet((float)eye.x, (float)eye.y, (float)eye.z, 1), XMVectorSet((float)mapCenter.x, (float)mapCenter.y, (float)mapCenter.z, 1), XMVectorSet(0, 1, 0, 0));
         XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(45.f), (float)w / h, 0.3f, 4000.f);
         MapCB mc{}; XMStoreFloat4x4((XMFLOAT4X4*)mc.vp, view * proj);
+        mc.pulse[0] = (float)pulseFrom.x; mc.pulse[1] = (float)pulseFrom.y; mc.pulse[2] = (float)pulseFrom.z; mc.pulse[3] = (float)pulseT0; mc.pulse2[0] = (float)pulseEnd; mc.pulse2[1] = (float)PULSE_SPEED;
         mc.eye[0] = (float)eye.x; mc.eye[1] = (float)eye.y; mc.eye[2] = (float)eye.z; mc.eye[3] = (float)MapClock();
         mc.center[0] = (float)player.feet.x; mc.center[1] = (float)player.feet.y; mc.center[2] = (float)player.feet.z; mc.center[3] = (float)mapOpenT;
         ctx->VSSetConstantBuffers(5, 1, cbMap.GetAddressOf()); ctx->PSSetConstantBuffers(5, 1, cbMap.GetAddressOf());
@@ -15180,6 +15208,7 @@ struct App {
         float asp = (float)w / h, vh = (float)range * 2.05f, vw = vh * asp; if (asp < 1) { vw = (float)range * 2.05f; vh = vw / asp; }
         XMMATRIX proj = XMMatrixOrthographicLH(vw, vh, 1.f, 600.f);
         MapCB mc{}; XMStoreFloat4x4((XMFLOAT4X4*)mc.vp, view * proj);
+        mc.pulse[0] = (float)pulseFrom.x; mc.pulse[1] = (float)pulseFrom.y; mc.pulse[2] = (float)pulseFrom.z; mc.pulse[3] = (float)pulseT0; mc.pulse2[0] = (float)pulseEnd; mc.pulse2[1] = (float)PULSE_SPEED;
         mc.eye[0] = (float)eye.x; mc.eye[1] = (float)eye.y; mc.eye[2] = (float)eye.z; mc.eye[3] = (float)MapClock();
         mc.center[0] = (float)player.feet.x; mc.center[1] = (float)player.feet.y; mc.center[2] = (float)player.feet.z; mc.center[3] = -1000;   // (no build-up sweep here)
         mc.mode[2] = 1; mc.mode[3] = (float)range;
@@ -15264,6 +15293,7 @@ struct App {
         XMMATRIX view = XMMatrixLookAtLH(XMVectorSet((float)eye.x, (float)eye.y, (float)eye.z, 1), XMVectorSet((float)rvCenter.x, (float)rvCenter.y, (float)rvCenter.z, 1), XMVectorSet(0, 1, 0, 0));
         XMMATRIX proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(45.f), (float)w / h, 0.3f, 6000.f);
         MapCB mc{}; XMStoreFloat4x4((XMFLOAT4X4*)mc.vp, view * proj);
+        mc.pulse[0] = (float)pulseFrom.x; mc.pulse[1] = (float)pulseFrom.y; mc.pulse[2] = (float)pulseFrom.z; mc.pulse[3] = (float)pulseT0; mc.pulse2[0] = (float)pulseEnd; mc.pulse2[1] = (float)PULSE_SPEED;
         mc.eye[0] = (float)eye.x; mc.eye[1] = (float)eye.y; mc.eye[2] = (float)eye.z; mc.eye[3] = (float)MapClock();
         mc.center[0] = (float)rvCenter.x; mc.center[1] = (float)rvCenter.y; mc.center[2] = (float)rvCenter.z; mc.center[3] = (float)MapClock() - 100;
         ctx->VSSetConstantBuffers(5, 1, cbMap.GetAddressOf()); ctx->PSSetConstantBuffers(5, 1, cbMap.GetAddressOf());
@@ -15308,9 +15338,18 @@ struct App {
     }
     void MapInspector(WorldObject& o) {
         if (o.kind == ObjKind::MapCamera) {
-            ImGui::SeparatorText("Map camera");
-            ImGui::TextColored(ImVec4(1, 0.75f, 0.3f, 1), "Not used any more.");
-            Hint("The map is made of rooms now: walking into a room shows it, and Map Stations reveal the rooms you tick. You can delete this camera.");
+            ImGui::SeparatorText("Map camera: finds its room");
+            ImGui::Checkbox("Rooms come from map cameras (the whole game)", &game.mapFromCameras); if (ImGui::IsItemDeactivatedAfterEdit()) { game.save(gamePath); rooms.forget(); }
+            if (!game.mapFromCameras) { Hint("Off: rooms are found by themselves (beside doors, where you walk); cameras do nothing."); return; }
+            Hint("This camera finds the room it stands in: the air around it, closed in by walls and doors (doors are where rooms end). Walking into it, a pulse runs out from here and builds the room on the map. Spaces without a camera stay off the map.");
+            I3 b = CameraBlock(o); uint32_t id = rooms.roomAt(b.x, b.y, b.z); const RoomSet::Live* L = id ? rooms.liveOf(id) : nullptr; const RoomDef* d = id ? rooms.list.find(id) : nullptr;
+            if (L && L->open) {
+                ImGui::TextColored(ImVec4(1, 0.55f, 0.35f, 1), "Its room leaks: %s", L->leak == 1 ? "it opens to the sky" : L->leak == 2 ? "it is too big (no door closes it)" : L->leak == 3 ? "it runs off an edge into the void" : "it runs into parts not loaded");
+                Hint("A hole without a door lets the room run out. The Rooms window shows the way it got out and the gaps on it.");
+            } else if (d && L && !L->shape.empty()) {
+                ImGui::TextColored(ImVec4(0.45f, 1, 0.7f, 1), "Room: %s", d->label().c_str()); ImGui::SameLine(); ImGui::TextDisabled("(%zu blocks of air)", L->shape.cells);
+                if (ImGui::SmallButton("Open it in the Rooms window")) { for (int i = 0; i < (int)rooms.list.rooms.size(); i++) if (rooms.list.rooms[i].id == id) roomSel = i; roomsOpenW = true; focusRooms = true; }
+            } else ImGui::TextDisabled(rooms.busy() ? "Finding its room ..." : "No room here yet (it stands in a wall, or its room is being found).");
             return;
         }
         ImGui::SeparatorText("Map Station: reveals these rooms");

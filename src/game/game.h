@@ -158,6 +158,7 @@ struct GameSettings {
     std::string name = "My Game";
     std::string startWorld;                           // world folder the game starts in
     std::string lastWorld;                            // the world the editor had open last
+    bool mapFromCameras = true;                       // rooms come from map cameras only (each camera finds the room it stands in; spaces without one stay off the map)
     PlayerRules player;
     bool load(const std::string& path);
     bool save(const std::string& path) const;

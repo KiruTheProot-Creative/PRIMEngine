@@ -255,6 +255,7 @@ bool EditHistory::redo(World& w) {
 bool GameSettings::save(const std::string& path) const {
     std::ofstream f(path); if (!f) return false;
     const PlayerRules& p = player;
+    f << "map_from_cameras " << (mapFromCameras ? 1 : 0) << "\n";
     f << "name " << name << "\nstart_world " << (startWorld.empty() ? "-" : startWorld) << "\nlast_world " << (lastWorld.empty() ? "-" : lastWorld)
       << "\nplayer_width " << p.width << "\nplayer_height " << p.height << "\neye_height " << p.eyeHeight << "\nstep_height " << p.stepHeight << "\nball_size " << p.ballSize
       << "\nwalk_speed " << p.walkSpeed << "\nsprint_speed " << p.sprintSpeed << "\nmove_feel " << p.accelTime << " " << p.stopTime << " " << p.airControl << "\njump_height " << p.jumpHeight << "\ngravity " << p.gravity
@@ -276,6 +277,7 @@ bool GameSettings::load(const std::string& path) {
         if (k == "name") { f >> std::ws; std::getline(f, name); }
         else if (k == "start_world") { f >> std::ws; std::getline(f, startWorld); if (startWorld == "-") startWorld.clear(); }
         else if (k == "last_world") { f >> std::ws; std::getline(f, lastWorld); if (lastWorld == "-") lastWorld.clear(); }
+        else if (k == "map_from_cameras") { int v = 1; f >> v; mapFromCameras = v != 0; }
         else if (k == "player_width") f >> p.width; else if (k == "player_height") f >> p.height; else if (k == "eye_height") f >> p.eyeHeight;
         else if (k == "step_height") f >> p.stepHeight; else if (k == "ball_size") f >> p.ballSize;
         else if (k == "walk_speed") f >> p.walkSpeed; else if (k == "sprint_speed") f >> p.sprintSpeed; else if (k == "jump_height") f >> p.jumpHeight;
