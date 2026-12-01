@@ -10467,8 +10467,8 @@ struct App {
             const WorldObject* cam = CameraOf(id); r.from = cam ? cam->pos : player.feet; r.t0 = MapClock();
             auto d2 = [&](const I3& c) { double dx = c.x + 0.5 - r.from.x, dy = c.y + 0.5 - r.from.y, dz = c.z + 0.5 - r.from.z; return dx * dx + dy * dy + dz * dz; };
             std::sort(r.cells.begin(), r.cells.end(), [&](const I3& a, const I3& b) { return d2(a) < d2(b); });
-            double far = r.cells.empty() ? 0 : std::sqrt(d2(r.cells.back()));
-            pulseFrom = r.from; pulseT0 = r.t0; pulseEnd = r.t0 + far / PULSE_SPEED + 0.6;
+            double farthest = r.cells.empty() ? 0 : std::sqrt(d2(r.cells.back()));
+            pulseFrom = r.from; pulseT0 = r.t0; pulseEnd = r.t0 + farthest / PULSE_SPEED + 0.6;
         }
         SeenMap& m = Seen(); for (uint32_t d : L->shape.doorObjs) if (d) m.doors.insert(d);   // its doors show on the map too
         roomReveals.push_back(std::move(r));
