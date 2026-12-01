@@ -19,7 +19,7 @@ const char* bgKindName(BgKind k) {
     int i = (int)k; return i >= 0 && i < (int)BgKind::COUNT ? n[i] : "?";
 }
 const char* screenItemKindName(ScreenItemKind k) {
-    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins" };
+    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line" };
     int i = (int)k; return i >= 0 && i < (int)ScreenItemKind::COUNT ? n[i] : "?";
 }
 const char* screenActName(ScreenAct a) {
@@ -631,6 +631,78 @@ std::vector<StackStep> stepsFromItems(std::vector<ScreenItem>& items) {
     items = rest;
     return st;
 }
+static float vHash(uint32_t x);
+// ---- the planet rising into place
+float ScreenBg::planetYAt(double t) const {
+    if (riseTime <= 0) return planetY;
+    double k = std::clamp((t - riseFrom) / riseTime, 0.0, 1.0); k = 1 - (1 - k) * (1 - k) * (1 - k);   // (slowing as it arrives)
+    return (float)(riseStartY + (planetY - riseStartY) * k);
+}
+// ---- CodeCloud
+const std::vector<std::string>& readyCodeWords() {
+    static const std::vector<std::string> w = { "sig.lock()", "0x4F5359", "decode(frame)", "while(!contact)", "uplink.open()", "trace(ROOT)", "ACK", "if(gain>0x7F)", "ossyra.scan()",
+        "veins++", "mem.corrupt", "fn breach()", "ret -1", "#def LEVIATHAN", "sync(bar,9)", "null_ptr", ">> orbit", "assert(alive)", "goto 17", "hz=109.98", "--override", "halt?",
+        "0b1101", "lattice[7]", "ping 4.4s", "PHZ_THRESH", "await signal", "rx.buf[256]", "xor 0xA9", "seed=1", "lock_vec", "drift.y", "emit(pulse)", "core.warm", "deorbit()",
+        "dump 0x00FF", "checksum", "ANOMALY", "e_ret:", "unsafe {", "};", "mov r3,phz", "fft(wave)", "bar%17", "jmp burst", "verify()", "ttl=0", "rx.listen()", "carrier--",
+        "noise.floor", "map(ossyra)", "heap[0x2E]", "bind(core)", "sweep()", "depth>>2", "spawn()", "ALIVE?", "0xDEAD", "frame++", "if(!veil)", "wake()", "abyss.read",
+        "pulse=1.094", "scan.ok", "lock = true", "grid.on()", "mass>1e9", "signal::raw", "{ }", "err 404", "sub_7F3A" };
+    return w;
+}
+std::vector<CodeWord> codeCloud(const ScreenItem& it, float aspect) {
+    std::vector<std::string> pool; { std::istringstream l(it.codeWords); for (std::string w; l >> w;) pool.push_back(w); }
+    if (pool.empty()) pool = readyCodeWords();
+    uint32_t seed = (uint32_t)it.codeSeed * 2654435761u + 99u; auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return vHash(seed); };
+    // when: the beats, and the rate (words a second, straight lines between "time:rate" points; before the first and after the last: as they are)
+    std::vector<std::pair<float, float>> R; { std::istringstream l(it.codeRates); for (std::string p; l >> p;) { size_t c = p.find(':'); if (c != std::string::npos) R.push_back({ std::stof(p.substr(0, c)), std::stof(p.substr(c + 1)) }); } }
+    std::sort(R.begin(), R.end());
+    std::vector<float> times;
+    { std::istringstream l(it.codeBeats); for (float t; l >> t;) times.push_back(t); }
+    if (!R.empty()) {
+        auto rate = [&](float t) { if (t <= R.front().first) return R.front().first < t ? R.front().second : 0.f; if (t >= R.back().first) return R.back().second;
+            for (size_t i = 1; i < R.size(); i++) if (t < R[i].first) { float k = (t - R[i - 1].first) / std::max(1e-4f, R[i].first - R[i - 1].first); return R[i - 1].second + (R[i].second - R[i - 1].second) * k; } return R.back().second; };
+        float end = it.codeBurst > 0 ? it.codeBurst : R.back().first + 30, acc = 0;
+        for (float t = R.front().first; t < end && times.size() < 600; t += 0.01f) { acc += rate(t) * 0.01f; while (acc >= 1) { times.push_back(t); acc -= 1; } }
+    }
+    std::sort(times.begin(), times.end());
+    // where: a free spot each (its box measured in heights: x * aspect), in the order they come
+    struct Box { float x0, y0, x1, y1; }; std::vector<Box> taken; std::vector<CodeWord> out;
+    std::vector<std::string> bag;
+    for (float t : times) {
+        if (bag.empty()) { bag = pool; for (size_t i = bag.size(); i > 1; i--) std::swap(bag[i - 1], bag[(size_t)(rnd() * i) % i]); }   // (no word again until all have come)
+        CodeWord w; w.text = bag.back(); bag.pop_back(); w.t = t;
+        float r = rnd(); w.size = r < 0.06f ? 3 : r < 0.2f ? 2 : 1; w.upright = rnd() < 0.14f && w.size < 3;
+        float c = rnd(); w.color = c < 0.42f ? 0 : c < 0.67f ? 1 : c < 0.92f ? 2 : 3; w.corrupts = rnd() < 0.35f;
+        float hgt = (w.size == 3 ? 0.062f : w.size == 2 ? 0.042f : 0.024f) * it.codeSize, len = hgt * 0.6f * (float)w.text.size();   // (in heights of the box)
+        float bw = w.upright ? hgt : len, bh = w.upright ? len : hgt; bool ok = false;
+        for (int tries = 0; tries < 80 && !ok; tries++) {
+            float x = bw / 2 + rnd() * std::max(0.f, aspect - bw), y = bh / 2 + rnd() * std::max(0.f, 1 - bh);
+            Box b{ x - bw / 2 - 0.006f, y - bh / 2 - 0.004f, x + bw / 2 + 0.006f, y + bh / 2 + 0.004f }; ok = true;
+            for (const Box& o : taken) if (b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0) { ok = false; break; }
+            if (ok) { taken.push_back(b); w.x = x / std::max(0.01f, aspect); w.y = y; }
+        }
+        if (ok) out.push_back(w);   // (no room left: it doesn't come)
+    }
+    return out;
+}
+std::string corruptWord(const std::string& w, uint32_t frame) {
+    static const char* g = "#%&@!?/\\|<>*~=+$";
+    std::string s = w; for (size_t i = 0; i < s.size(); i++) if (vHash((uint32_t)i * 7919u + frame * 31u + (uint32_t)s.size()) < 0.32f) s[i] = g[(size_t)(vHash((uint32_t)i * 131u + frame * 17u) * 17) % 17];
+    return s;
+}
+float signalAt(const ScreenItem& it, double t, float x) {
+    double v = std::sin(x * 600.0 + t * 2.0) * 0.015;   // (flat: a faint wobble)
+    std::istringstream l(it.sigBeats);
+    for (double b; l >> b;) { double e = t - b; if (e < 0 || e > 0.9) continue; double env = std::exp(-std::pow((x - 0.5) / 0.22, 2)) * std::exp(-e * 4.5);
+        v += std::sin(x * 120.0 - e * 40) * env * (1 + 0.6 * std::sin(x * 340.0)); }
+    if (it.sigClip > 0 && t >= it.sigClip) { double env = std::exp(-std::pow((x - 0.5) / 0.3, 2)); v += std::clamp(std::sin(x * 90.0 + t * 30) * 3.0, -1.0, 1.0) * env; }
+    return (float)std::clamp(v, -1.0, 1.0);
+}
+std::string decodeText(const std::string& s, float p, uint32_t frame) {
+    static const char* g = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@!?";
+    std::string o = s; size_t n = s.size(), lock = (size_t)(std::clamp(p, 0.f, 1.f) * n);
+    for (size_t i = lock; i < n; i++) { unsigned char c = (unsigned char)s[i]; if (c >= 0x80 || std::isspace(c)) continue; o[i] = g[(size_t)(vHash((uint32_t)i * 977u + frame * 13u) * 40) % 40]; }
+    return o;
+}
 // ---- Veins
 static float vHash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return (x & 0xFFFFFF) / 16777216.f; }
 std::vector<VeinSeg> veinTree(const ScreenItem& it) {
@@ -677,7 +749,7 @@ float veinPulseAt(const ScreenItem& it, double t, float at) {
         double front = e / 0.55; v += (float)(std::exp(-std::pow((at - front) / 0.12, 2)) * (1 - e / 1.2) * 1.6); }
     return v;
 }
-const char* inFxName(int fx) { static const char* n[IN_FX_COUNT] = { "Fade", "Scan + glitch", "Glitch", "Scan" }; return n[fx >= 0 && fx < IN_FX_COUNT ? fx : 0]; }
+const char* inFxName(int fx) { static const char* n[IN_FX_COUNT] = { "Fade", "Scan + glitch", "Glitch", "Scan", "Decode" }; return n[fx >= 0 && fx < IN_FX_COUNT ? fx : 0]; }
 float inFxProgress(const ScreenItem& it, double t) {
     if (it.inFx <= 0 || it.inFx >= IN_FX_COUNT) return 1.f;
     return (float)std::clamp((t - it.showAt) / std::max(0.05, (double)it.inFxTime), 0.0, 1.0);
@@ -778,6 +850,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
           << escText(b.world) << " " << escText(b.camera) << " " << b.turn << " " << b.dim << " " << b.tilt << " " << b.height << "\n";
         if (b.kind == BgKind::Space || !b.planet.empty())
             f << "space " << escText(b.planet) << " " << b.planetSize << " " << b.planetX << " " << b.planetY << " " << b.spin << " " << b.axisTilt << " " << b.sunYaw << " " << b.sunPitch << " " << b.stars << " " << b.nebula << " " << b.nebulaColor << "\n";
+            if (b.riseTime > 0) f << "rise " << b.riseFrom << " " << b.riseTime << " " << b.riseStartY << "\n";
         snd("ssounds", s.sounds);
         f << "music " << s.musicMode << " " << s.musicFade << " " << soundUseText(s.music) << "\n";
         f << "seq " << s.duration << " " << (s.untilVideoEnds ? 1 : 0) << " " << (s.skippable ? 1 : 0) << " " << escText(s.next) << "\n";
@@ -805,6 +878,8 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
             for (const ItemKey& k : i.keys) f << "key " << k.t << " " << k.x << " " << k.y << " " << k.scale << " " << k.alpha << " " << (k.smooth ? 1 : 0) << "\n";
             if (!i.sound.empty()) f << "isound " << soundUseText(i.sound) << "\n";
             if (i.sharp) f << "isharp 1\n";
+            if (i.kind == ScreenItemKind::CodeCloud) f << "codecloud " << escText(i.codeWords) << " " << escText(i.codeRates) << " " << escText(i.codeBeats) << " " << i.codeCorrupt << " " << i.codeBurst << " " << i.codeSeed << " " << i.codeSize << "\n";
+            if (i.kind == ScreenItemKind::Signal) f << "signal " << escText(i.sigBeats) << " " << i.sigClip << " " << i.sigAmp << "\n";
             if (i.kind == ScreenItemKind::Veins) f << "veins " << i.veinFrom << " " << i.veinFull << " " << i.veinBurst << " " << i.veinCount << " " << i.veinThick << " " << i.veinReach << " " << i.veinSeed << " " << escText(i.veinPulses) << "\n";
             if (i.style || i.fillFade > 0) f << "look3 " << i.style << " " << i.fillFade << "\n";
             if (i.inFx || i.cursor || i.code || i.pulse > 0) f << "ifx " << i.inFx << " " << i.inFxTime << " " << (i.cursor ? 1 : 0) << " " << (i.code ? 1 : 0) << " " << i.pulse << "\n";
@@ -844,6 +919,8 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
             b.kind = (BgKind)std::clamp(kind, 0, (int)BgKind::COUNT - 1); b.file = unescText(file); b.world = unescText(world); b.camera = unescText(cam); b.loop = loop != 0;
         } else if (k == "space") {
             ScreenBg& b = cur->bg; std::string pl; l >> pl >> b.planetSize >> b.planetX >> b.planetY >> b.spin >> b.axisTilt >> b.sunYaw >> b.sunPitch >> b.stars >> b.nebula >> b.nebulaColor; b.planet = unescText(pl);
+        } else if (k == "rise") {
+            ScreenBg& b = cur->bg; l >> b.riseFrom >> b.riseTime >> b.riseStartY;
         } else if (k == "item") {
             ScreenItem i; ScreenColors& c = i.col; std::string n, t, im, tg, gr; int kind = 1, fl = 1, fr = 1, act = 0;
             l >> n >> kind >> i.x >> i.y >> i.w >> i.h >> t >> im >> i.textSize >> i.align >> c.text >> c.accent >> c.picked >> c.dim >> c.fill >> c.fillAlpha >> i.alpha
@@ -880,6 +957,9 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
         else if (k == "anim2" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.fadeOut >> i.valign; i.valign = std::clamp(i.valign, 0, 2); }
         else if (k == "key" && !cur->items.empty()) { ItemKey kk; int sm = 1; if (l >> kk.t >> kk.x >> kk.y >> kk.scale >> kk.alpha >> sm) { kk.smooth = sm != 0; setKey(cur->items.back(), kk); } }
         else if (k == "ifx" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int cu = 0, co = 0; l >> i.inFx >> i.inFxTime >> cu >> co >> i.pulse; i.inFx = std::clamp(i.inFx, 0, IN_FX_COUNT - 1); i.cursor = cu != 0; i.code = co != 0; }
+        else if (k == "codecloud" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string w, r, b;
+            if (l >> w >> r >> b >> i.codeCorrupt >> i.codeBurst >> i.codeSeed >> i.codeSize) { i.codeWords = unescText(w); i.codeRates = unescText(r); i.codeBeats = unescText(b); i.codeSize = std::clamp(i.codeSize, 0.2f, 5.f); } }
+        else if (k == "signal" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string b; if (l >> b >> i.sigClip >> i.sigAmp) i.sigBeats = unescText(b); }
         else if (k == "veins" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string p;
             if (l >> i.veinFrom >> i.veinFull >> i.veinBurst >> i.veinCount >> i.veinThick >> i.veinReach >> i.veinSeed >> p) { i.veinPulses = unescText(p); i.veinCount = std::clamp(i.veinCount, 1, 40); i.veinReach = std::clamp(i.veinReach, 0.05f, 1.f); } }
         else if (k == "isharp" && !cur->items.empty()) { int v = 0; l >> v; cur->items.back().sharp = v != 0; }

@@ -9764,7 +9764,7 @@ struct App {
         const float D = 3.14159265f / 180; PlanetCB c{};
         float spin = (float)std::fmod(t * v.spin * D, 6.283185307 * 1000);
         c.a[0] = aspectWH; c.a[1] = (float)std::fmod(t, 3600.0); c.a[2] = (float)pl.pixels; c.a[3] = (float)(pl.seed % 9973) * 0.731f;
-        c.pos[0] = v.planetX; c.pos[1] = v.planetY; c.pos[2] = std::max(0.01f, v.planetSize); c.pos[3] = spin;
+        c.pos[0] = v.planetX; c.pos[1] = v.planetYAt(t); c.pos[2] = std::max(0.01f, v.planetSize); c.pos[3] = spin;   // (it may be rising into place)
         float sy = v.sunYaw * D, sp = v.sunPitch * D; c.sun[0] = std::sin(sy) * std::cos(sp); c.sun[1] = std::sin(sp); c.sun[2] = std::cos(sy) * std::cos(sp); c.sun[3] = std::clamp(v.stars, 0.f, 1.f);
         float at = v.axisTilt * D, lean = pl.ringTilt * D; c.axis[0] = -std::sin(at) * std::cos(lean); c.axis[1] = std::cos(at) * std::cos(lean); c.axis[2] = std::sin(lean);
         col(c.neb, v.nebulaColor, v.nebula);
@@ -11336,6 +11336,40 @@ struct App {
             for (float x : { 0.765f, 0.82f }) { ImVec2 q = P(x, (ry0 + ry1) * 0.5f); float s = rs * 0.3f; dl->AddTriangleFilled(ImVec2(q.x - s, q.y - s * 0.6f), ImVec2(q.x + s, q.y - s * 0.6f), ImVec2(q.x, q.y + s * 0.7f), rc); }
         }
     }
+    void DrawCodeCloud(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // made-up code words popping up one at a time, corrupting, bursting outward
+        float bw = std::max(1.f, b.x - a.x), bh = std::max(1.f, b.y - a.y), aspect = bw / bh;
+        static std::map<std::string, std::vector<CodeWord>> cache;
+        char ak[32]; snprintf(ak, sizeof ak, "%.3f", aspect);
+        std::string key = it.codeWords + "|" + it.codeRates + "|" + it.codeBeats + "|" + std::to_string(it.codeSeed) + "|" + std::to_string(it.codeSize) + "|" + std::to_string(it.codeBurst) + "|" + ak;
+        auto f = cache.find(key); if (f == cache.end()) { if (cache.size() > 16) cache.clear(); f = cache.emplace(key, codeCloud(it, aspect)).first; }
+        ImFont* font = FontOf(it.font); ImVec2 C((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        float burst = it.codeBurst > 0 && screenT >= it.codeBurst ? (float)std::clamp((screenT - it.codeBurst) / 0.7, 0.0, 1.0) : 0.f;
+        if (burst >= 1) return;
+        uint32_t cols[4] = { it.col.accent, it.col.text, it.col.picked, it.col.dim }; uint32_t frame = (uint32_t)(screenT * 20);
+        for (size_t wi = 0; wi < f->second.size(); wi++) {
+            const CodeWord& w = f->second[wi]; if (w.t > screenT) break;
+            float age = (float)(screenT - w.t), hgt = (w.size == 3 ? 0.062f : w.size == 2 ? 0.042f : 0.024f) * it.codeSize * bh;
+            size_t n = std::min(w.text.size(), (size_t)(age / 0.08f * w.text.size()) + 1);   // typing in fast
+            bool bad = it.codeCorrupt > 0 && w.corrupts && screenT >= std::max(it.codeCorrupt, w.t + 0.3f);
+            std::string s = bad ? corruptWord(w.text, frame + (uint32_t)wi) : w.text; s.resize(n);
+            uint32_t c = bad ? it.col.fill : cols[w.color];
+            float flash = age < 0.12f ? 1 - age / 0.12f : 0, alpha = al * (1 - burst);
+            ImVec2 p(a.x + w.x * bw, a.y + w.y * bh); if (burst > 0) { float k = 1.8f * burst * burst; p.x += (p.x - C.x) * k; p.y += (p.y - C.y) * k; }
+            ImVec2 sz = font->CalcTextSizeA(hgt, FLT_MAX, 0, w.text.c_str());
+            int v0 = dl->VtxBuffer.Size;
+            ImU32 col = IM_COL32(std::min(255, (int)((c >> 16) & 255) + (int)(flash * 120)), std::min(255, (int)((c >> 8) & 255) + (int)(flash * 120)), std::min(255, (int)(c & 255) + (int)(flash * 120)), (int)(255 * std::clamp(alpha, 0.f, 1.f)));
+            dl->AddText(font, hgt, ImVec2(p.x - sz.x * 0.5f, p.y - sz.y * 0.5f), col, s.c_str());
+            if (w.upright) for (int vi = v0; vi < dl->VtxBuffer.Size; vi++) { ImVec2& q = dl->VtxBuffer[vi].pos; float dx = q.x - p.x, dy = q.y - p.y; q = ImVec2(p.x + dy, p.y - dx); }   // (standing up: turned a quarter)
+        }
+    }
+    void DrawSignal(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // a signal line across the middle of its box
+        float bw = b.x - a.x, bh = b.y - a.y, H = ImGui::GetIO().DisplaySize.y, th = std::max(1.f, 1.4f * H / 1080.f); if (bw < 4) return;
+        int n = std::clamp((int)(bw / 4), 32, 600); std::vector<ImVec2> pts(n + 1);
+        for (int i = 0; i <= n; i++) { float x = (float)i / n; pts[i] = ImVec2(a.x + bw * x, (a.y + b.y) * 0.5f - signalAt(it, screenT, x) * it.sigAmp * bh * 4); }
+        uint32_t c = it.col.accent; auto C = [&](float k) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(255 * std::clamp(k, 0.f, 1.f))); };
+        dl->AddPolyline(pts.data(), (int)pts.size(), C(al * 0.18f), 0, th * 4);
+        dl->AddPolyline(pts.data(), (int)pts.size(), C(al * 0.85f), 0, th);
+    }
     void DrawVeins(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al) {   // glowing veins creeping in, a light running through them on the beats, bursting outward
         VeinsNow now = veinsAt(it, screenT); if (al <= 0.003f) return;
         static std::map<std::string, std::vector<VeinSeg>> cache;   // (the pattern: the same for the same settings)
@@ -11597,6 +11631,7 @@ struct App {
                 break;
             case ScreenItemKind::Text: {
                 std::string s = menuFill(it.text, [&](const std::string& n) { return MenuValue(n); });
+                if (it.inFx == 4) { float dp = inFxProgress(it, screenT); if (dp < 1) s = decodeText(s, dp, (uint32_t)(screenT * 24)); }   // Decode: scrambled letters locking in from the left
                 size_t n = s.size();
                 if (it.typeSpeed > 0) {   // typed letter by letter (a sound per letter)
                     n = typedBytes(s, it, screenT);
@@ -11768,12 +11803,14 @@ struct App {
             case ScreenItemKind::Frame: DrawFrame(dl, it, a, b, al); break;
             case ScreenItemKind::Rings: DrawRings(dl, it, a, b, al); break;
             case ScreenItemKind::Veins: DrawVeins(dl, it, a, b, al); break;
+            case ScreenItemKind::CodeCloud: DrawCodeCloud(dl, it, a, b, al); break;
+            case ScreenItemKind::Signal: DrawSignal(dl, it, a, b, al); break;
             case ScreenItemKind::TargetLines: DrawTargetLines(dl, it, a, b, al); break;
             case ScreenItemKind::Gallery: DrawGallery(dl, it, a, b, ts, al, live); break;
             default: break;
             }
             };
-            bool fxKind = it.kind == ScreenItemKind::Text || it.kind == ScreenItemKind::Image || it.kind == ScreenItemKind::Panel;
+            bool fxKind = (it.kind == ScreenItemKind::Text || it.kind == ScreenItemKind::Image || it.kind == ScreenItemKind::Panel) && it.inFx != 4;   // (Decode: the text itself scrambles)
             if (fxp >= 1 || !fxKind) drawIt(a0, b0, al0);
             else ItemComeIn(dl, it, fxp, a0, b0, al0, drawIt);
             if (it.kind == ScreenItemKind::Text && (it.cursor || it.code)) TextExtras(dl, it, ii, a0, b0, al0, typedEnd, typedH);
@@ -12871,6 +12908,8 @@ struct App {
                 if (it.kind == ScreenItemKind::TargetLines) { it.x = 0.3f; it.y = 0.3f; it.w = 0.2f; it.h = 0.4f; it.slots = 7; it.col.accent = 0x0E2630; }
                 if (it.kind == ScreenItemKind::Rings) { it.x = -0.1f; it.y = -0.32f; it.w = 1.2f; it.h = 1.56f; it.speed = 0.035f; it.col.fill = 0x161E23; it.col.accent = 0x7E8E98; it.col.picked = 0xE6FAFF; it.col.dim = 0x2E3A42; }
                 if (it.kind == ScreenItemKind::Veins) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0x2E78FF; it.col.picked = 0xBFE8FF; }
+                if (it.kind == ScreenItemKind::CodeCloud) { it.x = 0.02f; it.y = 0.03f; it.w = 0.96f; it.h = 0.94f; it.col.accent = 0x6FD8FF; it.col.text = 0xE6F6FF; it.col.picked = 0x2E78FF; it.col.dim = 0xFFB050; it.col.fill = 0x8E7BFF; it.codeRates = "0:2"; }
+                if (it.kind == ScreenItemKind::Signal) { it.x = 0; it.y = 0.4f; it.w = 1; it.h = 0.2f; it.col.accent = 0x6FD8FF; }
                 if (it.kind == ScreenItemKind::Gallery) { it.x = 0.05f; it.y = 0.15f; it.w = 0.9f; it.h = 0.67f; it.image = "gallery"; it.textSize = 0.026f; it.font = 1; it.col.fill = 0x0A1216; it.col.fillAlpha = 0.7f; }
                 sc.items.push_back(it); scrItem = (int)sc.items.size() - 1; ch = true;
             }
@@ -12909,6 +12948,27 @@ struct App {
         }
         if (it.kind == ScreenItemKind::TargetLines) { Prop("Lines"); ch |= ImGui::SliderInt("##sitl", &it.slots, 1, 12); Hint("They fan out from its top right corner (put that on what is being scanned) to its left and bottom edges, growing out one after another when it appears; a dot at each end."); }
         if (it.kind == ScreenItemKind::Rings) { Prop("Turns"); ch |= ImGui::SliderFloat("##siri", &it.speed, 0, 0.3f, "%.3f turns/s"); Hint("Rings around its middle, every other one turning the other way; a glow in the middle (Picked colour). Make it bigger than the screen for a tunnel."); }
+        if (it.kind == ScreenItemKind::CodeCloud) {
+            auto text = [&](const char* label, const char* id, std::string& v, const char* hint, const char* tip) {
+                Prop(label); char bb[1024]; snprintf(bb, sizeof bb, "%s", v.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint(id, hint, bb, sizeof bb)) { v = bb; ch = true; }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip); };
+            text("How fast", "##scr", it.codeRates, "4.4:3 13:2 15:16", "\"seconds:words a second\" pairs; the speed changes smoothly between them (before the first: none come)");
+            text("Beats", "##scbt", it.codeBeats, "1.05 2.9 4.0", "Seconds, apart by spaces: one word comes on each");
+            if (ImGui::SmallButton("+ a beat here (the playhead)")) { char bb[32]; snprintf(bb, sizeof bb, "%s%.2f", it.codeBeats.empty() ? "" : " ", (float)screenT); it.codeBeats += bb; ch = true; }
+            Prop("Words start corrupting"); ch |= ImGui::DragFloat("##scc", &it.codeCorrupt, 0.01f, 0, 600, it.codeCorrupt > 0 ? "%.2f s" : "never");
+            Prop("Burst outward at"); ch |= ImGui::DragFloat("##scb", &it.codeBurst, 0.01f, 0, 600, it.codeBurst > 0 ? "%.2f s" : "never");
+            Prop("Size"); ch |= ImGui::SliderFloat("##scz", &it.codeSize, 0.3f, 3, "x %.2f");
+            Prop("Pattern"); ch |= ImGui::SliderInt("##scs", &it.codeSeed, 1, 200);
+            text("Words", "##scw", it.codeWords, "(the ready-made code words)", "Your own words, apart by spaces (empty: the ready-made made-up code). Each comes once before any comes again.");
+            Hint("Made-up code popping up one word at a time, each in a free spot, in a random order: mostly small, some bigger, some standing up. Colours: Accent, Text, Picked, Dim (the four mixed); corrupted words: Fill.");
+        }
+        if (it.kind == ScreenItemKind::Signal) {
+            Prop("Beats"); { char bb[512]; snprintf(bb, sizeof bb, "%s", it.sigBeats.c_str()); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##ssb", "1.05 2.9 4.0", bb, sizeof bb)) { it.sigBeats = bb; ch = true; } }
+            if (ImGui::SmallButton("+ a beat here (the playhead)##sg")) { char bb[32]; snprintf(bb, sizeof bb, "%s%.2f", it.sigBeats.empty() ? "" : " ", (float)screenT); it.sigBeats += bb; ch = true; }
+            Prop("Clips hard from"); ch |= ImGui::DragFloat("##ssc", &it.sigClip, 0.01f, 0, 600, it.sigClip > 0 ? "%.2f s" : "never");
+            Prop("Spike height"); ch |= ImGui::SliderFloat("##ssa", &it.sigAmp, 0.02f, 0.5f, "%.2f");
+            Hint("A signal line across the middle of its box (Accent colour): flat, a spike on each beat, clipping into hard square spikes from the set time.");
+        }
         if (it.kind == ScreenItemKind::Veins) {
             Prop("Creep in from"); ch |= ImGui::DragFloat("##svf", &it.veinFrom, 0.01f, 0, 600, "%.2f s");
             Prop("All the way in at"); ch |= ImGui::DragFloat("##svu", &it.veinFull, 0.01f, 0, 600, "%.2f s");
@@ -12932,7 +12992,7 @@ struct App {
             if (it.kind == ScreenItemKind::Button) ch |= ImGui::InputText("##sit", &it.text); else ch |= ImGui::InputTextMultiline("##sit", &it.text, ImVec2(-1, (it.kind == ScreenItemKind::Credits ? 160 : 60) * ui));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("{game} {world} are filled in.%s", it.kind == ScreenItemKind::Credits ? "\nA line starting with \"# \" is a heading." : "");
         }
-        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
+        if (it.kind != ScreenItemKind::Panel && it.kind != ScreenItemKind::Image && it.kind != ScreenItemKind::TargetLines && it.kind != ScreenItemKind::Rings && it.kind != ScreenItemKind::Veins && it.kind != ScreenItemKind::CodeCloud && it.kind != ScreenItemKind::Signal) { Prop("Text size"); ch |= ImGui::SliderFloat("##sitz", &it.textSize, 0.01f, 0.2f, "%.3f of the height"); }
         if (hasText) { const char* al[] = { "Left", "Middle", "Right" }; Prop("Lined up"); ch |= ImGui::Combo("##sia", &it.align, al, 3); }
         if (it.kind == ScreenItemKind::Text) { const char* va[] = { "Top", "Middle", "Bottom" }; Prop("Up / down"); ch |= ImGui::Combo("##siva", &it.valign, va, 3); }
         if (hasText || it.kind == ScreenItemKind::SaveSlots || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) ch |= TextLookUI(it.weight, it.outline, it.outlineColor, &it.font);
@@ -12983,12 +13043,14 @@ struct App {
         if (it.kind == ScreenItemKind::TargetLines) { Prop("Lines"); ch |= ColorU32("##sca", c.accent); }
         else if (it.kind == ScreenItemKind::Rings) { Prop("Dark rings"); ch |= ColorU32("##scf", c.fill); Prop("Bright rings"); ch |= ColorU32("##sca", c.accent); Prop("Edges"); ch |= ColorU32("##scd", c.dim); Prop("Glow"); ch |= ColorU32("##scp", c.picked); }
         else if (it.kind == ScreenItemKind::Veins) { Prop("Veins"); ch |= ColorU32("##scva", c.accent); Prop("Light, glow"); ch |= ColorU32("##scvp", c.picked); }
+        else if (it.kind == ScreenItemKind::CodeCloud) { Prop("Words 1"); ch |= ColorU32("##sccA", c.accent); Prop("Words 2"); ch |= ColorU32("##sccT", c.text); Prop("Words 3"); ch |= ColorU32("##sccP", c.picked); Prop("Words 4 (few)"); ch |= ColorU32("##sccD", c.dim); Prop("Corrupted"); ch |= ColorU32("##sccF", c.fill); }
+        else if (it.kind == ScreenItemKind::Signal) { Prop("Line"); ch |= ColorU32("##sgA", c.accent); }
         else if (it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) {
             Prop("Text"); ch |= ColorU32("##sct", c.text); Prop("Lines"); ch |= ColorU32("##sca", c.accent); Prop(it.kind == ScreenItemKind::Frame ? "Readouts" : "Dim"); ch |= ColorU32("##scd", c.dim);
             Prop(it.kind == ScreenItemKind::Frame ? (it.style ? "Metal" : "Bezel") : "Backing"); ch |= ColorU32("##scf", c.fill); Prop("Fill strength"); ch |= ImGui::SliderFloat("##scfa", &c.fillAlpha, 0, 1, "%.2f");
             if (it.kind == ScreenItemKind::Gallery || it.style == 1) { Prop(it.kind == ScreenItemKind::Frame ? "Title tab" : "Picked arrow"); ch |= ColorU32("##scp", c.picked); }
         }
-        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery || it.kind == ScreenItemKind::Veins;
+        bool ownColours = it.kind == ScreenItemKind::TargetLines || it.kind == ScreenItemKind::Rings || it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery || it.kind == ScreenItemKind::Veins || it.kind == ScreenItemKind::CodeCloud || it.kind == ScreenItemKind::Signal;
         if (!ownColours) {   // (the rest: text, accent, and what each has)
         if (it.kind != ScreenItemKind::Panel && (it.kind != ScreenItemKind::Image || !it.text.empty())) { Prop("Text"); ch |= ColorU32("##sct", c.text); }
         Prop("Accent"); ch |= ColorU32("##sca", c.accent);
@@ -13150,6 +13212,13 @@ struct App {
             ImGui::SameLine(); if (ImGui::SmallButton("Edit planets")) { planetsEdOpen = true; focusPlanetsEd = true; int i = planets.find(b.planet); if (i >= 0) planetSel = i; if (planets.planets.empty()) { planets.planets.push_back(defaultPlanet()); planetsDirty = true; } }
             Prop("Size"); ch |= ImGui::SliderFloat("##bgps", &b.planetSize, 0.05f, 1.5f, "%.2f");
             Prop("Where"); { float v[2] = { b.planetX, b.planetY }; if (ImGui::SliderFloat2("##bgpw", v, -0.5f, 1.5f, "%.2f")) { b.planetX = v[0]; b.planetY = v[1]; ch = true; } }
+            Prop("Rises into place"); { bool r = b.riseTime > 0; if (ImGui::Checkbox("##bgrs", &r)) { b.riseTime = r ? 4 : 0; ch = true; } }
+            if (b.riseTime > 0) {
+                Prop("Rising from"); ch |= ImGui::DragFloat("##bgrf", &b.riseFrom, 0.01f, 0, 600, "%.2f s");
+                Prop("Taking"); ch |= ImGui::DragFloat("##bgrt", &b.riseTime, 0.01f, 0.1f, 120, "%.2f s");
+                Prop("Starting at (height)"); ch |= ImGui::SliderFloat("##bgry", &b.riseStartY, -1, 3, "%.2f");
+                Hint("The planet's middle moves from this height (0 top .. 1 bottom; below 1: under the screen) up to where it sits, slowing as it arrives.");
+            }
             Prop("Spin"); ch |= ImGui::SliderFloat("##bgsp", &b.spin, -60, 60, "%.1f deg/s");
             Prop("Axis leaning"); ch |= ImGui::SliderFloat("##bgat", &b.axisTilt, -90, 90, "%.0f deg");
             Prop("Sun"); { float v[2] = { b.sunYaw, b.sunPitch }; if (ImGui::SliderFloat2("##bgsun", v, -180, 180, "%.0f deg")) { b.sunYaw = v[0]; b.sunPitch = std::clamp(v[1], -89.f, 89.f); ch = true; } }

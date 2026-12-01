@@ -36,9 +36,13 @@ struct ScreenBg {
     float spin = 5, axisTilt = 15;                       // degrees a second; the axis leaning (degrees)
     float sunYaw = -55, sunPitch = 20;                   // where the light comes from (degrees: left / right, up / down)
     float stars = 0.5f, nebula = 0.35f; uint32_t nebulaColor = 0x2A1A5A;   // how many stars, a coloured haze behind
+    float riseFrom = 0, riseTime = 0, riseStartY = 1.4f;   // the planet rises into place: from riseStartY (its middle, 0..1) to where it sits, starting riseFrom seconds in, over riseTime (0: it is there)
+    float planetYAt(double t) const;
 };
 
-enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, COUNT };
+enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, COUNT };
+// CodeCloud: made-up code words popping up one at a time in free spots of its box (a word cloud), as fast as its rate says; they can corrupt and burst outward
+// Signal: a signal line across the middle of its box: flat and faint, spiking on its beats, clipping hard from a set time
 // Veins: glowing veins creeping in from the edges of its box toward its middle, branching; a light pulses through them on set beats, and they burst outward at the end
 // Frame: a visor frame around the screen (its text: the title in it) - style 0 the scan visor (ticks, notches, crosshairs), 1 a metal plate (bolts, a title tab)
 // TargetLines: scan lines fanning out from its top right corner (a target being scanned), each ending in a dot; Rings: rings turning around its middle, a glow in it
@@ -105,6 +109,11 @@ struct ScreenItem {
     float veinFrom = 4.4f, veinFull = 17.2f, veinBurst = 17.5f;
     int veinCount = 9; float veinThick = 3, veinReach = 0.85f; int veinSeed = 1;   // how many from the edges, how thick (pixels on a 1080-line screen), how far in (0..1), their pattern
     std::string veinPulses;                              // the beats, in seconds, apart by spaces ("8.75 13.05"); before they creep in: a glow in the middle pulses
+    // CodeCloud (seconds into the screen): its words ("": the ready-made code words), how fast they come ("time:words a second" pairs, rising and falling
+    // between them, "4.4:3 15:16"), beats that each bring one word, when some start corrupting (0: never), when they all burst outward (0: never)
+    std::string codeWords, codeRates, codeBeats; float codeCorrupt = 0, codeBurst = 0; int codeSeed = 1; float codeSize = 1;
+    // Signal: its beats (seconds apart by spaces): a spike each; from sigClip on it clips hard (0: never); how tall its spikes are (part of its box's height)
+    std::string sigBeats; float sigClip = 0, sigAmp = 0.12f;
     float fadeOutTime() const { return fadeOut < 0 ? fade : fadeOut; }
 };
 // ---- Veins: the pattern (in its box, 0..1), and how it looks t seconds in
@@ -114,6 +123,14 @@ std::vector<float> veinPulseTimes(const ScreenItem& it);
 struct VeinsNow { float grow = 0, burst = 0, glow = 0; };   // how far along they have crept (0..1); after the burst 0..1 (flying out, gone at 1); the glow in the middle (0..1)
 VeinsNow veinsAt(const ScreenItem& it, double t);
 float veinPulseAt(const ScreenItem& it, double t, float at);   // how bright the light running through them is at that point along (0..)
+// ---- CodeCloud: every word it will show, when, where (its box 0..1, the middle of the word), how big (1 small .. 3 big), which colour (0..3), standing up or not
+struct CodeWord { std::string text; float t, x, y; int size, color; bool upright, corrupts; };
+std::vector<CodeWord> codeCloud(const ScreenItem& it, float boxAspect);   // boxAspect: its box's width / height (so the words don't overlap); the same each time
+const std::vector<std::string>& readyCodeWords();
+std::string corruptWord(const std::string& w, uint32_t frame);   // its letters partly broken into glyphs (changing with frame)
+float signalAt(const ScreenItem& it, double t, float x);          // the signal line's height at x (0..1 across its box) t seconds in: -1..1 times its spike height
+// a text coming in with "Decode": its letters scrambled, locking in from the left as p goes 0 -> 1 (changing with frame)
+std::string decodeText(const std::string& s, float p, uint32_t frame);
 // where an item is t seconds into its screen: its keyframes (between two: blended), else where it was put
 struct ItemPose { float x, y, scale, alpha; };
 ItemPose itemPose(const ScreenItem& it, double t);
@@ -125,7 +142,7 @@ std::vector<TextLine> wrapText(const std::string& s, float width, const std::fun
 // how much of an item shows t seconds into its screen (0..1), from its timing
 float itemShown(const ScreenItem& it, double t);
 const char* inFxName(int fx);                            // "Fade", "Scan + glitch", "Glitch", "Scan"
-constexpr int IN_FX_COUNT = 4;
+constexpr int IN_FX_COUNT = 5;   // ... and "Decode" (4): scrambled letters locking in from the left
 float inFxProgress(const ScreenItem& it, double t);      // how far its coming in is (0..1; 1: done, or no effect)
 struct CodeBits { std::string tag, top, bottom; };        // the made-up scanner code around a text ("nP_0", "(n2H 94cF)", "1v -90 nus-4cr -2304 / ...")
 CodeBits codeBits(const std::string& text);               // always the same for the same text
