@@ -2229,12 +2229,16 @@ int main() {
             CHECK(r && r->items.size() == 3 && r->items[0].codeRates == c.codeRates && r->items[0].codeBurst == 17.5f && r->items[1].sigBeats == "8.75" && r->items[1].sigClip == 15 && r->items[2].inFx == 4
                   && r->bg.riseTime == bg.riseTime && r->bg.riseStartY == 1.5f, "the intro's pieces survive saving");
         }
-        {   // the signal intro preset: calm (few words, the first credits gone before the title), the logo on the choir (17.5 s)
-            Screen si = presetSignalIntro(); const ScreenItem* cw = nullptr; const ScreenItem* kiru = nullptr; const ScreenItem* logo = nullptr; const ScreenItem* four = nullptr;
-            for (const ScreenItem& it : si.items) { if (it.name == "Code words") cw = &it; if (it.name == "Kiru presents") kiru = &it; if (it.name == "Logo: Metroid Prime") logo = &it; if (it.name == "Logo: 4") four = &it; }
-            std::vector<CodeWord> w = cw ? codeCloud(*cw, 16.f / 9) : std::vector<CodeWord>{}; int before = 0, mid = 0; for (const CodeWord& c : w) { before += c.t < 15; mid += c.t >= 4.4f && c.t < 13.05f; }
-            CHECK(cw && w.size() >= 8 && w.size() <= 16 && mid <= 6 && kiru && kiru->hideAt < 8.75f && logo && logo->showAt == 17.5f && four && four->showAt > 18.5f && si.musicMode == 1,
-                  "the signal intro is calm: about a word every two seconds, a soft flood only at the end; the first credits leave before the title; the logo on the choir, its pieces a bar apart");
+        {   // the signal intro preset: three calm movements over the theme's 48 bars, the logo on the choir (52.5 s)
+            Screen si = presetSignalIntro(); auto find = [&](const char* n) -> const ScreenItem* { for (const ScreenItem& it : si.items) if (it.name == n) return &it; return nullptr; };
+            const ScreenItem *cw = find("Code words"), *kiru = find("Kiru presents"), *title = find("Metroid Prime 4"), *logo = find("Logo: Metroid Prime"), *four = find("Logo: 4"), *veins = find("Corruption veins");
+            std::vector<CodeWord> w = cw ? codeCloud(*cw, 16.f / 9) : std::vector<CodeWord>{}; int open = 0, strings = 0, late = 0;
+            for (const CodeWord& c : w) { open += c.t < 17.5f; strings += c.t >= 17.5f && c.t < 35; late += c.t >= 48; }
+            CHECK(cw && open == 6 && strings >= 7 && strings <= 13 && late >= 4 && late <= 12 && w.size() < 50 && w.back().t < 52.5f,
+                  "signal intro: one word on each quiet hit, a few with the strings, a soft flood only before the choir; none after");
+            CHECK(kiru && kiru->showAt == 8.7f && kiru->hideAt < 17.5f && title && title->showAt == 35.f && logo && logo->showAt == 52.5f && four && four->showAt > 53.5f
+                  && veins && veins->veinFrom == 17.5f && veins->veinBurst == 52.5f && si.bg.riseFrom == 17.5f && si.musicMode == 1,
+                  "signal intro: the credits in the opening (gone before the strings), the planet and veins with the strings, the title at 35 s, the logo on the choir");
         }
         {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
             ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";

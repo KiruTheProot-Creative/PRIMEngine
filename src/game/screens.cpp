@@ -343,49 +343,56 @@ static Screen storyScreen() {   // an intro like Super Metroid's: a stack of ste
 }
 Screen presetStory() { return storyScreen(); }
 void applySignalIntro(Screen& s) {
-    // Calm: the build-up has the 16 bars before the choir (one bar 1.094 s), the logo lands on the choir (bar 17 = 17.5 s) and the title takes its time after.
-    // Credits come one group at a time (the first leaves before the title comes), each decoding slowly; few code words, a soft flood only at the very end.
-    const float BAR = 1.09375f, HIT = 17.5f;
+    // Timed to the menu theme (one bar 1.094 s): its quiet opening (0 - 17.5 s), the strings (17.5 s, hits every 4 bars), the darker part (35 s, hits in pairs)
+    // and the choir (bar 49 = 52.5 s), where the logo lands. Three movements:
+    //  1 static (0 - 17.5): a faint signal line, one code word on each quiet hit, the credits decoding slowly, gone in the hush before the strings
+    //  2 contact (17.5 - 35): the planet rises out of the dark, veins creep in, a light runs through them on every 4-bar hit; "signal locked"
+    //  3 corruption (35 - 52.5): the title decodes, words corrupt, "corruption detected", LEVIATHAN; from 48 the shake, the ink, a soft flood of words
+    //  then the choir: a white flash, everything bursts outward, the logo; its pieces a bar apart, "press start"
+    const float BAR = 1.09375f, HIT = 52.5f;
     s.musicMode = 1; s.musicFade = 0; s.music.file = "music/MP4L-S-M-0-menu.wav";   // (it plays the theme from its first second: the timing is the music's)
-    s.duration = HIT + 4 * BAR + 8.f; s.untilVideoEnds = false; if (s.next.empty()) s.next = "Main menu";
-    s.shakeAt = 15.3f; s.shakeTime = 2.4f;
-    if (s.bg.kind == BgKind::Space) { s.bg.riseFrom = 4.4f; s.bg.riseTime = 6.5f; s.bg.riseStartY = s.bg.planetY + 0.75f; }   // the planet rises slowly out of the dark (bar 5 to bar 11)
-    struct T { const char* name; float at, decode, gone; };   // the credits, decoding on the music's hits
-    const T credits[] = { { "Kiru presents", 1.05f, 1.2f, 7.7f }, { "A fan game", 2.9f, 1.2f, 7.7f }, { "Based on", 4.0f, 1.2f, 7.7f },   // (the first group: gone before the title)
-                          { "Metroid Prime 4", 8.75f, 1.6f, HIT }, { "Leviathan", 13.05f, 2.2f, HIT } };
+    s.duration = HIT + 4 * BAR + 10.f; s.untilVideoEnds = false; if (s.next.empty()) s.next = "Main menu";
+    s.shakeAt = 48.1f; s.shakeTime = 4.6f;
+    if (s.bg.kind == BgKind::Space) { s.bg.riseFrom = 17.5f; s.bg.riseTime = 8.75f; s.bg.riseStartY = s.bg.planetY + 0.75f; }   // the planet rises with the strings (8 bars)
+    struct T { const char* name; float at, decode, gone, out; };
+    const T credits[] = { { "Kiru presents", 8.7f, 1.6f, 16.3f, 1.2f }, { "A fan game", 13.05f, 1.4f, 16.3f, 1.2f }, { "Based on", 13.6f, 1.4f, 16.3f, 1.2f },   // (gone in the hush before the strings)
+                          { "Metroid Prime 4", 35.0f, 1.8f, HIT, 0.05f }, { "Leviathan", 43.7f, 2.4f, HIT, 0.05f } };
     struct L { const char* name; float at, fade; };
     const L logos[] = { { "Logo: Metroid Prime", HIT, 0.15f }, { "Logo: 4", HIT + BAR, 0.05f }, { "Logo: Leviathan", HIT + 2 * BAR, 0.05f }, { "Press start", HIT + 4 * BAR, 1.4f } };
     std::vector<ScreenItem> keep;
     for (ScreenItem it : s.items) {
-        if (it.name == "Signal line" || it.name == "Code words" || it.name == "Corruption veins" || it.name == "Signal locked" || it.name == "Corruption detected" || it.name.rfind("Flash ", 0) == 0) continue;   // (put in again below)
-        for (const T& c : credits) if (it.name == c.name) { it.showAt = c.at; it.hideAt = c.gone; it.fadeOut = c.gone < HIT ? 0.9f : 0.05f; it.inFx = 4; it.inFxTime = c.decode; it.typeSpeed = 0; }
-        for (const L& l : logos) if (it.name == l.name) { it.showAt = l.at; it.fade = l.fade; }
+        if (it.name.rfind("Signal line", 0) == 0 || it.name == "Code words" || it.name == "Corruption veins" || it.name == "Signal locked" || it.name == "Corruption detected" || it.name.rfind("Flash ", 0) == 0) continue;   // (put in again below)
+        for (const T& c : credits) if (it.name == c.name) { it.showAt = c.at; it.hideAt = c.gone; it.fadeOut = c.out; it.inFx = 4; it.inFxTime = c.decode; it.typeSpeed = 0; }
+        for (const L& l : logos) if (it.name == l.name) { it.showAt = l.at; it.fade = l.fade; it.hideAt = 0; }
         if (it.name == "Logo: 4") it.inFxTime = 0.8f;
         if (it.name == "Logo: Leviathan") it.inFxTime = 1.4f;
         keep.push_back(it);
     }
     for (CompNode& n : s.comp.nodes) {   // the timed effects, on the same beats
         if (n.type == NodeType::BurnIn) { n.p[0] = HIT; n.p[1] = 3.0f; }
-        if (n.type == NodeType::LensGlow) { n.p[0] = 0.3f; n.p[1] = 17.3f; }
-        if (n.type == NodeType::Glitch) { n.p[0] = std::min(n.p[0], 0.35f); n.p[1] = 0.6f; n.p[2] = HIT; }
-        if (n.type == NodeType::InkSpread) { n.p[0] = 14.4f; n.p[1] = 3.0f; n.p[2] = 17.55f; }
+        if (n.type == NodeType::LensGlow) { n.p[0] = 0.3f; n.p[1] = HIT - 0.2f; }
+        if (n.type == NodeType::Glitch) { n.p[0] = std::min(n.p[0], 0.35f); n.p[1] = 35.0f; n.p[2] = HIT; }   // (glitching only once the corruption comes)
+        if (n.type == NodeType::InkSpread) { n.p[0] = 48.1f; n.p[1] = 4.2f; n.p[2] = HIT + 0.05f; }
     }
-    ScreenItem sig; sig.name = "Signal line"; sig.kind = ScreenItemKind::Signal; sig.x = 0; sig.y = 0.4f; sig.w = 1; sig.h = 0.2f; sig.col.accent = 0x6FD8FF; sig.alpha = 0.6f;
-    sig.sigBeats = "1.05 2.9 4.0 8.75"; sig.sigClip = 16.f; sig.sigAmp = 0.1f; sig.showAt = 0; sig.hideAt = HIT; sig.fade = 0.6f; sig.fadeOut = 0.05f;
+    auto signal = [&](const char* name, float t0, float t1, const char* beats, float clip, float out) { ScreenItem g; g.name = name; g.kind = ScreenItemKind::Signal; g.x = 0; g.y = 0.4f; g.w = 1; g.h = 0.2f;
+        g.col.accent = 0x6FD8FF; g.alpha = 0.6f; g.sigBeats = beats; g.sigClip = clip; g.sigAmp = 0.1f; g.showAt = t0; g.hideAt = t1; g.fade = 0.8f; g.fadeOut = out; return g; };
+    ScreenItem sig = signal("Signal line", 0, 21.85f, "1.05 2.9 4.0 5.15 6.95 8.7 13.05 17.5", 0, 3.0f);     // the faint signal of the opening, fading as the planet comes
+    ScreenItem sig2 = signal("Signal line 2", 47.6f, HIT, "48.1 49.2", 50.3f, 0.05f);                        // ... and back, clipping hard, before the choir
     ScreenItem cc; cc.name = "Code words"; cc.kind = ScreenItemKind::CodeCloud; cc.x = 0.02f; cc.y = 0.03f; cc.w = 0.96f; cc.h = 0.94f; cc.alpha = 0.75f; cc.codeSize = 1.2f;
     cc.col.accent = 0x6FD8FF; cc.col.text = 0xE6F6FF; cc.col.picked = 0x2E78FF; cc.col.dim = 0xFFB050; cc.col.fill = 0x8E7BFF;
-    cc.codeBeats = "1.05 2.9 4.0"; cc.codeRates = "4.4:0.6 8.6:0.6 8.9:0.45 15:0.45 16.2:1.2 17.4:3"; cc.codeCorrupt = 13.05f; cc.codeBurst = HIT; cc.codeSeed = 3;   // (about a word every two seconds; a soft flood only at the very end)
+    cc.codeBeats = "1.05 2.9 4.0 5.15 6.95 8.7 21.85 26.2 30.6 35.0 39.35 40.45 43.7 44.8";   // one word on each hit
+    cc.codeRates = "17.5:0.35 35:0.35 35.1:0.45 48:0.45 50:1.4 52.4:3"; cc.codeCorrupt = 39.35f; cc.codeBurst = HIT; cc.codeSeed = 3;   // (and a few between; a soft flood only in the last seconds)
     ScreenItem v; v.name = "Corruption veins"; v.kind = ScreenItemKind::Veins; v.x = 0; v.y = 0; v.w = 1; v.h = 1; v.col.accent = 0x2E78FF; v.col.picked = 0xBFE8FF; v.fade = 0;
-    v.veinFrom = 4.375f; v.veinFull = 17.2f; v.veinBurst = HIT; v.veinPulses = "1.05 2.9 4.0 8.75 13.05";
+    v.veinFrom = 17.5f; v.veinFull = HIT - 0.3f; v.veinBurst = HIT; v.veinPulses = "1.05 2.9 4.0 5.15 6.95 8.7 13.05 21.85 26.2 30.6 35.0 39.35 40.45 43.7 44.8 48.1 49.2";
     auto tag = [&](const char* name, const char* text, float x, float t0, float t1, uint32_t col, float pulse) { ScreenItem t; t.name = name; t.kind = ScreenItemKind::Text; t.text = text;
         t.x = x; t.y = 0.06f; t.w = 0.4f; t.h = 0.04f; t.textSize = 0.022f; t.align = 0; t.font = 1; t.col.text = col; t.col.accent = col; t.showAt = t0; t.hideAt = t1; t.fade = 0.05f; t.fadeOut = 0.8f; t.inFx = 4; t.inFxTime = 1.0f; t.pulse = pulse; return t; };
     auto flash = [&](float t, float alpha, float out) { ScreenItem f; f.name = "Flash " + std::to_string((int)std::lround(t * 100)); f.kind = ScreenItemKind::Panel; f.x = -0.02f; f.y = -0.02f; f.w = 1.04f; f.h = 1.04f;
         f.filled = true; f.frame = false; f.rounding = 0; f.col.fill = 0xE6F6FF; f.col.fillAlpha = alpha; f.showAt = t; f.hideAt = t + 0.06f; f.fade = 0.02f; f.fadeOut = out; return f; };
-    std::vector<ScreenItem> items = { sig, cc, v };   // (under everything)
+    std::vector<ScreenItem> items = { sig, sig2, cc, v };   // (under everything)
     for (ScreenItem& it : keep) items.push_back(it);
-    items.push_back(tag("Signal locked", "SIGNAL LOCKED", 0.04f, 8.75f, 12.4f, 0xFFB050, 0));
-    items.push_back(tag("Corruption detected", "!! CORRUPTION DETECTED", 0.36f, 13.05f, HIT, 0xFF8A5C, 0.8f));
-    items.push_back(flash(8.75f, 0.3f, 0.9f)); items.push_back(flash(HIT, 1.f, 1.0f));
+    items.push_back(tag("Signal locked", "SIGNAL LOCKED", 0.04f, 26.2f, 34.0f, 0xFFB050, 0));
+    items.push_back(tag("Corruption detected", "!! CORRUPTION DETECTED", 0.36f, 39.35f, HIT, 0xFF8A5C, 0.8f));
+    items.push_back(flash(26.2f, 0.2f, 0.9f)); items.push_back(flash(35.0f, 0.35f, 1.0f)); items.push_back(flash(HIT, 1.f, 1.0f));
     s.items = items;
 }
 Screen presetSignalIntro() { Screen s = presetPhazonIntro(); s.name = "Signal intro"; applySignalIntro(s); return s; }

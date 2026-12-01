@@ -229,8 +229,8 @@ void shakeOffset(const Screen& s, double t, float out[2]);   // how far the pict
 float screenLength(const Screen& s);                     // its duration, or (staying) a little past its last item's times, at least 10 s
 Screen presetScreen(ScreenRole r);                        // ready-made: main menu, options, death, credits, files, splash (and an empty one)
 Screen presetStory();                                     // ready-made: an intro of typed text (like Super Metroid's)
-// ready-made: the signal intro, timed to the menu theme (one bar 1.094 s; the logo on bar 17 = 17.5 s): a signal, the credits decoding out of the static,
-// code words coming one by one, veins creeping in, the planet rising, "signal locked" (bar 9), corruption (13.05), the flood, the burst and the logo
+// ready-made: the signal intro, timed to the menu theme (one bar 1.094 s; the logo on the choir, bar 49 = 52.5 s): a signal and the credits decoding out of
+// the static (the quiet opening), the planet rising and veins creeping in (the strings, 17.5 s), the title and the corruption (35 s), the burst and the logo
 Screen presetSignalIntro();
 void applySignalIntro(Screen& s);                         // makes a Phazon-intro-like screen the signal intro (its own items kept, re-timed; the new ones put in or replaced)
 Screen presetPhazonIntro();                               // ready-made: the Phazon splash - code typing in over a glow, ink swallowing it, a corrupted planet burning in, the title, "press start"
