@@ -12415,6 +12415,15 @@ struct App {
         }
         if (ImGui::BeginPopup("addscr")) {
             if (ImGui::Selectable("Story (typed text, like Super Metroid's intro)")) { mc::Screen s = presetStory(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++); screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true; }
+            if (ImGui::Selectable("Eclipse intro (the splash timed to the menu theme: a planet rising black against its sun, something vast passing in front, the sun bursting out on the choir, the logo)")) {
+                auto has = [&](const char* f) { std::error_code ec; return fs::exists(fs::u8path(projectDir + "/screens/" + f), ec); };
+                mc::Screen s = presetEclipseIntro(planets.find("Ossyra") >= 0 ? "Ossyra" : "", has("MPL_logo_metroid_prime.png") ? "MPL_logo_metroid_prime.png" : "",
+                                                  has("MPL_logo_4.png") ? "MPL_logo_4.png" : "", has("MPL_logo_leviathan.png") ? "MPL_logo_leviathan.png" : "");
+                std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
+                for (mc::Screen& o : screens.screens) if (o.role == ScreenRole::Intro) o.role = ScreenRole::Custom;   // (it becomes the splash: the old one stays, as your own screen)
+                screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true;
+                Toast("The Eclipse intro is your splash now (the old one is kept as your own screen). Its music: sounds/music/MP4L-S-M-0-menu.wav");
+            }
             if (ImGui::Selectable("Signal intro (the splash timed to the menu theme: a signal, code words, veins, the planet rising, the burst, the title)")) {
                 mc::Screen s = presetSignalIntro(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
                 for (mc::Screen& o : screens.screens) if (o.role == ScreenRole::Intro) o.role = ScreenRole::Custom;   // (it becomes the splash: the old one stays, as your own screen)
