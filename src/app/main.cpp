@@ -6835,7 +6835,7 @@ struct App {
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("30 seconds, the same flight every time (from the spawn point): every frame measured.\nThe result is kept in benchmarks.txt, to compare with the next run.");
             ImGui::SameLine(); if (ImGui::Button("Rooms")) { roomsOpenW = !roomsOpenW; focusRooms = roomsOpenW; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Room Manager: the rooms (found by themselves, or marked by hand), their names, ambient light, music");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Room Manager: the rooms your map cameras found, their names, ambient light, music");
             ImGui::SameLine(); if (ImGui::Button("Planets")) { planetsEdOpen = !planetsEdOpen; focusPlanetsEd = planetsEdOpen; if (planetsEdOpen && planets.planets.empty()) { planets.planets.push_back(defaultPlanet()); planetsDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Planets editor: design planets in layers for Space backgrounds (main menu)");
             ImGui::SameLine(); if (ImGui::Button("Audio")) { if (audioEdOpen) audioEdOpen = false; else OpenAudioEditor(""); }
@@ -10373,7 +10373,7 @@ struct App {
         for (const WorldObject& o : objects) if (o.id == id) return &AmbEff(o.ambient);
         return nullptr;
     }
-    // ================================================================== rooms (the Room Manager): found by themselves - the air closed in by walls
+    // ================================================================== rooms (the Room Manager): found by the map cameras - the air closed in by walls and doors round each
     // and doors (a room without a roof: by its floor) - or marked by hand. Each has a name, its own ambient light and music; the map shows a room
     // once you walk in, and Map Stations reveal the rooms they are set to
     RoomSet rooms; bool roomsOpenW = false, focusRooms = false, showRooms = true; int roomSel = -1; double roomCheckT = 0, roomSeedT = 0; size_t roomHist = 0;
@@ -10416,7 +10416,7 @@ struct App {
     }
     std::vector<I3> CameraSeeds() const { std::vector<I3> v; for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) v.push_back(CameraBlock(o)); return v; }
     bool CameraRoom(uint32_t id) const {   // a room a map camera stands in (with cameras off: every room)
-        if (!id) return false; if (!game.mapFromCameras) return true;
+        if (!id) return false;
         for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) { I3 b = CameraBlock(o); if (rooms.roomAt(b.x, b.y, b.z) == id) return true; }
         return false;
     }
@@ -10428,31 +10428,21 @@ struct App {
         if (roomPeek.size() > 6000 && !rooms.busy()) roomPeek.clear();   // (between searches only: a search may be looking at them)
         roomCheckT += dt; bool check = roomCheckT > 0.5; if (check) roomCheckT = 0;
         RoomWorld w = RoomWorldNow();
-        std::vector<I3> seeds;
-        if (game.mapFromCameras) seeds = CameraSeeds();   // rooms come from the map cameras only: each finds the room it stands in
-        else { seeds = RoomSet::doorSeeds(w.doors); roomSeedT += dt; if (roomSeedT > 0.5) { roomSeedT = 0; seeds.push_back(RoomProbe()); } }   // (where you are: twice a second)
+        std::vector<I3> seeds = CameraSeeds();   // rooms come from the map cameras only: each finds the room it stands in
         World* wp = world.get();
         rooms.maxMs = loadingOn ? 60.0 : BgLimit(1.0);   // (in play and in the editor: a millisecond a frame at most - it was up to 16)
         auto rt0 = std::chrono::steady_clock::now();
         rooms.tick(w, seeds, [wp](I3 c) -> uint32_t { const Chunk* ch = wp->chunk(c); return ch ? ch->version : 0; }, check, loadingOn ? 400000 : playMode ? 6000 : 10000);   // (a chunk as it was read: 0, loaded or not - flying around changes nothing)   // (about a millisecond a frame)
         BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count());
-        if (check && !playMode) {   // rooms that aren't closed any more, found by themselves, nothing set on them: one of each leak is enough
-            std::set<uint32_t> inStations; for (const WorldObject& o : objects) for (uint32_t r : o.map.rooms) inStations.insert(r);
-            std::map<std::tuple<int, int, int>, uint32_t> firstOf; std::vector<uint32_t> drop;
-            for (const RoomDef& d : rooms.list.rooms) {
-                const RoomSet::Live* L = rooms.liveOf(d.id);
-                if (!L || !L->searched || d.marked() || !d.name.empty() || d.ambOn || d.musicMode != 0 || !d.showName || inStations.count(d.id)) continue;
-                if (L->joined) { drop.push_back(d.id); continue; }   // (one room with an older one: the older one is enough)
-                if (!L->open) continue;
-                if (!L->leak) { drop.push_back(d.id); continue; }
-                auto k = std::make_tuple(L->leakAt.x, L->leakAt.y, L->leakAt.z);
-                if (firstOf.count(k)) drop.push_back(d.id); else firstOf[k] = d.id;
-            }
+        if (check && !rooms.busy()) {   // a room no map camera stands in is no room: it goes (rooms come from map cameras only)
+            std::vector<uint32_t> drop;
+            for (const RoomDef& d : rooms.list.rooms) { const RoomSet::Live* L = rooms.liveOf(d.id); if ((!L || L->searched) && !CameraRoom(d.id)) drop.push_back(d.id); }
             if (!drop.empty()) {
                 uint32_t selId = roomSel >= 0 && roomSel < (int)rooms.list.rooms.size() ? rooms.list.rooms[roomSel].id : 0;
                 rooms.list.rooms.erase(std::remove_if(rooms.list.rooms.begin(), rooms.list.rooms.end(), [&](const RoomDef& d) { return std::find(drop.begin(), drop.end(), d.id) != drop.end(); }), rooms.list.rooms.end());
+                for (uint32_t id : drop) rooms.live.erase(id);
                 roomSel = -1; for (int i = 0; i < (int)rooms.list.rooms.size(); i++) if (rooms.list.rooms[i].id == selId) roomSel = i;
-                rooms.listChanged = true;
+                rooms.listChanged = true; rooms.generation++;
             }
         }
         if (rooms.listChanged && !playMode) { rooms.listChanged = false; SaveRooms(); }
@@ -10463,7 +10453,7 @@ struct App {
     void QueueRoomReveal(uint32_t id, bool own) {
         const RoomSet::Live* L = rooms.liveOf(id); if (!L || L->shape.empty()) return;
         RoomReveal r; r.id = id; r.own = own; r.cells.reserve(L->shape.cells); L->shape.forEach([&](int x, int y, int z) { r.cells.push_back({ x, y, z }); });
-        if (game.mapFromCameras) {   // a pulse from its camera: nearest first, as fast as the pulse travels
+        {   // a pulse from its camera: nearest first, as fast as the pulse travels
             const WorldObject* cam = CameraOf(id); r.from = cam ? cam->pos : player.feet; r.t0 = MapClock();
             auto d2 = [&](const I3& c) { double dx = c.x + 0.5 - r.from.x, dy = c.y + 0.5 - r.from.y, dz = c.z + 0.5 - r.from.z; return dx * dx + dy * dy + dz * dz; };
             std::sort(r.cells.begin(), r.cells.end(), [&](const I3& a, const I3& b) { return d2(a) < d2(b); });
@@ -10711,25 +10701,14 @@ struct App {
         if (!ImGui::Begin("Rooms", &roomsOpenW)) { ImGui::End(); return; }
         if (!world) { ImGui::TextDisabled("Open a world first."); ImGui::End(); return; }
         bool ch = false;
-        Hint("Rooms are found by themselves: the air closed in by walls and doors (a door is where a room ends). A room without a roof goes by its floor, up to the top of its walls. Mark a room by hand where that isn't what you want. Each room has a name, its own ambient light and its own music; in the game, the map shows a whole room the moment you walk in, and a Map Station can reveal the rooms you pick.");
+        Hint("Each map camera finds the room it stands in: the air around it, closed in by walls and doors (a door is where a room ends). A room without a roof goes by its floor, up to the top of its walls. Spaces without a camera are no room and stay off the map. Each room has a name, its own ambient light and music.");
         { int n = 0; for (const RoomDef& d : rooms.list.rooms) { const RoomSet::Live* L = rooms.liveOf(d.id); if (L && !L->shape.empty()) n++; }
           ImGui::Text("%d room%s", n, n == 1 ? "" : "s"); if (rooms.busy()) { ImGui::SameLine(); ImGui::TextDisabled("   %s", rooms.busyText().c_str()); } }
         { uint32_t here = RoomHere(); const RoomDef* h = rooms.list.find(here); ImGui::TextDisabled("You are in: %s", h ? h->label().c_str() : "no room (the outside)");
           if (h) { ImGui::SameLine(); if (ImGui::SmallButton("Pick it")) for (int i = 0; i < (int)rooms.list.rooms.size(); i++) if (rooms.list.rooms[i].id == here) roomSel = i; } }
         ImGui::Checkbox("Show the rooms in the world", &showRooms);
-        ImGui::SameLine(); if (ImGui::Button("Mark a room by hand")) {
-            RoomDef d; d.id = rooms.list.nextId++; d.color = roomColor(d.id); d.amb = ambientPreset(0); d.name = "Marked room " + std::to_string(d.id);
-            I3 c = RoomProbe(); d.anchor = c; d.boxes.push_back({ { c.x - 4, c.y - 1, c.z - 4 }, { c.x + 4, c.y + 4, c.z + 4 } });
-            rooms.list.rooms.push_back(d); roomSel = (int)rooms.list.rooms.size() - 1; ch = true;
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A box around you: the air in it is the room (it wins over the rooms found by themselves).\nGive it more boxes for odd shapes.");
         ImGui::SameLine(); if (ImGui::Button("Search again")) rooms.researchAll();
-        if (ImGui::Button("New open room here")) {   // outdoors (like Talon Overworld): searched from where you are, with an open room's bigger limits
-            RoomDef d; d.id = rooms.list.nextId++; d.color = roomColor(d.id); d.amb = ambientPreset(0); d.open = true; d.name = "Open room " + std::to_string(d.id);
-            d.anchor = RoomProbe(); rooms.list.rooms.push_back(d); roomSel = (int)rooms.list.rooms.size() - 1; ch = true;
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Outdoors, like Talon Overworld: a room without a roof that is much bigger and reaches much higher\n(cliffs, tall trees) than the ones found by themselves. Searched from where you stand.\nOpen sides (the sea, a canyon, the void): close them with room edges.");
-        ImGui::SameLine(); if (ImGui::Button("Add a room edge")) {   // an invisible wall only rooms see, in front of you
+        if (ImGui::Button("Add a room edge")) {   // an invisible wall only rooms see, in front of you
             WorldObject o; o.id = nextObjId++; o.model = "@zone"; ApplyPreset(o); o.trigger.action = TriggerAction::RoomEdge; o.trigger.text.clear(); o.trigger.once = false;
             o.name = UniqueObjectName("Room edge"); o.folder = "Room edges"; o.size = { 8, 8, 1 };
             V3 f{ std::sin(player.yaw), 0, std::cos(player.yaw) }; I3 c = RoomProbe();
@@ -10748,7 +10727,7 @@ struct App {
         {   // door sides that aren't closed: a room that should be (a hole?), or just the outside
             int n = 0; for (const auto& lk : rooms.leaks) n += lk.gaps.empty() ? 0 : 1;
             std::string hdr = "Not closed beside doors (" + std::to_string(rooms.leaks.size()) + (n ? ", " + std::to_string(n) + " with holes" : std::string()) + ")###leaks";
-            if (!rooms.leaks.empty() && ImGui::CollapsingHeader(hdr.c_str())) {
+            if (false && !rooms.leaks.empty() && ImGui::CollapsingHeader(hdr.c_str())) {   // (door sides are not searched any more: only map cameras find rooms)
                 Hint("Beside these doors the air gets out to the sky, so there is no room there. Fine if that side is the outside; if it should be a room, the red line shows the way out (pick Show) and the holes on it can be filled.");
                 std::vector<CookDoor> drs = CookDoors();
                 for (int i = 0; i < (int)rooms.leaks.size(); i++) {
@@ -15339,8 +15318,6 @@ struct App {
     void MapInspector(WorldObject& o) {
         if (o.kind == ObjKind::MapCamera) {
             ImGui::SeparatorText("Map camera: finds its room");
-            ImGui::Checkbox("Rooms come from map cameras (the whole game)", &game.mapFromCameras); if (ImGui::IsItemDeactivatedAfterEdit()) { game.save(gamePath); rooms.forget(); }
-            if (!game.mapFromCameras) { Hint("Off: rooms are found by themselves (beside doors, where you walk); cameras do nothing."); return; }
             Hint("This camera finds the room it stands in: the air around it, closed in by walls and doors (doors are where rooms end). Walking into it, a pulse runs out from here and builds the room on the map. Spaces without a camera stay off the map.");
             I3 b = CameraBlock(o); uint32_t id = rooms.roomAt(b.x, b.y, b.z); const RoomSet::Live* L = id ? rooms.liveOf(id) : nullptr; const RoomDef* d = id ? rooms.list.find(id) : nullptr;
             if (L && L->open) {
@@ -15354,7 +15331,7 @@ struct App {
         }
         ImGui::SeparatorText("Map Station: reveals these rooms");
         Hint("Stand at it and press E: the rooms you tick go on the map, whole (walls, floors, doors), and the map opens. Once per play; after that E just shows the map. None ticked: the room it stands in.");
-        if (rooms.list.rooms.empty()) ImGui::TextDisabled("No rooms yet (the Rooms window finds them).");
+        if (rooms.list.rooms.empty()) ImGui::TextDisabled("No rooms yet (put a map camera in each room).");
         ImGui::BeginChild("##mrooms", ImVec2(0, std::min(260.f, 24.f * (float)rooms.list.rooms.size() + 8) * settings.uiScale), ImGuiChildFlags_Borders);
         for (const RoomDef& r : rooms.list.rooms) {
             bool on = std::find(o.map.rooms.begin(), o.map.rooms.end(), r.id) != o.map.rooms.end();
