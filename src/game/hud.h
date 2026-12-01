@@ -52,8 +52,19 @@ struct HudPlane {
     float bloom = 0.6f;                                 // a soft glow around what is drawn on it (0: none)
     float lightUp = 0.35f;                              // how much its light falls on the helmet's 3D parts (0: none)
     bool visible = true;
+    // extrusion: what is drawn on it gets a little depth, as if cut out of a thick sheet (by its see-through-ness)
+    bool extrude = false;
+    float extrudeDepth = 0.025f;                        // blocks (minus: it comes toward you instead of going back)
+    int extrudeMode = 0;                                // 0 solid (anything drawn gets all of it), 1 by its alpha (the more solid, the deeper: soft parts stay thin)
+    float extrudeShade = 0.45f;                         // how dark its sides get toward the back (1: as bright as the front)
+    int extrudeLayers = 16;                             // smoothness of the sides (more: smoother, slower)
     std::vector<HudElement> elements;
 };
+// the extrusion's slices, back to front: each one's distance from the plane (along its back), the alpha it needs to show, how lit it is
+struct ExtrudeSlice { float offset, alphaMin, shade; };
+std::vector<ExtrudeSlice> extrudeSlices(const HudPlane& p);   // (none when off); the front face is not in it (offset of the front: extrudeFront)
+float extrudeFront(const HudPlane& p);
+HudPlane extrusionLayerPreset();                       // a ready extrusion layer: a plane with depth, solid
 
 V3 planeLight(const HudPlane& p);   // the light it gives off (linear colour, more for bigger and brighter elements)
 

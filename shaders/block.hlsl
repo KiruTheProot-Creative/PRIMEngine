@@ -2611,6 +2611,7 @@ cbuffer Preview : register(b2)
 {
     row_major float4x4 gPrevVP;     // camera at the origin
     float4 gPrevLight;              // xyz: towards the light
+    float4 gPrevX;                  // a HUD plane's extrusion slice: x the alpha it needs, y how lit, z 1 = the plane adds light (glow), w 1 = this is a slice (not the front)
 };
 struct PrevOut { float4 pos : SV_Position; float3 uvl : TEXCOORD0; float3 n : NORMAL; float ao : TEXCOORD1; float glow : TEXCOORD2; };
 PrevOut VS_Preview(VSIn i)
@@ -2784,6 +2785,12 @@ HudOut VS_Hud(float3 p : POSITION, float2 uv : TEXCOORD0)
 float4 PS_Hud(HudOut i) : SV_Target
 {
     float4 c = gHudTex.Sample(gClamp, i.uv);
+    if (gPrevX.w > 0.5)   // a slice of the extrusion (behind the front): the picture's colour, solid where it is solid enough, darker toward the back
+    {
+        if (c.a < gPrevX.x) discard;
+        if (gPrevX.z > 0.5) return float4(c.rgb * gPrevX.y * 0.06, 0) * gPrevLight.x;   // a glowing plane: each slice a little light (a lit volume, not a pile of copies)
+        return float4(c.rgb / max(c.a, 1e-3) * gPrevX.y, 1) * gPrevLight.x;
+    }
     float bloom = gPrevLight.y;
     if (bloom > 0)
     {

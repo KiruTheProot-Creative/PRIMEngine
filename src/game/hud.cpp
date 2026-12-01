@@ -44,6 +44,23 @@ float refitX(float x, float w, float a0, float a1, float b0, float b1) {
     float t = freeA > 1e-5f ? std::clamp((x - a0) / freeA, 0.f, 1.f) : 0.5f;
     return b0 + t * freeB;
 }
+std::vector<ExtrudeSlice> extrudeSlices(const HudPlane& p) {
+    std::vector<ExtrudeSlice> r; if (!p.extrude || std::fabs(p.extrudeDepth) < 1e-5f) return r;
+    int n = std::clamp(p.extrudeLayers, 2, 48); float d = std::clamp(p.extrudeDepth, -0.3f, 0.3f), front = std::min(0.f, d), back = std::max(0.f, d);
+    for (int k = n; k >= 1; k--) {   // the farthest first (drawn first, the nearer ones over it)
+        float f = (float)k / n;      // 1 at the back
+        ExtrudeSlice s; s.offset = front + (back - front) * f;
+        s.alphaMin = p.extrudeMode == 1 ? std::max(0.08f, f * 0.98f) : 0.35f;   // by alpha: a slice this deep shows only where the picture is at least this solid
+        s.shade = 1 + (std::clamp(p.extrudeShade, 0.f, 1.f) - 1) * (0.35f + 0.65f * f);   // darker toward the back (the side's edge just behind the front a little darker already)
+        r.push_back(s);
+    }
+    return r;
+}
+float extrudeFront(const HudPlane& p) { return p.extrude ? std::min(0.f, std::clamp(p.extrudeDepth, -0.3f, 0.3f)) : 0.f; }
+HudPlane extrusionLayerPreset() {
+    HudPlane p; p.name = "Extrusion layer"; p.pos = { 0, 0, 0.98 }; p.extrude = true; p.extrudeDepth = 0.03f; p.extrudeShade = 0.4f; p.extrudeLayers = 20; p.glow = false; p.bloom = 0.2f; p.elements.clear();
+    return p;
+}
 void partAxes(const HudPart& p, V3& ax, V3& ay, V3& az) {
     ax = rotateDeg({ 1, 0, 0 }, p.yaw, p.pitch, p.roll) * (p.scale * (p.mirror ? -1 : 1));
     ay = rotateDeg({ 0, 1, 0 }, p.yaw, p.pitch, p.roll) * p.scale;
@@ -163,6 +180,8 @@ bool saveHud(const std::string& path, const HudLayout& h) {
     for (const HudPlane& p : h.planes) {
         f << "plane " << esc(p.name) << " " << p.pos.x << " " << p.pos.y << " " << p.pos.z << " " << p.yaw << " " << p.pitch << " " << p.roll << " " << p.width << " " << p.height
           << " " << p.bendX << " " << p.bendY << " " << p.sway << " " << p.opacity << " " << p.glow << " " << p.visible << " " << p.bloom << " " << p.lightUp << "\n";
+        if (p.extrude || p.extrudeDepth != 0.025f || p.extrudeMode || p.extrudeShade != 0.45f || p.extrudeLayers != 16)
+            f << "pext " << (p.extrude ? 1 : 0) << " " << p.extrudeDepth << " " << p.extrudeMode << " " << p.extrudeShade << " " << p.extrudeLayers << "\n";
         for (const HudElement& e : p.elements)
             f << "el " << esc(e.name) << " " << (int)e.kind << " " << e.x << " " << e.y << " " << e.w << " " << e.h << " " << e.color << " " << e.alpha << " " << esc(e.text) << " " << esc(e.image)
               << " " << (int)e.value << " " << esc(e.valueName) << " " << e.max << " " << e.segments << " " << e.textSize << " " << e.align << " " << e.filled << " " << e.thickness << " " << e.visible << " " << e.mapRange << " " << e.mapTilt << " " << e.mapTurns << " " << e.onPause << " " << e.onMap << " " << (int)e.visors << " " << e.fullAtMost << " " << e.tankRows << " " << e.tankShape << " " << e.radarShape << " " << e.radarSweep << " " << esc(soundUseText(e.radarSound)) << " " << esc(e.needs) << "\n";
@@ -181,6 +200,8 @@ bool loadHud(const std::string& path, HudLayout& h) {
         std::istringstream l(line); std::string k; l >> k;
         if (k == "sway") { l >> h.sway.enabled >> h.sway.strength >> h.sway.smoothness >> h.sway.bob >> h.sway.tilt; float v; if (l >> v) h.sway.land = v; }
         else if (k == "view") { float v; if (l >> v) h.fov = std::clamp(v, 20.f, 150.f); }
+        else if (k == "pext" && !h.planes.empty()) { HudPlane& p = h.planes.back(); int on = 0; if (l >> on >> p.extrudeDepth >> p.extrudeMode >> p.extrudeShade >> p.extrudeLayers) { p.extrude = on != 0;
+            p.extrudeDepth = std::clamp(p.extrudeDepth, -0.3f, 0.3f); p.extrudeMode = std::clamp(p.extrudeMode, 0, 1); p.extrudeShade = std::clamp(p.extrudeShade, 0.f, 1.f); p.extrudeLayers = std::clamp(p.extrudeLayers, 2, 48); } }
         else if (k == "plane") { HudPlane p; std::string n; l >> n >> p.pos.x >> p.pos.y >> p.pos.z >> p.yaw >> p.pitch >> p.roll >> p.width >> p.height >> p.bendX >> p.bendY >> p.sway >> p.opacity >> p.glow >> p.visible; { float b, lu; if (l >> b >> lu) { p.bloom = b; p.lightUp = lu; } } p.name = unesc(n); h.planes.push_back(p); }
         else if (k == "el" && !h.planes.empty()) {
             HudElement e; std::string n, t, im, vn; int kind = 0, val = 0;

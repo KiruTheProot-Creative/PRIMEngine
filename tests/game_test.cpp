@@ -757,6 +757,20 @@ int main() {
         CHECK(back.size() == 1 && back[0].platform.pressE && !back[0].platform.announce && back[0].platform.levels.size() == 2 && back[0].platform.levels[1] == "Reactor"
               && back[0].platform.moveSound.file == "sounds/lift hum.wav" && back[0].platform.startSound.file == "sounds/lift_start.wav" && back[0].platform.stopSound.empty(), "an elevator's E prompt, level names and sounds survive saving");
     }
+    {   // extrusion: any plane can have depth (by its alpha); slices back to front, darker toward the back, saved with the HUD
+        HudPlane p; CHECK(extrudeSlices(p).empty() && extrudeFront(p) == 0, "a plane is flat unless it is extruded");
+        p.extrude = true; p.extrudeDepth = 0.04f; p.extrudeLayers = 8; p.extrudeShade = 0.3f;
+        auto s = extrudeSlices(p);
+        CHECK(s.size() == 8 && std::fabs(s.front().offset - 0.04f) < 1e-6f && s.back().offset > 0 && s.back().offset < s.front().offset && s.front().shade < s.back().shade && s.back().shade < 1 && s.front().alphaMin == s.back().alphaMin,
+              "solid: 8 slices from the back (0.04 behind) forward, darker toward the back, all needing the same alpha");
+        p.extrudeMode = 1; s = extrudeSlices(p);
+        CHECK(s.front().alphaMin > 0.9f && s.back().alphaMin < 0.2f, "by alpha: the back slices only where the picture is solid, the front ones nearly everywhere");
+        p.extrudeDepth = -0.03f; s = extrudeSlices(p);
+        CHECK(std::fabs(extrudeFront(p) + 0.03f) < 1e-6f && std::fabs(s.front().offset) < 1e-6f && s.back().offset < 0, "a minus depth: the front comes toward you, the sides reach back to the plane");
+        HudLayout h; h.planes.push_back(p); h.planes.push_back(extrusionLayerPreset()); saveHud("/tmp/prim_hud_ext.txt", h); HudLayout b; loadHud("/tmp/prim_hud_ext.txt", b);
+        CHECK(b.planes.size() == 2 && b.planes[0].extrude && b.planes[0].extrudeDepth == -0.03f && b.planes[0].extrudeMode == 1 && b.planes[0].extrudeLayers == 8 && b.planes[1].extrude && b.planes[1].name == "Extrusion layer",
+              "extruded planes (and the extrusion layer) survive saving");
+    }
     {   // the DS: a HUD plane shows less on a 4:3 screen; elements are moved in, keeping their size and their edge
         HudPlane p; p.pos = { 0, 0, 1 }; p.width = 2.4f; p.height = 1.2f; p.bendX = 0.35f; p.bendY = 0.1f;
         float a0, a1, b0, b1; planeVisibleU(p, 0.5f, 60, 16.f / 9, a0, a1); planeVisibleU(p, 0.5f, 60, 4.f / 3, b0, b1);

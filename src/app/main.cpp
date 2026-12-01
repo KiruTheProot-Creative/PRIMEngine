@@ -215,7 +215,7 @@ struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4
 
 struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; UINT inst = 0; std::vector<GrassTop> grass; };   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
-struct alignas(16) PreviewCB { float vp[16]; float light[4]; };
+struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) MapCB { float vp[16]; float eye[4]; float center[4]; float mode[4]; float pulse[4]; float pulse2[4]; };   // the map hologram (pulse: a room being found - where from, when; pulse2.x: until when, y: blocks a second)
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
 struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
@@ -7516,16 +7516,40 @@ struct App {
             }
         };
         auto drawPlane = [&](const HudPlane& p, ID3D11ShaderResourceView* srv) {
-            D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx->Map(vbHud.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
-            HVtx* v = (HVtx*)m.pData; int n = 0;
-            auto put = [&](int gx, int gy) { float u = (float)gx / HUD_GX, w = (float)gy / HUD_GY; V3 q = sw.apply(planePoint(p, u, w), p.sway); v[n++] = { { (float)q.x, (float)q.y, (float)q.z }, { u, w } }; };
-            for (int gy = 0; gy < HUD_GY; gy++) for (int gx = 0; gx < HUD_GX; gx++) { put(gx, gy); put(gx + 1, gy); put(gx + 1, gy + 1); put(gx, gy); put(gx + 1, gy + 1); put(gx, gy + 1); }
-            ctx->Unmap(vbHud.Get(), 0);
+            // the plane's grid (swayed) and which way is "behind" it at each point - once; then the extrusion's slices (the farthest first) and the front
+            const int GW = HUD_GX + 1, GH = HUD_GY + 1; std::vector<V3> G((size_t)GW * GH), Nb;
+            for (int gy = 0; gy < GH; gy++) for (int gx = 0; gx < GW; gx++) G[(size_t)gy * GW + gx] = sw.apply(planePoint(p, (float)gx / HUD_GX, (float)gy / HUD_GY), p.sway);
+            std::vector<ExtrudeSlice> slices = extrudeSlices(p); float frontOff = extrudeFront(p);
+            if (!slices.empty() || frontOff != 0) {
+                Nb.resize(G.size());
+                for (int gy = 0; gy < GH; gy++) for (int gx = 0; gx < GW; gx++) {
+                    const V3& a = G[(size_t)gy * GW + std::max(0, gx - 1)], &b = G[(size_t)gy * GW + std::min(GW - 1, gx + 1)], &c = G[(size_t)std::max(0, gy - 1) * GW + gx], &d = G[(size_t)std::min(GH - 1, gy + 1) * GW + gx];
+                    V3 nn = normalize(cross(b - a, d - c)); const V3& q = G[(size_t)gy * GW + gx]; if (dot(nn, q) < 0) nn = nn * -1.0;   // (away from the eye)
+                    Nb[(size_t)gy * GW + gx] = nn;
+                }
+            }
+            auto fill = [&](float off) -> int {
+                D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx->Map(vbHud.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return 0;
+                HVtx* v = (HVtx*)m.pData; int n = 0;
+                auto put = [&](int gx, int gy) { size_t i = (size_t)gy * GW + gx; V3 q = G[i]; if (off != 0) q = q + Nb[i] * (double)off; v[n++] = { { (float)q.x, (float)q.y, (float)q.z }, { (float)gx / HUD_GX, (float)gy / HUD_GY } }; };
+                for (int gy = 0; gy < HUD_GY; gy++) for (int gx = 0; gx < HUD_GX; gx++) { put(gx, gy); put(gx + 1, gy); put(gx + 1, gy + 1); put(gx, gy); put(gx + 1, gy + 1); put(gx, gy + 1); }
+                ctx->Unmap(vbHud.Get(), 0); return n;
+            };
             float mg = playMode ? MorphHudGlow() : 0.f;
-            PreviewCB pp = pc; pp.light[0] = std::clamp(p.opacity, 0.f, 1.f); pp.light[1] = std::clamp(p.bloom, 0.f, 3.f) * (settings.hudGlow ? 1.f : 0.f) + mg * 2.5f; pp.light[2] = mg * 1.5f; ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pp, 0, 0);
-            ctx->OMSetBlendState(p.glow ? bsAdd.Get() : bsPremul.Get(), nullptr, 0xFFFFFFFF);
             UINT stride = sizeof(HVtx), off = 0; ctx->IASetVertexBuffers(0, 1, vbHud.GetAddressOf(), &stride, &off);
             ctx->PSSetShaderResources(0, 1, &srv);
+            for (const ExtrudeSlice& s : slices) {   // the sides: the picture again a little further back each time, solid where it is solid, darker toward the back
+                int n = fill(s.offset); if (!n) continue;
+                PreviewCB pp = pc; pp.light[0] = std::clamp(p.opacity, 0.f, 1.f); pp.light[1] = 0; pp.light[2] = mg * 1.5f;
+                pp.x[0] = s.alphaMin; pp.x[1] = s.shade; pp.x[2] = p.glow ? 1.f : 0.f; pp.x[3] = 1;
+                if (p.glow) pp.x[1] = s.shade * std::min(2.f, 16.f / (float)slices.size());   // (glowing: about as much light whatever the number of slices)
+                ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pp, 0, 0);
+                ctx->OMSetBlendState(p.glow ? bsAdd.Get() : bsPremul.Get(), nullptr, 0xFFFFFFFF);
+                ctx->Draw(n, 0);
+            }
+            int n = fill(frontOff); if (!n) return;
+            PreviewCB pp = pc; pp.light[0] = std::clamp(p.opacity, 0.f, 1.f); pp.light[1] = std::clamp(p.bloom, 0.f, 3.f) * (settings.hudGlow ? 1.f : 0.f) + mg * 2.5f; pp.light[2] = mg * 1.5f; ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pp, 0, 0);
+            ctx->OMSetBlendState(p.glow ? bsAdd.Get() : bsPremul.Get(), nullptr, 0xFFFFFFFF);
             ctx->Draw(n, 0);
         };
         auto drawGlow = [&] {   // parts that glow behind them: their outlines in one colour (a quarter as big), blurred, laid around them (not over them)
@@ -7778,6 +7802,8 @@ struct App {
             ImGui::Unindent(12 * ui); ImGui::PopID();
         }
         if (ImGui::SmallButton("+ Plane")) { HudPlane p; p.name = "Plane " + std::to_string(hud.planes.size() + 1); p.elements.clear(); hud.planes.push_back(p); hudSel = 1; hudPlane = (int)hud.planes.size() - 1; SaveHud(); }
+        ImGui::SameLine(); if (ImGui::SmallButton("+ Extrusion layer")) { HudPlane p = extrusionLayerPreset(); int k = 2; std::string base = p.name; for (bool clash = true; clash;) { clash = false; for (const HudPlane& q : hud.planes) if (q.name == p.name) { p.name = base + " " + std::to_string(k++); clash = true; break; } } hud.planes.push_back(p); hudSel = 1; hudPlane = (int)hud.planes.size() - 1; SaveHud(); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A plane whose elements and pictures are a little 3D (their alpha is their shape). Any plane can be extruded too: its Extrusion settings.");
         ImGui::SameLine();
         if (ImGui::SmallButton("+ Element")) ImGui::OpenPopup("addel");
         if (ImGui::BeginPopup("addel")) { for (int k = 0; k < (int)HudKind::COUNT; k++) if (ImGui::MenuItem(hudKindName((HudKind)k))) HudAddElement((HudKind)k); ImGui::EndPopup(); }
@@ -7855,6 +7881,19 @@ struct App {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("A soft glow around everything drawn on this plane.");
             Prop("Lights the helmet"); ch |= ImGui::SliderFloat("##plu", &p.lightUp, 0, 2, p.lightUp <= 0 ? "no" : "%.2f");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its light falls a little on the 3D parts (helmet, struts, cannon), in its colours.\nBigger and brighter elements give more light. Shows in Play mode.");
+            ImGui::SeparatorText("Extrusion (3D)");
+            Prop("Extruded"); ch |= ImGui::Checkbox("##pex", &p.extrude);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Everything drawn on this plane - elements, pictures - gets a little depth, as if cut out of a thick sheet.\nWhat is see-through stays flat: a picture's own alpha is its shape.");
+            if (p.extrude) {
+                Prop("Depth"); ch |= ImGui::SliderFloat("##pexd", &p.extrudeDepth, -0.15f, 0.15f, "%.3f blocks");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How thick. Above 0 its sides go back, away from you; below 0 the front comes toward you.");
+                const char* em[] = { "Solid (all of it, the same depth)", "By alpha (more solid: deeper)" }; Prop("Shape"); ch |= ImGui::Combo("##pexm", &p.extrudeMode, em, 2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("By alpha: a picture's soft, half see-through parts stay thin and its solid parts stand out the most -\na relief made from the picture's alpha.");
+                Prop("Sides"); ch |= ImGui::SliderFloat("##pexs", &p.extrudeShade, 0, 1, p.extrudeShade <= 0.01f ? "black" : p.extrudeShade >= 0.99f ? "as bright as the front" : "%.2f");
+                Prop("Smoothness"); ch |= ImGui::SliderInt("##pexl", &p.extrudeLayers, 2, 48, "%d layers");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The sides are this many copies of the plane, one behind the other. More: smoother sides (a little slower). Deeper planes need more.");
+                if (p.glow) Hint("A glowing plane's sides are light too: a lit volume behind what is drawn. Turn Glow off for solid, shaded sides.");
+            }
         } else if (hudSel == 2) {
             HudElement& e = hud.planes[hudPlane].elements[hudEl];
             ImGui::SeparatorText(hudKindName(e.kind));
