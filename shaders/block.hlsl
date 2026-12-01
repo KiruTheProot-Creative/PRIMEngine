@@ -1423,7 +1423,13 @@ struct VoxType { uint4 faces; uint4 info; };      // faces: texture layer per fa
 StructuredBuffer<VoxType> gVoxPal : register(t31);
 Texture2DArray gVoxTex : register(t29);            // the block textures (the same array as t0 in the world pass)
 static const int3 VOXN = int3(256, 96, 256);   // (main.cpp VCX, VCY, VCZ x 16: the same)
-uint voxAt(int3 q) { uint3 s = uint3(q + int3(gVoxM.xyz)) % uint3(VOXN); return gVox.Load(int4(int3(s), 0)); }
+StructuredBuffer<uint> gVoxOk : register(t55);      // per chunk of the blocks around you (16 x 6 x 16): 1 when its copy is of this place yet (a fast camera - a cutscene's - outruns the copying: until then, nothing there)
+uint voxAt(int3 q)
+{
+    if (any(q < 0) || any(q >= VOXN)) return 0;
+    int3 c = q >> 4; if (gVoxOk[(c.y * 16 + c.z) * 16 + c.x] == 0) return 0;   // (a chunk still holding what was there before the camera moved: not trusted)
+    uint3 s = uint3(q + int3(gVoxM.xyz)) % uint3(VOXN); return gVox.Load(int4(int3(s), 0));
+}
 // objects (props, doors, platforms, pickups ...): a small voxel copy of each model (32 x 32 x 32, its colours), placed where it is
 Texture3D gObjBricks : register(t32);              // 8 x 8 copies side by side (256 x 256 x 32)
 struct ObjVox { float4 r0, r1, r2; float4 info; }; // camera-relative position -> 0..1 inside the copy (three rows); info.x which copy
