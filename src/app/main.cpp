@@ -434,7 +434,7 @@ struct App {
     ComPtr<ID3D11Texture2D> volLowTex, aoTex2; ComPtr<ID3D11RenderTargetView> volLowRTV, aoRTV2; ComPtr<ID3D11ShaderResourceView> volLowSRV, aoSRV2;
     ComPtr<ID3D11PixelShader> psVolumeLow, psAOBlur;
     // PrimeScaler: the picture rebuilt at the screen's size from several frames (the camera moves a fraction of a pixel each frame)
-    ComPtr<ID3D11PixelShader> psPrimeScale, psPrimeSharpen, psMotionBlur; double frameDt = 1.0 / 60; V3 blurPrevCam{ 0, 0, 0 }; float jitX = 0, jitY = 0; XMMATRIX jitM = XMMatrixIdentity(); float sampBias = 0;
+    ComPtr<ID3D11PixelShader> psPrimeScale, psPrimeSharpen, psMotionBlur; double frameDt = 1.0 / 60; V3 blurPrevCam{ 0, 0, 0 }, blurPrevFwd{ 0, 0, 1 }; float jitX = 0, jitY = 0; XMMATRIX jitM = XMMatrixIdentity(); float sampBias = 0;
     static float Halton(uint32_t i, uint32_t b) { float f = 1, r = 0; while (i > 0) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }
     bool PrimeOn() const { return !dsFrame && (settings.upscaler == 1 || (VrBench() && vrDraw < 0.999f)); }   // (the DS mode: hard pixels, never rebuilt)
     // ---- render modes: DS (a low top screen, enlarged with hard pixels, and a smaller bottom screen under it), Wee (the world at 720p)
@@ -5665,7 +5665,10 @@ struct App {
         GpuMark("motion blur");
         {   // ---- motion blur: the picture smeared along how the camera moved it (into the other full picture, then the two swap names)
             V3 jd = camPos - blurPrevCam; bool jumped = std::sqrt(jd.x * jd.x + jd.y * jd.y + jd.z * jd.z) > 4; blurPrevCam = camPos;
-            if (settings.motionBlur > 0.01f && !jumped && !paused && vrEye < 0) {   // (never in VR: it makes people feel sick)
+            if (dot(camFwdNow, blurPrevFwd) < 0.9) jumped = true;   // (a cut to another view: nothing to smear)
+            blurPrevFwd = camFwdNow;
+            float cutT; bool inCut = CutShowing(cutT) != nullptr;   // (a cutscene: its camera glides with what it films - the blur only knows the camera, so it smeared everything, the ship it follows too)
+            if (settings.motionBlur > 0.01f && !jumped && !paused && vrEye < 0 && !inCut) {   // (never in VR: it makes people feel sick)
                 float k = (float)std::clamp(settings.motionBlur * (1.0 / 60) / std::max(frameDt, 1e-3), 0.0, 4.0);   // (the same smear at any frame rate: a sixtieth of a second at most)
                 ChunkCB cc{ { k, playMode ? 0.0021f : 0.f, 0.06f, 0 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
                 { ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, cbs); }
