@@ -2039,7 +2039,6 @@ struct App {
     // wrapping 3D texture of palette numbers (only chunks that changed or came into range are sent, nearest first)
     static constexpr int VCX = 16, VCY = 6, VCZ = 16;   // (shaders/block.hlsl VOXN: the same)
     struct VoxGpuType { uint32_t faces[4]; uint32_t info[4]; };
-    ComPtr<ID3D11Buffer> voxOkBuf; ComPtr<ID3D11ShaderResourceView> voxOkSRV; std::vector<uint32_t> voxOk, voxOkSent;   // per chunk of the window: its copy is of this place (the shader trusts only those)
     ComPtr<ID3D11Texture3D> voxTex; ComPtr<ID3D11ShaderResourceView> voxSRV; ComPtr<ID3D11Buffer> voxPalBuf; ComPtr<ID3D11ShaderResourceView> voxPalSRV; size_t voxPalCap = 0; bool voxPalDirty = true;
     std::unordered_map<BlockId, uint16_t> voxIdx; std::vector<VoxGpuType> voxPal;
     struct VoxSlot { I3 key{ INT32_MIN, 0, 0 }; uint32_t ver = 0xFFFFFFFFu; };
@@ -2142,8 +2141,7 @@ struct App {
             if (o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || Gone(o) || IsBuiltin(o.model)) continue;
             if (o.kind == ObjKind::Pickup && playMode && inv.has(o.id)) continue;
             if (o.kind == ObjKind::Enemy) { if (playMode && EnemyDrawable(o)) consider(enemyRt[o.id].pos, 1, i); continue; }
-            V3 at = o.pos; if (!cutRt.empty()) { WorldObject cat; bool chid; if (CutObjectActor(o, cat, chid)) { if (chid) continue; at = cat.pos; } }   // (moved by a cutscene: near where it is now, not where it stands)
-            consider(at, 0, i);
+            consider(o.pos, 0, i);
         }
         if (playMode && player.ball) consider(BallCentre(), 2, 0);
         for (size_t i = 0; i < shots.size(); i++) if (shots[i].mtype >= 0 && shots[i].age < 50 && shots[i].mtype < (int)weapons.missileTypes.size()) consider(shots[i].pos, 3, i);
@@ -2208,8 +2206,7 @@ struct App {
         }
         std::sort(stale.begin(), stale.end(), [](const Stale& a, const Stale& b) { return a.d < b.d; });
         static std::vector<uint16_t> buf(CS * CS * CS);
-        size_t budget = stale.size() > 256 ? 128 : stale.size() > 64 ? 64 : 24;   // (the camera jumped or flies fast - a cutscene: catch up quicker)
-        for (size_t n = 0; n < stale.size() && n < budget; n++) {
+        for (size_t n = 0; n < stale.size() && n < 24; n++) {
             const Stale& st = stale[n]; const Chunk* c = world->chunk(st.k);
             if (c && c->nonAir > 0) { for (int y = 0; y < CS; y++) for (int z = 0; z < CS; z++) for (int x = 0; x < CS; x++) buf[(z * CS + y) * CS + x] = VoxIndex(c->b[(y * CS + z) * CS + x]); }
             else std::fill(buf.begin(), buf.end(), (uint16_t)0);
@@ -2221,15 +2218,6 @@ struct App {
         if (voxPalDirty && !voxPal.empty()) {
             if (voxPal.size() > voxPalCap) { voxPalCap = std::max<size_t>(voxPal.size() * 2, 256); voxPalBuf = MakeStructured((UINT)voxPalCap, sizeof(VoxGpuType), voxPalSRV); }
             Upload(voxPalBuf.Get(), voxPal.data(), voxPal.size() * sizeof(VoxGpuType)); voxPalDirty = false;
-        }
-        {   // which chunks of the window hold this place's blocks (the rest still hold where the camera was: the rays see nothing there until they are copied)
-            voxOk.assign(VCX * VCY * VCZ, 0);
-            for (int y = 0; y < VCY; y++) for (int z = 0; z < VCZ; z++) for (int x = 0; x < VCX; x++) {
-                I3 k{ voxC0.x + x, voxC0.y + y, voxC0.z + z }; int slot = (md(k.y, VCY) * VCZ + md(k.z, VCZ)) * VCX + md(k.x, VCX);
-                voxOk[(y * VCZ + z) * VCX + x] = voxSlots[slot].key == k ? 1u : 0u;
-            }
-            if (!voxOkBuf) voxOkBuf = MakeStructured(VCX * VCY * VCZ, 4, voxOkSRV);
-            if (voxOk != voxOkSent) { Upload(voxOkBuf.Get(), voxOk.data(), voxOk.size() * 4); voxOkSent = voxOk; }
         }
         voxReady = !voxPal.empty() && voxPalSRV;
     }
@@ -5165,7 +5153,7 @@ struct App {
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
         ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
         ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
-        { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); ID3D11ShaderResourceView* ok = voxReady ? voxOkSRV.Get() : nullptr; ctx->PSSetShaderResources(55, 1, &ok); }   // reflection rays' blocks and objects (and which of them are this place's yet)
+        { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); }   // reflection rays' blocks and objects
         CpuMark("setup: choosing far copies");
         LodSelect();   // far copies: which groups (and which chunks they stand in for)
         CpuMark("setup: hidden-things check");
