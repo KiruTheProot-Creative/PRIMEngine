@@ -1853,6 +1853,7 @@ struct App {
     ComPtr<ID3D11Texture2D> lshStatic; std::vector<ComPtr<ID3D11DepthStencilView>> lshStaticDSV;   // ... and each one's blocks only, baked once (what moves is added on a copy of it)
     size_t vramBytes = 0; int shadowPart = 0;   // shadowPart: drawing a lamp's map: 0 everything, 1 only what stays (blocks, props), 2 only what moves
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
+    double lshMsPerFace = 0;   // how long a lamp shadow side takes the processor to draw (measured, smoothed): the per-frame budget follows it
     struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
@@ -2491,6 +2492,7 @@ struct App {
             }
         }
         int faceBudget = loadingOn ? 96 : 48;   // shadow map sides drawn a frame at most (the nearest first); the rest wait a frame or two
+        if (!loadingOn && lshMsPerFace > 0) faceBudget = std::clamp((int)(1.6 / lshMsPerFace), 12, 48);   // (about 1.6 ms of the processor's time a frame: a slower machine draws fewer a frame)
         for (const L& l : all) {
             if ((int)frameLights.size() >= MAXLIGHTS) break; double hl = std::sqrt(l.half.x * l.half.x + l.half.y * l.half.y + l.half.z * l.half.z);
             if (l.dist - l.range - hl > 200) continue;
@@ -5286,7 +5288,9 @@ struct App {
             ID3D11ShaderResourceView* n1[1] = {}; ctx->PSSetShaderResources(22, 1, n1);
             GpuMark("shadows: lamps");
             if (!casters.empty()) {
+                int facesNow = 0; for (const ShadowCaster& sc : casters) if (sc.render) facesNow += (sc.type == 1 ? 1 : 6) * (sc.redoStatic ? 2 : 1);
                 for (const ShadowCaster& sc : casters) if (sc.render) lshFacesDrawn += sc.type == 1 ? 1 : 6;
+                auto lshT0 = std::chrono::steady_clock::now();
                 D3D11_VIEWPORT sv{ 0, 0, (float)lshRes, (float)lshRes, 0, 1 }; ctx->RSSetViewports(1, &sv);
                 ctx->RSSetState(rsLightShadow.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsShadow.Get(), nullptr, 0);
                 ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
@@ -5311,6 +5315,10 @@ struct App {
                 }
                 lightShadowPass = false;
                 ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+                if (facesNow >= 4) {   // what a side costs here (the processor): the next frames' budget
+                    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lshT0).count() / facesNow;
+                    lshMsPerFace = lshMsPerFace <= 0 ? ms : lshMsPerFace * 0.9 + ms * 0.1;
+                }
             }
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
             ID3D11ShaderResourceView* ls = lshSRV.Get(); ctx->PSSetShaderResources(22, 1, &ls);
