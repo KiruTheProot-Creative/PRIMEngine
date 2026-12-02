@@ -12398,12 +12398,30 @@ struct App {
         bool e = !st || st->save.energy, a = !st || st->save.ammo;
         return e && a ? "All energy and ammo have been restored." : e ? "All energy has been restored." : a ? "All ammo has been restored." : "";
     }
+    void RefillAmmo() {
+        if (!weapons.missileCounter.empty() && !weapons.missileTypes.empty()) inv.counts[weapons.missileCounter] = MissileMax();
+        for (const ItemDef& d : items.items) if (d.used && d.type == ItemType::PowerBomb && ItemHave(d.name) > 0) { inv.counts[items.powerBombCounter] = PowerBombMax(); break; }
+    }
+    double savedBannerAt = -10; std::string savedBannerTitle, savedBannerText;
+    void ShowSaved(const WorldObject* st) {   // "Game Saved!": the pop-up screen made for it, else a banner over everything (a menu open too)
+        int scr = screens.byRole(ScreenRole::GameSaved);
+        if (scr >= 0) { itemGetKeyPrev = true; ShowScreen(scr, false); return; }
+        savedBannerAt = animTime; savedBannerTitle = SaveTitle(st); savedBannerText = SaveText(st);
+    }
+    void DrawSavedBanner(ImDrawList* dl) {
+        double t = animTime - savedBannerAt; if (t < 0 || t > 3.2 || !playMode) return;
+        float a = (float)std::clamp(std::min(t / 0.25, (3.2 - t) / 0.5), 0.0, 1.0), ui = settings.uiScale;
+        ImFont* f = ImGui::GetFont(); float big = ImGui::GetFontSize() * 1.6f, small = ImGui::GetFontSize();
+        ImVec2 t1 = f->CalcTextSizeA(big, FLT_MAX, 0, savedBannerTitle.c_str()), t2 = savedBannerText.empty() ? ImVec2(0, 0) : f->CalcTextSizeA(small, FLT_MAX, 0, savedBannerText.c_str());
+        float w = std::max(t1.x, t2.x) + 48 * ui, h = t1.y + (t2.y > 0 ? t2.y + 8 * ui : 0) + 28 * ui, cx = (float)cw * 0.5f, y0 = (float)ch * 0.18f;
+        ImVec2 a0(cx - w * 0.5f, y0), a1(cx + w * 0.5f, y0 + h);
+        dl->AddRectFilled(a0, a1, IM_COL32(6, 20, 30, (int)(200 * a)), 6 * ui); dl->AddRect(a0, a1, IM_COL32(110, 220, 255, (int)(220 * a)), 6 * ui, 0, 1.5f * ui);
+        dl->AddText(f, big, ImVec2(cx - t1.x * 0.5f, y0 + 14 * ui), IM_COL32(150, 235, 255, (int)(255 * a)), savedBannerTitle.c_str());
+        if (t2.y > 0) dl->AddText(f, small, ImVec2(cx - t2.x * 0.5f, y0 + 14 * ui + t1.y + 8 * ui), IM_COL32(220, 240, 250, (int)(235 * a)), savedBannerText.c_str());
+    }
     void UseSaveStation(const WorldObject& st) {   // fills you up; you stand in its middle, its animation plays, then the game saves ("Game Saved!")
         if (st.save.energy) play.health = playRules.maxHealth;
-        if (st.save.ammo) {
-            if (!weapons.missileCounter.empty() && !weapons.missileTypes.empty()) inv.counts[weapons.missileCounter] = MissileMax();
-            for (const ItemDef& d : items.items) if (d.used && d.type == ItemType::PowerBomb && ItemHave(d.name) > 0) { inv.counts[items.powerBombCounter] = PowerBombMax(); break; }
-        }
+        if (st.save.ammo) RefillAmmo();
         saveStationId = st.id;
         if (st.save.ask) { savePrompt = true; paused = true; menuSel = -2; Capture(false); return; }   // the old way: a Yes / No question first
         player.feet.x = st.pos.x; player.feet.z = st.pos.z; player.vel = { 0, 0, 0 }; player.dashT = 0;   // into the middle of the station
@@ -12418,10 +12436,7 @@ struct App {
         saveSeqT += (float)dt;
         if (saveAnimId || saveSeqT < 0.5f) return;   // the animation (or a short moment without one)
         saveSeqId = 0;
-        bool ok = WriteSave(true); if (ok) GameSnd(&PlayerSounds::saved);
-        int scr = screens.byRole(ScreenRole::GameSaved);
-        if (ok && scr >= 0) { itemGetKeyPrev = true; ShowScreen(scr, false); }
-        else if (ok) Toast(SaveTitle(ObjById(saveStationId)));
+        bool ok = WriteSave(true); if (ok) { GameSnd(&PlayerSounds::saved); ShowSaved(ObjById(saveStationId)); }
     }
     void CloseSavePrompt() { savePrompt = false; paused = false; Capture(true); }
     // after saving: the station plays its animation (from its model), and only then can you move again
@@ -20887,6 +20902,7 @@ struct App {
             ScreensEditor(); CutscenesEditor(); GeneratorWindow(); PlanetsEditor(); AudioEditor(); CookWindow(); RoomsWindow(); BenchWindow(); DrawVrEyes();
         } else {
             if (dsFrame) DsShow(ImGui::GetBackgroundDrawList());   // the two screens (the HUD goes over the top one)
+            DrawSavedBanner(ImGui::GetForegroundDrawList());
             if (!mapOpen && !CurScreen()) { DrawHud(ImGui::GetForegroundDrawList()); if (!Frozen() && !CutHidesHud()) { DrawScanMarkers(ImGui::GetForegroundDrawList()); DrawLockMarkers(ImGui::GetForegroundDrawList()); DrawGrappleMarker(ImGui::GetForegroundDrawList()); } }
             if (showF3) DrawF3();
             if (CurScreen()) { if (!showSettings) ScreenInput(); }

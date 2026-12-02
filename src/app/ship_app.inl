@@ -175,7 +175,10 @@
         if (tg == "ship:leave") LeaveShip();
         else if (tg == "ship:back") { shipRun.map = false; menuSel = -2; }
         else if (tg == "ship:travel") { shipRun.sites = AllSites(); shipRun.map = true; menuSel = -2; }
-        else if (tg == "ship:save") { saveStationId = shipRun.id; bool ok = WriteSave(); if (ok) GameSnd(&PlayerSounds::saved); }
+        else if (tg == "ship:save") {   // as a Save Station: fills you up, saves, says so ("Game Saved!")
+            saveStationId = shipRun.id; play.health = playRules.maxHealth; RefillAmmo();
+            bool ok = WriteSave(true); if (ok) { GameSnd(&PlayerSounds::saved); WorldObject sh; if (const WorldObject* o = ObjById(shipRun.id)) sh = *o; sh.save.title.clear(); sh.save.text.clear(); ShowSaved(&sh); }
+        }
         else if (tg.rfind("ship:go:", 0) == 0) { int i = std::atoi(tg.c_str() + 8); if (i >= 0 && i < (int)shipRun.sites.size() && shipRun.sites[i].open) DepartTo(shipRun.sites[i]); }
         return true;
     }
