@@ -90,7 +90,14 @@ ParticleSettings particlePreset(const std::string& n) {
     return p;
 }
 
-static V3 turn(V3 v, double yawDeg) { double a = yawDeg * 3.14159265358979 / 180, c = std::cos(a), s = std::sin(a); return { v.x * c + v.z * s, v.y, -v.x * s + v.z * c }; }
+static V3 turn(V3 v, double yawDeg, double pitchDeg = 0, double rollDeg = 0) {   // as objects turn: rolled, then tilted, then turned round
+    const double d = 3.14159265358979 / 180; double cy = std::cos(yawDeg * d), sy = std::sin(yawDeg * d);
+    if (pitchDeg != 0 || rollDeg != 0) {
+        double cp = std::cos(pitchDeg * d), sp = std::sin(pitchDeg * d), cr = std::cos(rollDeg * d), sr = std::sin(rollDeg * d);
+        v = { v.x * cr + v.y * sr, -v.x * sr + v.y * cr, v.z }; v = { v.x, v.y * cp + v.z * sp, -v.y * sp + v.z * cp };
+    }
+    return { v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy };
+}
 
 void ParticleEmitter::spawn(V3 o, double yaw) {
     if ((int)ps.size() >= std::max(1, s.maxParticles)) return;
@@ -102,7 +109,7 @@ void ParticleEmitter::spawn(V3 o, double yaw) {
     case PArea::Disc: { double u = rand01() * 6.2831853, r = std::sqrt(rand01()); off = { std::cos(u) * r * s.areaSize.x, 0, std::sin(u) * r * s.areaSize.z }; break; }
     default: break;
     }
-    p.pos = o + turn(off, yaw);
+    p.pos = o + turn(off, yaw, pitch, roll);
     // a direction inside the cone around dir
     V3 d = s.dir; double l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); d = l > 1e-9 ? d * (1 / l) : V3{ 0, 1, 0 };
     double cone = std::clamp((double)s.spread, 0.0, 180.0) * 3.14159265358979 / 180;
@@ -112,7 +119,7 @@ void ParticleEmitter::spawn(V3 o, double yaw) {
     V3 b{ d.y * t.z - d.z * t.y, d.z * t.x - d.x * t.z, d.x * t.y - d.y * t.x };
     V3 dir = d * cz + t * (sz * std::cos(ph)) + b * (sz * std::sin(ph));
     double sp = std::max(0.0, (double)s.speed + (rand01() * 2 - 1) * s.speedVar);
-    p.vel = turn(dir, yaw) * sp;
+    p.vel = turn(dir, yaw, pitch, roll) * sp;
     p.life = std::max(0.02f, s.life + (rand01() * 2 - 1) * s.lifeVar);
     p.rot = rand01() * 6.2831853f; p.spin = (rand01() * 2 - 1) * s.spin * 6.2831853f; p.size = 0.8f + rand01() * 0.4f; p.seed = rng;
     ps.push_back(p);

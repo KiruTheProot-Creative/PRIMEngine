@@ -160,7 +160,7 @@ struct WorldObject {
     std::string name, folder = "Props", model;
     V3 pos{ 0, 0, 0 };                                // where the model's pivot sits
     double yaw = 0;                                   // degrees, around the up axis
-    double pitch = 0, roll = 0;                       // (not saved) degrees: nose up, right side down - only a cutscene tilts and rolls an object (the gunship banking)
+    double pitch = 0, roll = 0;                       // degrees: nose up (tilt), right side down (roll) - as placed (saved), and a cutscene's or physics' (the gunship banking) while playing
     double scale = 1;                                 // props: the same in every direction (doors use Width x Height instead)
     Collide collide = Collide::Exact;
     ObjKind kind = ObjKind::Prop;

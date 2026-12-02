@@ -744,6 +744,16 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // objects turn every way: tilt and roll are saved; a particle emitter turned on its side sprays sideways
+        WorldObject o; o.id = 8; o.pitch = 35; o.roll = -90; WorldObject p; p.id = 9;
+        saveObjects("/tmp/prim_tilt.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_tilt.txt", b);
+        CHECK(b.size() == 2 && b[0].pitch == 35 && b[0].roll == -90 && b[1].pitch == 0 && b[1].roll == 0, "an object's tilt and roll survive saving");
+        ParticleSettings s; s.dir = { 0, 1, 0 }; s.spread = 0; s.speed = 3; s.speedVar = 0; s.rate = 0; s.burst = 20; s.gravity = 0; s.drag = 0;
+        ParticleEmitter e(s, 5); e.roll = -90; e.update(0.001, { 0, 0, 0 }, 0, nullptr, true);
+        V3 v{ 0, 0, 0 }; for (const Particle& q : e.ps) v = v + q.vel; v = v * (1.0 / std::max<size_t>(1, e.ps.size()));
+        V3 ax, ay, az; turnAxes(0, 0, -90, ax, ay, az);
+        CHECK(!e.ps.empty() && length(v - ay * 3.0) < 0.05 && std::fabs(v.y) < 0.05, "an emitter rolled on its side sprays sideways, along the object's own up (%.2f %.2f %.2f)", v.x, v.y, v.z);
+    }
     {   // coordinates to a landing site: on any object, saved; the pop-up's screen role
         WorldObject o; o.id = 5; o.kind = ObjKind::Pickup; o.coords = "Lava Station - Core"; WorldObject p; p.id = 6;
         saveObjects("/tmp/prim_coords.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_coords.txt", b);

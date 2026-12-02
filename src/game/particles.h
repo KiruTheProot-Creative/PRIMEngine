@@ -55,7 +55,8 @@ public:
     explicit ParticleEmitter(const ParticleSettings& set = {}, uint32_t seed = 1) : s(set), rng(seed ? seed : 1) {}
     // moves them, makes new ones at `origin` (turned by yaw degrees); world: for collisions (may be null)
     void update(double dt, V3 origin, double yaw, const World* w, bool emitting = true);
-    V3 lastOrigin{ 0, 0, 0 }; double lastYaw = 0; bool emittingNow = true;   // (where it was last, which way it faced, whether it was on)
+    V3 lastOrigin{ 0, 0, 0 }; double lastYaw = 0; bool emittingNow = true;
+    double pitch = 0, roll = 0;                      // its object's tilt and roll (degrees, as objects turn): the emitter turns every way, not only round   // (where it was last, which way it faced, whether it was on)
     void burstNow(int n, V3 origin, double yaw);
     float alive01(const Particle& p) const { return p.life > 0 ? std::min(1.f, p.age / p.life) : 1; }
 private:

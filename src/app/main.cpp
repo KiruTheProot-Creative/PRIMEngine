@@ -2386,7 +2386,7 @@ struct App {
             seen.insert(o.id);
             auto it = emitters.find(o.id); if (it == emitters.end()) it = emitters.emplace(o.id, ParticleEmitter(o.particles, o.id * 2654435761u)).first;
             it->second.s = o.particles;   // edits show at once
-            it->second.update(dt, EmitterOrigin(o), o.yaw, world.get(), !SwitchedOff(o));
+            it->second.pitch = o.pitch; it->second.roll = o.roll; it->second.update(dt, EmitterOrigin(o), o.yaw, world.get(), !SwitchedOff(o));
         }
         for (auto it = emitters.begin(); it != emitters.end();) { if (!seen.count(it->first)) it = emitters.erase(it); else ++it; }
         for (ParticleEmitter& e : fx) e.update(dt, { 0, 0, 0 }, 0, world.get(), false);
@@ -2405,8 +2405,7 @@ struct App {
             if (o.kind == ObjKind::Light) {
                 const LightSettings& s = o.light; double k = s.intensity * (s.matchGlow && !o.model.empty() && o.model[0] != '@' ? ObjGlow(o) : glowAt(s.anim, GlowTime(), o.id));   // (its animation, or its model's glow)
                 V3 c = ColorOf(s.color); c = { std::pow(c.x, 2.2) * k, std::pow(c.y, 2.2) * k, std::pow(c.z, 2.2) * k };
-                double a = o.yaw * 3.14159265358979 / 180, t = s.tilt * 3.14159265358979 / 180;
-                V3 d{ std::sin(a) * std::cos(t), -std::sin(t), std::cos(a) * std::cos(t) };
+                V3 dx, dy, d; turnAxes(o.yaw, o.pitch - s.tilt, o.roll, dx, dy, d);   // (where it points: its own tilt on top of the object's turn)
                 V3 p{ o.pos.x, o.pos.y + 0.3, o.pos.z };
                 int type = s.type == LightType::Spot ? 1 : s.type == LightType::Strip ? 2 : 0;
                 V3 half = type == 2 ? d * (double)(s.length * 0.5f) : V3{ 0, 0, 0 };
@@ -3999,7 +3998,8 @@ struct App {
         { int k = (int)o.kind; const char* kn[] = { "Prop (it just stands there)", "Door (forcefield, opens)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter", "Trigger zone (invisible)", "Light", "Particles", "Map camera (invisible: a Map Station uses it)", "Map Station", "Enemy", "Save Station (E: saves the game)", "Ambient light (fills its room)", "Grapple point (the Grapple Beam latches on)" }; Prop("Kind");
           if (ImGui::Combo("##kind", &k, kn, 15)) { if (k == 1) MakeDoor(o); else if (k == 2) MakePlatform(o); else if (k == (int)ObjKind::Enemy) { o.kind = ObjKind::Enemy; if (!enemies.find(o.enemyType) && !enemies.types.empty()) o.enemyType = enemies.types[0].id; ApplyEnemyType(o); } else { o.kind = (ObjKind)k; if (o.kind == ObjKind::Pickup || o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || o.kind == ObjKind::Ambient || o.kind == ObjKind::GrapplePoint) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
-        { float y = (float)o.yaw; Prop("Turn"); if (ImGui::SliderFloat("##yaw", &y, -180, 180, "%.0f deg")) { o.yaw = y; ch_ = true; }
+        { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
           if (ImGui::SmallButton("-90")) { o.yaw = std::fmod(o.yaw - 90 + 540, 360) - 180; ch_ = true; } if (FlowButton("+90", true)) { o.yaw = std::fmod(o.yaw + 90 + 540, 360) - 180; ch_ = true; } }
         if (o.kind == ObjKind::Platform) PlatformInspector(o, ch_);
         HelperInspector(o);
@@ -19780,6 +19780,98 @@ struct App {
 #include "crosshair_app.inl"
 #include "worldgen_app.inl"
     // ---- the viewport: the 3D picture inside a panel
+    // ---- the move / turn handles round a selected object (outside place mode): arrows move it along x, y, z; rings turn it round, tilt it, roll it
+    // (drag with the mouse free - not flying; Ctrl: whole blocks, 15 degrees)
+    int gizHover = -1, gizDrag = -1; V3 gizPos0, gizAx0[3]; double gizT0 = 0, gizA0 = 0, gizYaw0 = 0, gizPitch0 = 0, gizRoll0 = 0; float gizL = 1;
+    WorldObject* GizmoTarget() {
+        if (playMode || sel != Sel::Object || selIndex < 0 || selIndex >= (int)objects.size()) return nullptr;
+        if (toolMode && toolSel == 2 && (!placing.empty() || movingObj >= 0)) return nullptr;   // (placing: the object follows the crosshair instead)
+        return &objects[selIndex];
+    }
+    bool MouseRay(ImVec2 m, V3& dir) {   // the view's ray under the mouse (from the camera)
+        float nx = (m.x - vx) / std::max(1, rw) * 2 - 1, ny = 1 - (m.y - vy) / std::max(1, rh) * 2;
+        XMVECTOR det; XMMATRIX inv = XMMatrixInverse(&det, view * proj);
+        XMVECTOR a = XMVector3TransformCoord(XMVectorSet(nx, ny, 0.25f, 1), inv), b = XMVector3TransformCoord(XMVectorSet(nx, ny, 0.75f, 1), inv);
+        V3 pa{ XMVectorGetX(a), XMVectorGetY(a), XMVectorGetZ(a) }, pb{ XMVectorGetX(b), XMVectorGetY(b), XMVectorGetZ(b) };
+        V3 d = pb - pa; double l = length(d); if (l < 1e-9) return false; dir = d * (1 / l); if (dot(dir, player.forward()) < 0) dir = dir * -1.0; return true;
+    }
+    void GizmoAxes(const WorldObject& o, V3 ax[3], V3 ringN[3], V3 ringB1[3]) {   // arrows: the world's x, y, z; rings: round (world up), tilt (its turned x), roll (its own front)
+        ax[0] = { 1, 0, 0 }; ax[1] = { 0, 1, 0 }; ax[2] = { 0, 0, 1 };
+        V3 tx, ty, tz; turnAxes(o.yaw, 0, 0, tx, ty, tz); V3 fx, fy, fz; turnAxes(o.yaw, o.pitch, o.roll, fx, fy, fz);
+        ringN[0] = { 0, 1, 0 }; ringB1[0] = { 0, 0, 1 };
+        ringN[1] = tx; V3 pz; { V3 a, b; turnAxes(o.yaw, o.pitch, 0, a, b, pz); } ringB1[1] = pz;
+        ringN[2] = fz; ringB1[2] = fy;
+    }
+    double RayLineT(V3 o, V3 d, V3 p, V3 a) {   // where along the line p + a t comes nearest to the ray o + d s
+        V3 w = o - p; double b = dot(d, a), dd = dot(d, w), e = dot(a, w), den = 1 - b * b; if (std::fabs(den) < 1e-6) return 0;
+        return (e - b * dd) / den;
+    }
+    bool RayPlaneAngle(V3 o, V3 d, V3 p, V3 n, V3 b1, double& ang) {
+        double den = dot(d, n); if (std::fabs(den) < 1e-5) return false; double t = dot(p - o, n) / den; if (t < 0) return false;
+        V3 v = o + d * t - p; V3 b2 = cross(n, b1); ang = std::atan2(dot(v, b2), dot(v, b1)); return true;
+    }
+    bool Gizmo(ImDrawList* dl, bool viewHovered) {   // draws the handles; true: the mouse is using them (no flying starts)
+        WorldObject* o = GizmoTarget(); if (!o) { gizDrag = -1; gizHover = -1; return false; }
+        V3 P = o->pos; ImVec2 c; if (!Project(P, c)) return gizDrag >= 0;
+        double dist = std::max(0.5, length(P - camPos)); gizL = (float)(dist * 0.16);
+        V3 ax[3], rn[3], rb[3]; GizmoAxes(*o, ax, rn, rb);
+        ImVec2 mouse = ImGui::GetIO().MousePos; bool free = !captured;
+        const ImU32 axCol[3] = { IM_COL32(240, 70, 70, 255), IM_COL32(90, 220, 90, 255), IM_COL32(80, 140, 255, 255) };
+        const ImU32 ringCol[3] = { IM_COL32(255, 215, 80, 230), IM_COL32(240, 110, 110, 230), IM_COL32(110, 160, 255, 230) };
+        auto segDist = [](ImVec2 p, ImVec2 a, ImVec2 b) { float dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy; float t = l2 > 0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0.f, 1.f) : 0; float ex = a.x + dx * t - p.x, ey = a.y + dy * t - p.y; return std::sqrt(ex * ex + ey * ey); };
+        int hover = -1; float best = 8;
+        std::vector<ImVec2> ring[3];
+        for (int r = 0; r < 3; r++) {   // the rings (0 round, 1 tilt, 2 roll)
+            V3 b2 = cross(rn[r], rb[r]); double R = gizL * 0.8;
+            for (int k = 0; k <= 64; k++) { double a = k / 64.0 * 6.2831853; ImVec2 q; if (Project(P + (rb[r] * std::cos(a) + b2 * std::sin(a)) * R, q)) ring[r].push_back(q); }
+            for (size_t k = 1; k < ring[r].size(); k++) { float dd = segDist(mouse, ring[r][k - 1], ring[r][k]); if (dd < best) { best = dd; hover = 3 + r; } }
+        }
+        ImVec2 tip[3];
+        for (int a = 0; a < 3; a++) { if (!Project(P + ax[a] * (double)gizL, tip[a])) tip[a] = c; float dd = segDist(mouse, c, tip[a]); if (dd < 9 && dd <= best + 2) { best = dd; hover = a; } }   // (arrows win over rings)
+        if (!free || !viewHovered) hover = -1;
+        if (gizDrag < 0) gizHover = hover;
+        // grab / drag / let go
+        if (gizDrag < 0 && gizHover >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            V3 d; if (MouseRay(mouse, d)) {
+                gizDrag = gizHover; gizPos0 = o->pos; gizYaw0 = o->yaw; gizPitch0 = o->pitch; gizRoll0 = o->roll;
+                if (gizDrag < 3) gizT0 = RayLineT(camPos, d, P, ax[gizDrag]);
+                else { int r = gizDrag - 3; gizAx0[0] = rn[r]; gizAx0[1] = rb[r]; double a0; gizA0 = RayPlaneAngle(camPos, d, P, rn[r], rb[r], a0) ? a0 : 0; }
+            }
+        }
+        if (gizDrag >= 0) {
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) { gizDrag = -1; RebuildSolids(); }
+            else {
+                V3 d; bool snap = ImGui::GetIO().KeyCtrl;
+                if (MouseRay(mouse, d)) {
+                    if (gizDrag < 3) {
+                        double t = RayLineT(camPos, d, gizPos0, ax[gizDrag]) - gizT0; if (snap) t = std::round(t);
+                        o->pos = gizPos0 + ax[gizDrag] * t;
+                    } else {
+                        double a1; if (RayPlaneAngle(camPos, d, gizPos0, gizAx0[0], gizAx0[1], a1)) {
+                            double dl2 = (a1 - gizA0) * 180 / 3.14159265358979; while (dl2 > 180) dl2 -= 360; while (dl2 < -180) dl2 += 360;
+                            if (snap) dl2 = std::round(dl2 / 15) * 15;
+                            auto wrap = [](double v) { v = std::fmod(v + 180, 360); if (v < 0) v += 360; return v - 180; };
+                            if (gizDrag == 3) o->yaw = wrap(gizYaw0 + dl2); else if (gizDrag == 4) o->pitch = wrap(gizPitch0 - dl2); else o->roll = wrap(gizRoll0 - dl2);
+                        }
+                    }
+                }
+            }
+        }
+        // draw: rings, then the arrows on top
+        for (int r = 0; r < 3; r++) { bool hot = gizHover == 3 + r || gizDrag == 3 + r; if (ring[r].size() > 1) dl->AddPolyline(ring[r].data(), (int)ring[r].size(), hot ? IM_COL32(255, 255, 255, 255) : ringCol[r], 0, hot ? 3.f : 1.8f); }
+        for (int a = 0; a < 3; a++) {
+            bool hot = gizHover == a || gizDrag == a; ImU32 col = hot ? IM_COL32(255, 255, 255, 255) : axCol[a];
+            dl->AddLine(c, tip[a], col, hot ? 3.5f : 2.5f);
+            float dx = tip[a].x - c.x, dy = tip[a].y - c.y, l = std::sqrt(dx * dx + dy * dy); if (l < 4) continue; dx /= l; dy /= l;
+            ImVec2 b(tip[a].x - dx * 12, tip[a].y - dy * 12); dl->AddTriangleFilled(ImVec2(tip[a].x + dx * 2, tip[a].y + dy * 2), ImVec2(b.x - dy * 6, b.y + dx * 6), ImVec2(b.x + dy * 6, b.y - dx * 6), col);
+        }
+        dl->AddCircleFilled(c, 4, IM_COL32(255, 255, 255, 220));
+        if (gizDrag >= 0) {
+            char buf[96]; if (gizDrag < 3) snprintf(buf, sizeof buf, "%.2f  %.2f  %.2f", o->pos.x, o->pos.y, o->pos.z); else snprintf(buf, sizeof buf, "round %.0f   tilt %.0f   roll %.0f", o->yaw, o->pitch, o->roll);
+            dl->AddText(ImVec2(c.x + 14, c.y + 10), IM_COL32(255, 255, 255, 230), buf);
+        }
+        return gizDrag >= 0 || gizHover >= 0;
+    }
     void Viewport() {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
         if (focusView) { ImGui::SetNextWindowFocus(); focusView = false; }
@@ -19788,10 +19880,12 @@ struct App {
         viewSize = avail; vx = p.x; vy = p.y;
         ImGui::Image((ImTextureID)(intptr_t)sceneSRV.Get(), ImVec2(std::max(1.f, avail.x), std::max(1.f, avail.y)));
         if (!playMode) ViewportDrop();   // models, enemies, prefabs dragged in from the Assets
-        if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !captured) captureNext = true;
+        bool viewHov = ImGui::IsItemHovered();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(p, ImVec2(p.x + avail.x, p.y + avail.y), true);
         DrawHud(dl); CutGuides(dl);
+        bool gizUses = Gizmo(dl, viewHov);   // (a selected object's move / turn handles)
+        if (viewHov && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !captured && !gizUses) captureNext = true;
         dl->PopClipRect();
         ImGui::End();
         ImGui::PopStyleVar();
