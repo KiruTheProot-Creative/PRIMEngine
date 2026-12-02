@@ -2509,7 +2509,7 @@ struct App {
                 bool moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
                 for (const auto& mv : lshMovers) if (!moving) { V3 d = mv.first - l.p; moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
                 bool lastLook = !moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
-                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : 1; bool render = (redo || moving || lastLook) && faceBudget >= cost;
+                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : faces; bool render = (redo || moving || lastLook) && faceBudget >= cost;
                 if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = moving; }
                 if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; casters.push_back(sc); }
             }
@@ -7556,11 +7556,21 @@ struct App {
                     Nb[(size_t)gy * GW + gx] = nn;
                 }
             }
+            // only the cells something is drawn in (its elements' boxes and a little round them for their glow): an empty part of the plane costs nothing -
+            // the extrusion's slices above all, each one the whole plane again
+            std::vector<char> used((size_t)HUD_GX * HUD_GY, p.elements.empty() ? 1 : 0);
+            for (const HudElement& e : p.elements) {
+                const float mu = 2.5f / HUD_GX, mv = 2.5f / HUD_GY;
+                int x0 = std::max(0, (int)std::floor((e.x - mu) * HUD_GX)), x1 = std::min(HUD_GX - 1, (int)std::floor((e.x + e.w + mu) * HUD_GX));
+                int y0 = std::max(0, (int)std::floor((e.y - mv) * HUD_GY)), y1 = std::min(HUD_GY - 1, (int)std::floor((e.y + e.h + mv) * HUD_GY));
+                for (int gy = y0; gy <= y1; gy++) for (int gx = x0; gx <= x1; gx++) used[(size_t)gy * HUD_GX + gx] = 1;
+            }
+            if (dsFrame && playMode) std::fill(used.begin(), used.end(), (char)1);   // (the DS moves elements in: all of it)
             auto fill = [&](float off) -> int {
                 D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx->Map(vbHud.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return 0;
                 HVtx* v = (HVtx*)m.pData; int n = 0;
                 auto put = [&](int gx, int gy) { size_t i = (size_t)gy * GW + gx; V3 q = G[i]; if (off != 0) q = q + Nb[i] * (double)off; v[n++] = { { (float)q.x, (float)q.y, (float)q.z }, { (float)gx / HUD_GX, (float)gy / HUD_GY } }; };
-                for (int gy = 0; gy < HUD_GY; gy++) for (int gx = 0; gx < HUD_GX; gx++) { put(gx, gy); put(gx + 1, gy); put(gx + 1, gy + 1); put(gx, gy); put(gx + 1, gy + 1); put(gx, gy + 1); }
+                for (int gy = 0; gy < HUD_GY; gy++) for (int gx = 0; gx < HUD_GX; gx++) { if (!used[(size_t)gy * HUD_GX + gx]) continue; put(gx, gy); put(gx + 1, gy); put(gx + 1, gy + 1); put(gx, gy); put(gx + 1, gy + 1); put(gx, gy + 1); }
                 ctx->Unmap(vbHud.Get(), 0); return n;
             };
             float mg = playMode ? MorphHudGlow() : 0.f;
