@@ -3586,7 +3586,7 @@ struct App {
                     continue;
                 }
             }
-            if (best < step && blockHit) TryBreak(h.x, h.y, h.z, s.weapon, s.missile, s.charged);   // a marked block: it may break
+            if (best < step && blockHit) { ChipsFrom(h.x, h.y, h.z, s.pos + s.dir * best, s.dir, ShotChips(s)); TryBreak(h.x, h.y, h.z, s.weapon, s.missile, s.charged); }   // little cubes off its face; a marked block may break
             if (best < step) {
                 {   // sparks where it hits; its tail stays a moment
                     V3 at = s.pos + s.dir * best; uint32_t tint = door >= 0 ? DoorColor(objects[door]) : s.tint;
@@ -3813,7 +3813,7 @@ struct App {
         }
     }
     void LoadWorldObjects() {
-        objects.clear(); loadObjects(worldDir + "/objects.txt", objects); MigrateLegacyScans(); enemyRt.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear();
+        objects.clear(); loadObjects(worldDir + "/objects.txt", objects); MigrateLegacyScans(); enemyRt.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); chipGpu.clear();
         spawnedIds.clear(); spawnQueue.clear(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0;
         for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); LoadCutscenesFile();
         nextObjId = 1; for (auto& o : objects) nextObjId = std::max(nextObjId, o.id + 1);
@@ -5234,7 +5234,7 @@ struct App {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
-            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
+            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         ID3D11ShaderResourceView* none[5] = {};
@@ -6278,7 +6278,7 @@ struct App {
         weapState.missile = 0; chargedOn = false;
         sitesOpen.clear(); sitesClosed.clear(); sitesVisited.clear(); shipRun = ShipRun{}; shipMenu = false;
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
-        enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
+        enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
         bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; bossBarFade = 0; spawnQueue.clear(); camShake = 0; countdownT = -1;
         curSlot = -1; playTime = 0; savePrompt = false;
         visor = 0; visorFlash = 0; scanLog.clear(); scanOpen = false; scanProgress = 0; scanTargetId = 0; menuScan = 0; menuScroll.clear(); menuScrollWho.clear();
@@ -14581,6 +14581,103 @@ struct App {
             d.scale = sc; d.maxLife = d.life = (explode ? 1.6f : 2.4f) + Rand01() * 0.8f; debris.push_back(d);
         }
     }
+    // ---- block chips: little cubes of the block a shot hits, knocked off its face (a beam: a few, slow; charged: more, faster; a missile: a burst)
+    struct Chip { V3 pos, vel, ax, ay, az, spinAxis; double spin, size; float life, maxLife; BlockId block; };
+    std::vector<Chip> chips; std::map<BlockId, ModelGpu> chipGpu;
+    const ModelGpu* ChipMesh(BlockId b) {   // a tiny cube with the block's own faces (0..1, scaled when drawn)
+        auto it = chipGpu.find(b); if (it != chipGpu.end()) return it->second.parts.empty() ? nullptr : &it->second;
+        ModelGpu& g = chipGpu[b]; const BlockDef& d = reg.get(b); MeshData md; int none[3] = { 0, 0, 0 };
+        for (int f = 0; f < 6; f++) {
+            int a = f / 2, sgn = (f % 2 == 0) ? 1 : -1, n[3] = { 0, 0, 0 }; n[a] = sgn; int ua = (a + 1) % 3, va = (a + 2) % 3;
+            const int du[4] = { 0, 1, 1, 0 }, dv[4] = { 0, 0, 1, 1 }; uint32_t base = (uint32_t)md.v.size(); Vtx q[4];
+            for (int k = 0; k < 4; k++) {
+                float p[3] = { 0, 0, 0 }; p[a] = sgn > 0 ? 1.f : 0.f; p[ua] = (float)du[k]; p[va] = (float)dv[k];
+                float u = (float)du[k], v = (float)dv[k]; if (a != 1) { u = a == 0 ? p[2] : p[0]; v = 1 - p[1]; }   // (sides: up is up)
+                q[k] = { p[0], p[1], p[2], u, v, (float)d.tex[f], packLit(1.f, none, d.light > 0, d.mirror ? 1.f : d.shine, d.mirror, d.roughness), packNormal((float)n[0], (float)n[1], (float)n[2], f) };
+                md.v.push_back(q[k]);
+            }
+            uint32_t t[6] = { 0, 1, 2, 0, 2, 3 };
+            for (int tri = 0; tri < 2; tri++) {
+                uint32_t i0 = t[tri * 3], i1 = t[tri * 3 + 1], i2 = t[tri * 3 + 2]; const Vtx &A = q[i0], &B = q[i1], &C = q[i2];
+                float e1[3] = { B.x - A.x, B.y - A.y, B.z - A.z }, e2[3] = { C.x - A.x, C.y - A.y, C.z - A.z };
+                float c3[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+                if (c3[0] * n[0] + c3[1] * n[1] + c3[2] * n[2] < 0) std::swap(i1, i2);   // (wound as the blocks are)
+                md.i.insert(md.i.end(), { base + i0, base + i1, base + i2 });
+            }
+        }
+        GpuChunk gc; Upload(md, gc.vbO, gc.ibO, gc.nO); g.parts.push_back({ I3{ 0, 0, 0 }, std::move(gc) });
+        return &g;
+    }
+    void ChipsFrom(int x, int y, int z, V3 at, V3 dir, float strength) {   // strength: 1 a beam shot .. ~3 charged .. ~6 a missile
+        BlockId b = world->get(x, y, z); if (b == AIR || b == UNKNOWN) return;
+        const BlockDef& d = reg.get(b); if (d.liquid) return;
+        V3 c{ x + 0.5, y + 0.5, z + 0.5 }, o = at - c, n{ 0, 0, 0 };   // the face it hit
+        double mx = std::fabs(o.x), my = std::fabs(o.y), mz = std::fabs(o.z);
+        if (mx >= my && mx >= mz) n.x = o.x > 0 ? 1 : -1; else if (my >= mz) n.y = o.y > 0 ? 1 : -1; else n.z = o.z > 0 ? 1 : -1;
+        V3 refl = dir - n * (2 * dot(dir, n)); V3 out = Norm(refl * 0.45 + n * 0.75);
+        int count = std::clamp((int)std::lround(3 * std::pow(strength, 0.95f)), 1, 32);
+        for (int i = 0; i < count && chips.size() < 500; i++) {
+            V3 r{ Rand01() - 0.5, Rand01() - 0.5, Rand01() - 0.5 };
+            V3 v = Norm(out + r * 0.9) * ((1.6 + 1.1 * strength) * (0.55 + Rand01() * 0.75)) + V3{ 0, 1.0 + Rand01() * 1.2, 0 };
+            Chip ch; ch.block = b; ch.pos = at + n * 0.06 + r * 0.12; ch.vel = v;
+            ch.ax = { 1, 0, 0 }; ch.ay = { 0, 1, 0 }; ch.az = { 0, 0, 1 }; ch.spinAxis = Norm(V3{ Rand01() - 0.5, Rand01() - 0.5, Rand01() - 0.5 } + V3{ 0, 0.01, 0 }); ch.spin = 6 + Rand01() * 10;
+            ch.size = (0.045 + Rand01() * 0.04) * (1 + 0.06 * strength); ch.maxLife = ch.life = 0.9f + Rand01() * 0.9f + strength * 0.06f;
+            chips.push_back(ch);
+        }
+    }
+    void BombChips(V3 at, float strength, int faces) {   // a bomb: chips off the floor under it and the walls beside it (the nearest block faces)
+        struct F { int x, y, z; V3 p, n; double d; }; std::vector<F> fs;
+        int bx = ifloor(at.x), by = ifloor(at.y), bz = ifloor(at.z);
+        for (int dy = -2; dy <= 1; dy++) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            int x = bx + dx, y = by + dy, z = bz + dz; if (!EnemySolid(x, y, z)) continue;
+            const int nb[6][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 } };
+            for (const auto& n : nb) {
+                if (EnemySolid(x + n[0], y + n[1], z + n[2])) continue;   // (only open faces)
+                V3 fc{ x + 0.5 + n[0] * 0.5, y + 0.5 + n[1] * 0.5, z + 0.5 + n[2] * 0.5 }, nn{ (double)n[0], (double)n[1], (double)n[2] };
+                V3 p{ std::clamp(at.x, (double)x, x + 1.0), std::clamp(at.y, (double)y, y + 1.0), std::clamp(at.z, (double)z, z + 1.0) }; p = p + nn * 0.0;
+                if (n[0]) p.x = fc.x; if (n[1]) p.y = fc.y; if (n[2]) p.z = fc.z;
+                double d = length(p - at); if (d < 2.2 && dot(at - p, nn) > -0.01) fs.push_back({ x, y, z, p, nn, d });
+            }
+        }
+        std::sort(fs.begin(), fs.end(), [](const F& a, const F& b) { return a.d < b.d; });
+        for (int i = 0; i < (int)fs.size() && i < faces; i++) ChipsFrom(fs[i].x, fs[i].y, fs[i].z, fs[i].p, fs[i].n * -1.0, strength * (float)std::clamp(1.4 - fs[i].d * 0.4, 0.4, 1.2));
+    }
+    float ShotChips(const Shot& s) {   // how hard a shot knocks chips off
+        const Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
+        const MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
+        if (wm || s.missile) return 5.5f * std::clamp(std::sqrt((wm ? wm->damage : 30.f) / 30.f), 0.7f, 1.8f);
+        float k = std::clamp(std::sqrt((wb ? wb->damage : 10.f) / 10.f), 0.6f, 2.f);
+        return (s.charged ? 2.8f : 1.f) * k;
+    }
+    void UpdateChips(double dt) {
+        for (Chip& c : chips) {
+            c.life -= (float)dt; c.vel.y -= 22 * dt; V3 np = c.pos + c.vel * dt; double h = c.size * 0.5;
+            auto solidAt = [&](V3 p) { return EnemySolid((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z)); };
+            if (solidAt({ np.x, c.pos.y, c.pos.z })) { np.x = c.pos.x; c.vel.x *= -0.35; c.spin *= 0.7; }
+            if (solidAt({ np.x, np.y - h, c.pos.z }) && c.vel.y < 0) { np.y = std::floor(np.y - h) + 1 + h; c.vel.y = c.vel.y < -2.5 ? -c.vel.y * 0.3 : 0; c.vel.x *= 0.55; c.vel.z *= 0.55; c.spin *= 0.55; }
+            else if (solidAt({ np.x, np.y + h, c.pos.z }) && c.vel.y > 0) { np.y = c.pos.y; c.vel.y = -c.vel.y * 0.3; }
+            if (solidAt({ np.x, np.y, np.z })) { np.z = c.pos.z; c.vel.z *= -0.35; }
+            c.pos = np;
+            double a = c.spin * dt, co = std::cos(a), si = std::sin(a); V3 k = c.spinAxis;
+            auto rot = [&](V3 v) { V3 kxv = cross(k, v); double kd = dot(k, v); return v * co + kxv * si + k * (kd * (1 - co)); };
+            c.ax = Norm(rot(c.ax)); c.ay = Norm(rot(c.ay)); c.az = Norm(cross(c.ax, c.ay)); c.ay = cross(c.az, c.ax);
+        }
+        chips.erase(std::remove_if(chips.begin(), chips.end(), [](const Chip& c) { return c.life <= 0; }), chips.end());
+    }
+    void DrawChips(int pass, V3 cam) {
+        if (pass != 0) return;
+        for (const Chip& c : chips) {
+            const ModelGpu* g = ChipMesh(c.block); if (!g) continue;
+            double k = c.size * std::min(1.0, c.life / 0.3);   // (shrinks away at the end)
+            V3 ax = c.ax * k, ay = c.ay * k, az = c.az * k, org = c.pos - cam - (ax + ay + az) * 0.5;
+            BindModelTex(*g, "");
+            const GpuChunk& gc = g->parts[0].second; if (!gc.nO) continue;
+            ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { (float)ax.x, (float)ax.y, (float)ax.z, 0 }, { (float)ay.x, (float)ay.y, (float)ay.z, 0 }, { (float)az.x, (float)az.y, (float)az.z, 0 } };
+            ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
+            UINT stride = sizeof(Vtx), off = 0; ctx->IASetVertexBuffers(0, 1, gc.vbO.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(gc.ibO.Get(), DXGI_FORMAT_R32_UINT, 0);
+            ctx->DrawIndexed(gc.nO, 0, 0);
+        }
+    }
     void UpdateDebris(double dt) {
         for (Debris& d : debris) {
             d.life -= (float)dt; d.vel.y -= 20 * dt;
@@ -14741,7 +14838,7 @@ struct App {
             }
         }
         enemyDrops.erase(std::remove_if(enemyDrops.begin(), enemyDrops.end(), [](const EnemyDropRt& d) { return d.life <= 0; }), enemyDrops.end());
-        UpdateDebris(dt);
+        UpdateDebris(dt); UpdateChips(dt);
     }
     void DrawEnemyShots() {   // glowing balls, like the beam's orbs
         if (enemyShots.empty()) return;
@@ -17638,6 +17735,7 @@ struct App {
             flashes.push_back({ at, 0, { 6.0, 5.0, 3.0 }, (float)(reach * 3) });
             AddSphere(at, itemFx.pbSphere, 0xFFF4C0, 1.4f);
             PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
+            BombChips(at, 4.5f, 8);
             for (auto& p : blocksInReach(at, reach)) { TryBreak(p[0], p[1], p[2], "Power Bomb", false, false); TryBreak(p[0], p[1], p[2], "Bomb", false, false); }
             BombEnemies(at, reach, 60, "Power Bomb"); PhysBlast(at, reach * 1.3, 30); BombBreakables(at, reach, 60, true);
             for (WorldObject& o : objects) {   // Power Bomb (and bomb) doors
@@ -17660,6 +17758,7 @@ struct App {
         AddSphere(at, game.player.bombSphere, 0xFFB850, 0.5f);
         PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
         double reach = std::max(0.3f, game.player.bombReach);
+        BombChips(at, 2.2f, 3);
         for (auto& p : blocksInReach(at, reach)) TryBreak(p[0], p[1], p[2], "Bomb", false, false);
         BombEnemies(at, reach, 15, "Bomb"); PhysBlast(at, reach + 1.2, 7); BombBreakables(at, reach, 15, false);
         if (player.ball) { double up = bombLift(at, BallCentre(), reach + 0.35, game.player.bombJumpSpeed()); if (up > 0) { player.vel.y = std::max(player.vel.y, up); player.onGround = false; } }
