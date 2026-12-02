@@ -18368,13 +18368,13 @@ struct App {
     void UploadFlickers() {   // the nearest flickering blocks and how bright each is now: for the blocks' glow (the shader)
         std::vector<float> d(4 * 33, 0.f);
         if (world && !flickers.marks.empty()) {
-            struct N { double dd; int x, y, z; }; std::vector<N> near;
+            struct N { double dd; int x, y, z; }; std::vector<N> nl;
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);
-            for (const auto& kv : flickers.marks) { V3 p{ kv.first[0] + 0.5, kv.first[1] + 0.5, kv.first[2] + 0.5 }; double dd = length(p - camPos); if (dd < D) near.push_back({ dd, kv.first[0], kv.first[1], kv.first[2] }); }
-            std::sort(near.begin(), near.end(), [](const N& a, const N& b) { return a.dd < b.dd; }); if (near.size() > 32) near.resize(32);
+            for (const auto& kv : flickers.marks) { V3 p{ kv.first[0] + 0.5, kv.first[1] + 0.5, kv.first[2] + 0.5 }; double dd = length(p - camPos); if (dd < D) nl.push_back({ dd, kv.first[0], kv.first[1], kv.first[2] }); }
+            std::sort(nl.begin(), nl.end(), [](const N& a, const N& b) { return a.dd < b.dd; }); if (nl.size() > 32) nl.resize(32);
             const double wrapP = 14400; double ox = std::floor(camPos.x / wrapP) * wrapP, oz = std::floor(camPos.z / wrapP) * wrapP;   // (as the shader counts: x and z wrapped with the camera)
-            d[0] = (float)near.size();
-            for (size_t i = 0; i < near.size(); i++) { float* e = &d[4 * (i + 1)]; e[0] = (float)(near[i].x - ox); e[1] = (float)near[i].y; e[2] = (float)(near[i].z - oz); e[3] = FlickNow(near[i].x, near[i].y, near[i].z); }
+            d[0] = (float)nl.size();
+            for (size_t i = 0; i < nl.size(); i++) { float* e = &d[4 * (i + 1)]; e[0] = (float)(nl[i].x - ox); e[1] = (float)nl[i].y; e[2] = (float)(nl[i].z - oz); e[3] = FlickNow(nl[i].x, nl[i].y, nl[i].z); }
         }
         if (!flickBuf) flickBuf = MakeStructured(33, 16, flickSRV);
         Upload(flickBuf.Get(), d.data(), d.size() * 4);
