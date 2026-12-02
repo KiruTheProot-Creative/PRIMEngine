@@ -4976,7 +4976,7 @@ struct App {
         cullFar = fogEnd + 32;   // objects past the fog are not drawn (a little extra: tall ones still cast their shadows inward)
         fc.fogRange[0] = fogEnd * 0.45f; fc.fogRange[1] = fogEnd; fc.fogRange[2] = exposure * std::clamp(settings.brightness, 0.3f, 2.5f);
         if (spaceMode) { fc.fogRange[0] = 9e4f; fc.fogRange[1] = 1e5f; cullFar = 1e5; }   // (no air: no fog)
-        fc.camF[0] = (float)f.x; fc.camF[1] = (float)f.y; fc.camF[2] = (float)f.z; fc.camR[0] = (float)r.x; fc.camR[1] = (float)r.y; fc.camR[2] = (float)r.z;
+        camFwdNow = f; fc.camF[0] = (float)f.x; fc.camF[1] = (float)f.y; fc.camF[2] = (float)f.z; fc.camR[0] = (float)r.x; fc.camR[1] = (float)r.y; fc.camR[2] = (float)r.z;
         fc.camU[0] = (float)u.x; fc.camU[1] = (float)u.y; fc.camU[2] = (float)u.z; fc.proj[0] = std::tan(XMConvertToRadians(vrEye >= 0 ? fovNow : settings.fov) * 0.5f); fc.proj[1] = aspect;
 
         GpuMark("setup: block and object copies for rays");
@@ -10321,9 +10321,12 @@ struct App {
             fogHistOk = false;
         }
         V3 moved = camPos - fogLastCam; bool jump = moved.x * moved.x + moved.y * moved.y + moved.z * moved.z > 16;   // (a teleport, a cut: start fresh)
+        V3 fwNow = normalize(camFwdNow); if (dot(fwNow, fogLastFwd) < 0.8) jump = true;   // (a cut to another view: start fresh too)
+        double spd = length(moved) / std::max(1e-3, frameDt); float keep = (float)std::clamp(1.0 - (spd - 6) / 40, 0.3, 1.0);   // a fast camera (a cutscene's, following the ship): less of the frames before
+        fogLastFwd = fwNow;
         CookCB& c = cookCB; c.fogG[0] = FOGW; c.fogG[1] = FOGH; c.fogG[2] = FOGD; c.fogG[3] = 1;
         double fr = (double)(frameNo % 4096);
-        c.fogR[0] = 192; c.fogR[1] = (float)std::fmod(fr * 0.6180339887, 1.0); c.fogR[2] = fogHistOk && !jump ? 0.85f : 0.f; c.fogR[3] = 56;
+        c.fogR[0] = 192; c.fogR[1] = (float)std::fmod(fr * 0.6180339887, 1.0); c.fogR[2] = fogHistOk && !jump ? 0.85f * keep : 0.f; c.fogR[3] = 56;
         c.fogJ[0] = (float)std::fmod(0.5 + fr * 0.7548776662, 1.0); c.fogJ[1] = (float)std::fmod(0.5 + fr * 0.5698402910, 1.0);
         UploadCookCB();
         int nx = 1 - fogCur;
@@ -10343,7 +10346,7 @@ struct App {
         ctx->PSSetShaderResources(49, 1, fogSumSRV.GetAddressOf());
         fogCur = nx; fogHistOk = true; fogLastCam = camPos;
     }
-    V3 fogLastCam{ 0, 0, 0 };
+    V3 fogLastCam{ 0, 0, 0 }, fogLastFwd{ 0, 0, 1 }, camFwdNow{ 0, 0, 1 };   // (camFwdNow: this frame's view direction)
     // ---- the cooked world in use: portals (rooms you can't see aren't drawn), a reflection picture per room, the lamps' light baked
     bool cookUse = false, cookCullOn = false, cookLitOn = false;
     std::unordered_map<I3, std::vector<uint16_t>, I3Hash> cookChunkRooms; std::vector<uint8_t> cookVis;

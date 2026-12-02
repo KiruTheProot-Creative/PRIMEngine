@@ -2000,7 +2000,11 @@ void PS_FogGrid(SkyOut i)   // one column of the grid per pixel (the grid's size
                 if (all(uv > 0) && all(uv < 1) && w < 1)
                 {
                     float4 old = gFogHist.SampleLevel(gClamp, float3(uv, w), 0);
-                    c = lerp(c, old, gFogR.z);
+                    // what the frame before had here is only kept where it still looks like now: a shadow moving through the fog (a ship flying past,
+                    // followed by a cutscene's camera) must not leave its old place behind as a dark, blocky ghost
+                    float e0 = dot(max(c.rgb, 0), 0.3333), e1 = dot(max(old.rgb, 0), 0.3333), s0 = max(c.a, 0), s1 = max(old.a, 0);
+                    float diff = max(abs(e0 - e1) / (max(e0, e1) + 1e-4), abs(s0 - s1) / (max(s0, s1) + 1e-4));
+                    c = lerp(c, old, gFogR.z * saturate(1.6 - diff * 2));
                 }
             }
         }
