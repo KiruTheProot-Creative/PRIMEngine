@@ -42,6 +42,7 @@
 #include "../game/crosshair.h"
 #include "../game/physics.h"
 #include "../game/bodyanim.h"
+#include "../game/flicker.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -1277,6 +1278,7 @@ struct App {
         { std::vector<Broken> keep = broken; RestoreBroken(); world->saveAll(); for (const Broken& b : keep) world->set(b.x, b.y, b.z, AIR); broken = keep; }   // Play mode: broken blocks are not saved broken
         if (!playMode) { std::vector<std::array<int, 3>> gone; for (auto& kv : breakables.marks) if (world->get(kv.first[0], kv.first[1], kv.first[2]) == AIR && world->loaded(kv.first[0], kv.first[1], kv.first[2])) gone.push_back(kv.first); for (auto& g : gone) breakables.marks.erase(g); }
         { std::error_code e2; if (breakables.marks.empty()) fs::remove(fs::u8path(worldDir + "/breakable.txt"), e2); else saveBreakables(worldDir + "/breakable.txt", breakables); }
+        { std::error_code e2; if (flickers.marks.empty()) fs::remove(fs::u8path(worldDir + "/flicker.txt"), e2); else saveFlickers(worldDir + "/flicker.txt", flickers); }
         saveObjects(worldDir + "/objects.txt", SavedObjects()); SaveHud();
         std::error_code ec; if (!events.empty()) saveEvents(worldDir + "/events.txt", events); else fs::remove(worldDir + "/events.txt", ec);
         SaveCutscenes();
@@ -1955,7 +1957,7 @@ struct App {
                 for (int i = 0; i < (int)reals.size(); i++) {
                     if (used[i]) continue; const LampOne& c = reals[i];
                     const GlowAnimSettings cAnim = BlockGlowAnim(world->reg.get(c.type));   // (lamps that blink each at their own moment stay apart)
-                    auto same = [&](int x, int y, int z) { auto it = at.find(key(x, y, z)); if (it == at.end() || used[it->second]) return false; const LampOne& o = reals[it->second]; if (cAnim.on() && cAnim.outOfStep) return false; if (BlockGlowAnim(world->reg.get(o.type)) != cAnim) return false; return o.lv[0] == c.lv[0] && o.lv[1] == c.lv[1] && o.lv[2] == c.lv[2]; };
+                    auto same = [&](int x, int y, int z) { auto it = at.find(key(x, y, z)); if (it == at.end() || used[it->second]) return false; const LampOne& o = reals[it->second]; if (cAnim.on() && cAnim.outOfStep) return false; if (BlockGlowAnim(world->reg.get(o.type)) != cAnim) return false; if (flickers.at(x, y, z) || flickers.at(c.x, c.y, c.z)) return false; return o.lv[0] == c.lv[0] && o.lv[1] == c.lv[1] && o.lv[2] == c.lv[2]; };
                     int x1 = c.x, z1 = c.z, y1 = c.y;
                     while (x1 + 1 - c.x < 8 && same(x1 + 1, c.y, c.z)) x1++;
                     for (;;) { if (z1 + 1 - c.z >= 8) break; bool ok = true; for (int x = c.x; x <= x1 && ok; x++) ok = same(x, c.y, z1 + 1); if (!ok) break; z1++; }
@@ -2441,6 +2443,7 @@ struct App {
             for (const LampProxy& lp : realLamps) { double dd = dist(lp.p), f = 1 - std::clamp((dd - D * 0.75) / (D * 0.25), 0.0, 1.0); if (f <= 0) continue;
                 if (cookLitOn && dd - lp.range > CookLampFar() && CookInArea(lp.p)) continue;   // (the cooked world: its light only reaches where the baked light has taken over)
                 if (lp.anim.on()) { f *= glowAt(lp.anim, GlowTime(), lp.seed); if (f <= 0.001) continue; }   // (blinking, pulsing lamp blocks: their light with them)
+                if (!flickers.marks.empty() && lp.half.x <= 0.6 && lp.half.y <= 0.6 && lp.half.z <= 0.6) { f *= FlickNow(ifloor(lp.p.x), ifloor(lp.p.y), ifloor(lp.p.z)); if (f <= 0.001) continue; }   // (a marked lamp: flickering - never merged with others, so a single block)
                 bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, settings.lampBlocks >= 2, dd, true, lp.nearZ, lp.eye, box }); }
         }
         std::sort(all.begin(), all.end(), [](const L& a, const L& b) { return a.dist - a.range < b.dist - b.range; });
@@ -3818,7 +3821,7 @@ struct App {
     void LoadWorldObjects() {
         objects.clear(); loadObjects(worldDir + "/objects.txt", objects); MigrateLegacyScans(); enemyRt.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); chipGpu.clear();
         spawnedIds.clear(); spawnQueue.clear(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0;
-        for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); LoadCutscenesFile();
+        for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); LoadCutscenesFile();
         nextObjId = 1; for (auto& o : objects) nextObjId = std::max(nextObjId, o.id + 1);
         movingObj = -1; placing.clear(); RebuildSolids();
     }
@@ -4150,6 +4153,7 @@ struct App {
         if (toolSel == 3) { PathToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel == 4) { BreakToolClick(L, R); lPrev = L; rPrev = R; return; }
         if (toolSel == 5) { FillToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
+        if (toolSel == 6) { FlickToolClick(L, R); lPrev = L; rPrev = R; return; }
         if (toolSel != 0) { lPrev = L; rPrev = R; return; }   // more tools come later
         if (!stroking && ((L && !lPrev) || (R && !rPrev)) && toolValid) {
             stroking = true; strokeOp = L ? brush.op : opposite(brush.op); strokeY = toolHit.y; dabCool = 0; strokeSeed = (uint32_t)GetTickCount();
@@ -4164,7 +4168,7 @@ struct App {
         if (strokeOp == BrushOp::Add) c = { toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz };   // grows out of the surface
         stroke.apply(*world, brushEdits(*world, b, c, BrushMaterial(), strokeY, strokeSeed));
     }
-    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : "(empty tool slot)"; }
+    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : "(empty tool slot)"; }
     std::string ToolLabel() const {
         switch (toolSel) {
         case 0: return BrushLabel() + "   (Q: brush options, T: back to blocks)";
@@ -4180,6 +4184,12 @@ struct App {
         return std::string("Terrain brush: ") + shapeInfo(brush.shape).name + ", " + opInfo(brush.op).name + ", size " + std::to_string(brush.radius);
     }
     void ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
+        if (tool == 6) {   // flicker: a light bulb, its rays broken
+            float h = s * 0.42f; bool on = std::fmod(animTime * 3.1, 1.0) < 0.7 || std::fmod(animTime * 7.3, 1.0) < 0.5; ImU32 col = on ? IM_COL32(255, 220, 110, 255) : IM_COL32(150, 120, 70, 255);
+            dl->AddCircle(ImVec2(c.x, c.y - h * 0.2f), h * 0.5f, col, 16, 2); dl->AddRectFilled(ImVec2(c.x - h * 0.22f, c.y + h * 0.3f), ImVec2(c.x + h * 0.22f, c.y + h * 0.55f), col, 1.5f);
+            if (on) for (int k = 0; k < 5; k++) { float a = -2.6f + k * 0.65f; ImVec2 d(std::cos(a), std::sin(a)); dl->AddLine(ImVec2(c.x + d.x * h * 0.7f, c.y - h * 0.2f + d.y * h * 0.7f), ImVec2(c.x + d.x * h * (k % 2 ? 0.85f : 1.f), c.y - h * 0.2f + d.y * h * (k % 2 ? 0.85f : 1.f)), col, 2); }
+            return;
+        }
         if (tool == 4) {   // breakable blocks: a cracked block
             float h = s * 0.4f; ImU32 col = IM_COL32(255, 170, 60, 255);
             dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), col, 2.0f, 0, 2.0f);
@@ -5170,7 +5180,7 @@ struct App {
         fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = 0; fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
-        ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+        ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
         ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
         { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); }   // reflection rays' blocks and objects
         CpuMark("setup: choosing far copies");
@@ -5993,7 +6003,7 @@ struct App {
             for (auto& k : e) Line3D(dl, q[k[0]], q[k[1]], IM_COL32(255, 255, 255, 160));
         }
         DrawObjectGuides(dl);
-        DrawPaths(dl); DrawBreakables(dl);
+        DrawPaths(dl); DrawBreakables(dl); DrawFlickers(dl);
         HelperGuides(dl);
         if (!playMode && info.hasSpawn) {   // the spawn point: a green player-sized box with an arrow where it looks
             V3 f = info.spawn; double hw = player.halfW, H = player.height;
@@ -7218,6 +7228,7 @@ struct App {
             ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : "Tools");
             if (toolSel == 4) BreakToolInspector();
             if (toolSel == 5) FillToolInspector();
+            if (toolSel == 6) FlickToolInspector();
             if (toolSel == 0) BrushBody();
             else if (toolSel == 1) SelectionInspector();
             else if (toolSel == 3) {
@@ -17521,6 +17532,8 @@ struct App {
         } else Hint("Drag a sound to move it, its edges to cut it. Drag the end of the animation to speed it up or slow it down, and the yellow mark to set when the shot leaves. Shift snaps; Ctrl + wheel zooms.");
     }
     // ================================================================== the morph ball, bombs, breakable blocks
+    FlickerMarks flickers; FlickerMark flickTool;            // flickering lamp blocks (the Flicker tool, slot 7); what it marks with
+    ComPtr<ID3D11Buffer> flickBuf; ComPtr<ID3D11ShaderResourceView> flickSRV;
     Breakables breakables; std::string breakTool;            // breakTool: what the "Breakable blocks" tool marks with ("" any shot)
     struct Broken { int x, y, z; BlockId was; }; std::vector<Broken> broken;   // Play mode: blocks broken (they come back when Play ends)
     struct Bomb { V3 pos; float fuse; ParticleEmitter fx; bool power = false; }; std::vector<Bomb> bombsOut;
@@ -18325,6 +18338,58 @@ struct App {
              "fills at once with still water - it does not flow, so nothing spills. If it would run out somewhere, nothing fills and you are told where.\n"
              "Right click water: it is all emptied again. Ctrl+Z undoes either.");
         if (!fillNote.empty()) ImGui::TextWrapped("%s", fillNote.c_str());
+    }
+    // tool slot 7: flicker - lamp blocks marked to flicker (their light and their glow); left marks (sweep to paint), right unmarks
+    void FlickToolClick(bool L, bool R) {
+        if (!toolValid || !world) return;
+        int x = toolHit.x, y = toolHit.y, z = toolHit.z;
+        if (L) {
+            BlockId b = world->get(x, y, z); if (b == AIR) return;
+            const FlickerMark* m = flickers.at(x, y, z);
+            if (!m || m->style != flickTool.style || m->speed != flickTool.speed || m->low != flickTool.low) {
+                const BlockDef& d = world->reg.get(b);
+                if (!d.lightOf() && !(m)) { static double warned = -10; if (animTime - warned > 3) { Toast("That block gives no light - it flickers only if it glows"); warned = animTime; } }
+                flickers.marks[{ x, y, z }] = flickTool; lampScanAge = 99;
+            }
+        }
+        if (R && flickers.marks.erase({ x, y, z })) lampScanAge = 99;
+    }
+    void FlickToolInspector() {
+        Prop("Flicker"); if (ImGui::BeginCombo("##flk", lampFlickerName(flickTool.style))) { for (int k = 0; k < (int)LampFlicker::COUNT; k++) if (ImGui::Selectable(lampFlickerName((LampFlicker)k), (int)flickTool.style == k)) flickTool.style = (LampFlicker)k; ImGui::EndCombo(); }
+        Prop("Speed"); ImGui::SliderFloat("##flks", &flickTool.speed, 0.1f, 4, "%.2fx", ImGuiSliderFlags_Logarithmic);
+        Prop("Darkest"); ImGui::SliderFloat("##flkl", &flickTool.low, 0, 1, flickTool.low <= 0.005f ? "off" : "%.2f");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How dark it gets at its darkest (off: it goes out completely).");
+        Hint("Left click a lamp block to make it flicker like this (hold and sweep for many; clicking a marked one gives it these settings). Right click: it stops.\nIts light and its glow flicker, each lamp at its own moment - in the editor too. Marked lamps are outlined while this tool is out.");
+        ImGui::Text("%d flickering blocks in this world", (int)flickers.marks.size());
+        if (!flickers.marks.empty() && ImGui::SmallButton("Unmark all##flk")) { flickers.marks.clear(); lampScanAge = 99; Toast("No lamp flickers any more"); }
+    }
+    uint32_t FlickSeed(int x, int y, int z) const { return (uint32_t)(x * 73856093) ^ (uint32_t)(y * 19349663) ^ (uint32_t)(z * 83492791); }
+    float FlickNow(int x, int y, int z) const { const FlickerMark* m = flickers.at(x, y, z); return m ? lampFlicker(*m, GlowTime(), FlickSeed(x, y, z)) : 1.f; }
+    void UploadFlickers() {   // the nearest flickering blocks and how bright each is now: for the blocks' glow (the shader)
+        std::vector<float> d(4 * 33, 0.f);
+        if (world && !flickers.marks.empty()) {
+            struct N { double dd; int x, y, z; }; std::vector<N> near;
+            double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);
+            for (const auto& kv : flickers.marks) { V3 p{ kv.first[0] + 0.5, kv.first[1] + 0.5, kv.first[2] + 0.5 }; double dd = length(p - camPos); if (dd < D) near.push_back({ dd, kv.first[0], kv.first[1], kv.first[2] }); }
+            std::sort(near.begin(), near.end(), [](const N& a, const N& b) { return a.dd < b.dd; }); if (near.size() > 32) near.resize(32);
+            const double wrapP = 14400; double ox = std::floor(camPos.x / wrapP) * wrapP, oz = std::floor(camPos.z / wrapP) * wrapP;   // (as the shader counts: x and z wrapped with the camera)
+            d[0] = (float)near.size();
+            for (size_t i = 0; i < near.size(); i++) { float* e = &d[4 * (i + 1)]; e[0] = (float)(near[i].x - ox); e[1] = (float)near[i].y; e[2] = (float)(near[i].z - oz); e[3] = FlickNow(near[i].x, near[i].y, near[i].z); }
+        }
+        if (!flickBuf) flickBuf = MakeStructured(33, 16, flickSRV);
+        Upload(flickBuf.Get(), d.data(), d.size() * 4);
+        ctx->PSSetShaderResources(55, 1, flickSRV.GetAddressOf());
+    }
+    void DrawFlickers(ImDrawList* dl) {   // the editor, with the Flicker tool out: marked lamps outlined, blinking as they do
+        if (playMode || !toolMode || toolSel != 6 || flickers.marks.empty()) return;
+        V3 e = player.eye(); int drawn = 0;
+        for (const auto& kv : flickers.marks) {
+            const auto& p = kv.first; V3 c{ p[0] + 0.5, p[1] + 0.5, p[2] + 0.5 }; if (length(c - e) > 48 || ++drawn > 2000) continue;
+            float v = FlickNow(p[0], p[1], p[2]); ImU32 col = IM_COL32(255, (int)(150 + 100 * v), 60, (int)(90 + 160 * v)); const double g = 0.03;
+            V3 a{ p[0] - g, p[1] - g, p[2] - g }, b{ p[0] + 1 + g, p[1] + 1 + g, p[2] + 1 + g }; V3 cc[8]; for (int i = 0; i < 8; i++) cc[i] = { (i & 1) ? b.x : a.x, (i & 2) ? b.y : a.y, (i & 4) ? b.z : a.z };
+            const int ed[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+            for (auto& k : ed) Line3D(dl, cc[k[0]], cc[k[1]], col);
+        }
     }
     void BreakToolClick(bool L, bool R) {   // tool slot 5: left marks (hold and sweep to paint), right unmarks
         if (!toolValid) return;

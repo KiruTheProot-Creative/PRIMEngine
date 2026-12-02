@@ -779,6 +779,14 @@ float glowCurveH(uint k, float t)
     if (k == 9) return 0;
     return 1;
 }
+StructuredBuffer<float4> gFlick : register(t55);   // flickering lamp blocks near you (the Flicker tool): [0].x how many; then xyz the block (as gCamPos counts it), w how bright now
+float flickOf(float3 wpos, float3 nf)
+{
+    uint n = (uint)gFlick[0].x; if (n == 0) return 1;
+    int3 b = (int3)floor(wpos - nf * 0.01);
+    [loop] for (uint k = 1; k <= min(n, 32u); k++) { float4 f = gFlick[k]; if (all(int3(round(f.xyz)) == b)) return f.w; }
+    return 1;
+}
 float glowAnimOf(float4 c, float3 wpos, float3 nf)   // a texture's animation (its material: c.y kind (+32: out of step), c.z speed, c.w how dim at its lowest)
 {
     uint code = (uint)round(c.y); uint k = code & 31; if (k == 0) return 1;
@@ -867,6 +875,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     float3 gTint = glowTint(i.uvl.z < 16000 ? m.b.w : 0);                                        // a glowing face's colour (white: its own)
     float gAnim = i.uvl.z < 16000 ? glowAnimOf(m.c, gCamPos.xyz + i.rel, nFlat) : 1;              // pulsing, blinking ... (models: done by the app)
+    if (i.uvl.z < 16000 && (i.lamp.a > 0.5 || m.a.z > 0 || m.b.z > 0)) gAnim *= flickOf(gCamPos.xyz + i.rel, nFlat);   // a lamp block marked to flicker
     m.a.z *= gAnim; m.b.z *= gAnim;
     if (m.a.z > 0)                                                                                // glowing pixels (the bright ones, if set)
     {

@@ -36,6 +36,7 @@
 #include "../src/game/crosshair.h"
 #include "../src/game/physics.h"
 #include "../src/game/bodyanim.h"
+#include "../src/game/flicker.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -743,6 +744,17 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // flickering lamp blocks: each style stays between its low and full, actually flickers, and the marks are saved
+        for (int s = 0; s < (int)LampFlicker::COUNT; s++) {
+            FlickerMark m; m.style = (LampFlicker)s; m.low = 0.2f; float lo = 9, hi = -9;
+            for (int i = 0; i < 4000; i++) { float v = lampFlicker(m, i * 0.013, 77); lo = std::min(lo, v); hi = std::max(hi, v); }
+            CHECK(lo >= 0.2f - 1e-5f && hi <= 1.f + 1e-5f && hi - lo > 0.15f, "%s flickers between its low and full (%.2f .. %.2f)", lampFlickerName(m.style), lo, hi);
+        }
+        FlickerMarks f; FlickerMark m; m.style = LampFlicker::Strobe; m.speed = 2; m.low = 0; f.marks[{ 3, -4, 5 }] = m; f.marks[{ 0, 0, 0 }] = FlickerMark{};
+        saveFlickers("/tmp/prim_flick.txt", f); FlickerMarks b; loadFlickers("/tmp/prim_flick.txt", b);
+        const FlickerMark* bm = b.at(3, -4, 5);
+        CHECK(b.marks.size() == 2 && bm && bm->style == LampFlicker::Strobe && bm->speed == 2 && bm->low == 0 && !b.at(1, 1, 1), "flickering lamps survive saving");
+    }
     {   // her body in first person: which parts the camera leaves out, the made poses (jump, curl), standing / walking by speed, saved settings
         MeshModel m; const char* names[] = { "L_thigh", "L_lower-leg", "Main_Torso", "Head", "Shoulder_R", "R_upper-arm", "R_Hand", "Lower_torso" };
         int parents[] = { 7, 0, 7, 2, 2, 4, 5, -1 };
