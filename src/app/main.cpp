@@ -1848,8 +1848,7 @@ struct App {
     ComPtr<ID3D11Texture2D> lshStatic; std::vector<ComPtr<ID3D11DepthStencilView>> lshStaticDSV;   // ... and each one's blocks only, baked once (what moves is added on a copy of it)
     size_t vramBytes = 0; int shadowPart = 0;   // shadowPart: drawing a lamp's map: 0 everything, 1 only what stays (blocks, props), 2 only what moves
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
-    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; };   // hadMover: drawn with something moving near it - once more after it has gone (else its last place stays in the map)
-    bool lshCutWas = false; std::vector<char> lshCutShown;   // a cutscene showing last frame; its actors shown then std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;
+    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
@@ -2484,28 +2483,6 @@ struct App {
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
             }
         }
-        {   // a cutscene's actors move too (the gunship flying in, Samus): the lamps near them draw their maps again - else their shadows stay where they were
-            // (in the glowing air that is a dark ghost of the ship hanging where it no longer is)
-            float ct; const Cutscene* c = CutShowing(ct); bool on = c && cutRt.size() == c->actors.size();
-            if (on != lshCutWas) { for (LshSlot& sl : lshSlots) sl.valid = false; for (bool& k : cascStaticOk) k = false; lshCutWas = on; lshCutShown.clear(); }   // (the sun's kept far maps too)   // (one starts / ends: objects it hid or moved are back where they stand - every map again)
-            if (on) {
-                lshCutShown.resize(c->actors.size(), 0);
-                for (size_t i = 0; i < c->actors.size(); i++) {
-                    const CutActor& a = c->actors[i]; const CutActorRt& r = cutRt[i];
-                    V3 at = r.pose.pos; double rad = 2.5;
-                    if (!a.object.empty()) for (const WorldObject& o : objects) if (o.name == a.object) {
-                        WorldObject w = o; if (r.pose.keyed) { w.pos = r.pose.pos; w.yaw = r.pose.yaw; w.pitch = r.pose.pitch; w.roll = r.pose.roll; }
-                        if (FrameRef f = ModelOf(w)) { Box3 b = objectBounds(w, *f); at = (b.lo + b.hi) * 0.5; rad = std::max(1.0, length(b.hi - b.lo) * 0.5); }
-                        else at = w.pos;
-                        if (!r.pose.keyed) at = o.pos;
-                        break;
-                    }
-                    bool shown = r.pose.shown || !cutRun.on;
-                    if (shown || lshCutShown[i]) lshMovers.push_back({ at, rad });   // (shown, or just hidden: once more to take it out)
-                    lshCutShown[i] = shown ? 1 : 0;
-                }
-            }
-        }
         int faceBudget = loadingOn ? 96 : 48;   // shadow map sides drawn a frame at most (the nearest first); the rest wait a frame or two
         for (const L& l : all) {
             if ((int)frameLights.size() >= MAXLIGHTS) break; double hl = std::sqrt(l.half.x * l.half.x + l.half.y * l.half.y + l.half.z * l.half.z);
@@ -2524,9 +2501,8 @@ struct App {
                 for (const V3& mc : meshesChanged) if (!redo) { V3 d = mc - l.p; redo = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
                 bool moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
                 for (const auto& mv : lshMovers) if (!moving) { V3 d = mv.first - l.p; moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
-                bool lastLook = !moving && slot.hadMover;   // (what moved near it has gone: once more without it)
-                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : 1; bool render = (redo || moving || lastLook) && faceBudget >= cost;
-                if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = moving; }
+                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : 1; bool render = (redo || moving) && faceBudget >= cost;
+                if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; }
                 if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; casters.push_back(sc); }
             }
             frameLights.push_back(g);
