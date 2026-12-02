@@ -16444,7 +16444,7 @@ struct App {
                 v->SetOutputMatrix(viaMix ? (IXAudio2Voice*)gameMix : (IXAudio2Voice*)master, 1, masterChannels, m.data());
             }
         }
-        v->SetVolume(volume); v->SetFrequencyRatio(randomPitch(s, soundSeed));
+        v->SetVolume(volume); v->SetFrequencyRatio(soundCat == SND_MUSIC ? 1.f : randomPitch(s, soundSeed));   // (music: never pitched - not by its pitch, not by a random change)
         std::shared_ptr<WavData> baked;   // music with loop points (the Audio editor): the intro once, then the loop round and round
         if (loop && soundCat == SND_MUSIC) if (const mc::MusicLoop* L = musicLoops.find(s.file); L && L->on) {
             mc::LoopFrames lf; baked = BakedLoop(s.file, w, *L, lf);
