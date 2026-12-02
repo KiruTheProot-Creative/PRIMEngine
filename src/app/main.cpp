@@ -12411,13 +12411,13 @@ struct App {
     void DrawSavedBanner(ImDrawList* dl) {
         double t = animTime - savedBannerAt; if (t < 0 || t > 3.2 || !playMode) return;
         float a = (float)std::clamp(std::min(t / 0.25, (3.2 - t) / 0.5), 0.0, 1.0), ui = settings.uiScale;
-        ImFont* f = ImGui::GetFont(); float big = ImGui::GetFontSize() * 1.6f, small = ImGui::GetFontSize();
-        ImVec2 t1 = f->CalcTextSizeA(big, FLT_MAX, 0, savedBannerTitle.c_str()), t2 = savedBannerText.empty() ? ImVec2(0, 0) : f->CalcTextSizeA(small, FLT_MAX, 0, savedBannerText.c_str());
+        ImFont* f = ImGui::GetFont(); float fsBig = ImGui::GetFontSize() * 1.6f, fsSmall = ImGui::GetFontSize();
+        ImVec2 t1 = f->CalcTextSizeA(fsBig, FLT_MAX, 0, savedBannerTitle.c_str()), t2 = savedBannerText.empty() ? ImVec2(0, 0) : f->CalcTextSizeA(fsSmall, FLT_MAX, 0, savedBannerText.c_str());
         float w = std::max(t1.x, t2.x) + 48 * ui, h = t1.y + (t2.y > 0 ? t2.y + 8 * ui : 0) + 28 * ui, cx = (float)cw * 0.5f, y0 = (float)ch * 0.18f;
         ImVec2 a0(cx - w * 0.5f, y0), a1(cx + w * 0.5f, y0 + h);
         dl->AddRectFilled(a0, a1, IM_COL32(6, 20, 30, (int)(200 * a)), 6 * ui); dl->AddRect(a0, a1, IM_COL32(110, 220, 255, (int)(220 * a)), 6 * ui, 0, 1.5f * ui);
-        dl->AddText(f, big, ImVec2(cx - t1.x * 0.5f, y0 + 14 * ui), IM_COL32(150, 235, 255, (int)(255 * a)), savedBannerTitle.c_str());
-        if (t2.y > 0) dl->AddText(f, small, ImVec2(cx - t2.x * 0.5f, y0 + 14 * ui + t1.y + 8 * ui), IM_COL32(220, 240, 250, (int)(235 * a)), savedBannerText.c_str());
+        dl->AddText(f, fsBig, ImVec2(cx - t1.x * 0.5f, y0 + 14 * ui), IM_COL32(150, 235, 255, (int)(255 * a)), savedBannerTitle.c_str());
+        if (t2.y > 0) dl->AddText(f, fsSmall, ImVec2(cx - t2.x * 0.5f, y0 + 14 * ui + t1.y + 8 * ui), IM_COL32(220, 240, 250, (int)(235 * a)), savedBannerText.c_str());
     }
     void UseSaveStation(const WorldObject& st) {   // fills you up; you stand in its middle, its animation plays, then the game saves ("Game Saved!")
         if (st.save.energy) play.health = playRules.maxHealth;
