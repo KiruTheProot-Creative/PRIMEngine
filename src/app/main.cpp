@@ -1850,7 +1850,7 @@ struct App {
     ComPtr<ID3D11Texture2D> lshStatic; std::vector<ComPtr<ID3D11DepthStencilView>> lshStaticDSV;   // ... and each one's blocks only, baked once (what moves is added on a copy of it)
     size_t vramBytes = 0; int shadowPart = 0;   // shadowPart: drawing a lamp's map: 0 everything, 1 only what stays (blocks, props), 2 only what moves
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
-    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; };   // hadMover: drawn with something moving near it - once more after it has gone (else its last shadow stays burned in) std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;
+    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
