@@ -14494,8 +14494,12 @@ struct App {
             }
             if (back) {
                 FrameRef f = ModelOf(o); bool inside = false;
-                if (f) { Box3 b = objectBounds(o, *f); inside = BoxesTouch(b, PlayerBox()); }
-                if (!inside) { r = BreakRt{}; changed = true; }   // (never into you)
+                if (f) { WorldObject at = o; if (auto h = physHome.find(o.id); h != physHome.end()) { at.pos = h->second.pos; at.yaw = h->second.yaw; at.pitch = h->second.pitch; at.roll = h->second.roll; }
+                         Box3 b = objectBounds(at, *f); inside = BoxesTouch(b, PlayerBox()); }   // (where it comes back: its own place)
+                if (!inside) {   // (never into you)
+                    r = BreakRt{}; changed = true;
+                    if (auto h = physHome.find(o.id); h != physHome.end()) { o.pos = h->second.pos; o.yaw = h->second.yaw; o.pitch = h->second.pitch; o.roll = h->second.roll; physRt.erase(o.id); }   // (pushed about before it broke: back where it was put, at rest)
+                }
             }
         }
         size_t before = brkGone.size(); BreakableState();
