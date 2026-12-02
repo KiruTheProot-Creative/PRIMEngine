@@ -14315,8 +14315,8 @@ struct App {
         if (!playMode) return;
         for (WorldObject& o : objects) {
             if (o.phys.mode != 1 || Gone(o)) continue; PhysRt* r = PhysOf(o); if (!r) continue;
-            V3 d = r->b.pos - at; double L = length(d); double near = L - length(r->b.half) * 0.5; if (near > reach) continue;
-            double k = std::clamp(1 - near / std::max(0.1, reach), 0.2, 1.0);
+            V3 d = r->b.pos - at; double L = length(d); double gap = L - length(r->b.half) * 0.5; if (gap > reach) continue;
+            double k = std::clamp(1 - gap / std::max(0.1, reach), 0.2, 1.0);
             V3 dir = normalize(d + V3{ 0, 0.6, 0 }); physImpulse(r->b, r->b.pos - dir * (length(r->b.half) * 0.3), dir * (strength * k));
         }
     }
