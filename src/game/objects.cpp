@@ -1,4 +1,5 @@
 #include "objects.h"
+#include "breakable.h"
 #include "../world/shapes.h"
 #include "visors.h"
 #include <algorithm>
@@ -225,6 +226,25 @@ AmbientSettings ambientPreset(int i) {
     return a;
 }
 
+const char* breakLookName(BreakLook l) {
+    static const char* n[] = { "Dust (rock)", "Splinters (wood)", "Sparks (metal)", "Shards (ice, crystal, glass)", "Goo (something alive)" };
+    int i = (int)l; return i >= 0 && i < (int)BreakLook::COUNT ? n[i] : "?";
+}
+const char* breakBackName(BreakBack b) {
+    static const char* n[] = { "Never (remembered in the save)", "When you have left its room", "After some seconds" };
+    int i = (int)b; return i >= 0 && i < (int)BreakBack::COUNT ? n[i] : "?";
+}
+BreakSettings breakPreset(const std::string& name) {
+    BreakSettings b;
+    if (name == "Crate") { b.on = true; b.pieces = 1; b.look = BreakLook::Splinters; b.back = BreakBack::LeaveRoom;
+        BreakDrop e; e.what = "Energy"; e.amount = 10; e.chance = 0.5f; BreakDrop m; m.what = "Missile"; m.amount = 2; m.chance = 0.35f; b.drops = { e, m }; }
+    else if (name == "Rock") { b.on = true; b.by = "Missile"; b.pieces = 1; b.look = BreakLook::Dust; b.shake = 0.25f; b.back = BreakBack::Never; }
+    return b;
+}
+float breakDamage(const BreakSettings& b, const std::string& weapon, bool missile, bool charged, float base) {
+    if (!b.on || !breaksWith(b.by, weapon, missile, charged)) return 0;
+    return std::max(base, 0.01f);
+}
 bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) {
     std::ofstream f(path); if (!f) return false;
     f << "objects 1\n";
@@ -259,6 +279,10 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
         if (o.kind == ObjKind::Platform && (p.pressE || !p.levels.empty() || !p.announce || !p.startSound.empty() || !p.moveSound.empty() || !p.stopSound.empty())) {   // an elevator's prompt, level names, sounds
             f << " lift " << (p.pressE ? 1 : 0) << " " << (p.announce ? 1 : 0) << " " << p.levels.size(); for (const std::string& n : p.levels) f << " " << escText(n);
             f << " " << escText(soundUseText(p.startSound)) << " " << escText(soundUseText(p.moveSound)) << " " << escText(soundUseText(p.stopSound)); }
+        if (o.brk.on) { const BreakSettings& B = o.brk;   // breakable (newer files)
+            f << " brk " << escText(B.by) << " " << B.health << " " << B.pieces << " " << (int)B.look << " " << B.color << " " << B.shake << " " << escText(soundUseText(B.hitSound)) << " " << escText(soundUseText(B.breakSound))
+              << " " << escText(B.hides) << " " << (int)B.back << " " << B.backAfter << " " << B.drops.size();
+            for (const BreakDrop& d : B.drops) f << " " << escText(d.what) << " " << d.amount << " " << d.chance; }
         if (o.kind == ObjKind::GrapplePoint) f << " grp " << o.grapple.mode << " " << o.grapple.length << " " << o.grapple.reach;
         if (o.ship.site) { const ShipSettings& S = o.ship;
             auto pts = [&](const std::vector<V3>& v) { f << " " << v.size(); for (const V3& p : v) f << " " << p.x << " " << p.y << " " << p.z; };
@@ -323,6 +347,12 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
             if (t == "shipturn") { l >> o.ship.pilotTurn; continue; }
+            if (t == "brk") { BreakSettings& B = o.brk; std::string by, hs, bs, hd; int lk = 0, bk = 0; size_t n = 0;
+                if (l >> by >> B.health >> B.pieces >> lk >> B.color >> B.shake >> hs >> bs >> hd >> bk >> B.backAfter >> n) {
+                    B.on = true; B.by = unescText(by); B.health = std::max(0.f, B.health); B.pieces = std::clamp(B.pieces, 0, 2); B.look = (BreakLook)std::clamp(lk, 0, (int)BreakLook::COUNT - 1);
+                    soundUseFrom(unescText(hs), B.hitSound); soundUseFrom(unescText(bs), B.breakSound); B.hides = unescText(hd); B.back = (BreakBack)std::clamp(bk, 0, (int)BreakBack::COUNT - 1);
+                    B.drops.clear(); for (size_t i = 0; i < n && i < 32; i++) { BreakDrop d; std::string w; if (l >> w >> d.amount >> d.chance) { d.what = unescText(w); B.drops.push_back(d); } } }
+                continue; }
             if (t == "lanim") { std::string a[4]; int mg = 0; if (l >> a[0] >> a[1] >> a[2] >> a[3] >> mg) { glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.light.anim); o.light.matchGlow = mg != 0; } }
           else if (t == "glow") { std::string a[4]; if (l >> a[0] >> a[1] >> a[2] >> a[3] && glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.glowAnim)) o.ownGlow = true; }
           else if (t == "mrooms") { size_t n = 0; if (l >> n) for (size_t i = 0; i < n && i < 4096; i++) { uint32_t r; if (l >> r) o.map.rooms.push_back(r); } }

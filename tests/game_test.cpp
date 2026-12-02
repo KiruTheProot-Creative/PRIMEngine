@@ -741,6 +741,20 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // breakable objects: what breaks them, the crate and rock presets, saved with the object
+        BreakSettings c = breakPreset("Crate"), r = breakPreset("Rock"), none;
+        CHECK(c.on && r.on && !none.on && c.back == BreakBack::LeaveRoom && r.back == BreakBack::Never && c.drops.size() == 2 && r.by == "Missile", "a crate and a rock, ready made");
+        CHECK(breakDamage(c, "Power Beam", false, false, 10) == 10 && breakDamage(c, "Bomb", false, false, 15) == 15 && breakDamage(r, "Power Beam", false, false, 10) == 0 && breakDamage(r, "Missile", true, false, 30) == 30 && breakDamage(none, "Missile", true, false, 30) == 0,
+              "any shot or bomb breaks a crate; a rock only takes missiles");
+        BreakSettings pb; pb.on = true; pb.by = "Power Bomb";
+        CHECK(breakDamage(pb, "Power Bomb", false, false, 60) > 0 && breakDamage(pb, "Bomb", false, false, 15) == 0 && breakDamage(pb, "Missile", true, false, 30) == 0, "a Power Bomb rock: nothing else");
+        WorldObject o; o.id = 9; o.name = "Crate A"; o.brk = c; o.brk.hides = "Missile Expansion"; o.brk.health = 40; o.brk.look = BreakLook::Splinters; o.brk.breakSound.file = "sounds/crate.wav"; o.brk.drops[1].what = "Missiles";
+        WorldObject plain; plain.id = 10;
+        saveObjects("/tmp/prim_brk.txt", { o, plain }); std::vector<WorldObject> back; loadObjects("/tmp/prim_brk.txt", back);
+        CHECK(back.size() == 2 && back[0].brk.on && back[0].brk.hides == "Missile Expansion" && back[0].brk.health == 40 && back[0].brk.look == BreakLook::Splinters && back[0].brk.back == BreakBack::LeaveRoom
+              && back[0].brk.drops.size() == 2 && back[0].brk.drops[1].what == "Missiles" && back[0].brk.breakSound.file == "sounds/crate.wav" && !back[1].brk.on, "a breakable object survives saving (and a plain one stays plain)");
+        CHECK(std::string(needOf(When::Broken).label).find("breaks") != std::string::npos, "event cards: \"when something breaks\"");
+    }
     {   // elevators: E to ride (standing on it isn't enough), sent to a level, the level names
         PlatformSettings p; p.trigger = PathTrigger::StandOn; p.pressE = true; p.stopEvery = true; p.speed = 4; p.wait = 0;
         p.points = { { 0, 0, 0 }, { 0, 6, 0 }, { 0, 12, 0 } }; p.levels = { "", "Reactor" };

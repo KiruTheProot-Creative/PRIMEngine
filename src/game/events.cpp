@@ -27,6 +27,7 @@ const Need& needOf(When w) {
         { "a boss reaches phase", true, false, false, true, "enemy", "phase" },
         { "the countdown runs out" },
         { "the player scans", true, false, false, false, "scannable" },
+        { "something breaks:", true, false, false, false, "breakable" },
     };
     return n[std::clamp((int)w, 0, (int)When::COUNT - 1)];
 }
@@ -94,6 +95,7 @@ std::string describe(const EventCard& c) {
     case When::BossPhase: s = "When " + orAny(w.target, "any boss") + (w.number > 0 ? " reaches phase " + num(w.number) : " reaches a new phase"); break;
     case When::CountdownOver: s = "When the countdown runs out"; break;
     case When::Scanned: s = "When the player scans " + orAny(w.target, "anything"); break;
+    case When::Broken: s = "When " + orAny(w.target, "anything breakable") + " breaks"; break;
     default: break;
     }
     for (size_t k = 0; k < c.ifs.size(); k++) {

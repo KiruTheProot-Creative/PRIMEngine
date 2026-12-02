@@ -123,6 +123,28 @@ struct TriggerSettings {
     bool once = true;                                 // only the first time you walk in
 };
 
+// breakable objects: crates, rocks ... - hit (with what they need) they shatter, and what is in them comes out
+enum class BreakLook { Dust, Splinters, Sparks, Shards, Goo, COUNT };        // rock, wood, metal, ice / crystal / glass, something alive
+enum class BreakBack { Never, LeaveRoom, After, COUNT };                     // never (remembered in the save), when you have left its room, after some seconds
+struct BreakDrop { std::string what = "Energy"; int amount = 10; float chance = 0.3f; };   // Energy (health), or a counter (the missiles' name ...)
+struct BreakSettings {
+    bool on = false;
+    std::string by;                                   // what breaks it (as marked blocks): "" any shot or bomb, "Bomb", "Power Bomb", "Missile", "Charged shot", a beam's or missile kind's name
+    float health = 0;                                 // 0: the first hit that can break it does; else hits wear it down (their damage)
+    int pieces = 1;                                   // 0 none (only its burst), 1 a few big chunks, 2 little cubes
+    BreakLook look = BreakLook::Dust; uint32_t color = 0;   // the burst (0: its look's own colours)
+    float shake = 0;                                  // the screen shakes this much when it breaks (0: not)
+    SoundUse hitSound, breakSound;                    // (none: the game's)
+    std::vector<BreakDrop> drops;                     // what may fall out (each by its chance; nothing you couldn't use yet)
+    std::string hides;                                // an object (its name) hidden until this breaks: an expansion in a rock, an enemy in a crate ...
+    BreakBack back = BreakBack::Never; float backAfter = 30;
+};
+const char* breakLookName(BreakLook l);
+const char* breakBackName(BreakBack b);
+BreakSettings breakPreset(const std::string& name);   // "Crate", "Rock" (else: off)
+// what a hit does to it: the damage it takes (0: not this weapon - it glances off). bomb: a bomb or Power Bomb (weapon says which)
+float breakDamage(const BreakSettings& b, const std::string& weapon, bool missile, bool charged, float base);
+
 struct WorldObject {
     uint32_t id = 0;
     std::string name, folder = "Props", model;
@@ -145,6 +167,7 @@ struct WorldObject {
     AmbientSettings ambient;                          // ambient lights
     GrappleSettings grapple;                          // grapple points
     ShipSettings ship;                                // the gunship at a landing site
+    BreakSettings brk;                                // breakable: what breaks it, what is in it
     struct { bool energy = true, ammo = true; std::string anim; std::string title, text; bool ask = false; } save;   // Save Stations: what they fill up; the model's animation while saving ("": one called "save", "-": none);
                                                                                                          // the "Game Saved!" pop-up's title and text ("": automatic); ask: the old way (a Yes / No question first)
 };

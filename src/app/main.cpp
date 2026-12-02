@@ -2407,7 +2407,7 @@ struct App {
                 V3 half = type == 2 ? d * (double)(s.length * 0.5f) : V3{ 0, 0, 0 };
                 if (type == 2) c = c * std::max(1.0, std::sqrt((double)s.length) * 0.8);   // a long tube gives more light
                 all.push_back({ p, std::max(0.5f, s.range), c, type, d, std::cos(s.cone * 3.14159265358979 / 180), half, false, s.shadows, dist(p) });
-            } else if (o.kind != ObjKind::Enemy && !o.model.empty() && o.model[0] != '@' && !evHidden.count(o.id)) {   // a model with an emission map: a light at its middle
+            } else if (o.kind != ObjKind::Enemy && !o.model.empty() && o.model[0] != '@' && !Hid(o.id)) {   // a model with an emission map: a light at its middle
                 const ModelEmit& me = ModelEmitOf(o.model); if (!me.on) continue;
                 TexMaterial m = materials.of(ModelMatKey(o.model)); if (m.lights <= 0 || m.emit <= 0) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f); V3 p = (b.lo + b.hi) * 0.5;
@@ -2836,8 +2836,10 @@ struct App {
     std::vector<EventCard> events; EventRunner evRun;
     std::set<uint32_t> evHidden, evOff, evLocked, evHeld, evKick, touchNow; bool evSolids = false;
     std::map<int, double> evFlash;   // Play mode: when each card last ran (the panel lights it up)
-    bool Gone(const WorldObject& o) const { return playMode && evHidden.count(o.id) > 0; }
-    bool SwitchedOff(const WorldObject& o) const { return playMode && (evHidden.count(o.id) || evOff.count(o.id)); }
+    bool Hid(uint32_t id) const { return evHidden.count(id) || brkGone.count(id); }   // hidden by an event card, broken, or still inside something breakable
+    bool Gone(const WorldObject& o) const { return playMode && Hid(o.id); }
+    bool SwitchedOff(const WorldObject& o) const { return playMode && (Hid(o.id) || evOff.count(o.id)); }
+    std::set<uint32_t> brkGone;   // breakables broken now, and what is hidden in unbroken ones
     struct EvHost : EventHost {
         App& a; explicit EvHost(App& app) : a(app) {}
         bool hasKey(const std::string& n) override { return a.inv.keys.count(n) > 0; }
@@ -2926,7 +2928,8 @@ struct App {
     }
     void UpdateHelpers(double dt) {
         animTime += dt;
-        if (!playMode) return;
+        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } return; }
+        UpdateBreakables(dt);
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
@@ -2994,7 +2997,7 @@ struct App {
             RestoreBroken(); bombsOut.clear();
             travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); shots.clear(); insideNow.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); shots.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
             BeginLoading(false);   // (another world: the loading screen, no boot-up)
@@ -3602,6 +3605,12 @@ struct App {
                         float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
                         DamageEnemy(enemyHitId, base, s.weapon, s.missile, s.charged, false, s.pos, enemyHitPart);
                     }
+                    {   // a breakable object hit: it may break (the nearest one there)
+                        Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
+                        MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
+                        float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
+                        if (WorldObject* bo = BreakableAt(at, 0.08)) HitBreakable(*bo, s.weapon, s.missile, s.charged, base, at, s.dir);
+                    }
                     for (const WorldObject& o : objects) {   // which named objects were hit (for "when something is shot")
                         if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger) continue;
                         FrameRef f = ModelOf(o); if (!f) continue;
@@ -4025,6 +4034,7 @@ struct App {
         }
         if (o.kind == ObjKind::Enemy) EnemyInspector(o);
         else if (o.kind != ObjKind::MapCamera && o.kind != ObjKind::Light && o.kind != ObjKind::Trigger) ScanInspector(o);
+        if (o.kind == ObjKind::Prop || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup) BreakableInspector(o, ch_);
         if (o.kind == ObjKind::Door) DoorInspector(o, ch_);
         else if (o.kind != ObjKind::Trigger) { float sc = (float)o.scale; Prop("Size"); if (ImGui::SliderFloat("##scale", &sc, 0.1f, 8, "x %.2f", ImGuiSliderFlags_Logarithmic)) { o.scale = sc; ch_ = true; } }
         if (m && o.kind != ObjKind::Door && o.kind != ObjKind::Trigger) {
@@ -5204,7 +5214,7 @@ struct App {
                 if (o.kind == ObjKind::Trigger || Gone(o)) continue;   // zones: invisible (the editor shows their box)
                 if (!cutRt.empty()) { WorldObject cat; bool chid; if (const CutActorRt* cr = CutObjectActor(o, cat, chid)) { if (!chid && shadowPart != 1) DrawObject(cat, pass, camPos, cr->posed ? &cr->gpu : nullptr); continue; } }   // moved by a cutscene
                 if (spaceMode) continue;   // (out in space: only the cutscene's actors)
-                if (shadowPart) { bool moves = !playMode || o.kind == ObjKind::Enemy || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door; if (moves != (shadowPart == 2)) continue; }   // (a lamp's baked map: what stays; its copy: what moves)
+                if (shadowPart) { bool moves = !playMode || o.kind == ObjKind::Enemy || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on; if (moves != (shadowPart == 2)) continue; }   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
                 if (o.kind == ObjKind::Enemy && playMode) { if (EnemyDrawable(o)) DrawEnemy(o, pass, camPos); continue; }   // enemies: where they are now
@@ -5212,7 +5222,10 @@ struct App {
                     if (playMode && inv.has(o.id)) continue;
                     WorldObject at = o; at.yaw += animTime * 90; at.pos.y += 0.12 + 0.1 * std::sin(animTime * 2.5 + o.id); DrawObject(at, pass); continue;
                 }
-                if (o.kind != ObjKind::Platform) { DrawObject(o, pass); continue; }
+                if (o.kind != ObjKind::Platform) {
+                    if (playMode && o.brk.on) { auto br = breakRt.find(o.id); if (br != breakRt.end() && br->second.shake > 0) {   // hit: it shakes a moment
+                        WorldObject at = o; double k = br->second.shake * 0.09, t = animTime * 61; at.pos = at.pos + V3{ std::sin(t * 1.3) * k, std::sin(t * 1.7 + 1) * k * 0.5, std::cos(t * 1.1) * k }; DrawObject(at, pass); continue; } }
+                    DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
             if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
@@ -6258,6 +6271,7 @@ struct App {
         if (!weapons.missileTypes.empty() && !weapons.missileCounter.empty()) inv.counts[weapons.missileCounter] = MissilesUnlocked() ? std::min(weapons.missileStart, MissileMax()) : 0;   // no launcher yet: none
         weapState.missile = 0; chargedOn = false;
         sitesOpen.clear(); sitesClosed.clear(); sitesVisited.clear(); shipRun = ShipRun{}; shipMenu = false;
+        breakRt.clear(); brkGone.clear();
         enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
         bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; bossBarFade = 0; spawnQueue.clear(); camShake = 0; countdownT = -1;
         curSlot = -1; playTime = 0; savePrompt = false;
@@ -8709,7 +8723,7 @@ struct App {
         V3 eye = player.eye(), f = player.forward(); double range = visors.scanRange, half = settings.fov * 3.14159265358979 / 180 * 0.5 * 1.25;
         for (const WorldObject& o : objects) {
             const ScanDef* def = ScanDefOf(o);
-            if (!def || evHidden.count(o.id)) continue;
+            if (!def || Hid(o.id)) continue;
             FrameRef fr = ModelOf(o); V3 c = o.pos + V3{ 0, 0.5, 0 }; double rad = 0.5;
             if (o.kind == ObjKind::Enemy) {   // an enemy: where it is now (and only while alive)
                 auto it = enemyRt.find(o.id); const EnemyType* et = enemies.find(o.enemyType); if (it == enemyRt.end() || !it->second.alive() || !et) continue;
@@ -14071,6 +14085,56 @@ struct App {
         ImGui::EndChild();
         if (ch) SaveVisors();
     }
+    void BreakableInspector(WorldObject& o, bool& ch_) {   // crates, rocks ...: what breaks it, how it breaks, what is in it, whether it comes back
+        BreakSettings& B = o.brk; float ui = settings.uiScale;
+        ImGui::SeparatorText("Breakable");
+        Prop("Breakable"); if (ImGui::Checkbox("##brk", &B.on)) { ch_ = true; if (B.on && B.drops.empty() && B.hides.empty() && B.by.empty() && B.health == 0) {} }
+        ImGui::SameLine(); if (ImGui::SmallButton("Crate")) { std::string h = B.hides; B = breakPreset("Crate"); B.hides = h; for (BreakDrop& d : B.drops) if (d.what == "Missile" && !weapons.missileCounter.empty()) d.what = weapons.missileCounter; ch_ = true; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Any shot breaks it into splinters; energy or missiles may fall out; it is back once you have left the room.");
+        ImGui::SameLine(); if (ImGui::SmallButton("Rock")) { std::string h = B.hides; B = breakPreset("Rock"); B.hides = h; ch_ = true; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only a missile breaks it: big chunks, dust, a little shake; gone for good.");
+        if (!B.on) return;
+        Prop("Breaks with"); ch_ |= BreakerCombo("##brkby", B.by);
+        Prop("Tough"); ch_ |= ImGui::SliderFloat("##brkhp", &B.health, 0, 300, B.health <= 0 ? "one hit" : "%.0f damage");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("One hit: the first hit that can break it does. Else hits wear it down by their damage (a beam shot about 10, a missile 30, a bomb 15) - it shakes at each.");
+        { const char* pc[] = { "None (only the burst)", "A few big chunks", "Little cubes" }; Prop("Pieces"); ch_ |= ImGui::Combo("##brkpc", &B.pieces, pc, 3); }
+        Prop("Burst"); if (ImGui::BeginCombo("##brklk", breakLookName(B.look))) { for (int k = 0; k < (int)BreakLook::COUNT; k++) if (ImGui::Selectable(breakLookName((BreakLook)k), (int)B.look == k)) { B.look = (BreakLook)k; ch_ = true; } ImGui::EndCombo(); }
+        { bool own = B.color != 0; Prop("Own colour"); if (ImGui::Checkbox("##brkoc", &own)) { B.color = own ? 0xB0A898 : 0; ch_ = true; } if (own) { ImGui::SameLine(); ch_ |= ColorU32("##brkc", B.color); } }
+        Prop("Screen shake"); ch_ |= ImGui::SliderFloat("##brksh", &B.shake, 0, 1, B.shake <= 0.001f ? "none" : "%.2f");
+        Prop("Hit sound"); ch_ |= SoundEdit("##brkhs", B.hitSound, false);
+        Prop("Break sound"); ch_ |= SoundEdit("##brkbs", B.breakSound, false);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("None: the game's crumble sound.");
+        ImGui::SeparatorText("In it");
+        int del = -1;
+        for (int i = 0; i < (int)B.drops.size(); i++) {
+            BreakDrop& d = B.drops[i]; ImGui::PushID(3000 + i);
+            ImGui::SetNextItemWidth(110 * ui); if (ImGui::BeginCombo("##bdw", d.what.c_str())) {
+                std::vector<std::string> opts{ "Energy" }; if (!weapons.missileCounter.empty()) opts.push_back(weapons.missileCounter); if (!items.powerBombCounter.empty()) opts.push_back(items.powerBombCounter);
+                for (const std::string& w : opts) if (ImGui::Selectable(w.c_str(), d.what == w)) { d.what = w; ch_ = true; }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine(); ImGui::SetNextItemWidth(70 * ui); ch_ |= ImGui::DragInt("##bda", &d.amount, 0.2f, 1, 999, "%d");
+            ImGui::SameLine(); ImGui::SetNextItemWidth(90 * ui); { float pc = d.chance * 100; if (ImGui::SliderFloat("##bdc", &pc, 1, 100, "%.0f%%")) { d.chance = pc / 100; ch_ = true; } }
+            ImGui::SameLine(); if (ImGui::SmallButton("x")) del = i;
+            ImGui::PopID();
+        }
+        if (del >= 0) { B.drops.erase(B.drops.begin() + del); ch_ = true; }
+        if (ImGui::SmallButton("+ Something that may fall out")) { BreakDrop d; B.drops.push_back(d); ch_ = true; }
+        Hint("Energy, missiles, Power Bombs - each by its chance. Nothing the player can't use yet (no missiles before the launcher).");
+        Prop("Hides"); if (ImGui::BeginCombo("##brkhd", B.hides.empty() ? "(nothing)" : B.hides.c_str())) {
+            if (ImGui::Selectable("(nothing)", B.hides.empty())) { B.hides.clear(); ch_ = true; }
+            std::vector<std::string> names; for (const WorldObject& q : objects) if (!q.name.empty() && q.id != o.id && q.kind != ObjKind::Trigger && std::find(names.begin(), names.end(), q.name) == names.end()) names.push_back(q.name);
+            std::sort(names.begin(), names.end());
+            for (const std::string& n : names) if (ImGui::Selectable(n.c_str(), B.hides == n)) { B.hides = n; ch_ = true; }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("An object (by its name) that isn't there until this breaks: an expansion inside a rock, an enemy in a crate...\nPut it inside (or where it should appear).");
+        Prop("Comes back"); if (ImGui::BeginCombo("##brkbk", breakBackName(B.back))) { for (int k = 0; k < (int)BreakBack::COUNT; k++) if (ImGui::Selectable(breakBackName((BreakBack)k), (int)B.back == k)) { B.back = (BreakBack)k; ch_ = true; } ImGui::EndCombo(); }
+        if (B.back == BreakBack::After) { Prop("After"); ch_ |= ImGui::SliderFloat("##brkba", &B.backAfter, 1, 600, "%.0f s", ImGuiSliderFlags_Logarithmic); }
+        if (B.back == BreakBack::LeaveRoom) Hint("Its room: the map camera's room it is in. In no room: once you are far away.");
+        if (!B.hides.empty() && B.back != BreakBack::Never) Hint("It hides something: \"Never\" is safer - else what it hides goes back inside when it comes back (if not taken).");
+        Hint("Event cards: \"When something breaks\" - name it to use it there.");
+    }
     void ScanInspector(WorldObject& o) {
         float ui = settings.uiScale; bool ch = false;
         ImGui::SeparatorText("Scan");
@@ -14187,6 +14251,117 @@ struct App {
             }
             if (in > 0 && alive == 0) { zonesCleared.insert(GoneKey(z.id)); Signal(When::ZoneCleared, z.name); }
         }
+    }
+    // ---- breakable objects: hit with what they need, they shake, then shatter (pieces of their own model, a burst, a sound); what was in them comes out
+    struct BreakRt { float hp = -1; bool broken = false; float back = -1, shake = 0; uint32_t room = 0; };
+    std::map<uint32_t, BreakRt> breakRt;
+    bool BrokenNow(const WorldObject& o) const { if (!o.brk.on) return false; auto it = breakRt.find(o.id); return (it != breakRt.end() && it->second.broken) || enemyGone.count(GoneKey(o.id)) > 0; }
+    WorldObject* BreakableAt(V3 at, double g) {   // the unbroken breakable whose box this point is in (the smallest)
+        WorldObject* best = nullptr; double bv = 1e30;
+        for (WorldObject& o : objects) {
+            if (!o.brk.on || Gone(o)) continue; FrameRef f = ModelOf(o); if (!f) continue;
+            WorldObject wo = o; if (o.kind == ObjKind::Platform) wo.pos = o.pos + PlatformOffsets(o)[0];
+            Box3 b = objectBounds(wo, *f);
+            if (at.x < b.lo.x - g || at.x > b.hi.x + g || at.y < b.lo.y - g || at.y > b.hi.y + g || at.z < b.lo.z - g || at.z > b.hi.z + g) continue;
+            V3 e = b.hi - b.lo; double v = e.x * e.y * e.z; if (v < bv) { bv = v; best = &o; }
+        }
+        return best;
+    }
+    ParticleSettings BreakBurst(const BreakSettings& B, bool big) {   // its look's burst (big: breaking; else a hit)
+        ParticleSettings p = particlePreset("Impact"); p.speed = big ? 6 : 3.5f; p.burst = big ? 60 : 14;
+        switch (B.look) {
+        case BreakLook::Splinters: p.color0 = 0xC89A60; p.color1 = 0x6A4A28; p.shape = PShape::Pixel; p.size0 = 0.08f; p.size1 = 0.05f; p.glow = 0; p.gravity = -16; p.collide = true; p.bounce = true; break;
+        case BreakLook::Sparks: p = particlePreset("Sparks"); p.burst = big ? 70 : 18; p.burstEvery = 99; break;
+        case BreakLook::Shards: p.color0 = 0xE8F8FF; p.color1 = 0x7FC8F0; p.shape = PShape::Pixel; p.size0 = 0.07f; p.size1 = 0.03f; p.glow = 1.5f; p.gravity = -14; p.collide = true; p.bounce = true; break;
+        case BreakLook::Goo: p.color0 = 0xB8F060; p.color1 = 0x3C7018; p.size0 = 0.11f; p.size1 = 0.04f; p.glow = 0.6f; p.gravity = -12; break;
+        default: p.color0 = 0xB0A898; p.color1 = 0x605850; p.shape = PShape::Pixel; p.size0 = 0.09f; p.size1 = 0.05f; p.glow = 0.2f; p.gravity = -14; p.collide = true; break;
+        }
+        if (B.color) { p.color0 = B.color; p.color1 = ((B.color >> 1) & 0x7F7F7F); }
+        return p;
+    }
+    void HitBreakable(WorldObject& o, const std::string& weapon, bool missile, bool charged, float base, V3 at, V3 dir) {
+        BreakRt& r = breakRt[o.id]; if (r.broken) return;
+        float d = breakDamage(o.brk, weapon, missile, charged, base);
+        if (d <= 0) {   // not with this: it glances off
+            ParticleSettings p = particlePreset("Impact"); p.burst = 10; p.color0 = 0xC0C0C0; p.color1 = 0x606060; SpawnFx(p, at - dir * 0.05, dir * -1);
+            return;
+        }
+        if (o.brk.health > 0) { if (r.hp < 0) r.hp = o.brk.health; r.hp -= d; }
+        if (o.brk.health <= 0 || r.hp <= 0) { BreakObject(o, dir); return; }
+        r.shake = 1; SpawnFx(BreakBurst(o.brk, false), at - dir * 0.05, dir * -1);
+        if (!o.brk.hitSound.empty()) PlaySoundIn(SND_WORLD, o.brk.hitSound, 1, &at);
+    }
+    void BombBreakables(V3 at, double reach, float dmg, bool power) {
+        std::vector<WorldObject*> hit;
+        for (WorldObject& o : objects) {
+            if (!o.brk.on || Gone(o)) continue; FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f);
+            V3 c{ std::clamp(at.x, b.lo.x, b.hi.x), std::clamp(at.y, b.lo.y, b.hi.y), std::clamp(at.z, b.lo.z, b.hi.z) }, d = c - at;
+            if (d.x * d.x + d.y * d.y + d.z * d.z <= (reach + 0.3) * (reach + 0.3)) hit.push_back(&o);
+        }
+        for (WorldObject* o : hit) {
+            FrameRef f = ModelOf(*o); Box3 b = objectBounds(*o, *f); V3 c = (b.lo + b.hi) * 0.5; V3 dir = Norm(c - at + V3{ 0, 0.01, 0 });
+            if (power && breakDamage(o->brk, "Power Bomb", false, false, dmg) > 0) HitBreakable(*o, "Power Bomb", false, false, dmg, c, dir);
+            else HitBreakable(*o, "Bomb", false, false, dmg, c, dir);
+        }
+    }
+    void SpawnObjectDebris(const WorldObject& o, bool explode, V3 push) {   // its model in pieces, flung outward (and along the hit)
+        FrameRef f = ModelOf(o); if (!f) return; DebrisSet& ds = DebrisOf(o.model, explode); if (ds.pieces.empty()) return;
+        V3 k = objectStretch(o, *f), ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); double sc = std::max({ k.x, k.y, k.z, 0.01 });
+        Box3 b = objectBounds(o, *f); V3 middle = (b.lo + b.hi) * 0.5; std::string key = o.model + (explode ? "#explode" : "#fracture");
+        for (size_t i = 0; i < ds.pieces.size() && debris.size() < 600; i++) {
+            V3 l = ds.centres[i] - f->pivot; V3 p = o.pos + ax * (l.x * sc) + ay * (l.y * sc) + az * (l.z * sc);
+            V3 out = p - middle; double ol = length(out); out = ol > 1e-4 ? out * (1 / ol) : V3{ 0, 1, 0 };
+            double sp = explode ? 2.5 + Rand01() * 4 : 1.5 + Rand01() * 2.5;
+            Debris d; d.set = key; d.model = o.model; d.piece = (int)i; d.pos = p; d.vel = out * sp + V3{ 0, 2 + Rand01() * 2.5, 0 } + push * 2.5;
+            d.ax = ax; d.ay = ay; d.az = az; d.spinAxis = Norm(V3{ Rand01() - 0.5, Rand01() - 0.5, Rand01() - 0.5 } + V3{ 0, 0.01, 0 }); d.spin = (explode ? 7 : 3.5) * (0.5 + Rand01());
+            d.scale = sc; d.maxLife = d.life = (explode ? 1.4f : 2.2f) + Rand01() * 0.8f; debris.push_back(d);
+        }
+    }
+    void BreakObject(WorldObject& o, V3 dir) {
+        BreakRt& r = breakRt[o.id]; if (r.broken) return;
+        FrameRef f = ModelOf(o); V3 c = o.pos; if (f) { Box3 b = objectBounds(o, *f); c = (b.lo + b.hi) * 0.5; }
+        r.broken = true; r.hp = -1; r.shake = 0; r.room = rooms.roomAt(ifloor(c.x), ifloor(c.y), ifloor(c.z)); r.back = o.brk.back == BreakBack::After ? std::max(1.f, o.brk.backAfter) : -1;
+        if (o.brk.back == BreakBack::Never) enemyGone.insert(GoneKey(o.id));   // (for good: in the save)
+        if (o.brk.pieces > 0) SpawnObjectDebris(o, o.brk.pieces == 2, dir);
+        { ParticleSettings p = BreakBurst(o.brk, true); if (f) { Box3 b = objectBounds(o, *f); V3 e = (b.hi - b.lo) * 0.4; p.area = PArea::Box; p.areaSize = { e.x, e.y, e.z }; } SpawnFx(p, c, { 0, 1, 0 }); }
+        if (o.brk.look == BreakLook::Dust || o.brk.look == BreakLook::Splinters) { ParticleSettings sm = particlePreset("Smoke"); sm.rate = 0; sm.burst = 12; sm.burstEvery = 99; SpawnFx(sm, c, { 0, 1, 0 }); }
+        if (!o.brk.breakSound.empty()) PlaySoundIn(SND_WORLD, o.brk.breakSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.crumble, 1, &c);
+        if (o.brk.shake > 0) camShake = std::max(camShake, o.brk.shake);
+        for (const BreakDrop& d : o.brk.drops) if (Rand01() < d.chance) {   // what falls out (nothing you could not use: missiles before the launcher ...)
+            if (d.what != "Energy" && ((d.what == weapons.missileCounter && MissileMax() <= 0) || (d.what == items.powerBombCounter && PowerBombMax() <= 0))) continue;
+            const DropLook* lk = enemies.drop(d.what);
+            enemyDrops.push_back({ c + V3{ (Rand01() - 0.5) * 0.5, 0, (Rand01() - 0.5) * 0.5 }, d.what, d.amount, lk ? std::max(1.f, lk->life) : 12.f, ++dropSeq, V3{ (Rand01() - 0.5) * 2.0, 3.0, (Rand01() - 0.5) * 2.0 } });
+        }
+        BreakableState(); RebuildSolids();
+        if (!o.brk.hides.empty()) for (const WorldObject& h : objects) if (h.name == o.brk.hides && !Gone(h)) { FrameRef hf = ModelOf(h); if (hf) { Box3 hb = objectBounds(h, *hf); SpawnFx(particlePreset("Sparks"), (hb.lo + hb.hi) * 0.5, { 0, 1, 0 }, 0xFFF0B0); } }   // (it shows: a little sparkle)
+        Signal(When::Broken, o.name);
+    }
+    void BreakableState() {   // what is gone now: broken breakables, and what is still hidden in the unbroken ones
+        brkGone.clear();
+        for (const WorldObject& o : objects) if (o.brk.on && BrokenNow(o)) brkGone.insert(o.id);
+        for (const WorldObject& o : objects) if (o.brk.on && !o.brk.hides.empty() && !brkGone.count(o.id) && !evHidden.count(o.id))
+            for (const WorldObject& h : objects) if (h.name == o.brk.hides && h.id != o.id) brkGone.insert(h.id);
+    }
+    void UpdateBreakables(double dt) {
+        bool changed = false; uint32_t here = 0; bool hereKnown = false;
+        for (WorldObject& o : objects) {
+            if (!o.brk.on) continue; auto it = breakRt.find(o.id); if (it == breakRt.end()) continue; BreakRt& r = it->second;
+            r.shake = std::max(0.f, r.shake - (float)dt * 5);
+            if (!r.broken || o.brk.back == BreakBack::Never) continue;
+            bool back = false;
+            if (o.brk.back == BreakBack::After) { r.back -= (float)dt; back = r.back <= 0; }
+            else {   // when you have left its room (no room there: when you are far away)
+                if (!hereKnown) { here = RoomHere(); hereKnown = true; }
+                if (r.room) back = here != r.room; else back = length(o.pos - player.feet) > 48;
+            }
+            if (back) {
+                FrameRef f = ModelOf(o); bool inside = false;
+                if (f) { Box3 b = objectBounds(o, *f); inside = BoxesTouch(b, PlayerBox()); }
+                if (!inside) { r = BreakRt{}; changed = true; }   // (never into you)
+            }
+        }
+        size_t before = brkGone.size(); BreakableState();
+        if (changed || brkGone.size() != before) RebuildSolids();
     }
     // ---- dying: the model in pieces (explode: little cubes; fracture: a few big chunks), flung and tumbling
     struct DebrisSet { std::vector<ModelGpu> pieces; std::vector<V3> centres; };
@@ -14355,7 +14530,7 @@ struct App {
         SolidFn solid = [this](int x, int y, int z) { return EnemySolid(x, y, z); };
         V3 you = PlayerMiddle(); Box3 youBox = PlayerBox();
         for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Enemy || evHidden.count(o.id) || enemyGone.count(GoneKey(o.id))) continue;
+            if (o.kind != ObjKind::Enemy || Hid(o.id) || enemyGone.count(GoneKey(o.id))) continue;
             const EnemyType* t = enemies.find(o.enemyType); if (!t) continue;
             auto found = enemyRt.find(o.id);
             if (found == enemyRt.end()) { EnemyState s; s.obj = o.id; enemyStart(s, *t, o.pos, o.yaw, solid); found = enemyRt.emplace(o.id, s).first; }
@@ -14486,7 +14661,7 @@ struct App {
     static Box3 ZoneBox(const WorldObject& z) { Box3 zb{ z.pos - z.size * 0.5, z.pos + z.size * 0.5 }; zb.lo.y = z.pos.y; zb.hi.y = z.pos.y + z.size.y; return zb; }
     static V3 Mid(const Box3& b) { return (b.lo + b.hi) * 0.5; }
     void StartBossFight(const WorldObject& o) {
-        if (!playMode || o.kind != ObjKind::Enemy || evHidden.count(o.id) || enemyGone.count(GoneKey(o.id))) return;
+        if (!playMode || o.kind != ObjKind::Enemy || Hid(o.id) || enemyGone.count(GoneKey(o.id))) return;
         const BossDef* d = bosses.forType(o.enemyType); const EnemyType* t = enemies.find(o.enemyType); if (!d || !t) return;
         auto it = enemyRt.find(o.id); if (it == enemyRt.end() || !it->second.alive()) return;
         BossState& b = bossRt[o.id]; if (b.fighting) return;
@@ -17128,7 +17303,7 @@ struct App {
         V3 eye = player.eye(), ad = AimDir(); double best = GRAP_CONE;
         for (const WorldObject& o : objects) {
             V3 p; double reach;
-            if (o.kind == ObjKind::GrapplePoint) { if (evHidden.count(o.id)) continue; p = o.pos + V3{ 0, 0.5, 0 }; reach = o.grapple.reach; }
+            if (o.kind == ObjKind::GrapplePoint) { if (Hid(o.id)) continue; p = o.pos + V3{ 0, 0.5, 0 }; reach = o.grapple.reach; }
             else if (o.kind == ObjKind::Enemy) {
                 auto it = enemyRt.find(o.id); if (it == enemyRt.end() || !it->second.alive()) continue;
                 const EnemyType* t = enemies.find(o.enemyType); if (!t || t->grapple == 2) continue;
@@ -17319,7 +17494,7 @@ struct App {
             AddSphere(at, itemFx.pbSphere, 0xFFF4C0, 1.4f);
             PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
             for (auto& p : blocksInReach(at, reach)) { TryBreak(p[0], p[1], p[2], "Power Bomb", false, false); TryBreak(p[0], p[1], p[2], "Bomb", false, false); }
-            BombEnemies(at, reach, 60, "Power Bomb");
+            BombEnemies(at, reach, 60, "Power Bomb"); BombBreakables(at, reach, 60, true);
             for (WorldObject& o : objects) {   // Power Bomb (and bomb) doors
                 if (o.kind != ObjKind::Door || (o.door.openedBy != "Power Bomb" && o.door.openedBy != "Bomb") || Gone(o)) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
@@ -17341,7 +17516,7 @@ struct App {
         PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
         double reach = std::max(0.3f, game.player.bombReach);
         for (auto& p : blocksInReach(at, reach)) TryBreak(p[0], p[1], p[2], "Bomb", false, false);
-        BombEnemies(at, reach, 15, "Bomb");
+        BombEnemies(at, reach, 15, "Bomb"); BombBreakables(at, reach, 15, false);
         if (player.ball) { double up = bombLift(at, BallCentre(), reach + 0.35, game.player.bombJumpSpeed()); if (up > 0) { player.vel.y = std::max(player.vel.y, up); player.onGround = false; } }
         for (WorldObject& o : objects) {   // bomb doors
             if (o.kind != ObjKind::Door || o.door.openedBy != "Bomb" || Gone(o)) continue;
@@ -17831,6 +18006,7 @@ struct App {
         if (k == "platform") return o.kind == ObjKind::Platform;
         if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles;
         if (k == "enemy") return o.kind == ObjKind::Enemy;
+        if (k == "breakable") return o.brk.on;
         return true;
     }
     std::vector<std::string> NamesOf(const std::string& kind) const {
