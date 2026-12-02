@@ -269,7 +269,10 @@ bool GameSettings::save(const std::string& path) const {
       << "\nball_ribbon " << p.trailStyle << " " << p.ribbonWidth << " " << p.ribbonTaper << " " << p.ribbonGlow << " " << (p.ribbonStreaks ? 1 : 0) << " " << p.ribbonFacing
       << "\ndeath_fx " << p.deathFx << " " << p.deathHit << " " << p.deathStatic << " " << p.deathShutdown << " " << p.deathOff << " " << p.deathSlowMo << " " << p.deathDrop << " " << p.deathTvOff << " " << p.deathSkip << " " << p.deathStaticAmount << " " << p.deathStaticColor
       << "\nmorph_ball " << p.morphBall << "\nbombs " << p.bombs << "\nball_speed " << p.ballSpeed << "\nbomb_jump " << p.bombJump << "\nbombs_at_once " << p.bombsAtOnce
-      << "\nbomb_fuse " << p.bombFuse << "\nbomb_reach " << p.bombReach << "\nbomb_sphere " << p.bombSphere << "\nball_model " << (p.ballModel.empty() ? "-" : p.ballModel) << "\n";
+      << "\nbomb_fuse " << p.bombFuse << "\nbomb_reach " << p.bombReach << "\nbomb_sphere " << p.bombSphere << "\nball_model " << (p.ballModel.empty() ? "-" : p.ballModel);
+    f << "\nbody " << p.bodyScale << " " << p.bodyBack << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel);
+    { std::string h; for (const std::string& n : p.bodyHide) h += (h.empty() ? "" : "|") + n; f << "\nbody_hide " << (h.empty() ? "-" : h); }
+    { std::string c; for (int i = 0; i < 6; i++) c += (i ? "|" : "") + p.bodyClips[i]; f << "\nbody_clips " << c << "\n"; }
     return (bool)f;
 }
 bool GameSettings::load(const std::string& path) {
@@ -298,6 +301,14 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "morph_ball") f >> p.morphBall; else if (k == "bombs") f >> p.bombs; else if (k == "ball_speed") f >> p.ballSpeed; else if (k == "bomb_jump") f >> p.bombJump;
         else if (k == "bombs_at_once") f >> p.bombsAtOnce; else if (k == "bomb_fuse") f >> p.bombFuse; else if (k == "bomb_reach") f >> p.bombReach; else if (k == "bomb_sphere") f >> p.bombSphere;
         else if (k == "ball_model") { f >> std::ws; std::getline(f, p.ballModel); if (p.ballModel == "-") p.ballModel.clear(); }
+        else if (k == "body") f >> p.bodyScale >> p.bodyBack >> p.bodyTurn;
+        else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }
+        else if (k == "body_hide" || k == "body_clips") {
+            std::string line; f >> std::ws; std::getline(f, line); std::vector<std::string> parts; size_t a = 0;
+            while (true) { size_t b = line.find('|', a); parts.push_back(line.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; }
+            if (k == "body_hide") { p.bodyHide.clear(); if (line != "-") for (const std::string& n : parts) if (!n.empty()) p.bodyHide.push_back(n); }
+            else for (int i = 0; i < 6 && i < (int)parts.size(); i++) p.bodyClips[i] = parts[i];
+        }
         else { std::string rest; std::getline(f, rest); }
     }
     return true;

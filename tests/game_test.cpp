@@ -35,6 +35,7 @@
 #include "../src/game/shipcuts.h"
 #include "../src/game/crosshair.h"
 #include "../src/game/physics.h"
+#include "../src/game/bodyanim.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -742,6 +743,28 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // her body in first person: which parts the camera leaves out, the made poses (jump, curl), standing / walking by speed, saved settings
+        MeshModel m; const char* names[] = { "L_thigh", "L_lower-leg", "Main_Torso", "Head", "Shoulder_R", "R_upper-arm", "R_Hand", "Lower_torso" };
+        int parents[] = { 7, 0, 7, 2, 2, 4, 5, -1 };
+        for (int i = 0; i < 8; i++) { MeshPart p; p.name = names[i]; p.parentPart = parents[i]; for (int k = 0; k < 16; k++) p.parent[k] = (k % 5 == 0) ? 1 : 0; for (int k = 0; k < 3; k++) { p.t[k] = p.r[k] = p.pre[k] = p.pivot[k] = 0; p.s[k] = 1; } m.parts.push_back(p); }
+        for (int i = 0; i < 8; i++) { MeshVert v{}; v.p[0] = (float)i; v.p[1] = (float)i; v.p[2] = 1; m.raw.push_back(v); m.vpart.push_back((uint16_t)i); }
+        m.idx = { 0, 1, 2 }; m.update();
+        auto h = bodyHiddenParts(m, {});
+        CHECK(!h[0] && !h[1] && !h[2] && h[3] && h[4] && h[5] && h[6] && !h[7], "first person: head, shoulder, arm and hand left out by their names; legs and torso shown");
+        auto h2 = bodyHiddenParts(m, { "Shoulder_R" }); CHECK(!h2[3] && h2[4] && h2[5] && h2[6], "a part listed by hand: it and what hangs on it (the arm, the hand)");
+        std::vector<MeshVert> v = m.raw; bodyHide(m, v, h); CHECK(v[3].p[0] == 0 && v[3].p[1] == 0 && v[0].p[0] == 0 && v[2].p[0] == 2, "left-out parts are folded away");
+        std::vector<double> p0 = m.pose(-1, 0), p1 = p0; bodyTuck(m, p1, 1); std::vector<double> p2 = p0; bodyCurl(m, p2, 1);
+        CHECK(p1[0 * 9 + 3] > 40 && p1[1 * 9 + 3] < -60 && p2[7 * 9 + 3] < -20 && p2[2 * 9 + 3] < -20 && p2[0 * 9 + 3] > 90, "the jump tucks the legs; curling bends hips, chest and legs");
+        BodyClips bc; BodyState st; BodyInput in; in.dt = 1 / 60.f; in.fwdSpeed = 4.3;
+        for (int i = 0; i < 60; i++) bodyPose(m, bc, st, in);
+        float walking = st.wWalk; in.fwdSpeed = 0; for (int i = 0; i < 60; i++) bodyPose(m, bc, st, in);
+        in.onGround = false; in.vy = 6; for (int i = 0; i < 20; i++) bodyPose(m, bc, st, in);
+        CHECK(walking > 0.95f && st.wWalk < 0.05f && st.jumping && st.wJump > 0.9f && st.wAir > 0.9f, "walking, then standing, then a jump (legs tucked going up)");
+        GameSettings g; g.player.bodyModel = "Varia Suit"; g.player.bodyBack = 0.2f; g.player.bodyHide = { "Head", "R_lower arm" }; g.player.bodyClips[1] = "Walk cycle";
+        g.save(dir + "/g_body.txt"); GameSettings b; b.load(dir + "/g_body.txt");
+        CHECK(b.player.bodyModel == "Varia Suit" && b.player.bodyBack == 0.2f && b.player.bodyHide.size() == 2 && b.player.bodyHide[1] == "R_lower arm" && b.player.bodyClips[1] == "Walk cycle" && b.player.bodyClips[0] == "idle",
+              "the body model's settings survive saving");
+    }
     {   // physics: turning both ways, a crate falling and coming to rest, a tall box tipped over, floating, a stack
         double worst = 0;
         for (int i = 0; i < 40; i++) {

@@ -138,6 +138,13 @@ struct PlayerRules {
     float bombJump = 2.2f;                            // how high a bomb right under the ball throws it (blocks)
     int bombsAtOnce = 3; float bombFuse = 0.9f, bombReach = 1.3f, bombSphere = 3.0f;   // bombSphere: the impact sphere (blocks across, 0: none)   // bombs out at the same time; seconds until they go off; how far they reach (blocks)
     std::string ballModel = "@morph-ball";
+    // her own body in first person (an imported model with moving parts): looking down you see it; shadows and mirrors show all of her
+    std::string bodyModel;                            // "": none
+    float bodyScale = 0;                              // 0: as tall as the player
+    float bodyBack = 0.12f;                           // pushed back behind the eye (blocks): the camera never inside her chest
+    float bodyTurn = 180;                             // added to where she faces (degrees): 180 for a model whose front is its own -z
+    std::vector<std::string> bodyHide;                // the parts the camera leaves out (none listed: head, shoulders, arms, hands, cannon - by their names)
+    std::string bodyClips[6] = { "idle", "walk", "run", "fall", "land", "look" };
     // how the ball rolls (Morph Ball 3D editor): the model's axle (its own directions) is pulled across the way it rolls,
     // so it rolls like a wheel around it and always comes back to the middle; pivot: the point it turns around (from the model's middle, in ball sizes)
     V3 ballAxle{ 1, 0, 0 }; float ballBalance = 0; V3 ballPivot{ 0, 0, 0 };   // balance: how fast it rights itself (0: tumbles freely)

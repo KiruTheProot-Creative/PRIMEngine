@@ -41,6 +41,7 @@
 #include "../game/shipcuts.h"
 #include "../game/crosshair.h"
 #include "../game/physics.h"
+#include "../game/bodyanim.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -2477,6 +2478,7 @@ struct App {
         if (playMode) {
             for (auto& kv : enemyRt) if (kv.second.alive()) { const EnemyType* t = enemies.find(kv.second.type); lshMovers.push_back({ kv.second.pos, t ? std::max(1.0, (double)t->size) : 2.0 }); }
             if (player.ball) lshMovers.push_back({ BallCentre(), 1.0 });
+            if (bodyReady && (length(player.vel) > 0.05 || !player.onGround || animTime - bodyMorphOut < 0.5)) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });   // (her body moving: the lamps' shadows of her follow)
             for (const Shot& sh : shots) if (sh.mtype >= 0 && sh.age < 50) lshMovers.push_back({ sh.pos, 1.0 });
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
             for (const EnemyDropRt& d : enemyDrops) lshMovers.push_back({ d.pos, 0.6 });
@@ -2934,6 +2936,7 @@ struct App {
         animTime += dt;
         if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } return; }
         UpdateBreakables(dt);
+        UpdateBody(dt);
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
@@ -5234,7 +5237,7 @@ struct App {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
-            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
+            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         ID3D11ShaderResourceView* none[5] = {};
@@ -8202,6 +8205,57 @@ struct App {
         ModelMaterialUI(r.ballModel.empty() ? std::string("@morph-ball") : r.ballModel);
         if (ImGui::TreeNode("How it rolls (3D editor)")) { ch |= BallEditorUI(r); ImGui::TreePop(); }
         Hint("Whether you have it (and the Bombs, Spring Ball, Power Bombs...): Items tab.");
+        ImGui::SeparatorText("Her body (first person)");
+        Prop("Model"); if (ImGui::BeginCombo("##bdm", r.bodyModel.empty() ? "(none)" : r.bodyModel.c_str())) {
+            if (ImGui::Selectable("(none)", r.bodyModel.empty())) { r.bodyModel.clear(); ch = true; }
+            for (auto& kv : meshModels) if (!IsBuiltin(kv.first) && !kv.second.parts.empty() && ImGui::Selectable(kv.first.c_str(), r.bodyModel == kv.first)) { r.bodyModel = kv.first; ch = true; }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("An imported model with moving parts (legs, torso, arms, head). Looking down you see her legs and torso;\nher shadow and mirrors (shiny floors' planar reflections, water) show all of her.");
+        if (!r.bodyModel.empty()) {
+            GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel);
+            sl("Size", &r.bodyScale, 0, 3, r.bodyScale <= 0 ? "as tall as the player" : "%.2f");
+            sl("Behind the eye", &r.bodyBack, 0, 0.6f, "%.2f blocks");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pushed back a little, so the camera is never inside her chest - and you still see her feet.");
+            sl("Faces", &r.bodyTurn, -180, 180, "%.0f degrees");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("180 for a model whose front is its own -z (as most imported characters).");
+            if (mi != meshModels.end()) {
+                const MeshModel& m = mi->second;
+                if (ImGui::TreeNode("Parts the camera leaves out")) {
+                    bool autoPick = r.bodyHide.empty(); if (ImGui::Checkbox("By their names (head, shoulders, arms, hands, cannon)", &autoPick)) {
+                        r.bodyHide.clear(); if (!autoPick) for (const MeshPart& p : m.parts) if (bodyPartAutoHidden(p.name)) r.bodyHide.push_back(p.name);
+                        if (!autoPick && r.bodyHide.empty() && !m.parts.empty()) r.bodyHide.push_back(m.parts[0].name);
+                        ch = true;
+                    }
+                    std::vector<bool> h = bodyHiddenParts(m, r.bodyHide);
+                    for (size_t i = 0; i < m.parts.size(); i++) {
+                        bool own = autoPick ? bodyPartAutoHidden(m.parts[i].name) : std::find(r.bodyHide.begin(), r.bodyHide.end(), m.parts[i].name) != r.bodyHide.end();
+                        bool v = own; ImGui::BeginDisabled(autoPick);
+                        if (ImGui::Checkbox((m.parts[i].name + "##bh" + std::to_string(i)).c_str(), &v)) {
+                            if (v) r.bodyHide.push_back(m.parts[i].name); else r.bodyHide.erase(std::remove(r.bodyHide.begin(), r.bodyHide.end(), m.parts[i].name), r.bodyHide.end());
+                            ch = true;
+                        }
+                        ImGui::EndDisabled();
+                        if (h[i] && !own) { ImGui::SameLine(); ImGui::TextDisabled("(on a hidden part)"); }
+                    }
+                    ImGui::TreePop();
+                }
+                if (ImGui::TreeNode("Animations")) {
+                    const char* what[6] = { "Standing", "Walking", "Running", "Falling", "Landing", "Looking around (now and then)" };
+                    for (int i = 0; i < 6; i++) {
+                        Prop(what[i]); ImGui::PushID(9100 + i);
+                        if (ImGui::BeginCombo("##bc", r.bodyClips[i].empty() ? "(none)" : r.bodyClips[i].c_str())) {
+                            if (ImGui::Selectable("(none)", r.bodyClips[i].empty())) { r.bodyClips[i].clear(); ch = true; }
+                            for (const AnimClip& c : m.clips) if (ImGui::Selectable(c.name.c_str(), r.bodyClips[i] == c.name)) { r.bodyClips[i] = c.name; ch = true; }
+                            ImGui::EndCombo();
+                        }
+                        ImGui::PopID();
+                    }
+                    Hint("Walking and running play faster or slower with her speed (backwards when she walks back). The jump (legs tucked going up) and morphing in and out (curling up into the ball) are made here from her parts - no animation needed.");
+                    ImGui::TreePop();
+                }
+            }
+        }
         ImGui::SeparatorText("Health and dying");
         sl("Health", &r.maxHealth, 1, 500, "%.0f");
         sl("Lava damage", &r.lavaDamage, 0, 200, "%.0f per second");
@@ -14276,6 +14330,48 @@ struct App {
             if (in > 0 && alive == 0) { zonesCleared.insert(GoneKey(z.id)); Signal(When::ZoneCleared, z.name); }
         }
     }
+    // ---- her own body in first person: looking down you see her legs and torso; shadows and mirrors show all of her (the camera's own view leaves out
+    // the head, shoulders and arms). Walks, runs, falls, lands with the model's animations; the jump and morphing are poses made here
+    BodyState bodySt; ModelGpu bodyFull, bodyFp; WorldObject bodyAt; bool bodyReady = false, bodyFpView = false; double bodyYawOff = 0, bodyMorphIn = -10, bodyMorphOut = -10;
+    void UpdateBody(double dt) {
+        bodyReady = false;
+        const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead() || spaceMode) return;
+        { float ct; if (CutShowing(ct)) return; }   // (a cutscene shows her its own way)
+        GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
+        auto smooth = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
+        double sinceIn = animTime - bodyMorphIn, sinceOut = animTime - bodyMorphOut; float morph = 0;
+        if (player.ball) { if (sinceIn > 0.28) return; morph = (float)smooth(sinceIn / 0.28); }   // curling up into the ball, then only the ball
+        else if (sinceOut < 0.32) morph = (float)(1 - smooth(sinceOut / 0.32));                    // unfolding out of it
+        V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }, rt{ fw.z, 0, -fw.x };
+        BodyInput in; in.fwdSpeed = dot(player.vel, fw); in.sideSpeed = dot(player.vel, rt); in.vy = player.vel.y; in.onGround = player.onGround || player.ball;
+        in.walkSpeed = r.walkSpeed; in.runSpeed = r.sprintSpeed; in.morph = morph; in.dt = (float)dt;
+        BodyClips bc; bc.idle = r.bodyClips[0]; bc.walk = r.bodyClips[1]; bc.run = r.bodyClips[2]; bc.fall = r.bodyClips[3]; bc.land = r.bodyClips[4]; bc.look = r.bodyClips[5];
+        std::vector<double> pose = bodyPose(m, bc, bodySt, in);
+        std::vector<MeshVert> v = m.posedFrom(pose);
+        {   // strafing: her hips turn a little toward where she goes (her legs don't slide sideways)
+            double sp = std::hypot(in.fwdSpeed, in.sideSpeed), want = 0;
+            if (sp > 0.6 && player.onGround && morph <= 0) want = std::clamp(std::atan2(in.sideSpeed, std::fabs(in.fwdSpeed)), -0.75, 0.75) * (in.fwdSpeed < -0.2 ? -1 : 1);
+            bodyYawOff += (want - bodyYawOff) * std::min(1.0, dt * 8);
+        }
+        double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
+        WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = (player.yaw + bodyYawOff) * 180 / 3.14159265358979 + r.bodyTurn;
+        V3 base = player.feet - fw * (double)r.bodyBack;
+        if (morph > 0) {   // morphing: she shrinks round the ball's middle as she curls
+            double ballD = std::max(0.2f, r.ballSize), sm = 1 - morph * (1 - std::min(1.0, ballD / (standH * 0.62)));
+            V3 ballMid = player.ball ? BallCentre() : player.feet + V3{ 0, ballD * 0.5, 0 };
+            V3 curled = ballMid - V3{ 0, 0.52 * m.sy * k * sm, 0 };
+            base = base + (curled - base) * (double)morph; k *= sm;
+        }
+        at.pos = base; at.scale = k;
+        UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
+        bodyFpView = !player.ball;   // (in the ball the camera is behind her: all of her)
+        if (bodyFpView) { std::vector<bool> hid = bodyHiddenParts(m, r.bodyHide); bodyHide(m, v, hid); UploadMeshVerts(bodyFp, m, v); bodyFp.mesh = true; bodyFp.tex = bodyFull.tex; }
+        bodyAt = at; bodyReady = true;
+    }
+    void DrawBody(int pass, V3 cam, bool cameraView) {   // cameraView: the camera's own picture (else a shadow or a mirror: all of her)
+        if (!bodyReady || !playMode) return;
+        DrawObject(bodyAt, pass, cam, cameraView && bodyFpView ? &bodyFp : &bodyFull);
+    }
     // ---- physics: dynamic objects fall, tip over, roll, bounce, stack, float or sink; shots, bombs and Samus push them (play only: back where they were put after)
     struct PhysRt { RigidBody b; V3 mid{ 0, 0, 0 }; float hitCool = 0; };
     struct PhysHomeT { V3 pos; double yaw = 0, pitch = 0, roll = 0; };
@@ -17679,7 +17775,7 @@ struct App {
             if (!HasMorphBall()) { Toast(game.player.morphBall == 0 ? "No morph ball in this game" : "You have not found the Morph Ball yet"); return; }
             player.ball = true; player.applySize(game.player); ballCamSet = false; PlaySoundIn(SND_MOVEMENT, playerSounds.morph);
             if (!world->boxFree(player.feet, player.halfW, player.height)) { V3 to; if (FreeSpotNear(player.feet, player.halfW, player.height, to)) player.feet = to; }   // a ball bigger than you: pushed out of the walls
-            MorphFx(true);
+            MorphFx(true); bodyMorphIn = animTime;
             StopChargeTimeline(); chargeTlOn = false; weapState.charging = false; weapState.charge = 0;
         } else {
             PlayerRules r = game.player; Player stand = player; stand.ball = false; stand.applySize(r);
@@ -17687,7 +17783,7 @@ struct App {
             if (!world->boxFree(at, stand.halfW, stand.height) && !FreeSpotNear(player.feet, stand.halfW, stand.height, at)) { Toast("No room to stand up here"); return; }   // a little off a wall or a step: pushed to where you fit
             player.feet = at; player.ball = false; player.applySize(game.player);
             if (!playerSounds.unmorph.empty()) PlaySoundIn(SND_MOVEMENT, playerSounds.unmorph); else PlaySoundIn(SND_MOVEMENT, playerSounds.morph, 0.8f);
-            MorphFx(false);
+            MorphFx(false); bodyMorphOut = animTime;
         }
     }
     void BreakBlock(int x, int y, int z) {
