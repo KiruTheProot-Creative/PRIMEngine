@@ -1850,7 +1850,7 @@ struct App {
     ComPtr<ID3D11Texture2D> lshStatic; std::vector<ComPtr<ID3D11DepthStencilView>> lshStaticDSV;   // ... and each one's blocks only, baked once (what moves is added on a copy of it)
     size_t vramBytes = 0; int shadowPart = 0;   // shadowPart: drawing a lamp's map: 0 everything, 1 only what stays (blocks, props), 2 only what moves
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
-    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;
+    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; };   // hadMover: drawn with something moving near it - once more after it has gone (else its last shadow stays burned in) std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
@@ -2504,8 +2504,9 @@ struct App {
                 for (const V3& mc : meshesChanged) if (!redo) { V3 d = mc - l.p; redo = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
                 bool moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
                 for (const auto& mv : lshMovers) if (!moving) { V3 d = mv.first - l.p; moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
-                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : 1; bool render = (redo || moving) && faceBudget >= cost;
-                if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; }
+                bool lastLook = !moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
+                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : 1; bool render = (redo || moving || lastLook) && faceBudget >= cost;
+                if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = moving; }
                 if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; casters.push_back(sc); }
             }
             frameLights.push_back(g);
@@ -14364,6 +14365,9 @@ struct App {
                 for (const Box3& b : objectBoxes(wo, *f, GpuModel(o.model).boxes)) w.boxes.push_back(b);
             }
         }
+        if (!player.flying && !play.dead()) {   // Samus herself: they don't go into her (a crate tipping toward her, one falling on her)
+            Box3 pb = PlayerBox(); pb.lo.y += 0.06; w.boxes.push_back(pb);
+        }
         const double STEP = 1.0 / 120; physAcc = std::min(physAcc + dt, STEP * 5);
         int n = 0; while (physAcc >= STEP && n < 5) { physStep(bodies, w, STEP); physAcc -= STEP; n++; }
         bool moved = false;
@@ -14378,7 +14382,12 @@ struct App {
             }
             r.b.impact = 0;
         }
-        if (moved) RebuildSolids();
+        if (moved) {
+            RebuildSolids();
+            if (!player.flying && !world->boxFree(player.feet, player.halfW, player.height)) {   // one ended up around her anyway (its box grows as it tilts): she steps out of it, never stuck
+                V3 to; if (FreeSpotNear(player.feet, player.halfW, player.height, to)) player.feet = to;
+            }
+        }
     }
     // ---- breakable objects: hit with what they need, they shake, then shatter (pieces of their own model, a burst, a sound); what was in them comes out
     struct BreakRt { float hp = -1; bool broken = false; float back = -1, shake = 0; uint32_t room = 0; };
