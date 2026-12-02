@@ -11,7 +11,8 @@
 
 namespace mc {
 
-enum class ScreenRole { Custom, MainMenu, Options, Death, Credits, Files, Intro, NewGameIntro, ItemGet, GameSaved, FileMenu, Codex, DsBottom, COUNT };
+enum class ScreenRole { Custom, MainMenu, Options, Death, Credits, Files, Intro, NewGameIntro, ItemGet, GameSaved, FileMenu, Codex, DsBottom, Coordinates, COUNT };
+// Coordinates: the pop-up when coordinates to a landing site come in ({coordsite}, {coordarea}, {coordhow}); none: a ready-made banner
 // DsBottom: the DS render mode's bottom screen (shown under the game while playing); its Minimap, Text pop-ups and HUD element items take those off the top screen
 // FileMenu: after picking a file on the Files screen (if the game has one): play it (continue / start), its codex, options; {file} {fileinfo} {fileaction}
 // Codex: the picked file's scans (a Scan list item)

@@ -179,6 +179,7 @@ struct WorldObject {
     ShipSettings ship;                                // the gunship at a landing site
     BreakSettings brk;                                // breakable: what breaks it, what is in it
     PhysSettings phys;                                // physics: static or dynamic
+    std::string coords;                               // gives the coordinates of a landing site (its name): a pickup when taken, a scannable thing when scanned, a zone (a signal) when you walk in
     struct { bool energy = true, ammo = true; std::string anim; std::string title, text; bool ask = false; } save;   // Save Stations: what they fill up; the model's animation while saving ("": one called "save", "-": none);
                                                                                                          // the "Game Saved!" pop-up's title and text ("": automatic); ask: the old way (a Yes / No question first)
 };

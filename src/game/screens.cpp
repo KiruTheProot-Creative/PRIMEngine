@@ -11,7 +11,7 @@ namespace mc {
 
 const char* screenRoleName(ScreenRole r) {
     static const char* n[] = { "Custom", "Main menu", "Options", "Death screen", "Credits", "Files (save files)", "Splash (shown first)", "Intro of a new game (after an empty file)", "Item get (pop-up while playing)", "Game saved (pop-up after a Save Station)",
-                                  "File menu (after picking a file)", "Codex (the picked file's scans)", "DS bottom screen (DS render mode)" };
+                                  "File menu (after picking a file)", "Codex (the picked file's scans)", "DS bottom screen (DS render mode)", "Coordinates received (pop-up)" };
     int i = (int)r; return i >= 0 && i < (int)ScreenRole::COUNT ? n[i] : "?";
 }
 const char* bgKindName(BgKind k) {
@@ -314,6 +314,23 @@ Screen presetScreen(ScreenRole r) {
         s.comp.find(bl)->p[0] = 8; s.comp.find(sl)->p[0] = 0.1f; s.comp.find(sl)->p[1] = 300; s.comp.find(vig)->p[0] = 0.55f; s.comp.find(vig)->c[0] = 0x140C00;
         s.comp.connect(bg, bl, 0); s.comp.connect(bl, over, 0); s.comp.connect(ui, over, 1); s.comp.connect(over, gl, 0); s.comp.connect(gl, sl, 0); s.comp.connect(sl, vig, 0); s.comp.connect(vig, out, 0);
         break; }
+    case ScreenRole::Coordinates: {   // coordinates came in: a signal locks on, the site's name decodes, "added to the gunship's map"
+        s.name = "Coordinates received"; s.bg.kind = BgKind::Game; s.bg.dim = 0.3f; s.fadeIn = 0.2f; s.holdMin = 1.2f;
+        ScreenItem p = visorPanel("Panel", 0.22f, 0.28f, 0.56f, 0.44f); p.col.fill = 0x03121A; p.col.fillAlpha = 0.88f; p.border = 2;
+        p.keys = { { 0, 0.25f, 0.33f, 0.96f, 0, true }, { 0.25f, 0.25f, 0.3f, 1, 1, true } }; s.items.push_back(p);
+        ScreenItem g; g.name = "Signal"; g.kind = ScreenItemKind::Signal; g.x = 0.24f; g.y = 0.31f; g.w = 0.52f; g.h = 0.1f; g.col.accent = VISOR_CYAN; g.alpha = 0.7f; g.sigBeats = "0.15 0.45 0.6"; g.sigClip = 0.9f; g.sigAmp = 0.25f; g.showAt = 0; s.items.push_back(g);
+        ScreenItem k = text("Kicker", "COORDINATES RECEIVED", 0.24f, 0.42f, 0.52f, 0.035f, 0.0167f, 1); k.col.text = VISOR_CYAN; k.weight = 0.4f; k.showAt = 0.55f; k.inFx = 4; k.inFxTime = 0.5f; s.items.push_back(k);
+        ScreenItem t = text("Site", "{coordsite}", 0.24f, 0.47f, 0.52f, 0.08f, 0.058f, 1); t.col.text = 0xDDF8FF; t.weight = 0.6f; t.showAt = 0.8f; t.inFx = 4; t.inFxTime = 0.8f; s.items.push_back(t);
+        ScreenItem l = rule("Line", 0.36f, 0.56f, 0.28f, VISOR_CYAN, 0.7f); l.showAt = 1.0f; s.items.push_back(l);
+        ScreenItem x = text("Area", "{coordarea}", 0.24f, 0.575f, 0.52f, 0.04f, 0.022f, 1); x.col.text = 0x9FD8E8; x.showAt = 1.1f; x.typeSpeed = 60; s.items.push_back(x);
+        ScreenItem w = text("How", "{coordhow}", 0.24f, 0.615f, 0.52f, 0.035f, 0.0175f, 1); w.col.text = 0x7FB8C8; w.showAt = 1.3f; w.typeSpeed = 70; s.items.push_back(w);
+        ScreenItem h = text("Continue", "{key:jump}: continue", 0.24f, 0.665f, 0.52f, 0.03f, 0.0150f, 1); h.col.text = 0x7FB8C8; h.showAt = 1.4f; h.fade = 0.4f; s.items.push_back(h);
+        s.comp = Compositor{};
+        int bg = s.comp.add(NodeType::Background, 40, 60), ui = s.comp.add(NodeType::UI, 40, 240), bl = s.comp.add(NodeType::Blur, 260, 60);
+        int over = s.comp.add(NodeType::AlphaOver, 480, 140), gl = s.comp.add(NodeType::Glare, 700, 140), sl = s.comp.add(NodeType::Scanlines, 920, 140), vig = s.comp.add(NodeType::Vignette, 1140, 140), out = s.comp.add(NodeType::Output, 1360, 140);
+        s.comp.find(bl)->p[0] = 8; s.comp.find(sl)->p[0] = 0.12f; s.comp.find(sl)->p[1] = 300; s.comp.find(vig)->p[0] = 0.55f; s.comp.find(vig)->c[0] = 0x00101A;
+        s.comp.connect(bg, bl, 0); s.comp.connect(bl, over, 0); s.comp.connect(ui, over, 1); s.comp.connect(over, gl, 0); s.comp.connect(gl, sl, 0); s.comp.connect(sl, vig, 0); s.comp.connect(vig, out, 0);
+        break; }
     default: s.name = "Screen"; break;
     }
     auto tr = [](TransKind k, float t, int dir = 1, int ease = 0, uint32_t col = 0x000000) { Transition x; x.kind = k; x.time = t; x.dir = dir; x.ease = ease; x.color = col; return x; };
@@ -324,6 +341,7 @@ Screen presetScreen(ScreenRole r) {
     case ScreenRole::Death: s.in = tr(TransKind::Static, 1.0f, 1, 3); break;
     case ScreenRole::ItemGet: s.in = tr(TransKind::VisorScan, 0.45f, 1, 0, VISOR_CYAN); s.out = tr(TransKind::Crossfade, 0.25f); break;
     case ScreenRole::GameSaved: s.in = tr(TransKind::Flash, 0.45f, 1, 0, 0xFFE6B0); s.out = tr(TransKind::Crossfade, 0.3f); break;
+    case ScreenRole::Coordinates: s.in = tr(TransKind::Static, 0.4f, 1, 0); s.out = tr(TransKind::Crossfade, 0.3f); break;
     case ScreenRole::Intro: s.in = tr(TransKind::Fade, 0.6f); s.out = tr(TransKind::Fade, 0.8f); break;
     default: break;
     }
@@ -1011,7 +1029,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
         f << "seq " << s.duration << " " << (s.untilVideoEnds ? 1 : 0) << " " << (s.skippable ? 1 : 0) << " " << escText(s.next) << "\n";
         if (s.useStack) f << "usestack 1\n";
         if (s.in.kind != TransKind::None || s.out.kind != TransKind::None) f << "trans " << transText(s.in) << " " << transText(s.out) << "\n";
-        if (s.role == ScreenRole::ItemGet || s.role == ScreenRole::GameSaved) f << "hold " << s.holdMin << "\n";
+        if (s.role == ScreenRole::ItemGet || s.role == ScreenRole::GameSaved || s.role == ScreenRole::Coordinates) f << "hold " << s.holdMin << "\n";
         if (s.pointer) f << "pointer 1\n";
         if (s.shakeTime > 0 || s.pressStart) f << "shake " << s.shakeAt << " " << s.shakeTime << " " << s.shakeAmount << " " << (s.pressStart ? 1 : 0) << "\n";
         for (const StackStep& st : s.stack) {

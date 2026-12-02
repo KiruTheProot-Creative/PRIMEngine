@@ -2930,7 +2930,7 @@ struct App {
         case Do::PlayMusic: { SoundUse u; u.file = d.text; PlayMusic(u, 1.f); break; }
         case Do::StopMusic: StopMusic(1.5f); break;
         case Do::PlayCutscene: if (!d.text.empty()) cutQueued = d.text; break;
-        case Do::UnlockSite: { std::string n = d.text.empty() ? d.target : d.text; if (!n.empty()) { sitesOpen.insert(n); sitesClosed.erase(n); } break; }
+        case Do::UnlockSite: { std::string n = d.text.empty() ? d.target : d.text; if (!n.empty()) GiveCoords(n, "Received"); break; }
         case Do::LockSite: { std::string n = d.text.empty() ? d.target : d.text; if (!n.empty()) { sitesClosed.insert(n); sitesOpen.erase(n); } break; }   // (starts next frame; after the one playing)
         default: break;
         }
@@ -2955,7 +2955,7 @@ struct App {
             switch (o.kind) {
             case ObjKind::Pickup: { std::string said; if (!play.dead() && inv.collect(o, play.health, playRules.maxHealth, said)) {
                 if (o.pickup.type == PickupType::Health) { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
-                else { ItemPicked(o.pickup.name); ItemGetShow(o); }   // the item pop-up (or a banner)
+                else { ItemPicked(o.pickup.name); if (!o.coords.empty() && GiveCoords(o.coords, "From " + (o.pickup.name.empty() ? std::string("a data disc") : o.pickup.name))) {} else ItemGetShow(o); }   // the item pop-up (or a banner) - or, carrying coordinates, theirs
                 Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } break; }
             case ObjKind::Checkpoint:
                 if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; Toast("Checkpoint"); }
@@ -2965,6 +2965,7 @@ struct App {
                 if (teleportLock != o.id && !travel) { travel = true; travelWorld = o.teleport.world; travelTarget = o.teleport.target; from = o.id; }
                 break;
             case ObjKind::Trigger:
+                if (entered && !o.coords.empty()) GiveCoords(o.coords, "A signal, picked up here");   // (a place where a signal comes in)
                 if (entered) Signal(When::EnterZone, o.name);
                 if (!entered || (o.trigger.once && firedOnce.count(o.id))) break;
                 firedOnce.insert(o.id);
@@ -4047,6 +4048,7 @@ struct App {
         else if (o.kind != ObjKind::MapCamera && o.kind != ObjKind::Light && o.kind != ObjKind::Trigger) ScanInspector(o);
         if (o.kind == ObjKind::Prop || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup) BreakableInspector(o, ch_);
         if (o.kind == ObjKind::Prop) PhysicsInspector(o, ch_);
+        if (o.kind == ObjKind::Pickup || o.kind == ObjKind::Trigger || o.kind == ObjKind::Prop || o.scan.on) CoordsInspector(o, ch_);
         if (o.kind == ObjKind::Door) DoorInspector(o, ch_);
         else if (o.kind != ObjKind::Trigger) { float sc = (float)o.scale; Prop("Size"); if (ImGui::SliderFloat("##scale", &sc, 0.1f, 8, "x %.2f", ImGuiSliderFlags_Logarithmic)) { o.scale = sc; ch_ = true; } }
         if (m && o.kind != ObjKind::Door && o.kind != ObjKind::Trigger) {
@@ -8824,7 +8826,7 @@ struct App {
         scanProgress += (float)dt / std::max(0.05f, time);
         if (scanProgress >= 1) {   // done: into the scan index (every object with this entry counts as scanned), and its text on a pane
             ScanEntry e; e.id = def->id; e.name = def->name; e.category = def->category.empty() ? "Research" : def->category; e.text = def->text; e.model = o->model; e.important = def->important;
-            bool isNew = scanLog.add(e); scanShown = e; scanProgress = 0; StopScanLoop(); scanSignal = o->name.empty() ? std::string(" ") : o->name; scanSignalEntry = def->name;   // (event cards: when its text is closed)
+            bool isNew = scanLog.add(e); scanShown = e; scanProgress = 0; StopScanLoop(); scanSignal = o->name.empty() ? std::string(" ") : o->name; scanSignalEntry = def->name; if (!o->coords.empty()) GiveCoords(o->coords, "Decoded from " + (def->name.empty() ? std::string("a scan") : def->name));   // (event cards: when its text is closed)
             GameSnd(isNew && !playerSounds.scanNew.sounds.empty() ? &PlayerSounds::scanNew : &PlayerSounds::scanDone);
             Log("scanned: " + e.name + " (ID " + std::to_string(e.id) + (isNew ? ", new)" : ")"));
             OpenScan();
@@ -8937,6 +8939,9 @@ struct App {
             int k = NewestSlot(); auto it = slotInfo.find(k); if (!k || it == slotInfo.end()) return "";
             char b[96]; std::snprintf(b, sizeof b, "File %d  -  %d%%  -  %s", k, (int)std::lround(it->second.completion * 100), playTimeText(it->second.playTime).c_str()); return b;
         }
+        if (n == "coordsite") return playMode ? coordSite : std::string("Lava Station - Core");
+        if (n == "coordarea") return playMode ? coordArea : std::string("Lava area");
+        if (n == "coordhow") return playMode ? coordHow : std::string("Decoded from a terminal");
         if (n == "savetitle" || n == "savetext") {   // the "Game Saved!" pop-up: the station's own words (in the editor: the first station's, or the automatic ones)
             const WorldObject* st = ObjById(saveStationId);
             if (!st) for (const WorldObject& o : objects) if (o.kind == ObjKind::SaveStation) { st = &o; break; }
@@ -9883,6 +9888,7 @@ struct App {
         screensPath = projectDir + "/screens.txt"; if (!loadScreens(screensPath, screens) || screens.screens.empty()) screens = defaultScreens();
         if (screens.byRole(ScreenRole::ItemGet) < 0) { screens.screens.push_back(presetScreen(ScreenRole::ItemGet)); SaveScreens(); }   // (older games: the item pop-up arrives)
         if (screens.byRole(ScreenRole::GameSaved) < 0) { screens.screens.push_back(presetScreen(ScreenRole::GameSaved)); SaveScreens(); }   // (... and the "Game Saved!" pop-up)
+        if (screens.byRole(ScreenRole::Coordinates) < 0) { screens.screens.push_back(presetScreen(ScreenRole::Coordinates)); SaveScreens(); }   // (... and "Coordinates received")
     }
     void SaveScreens() { if (!projectDir.empty()) saveScreens(screensPath, screens); }
     std::string ScreensDir() { std::string d = projectDir + "/screens"; std::error_code ec; fs::create_directories(fs::u8path(d), ec); return d; }
@@ -12191,7 +12197,7 @@ struct App {
         if (remember && curScreen >= 0 && curScreen != idx) screenBack.push_back(curScreen);
         curScreen = idx; screenT = 0; screenPrevT = -1; screenSel = -2; bindCapture = -1; RefreshSlots(); typed.clear(); appeared.clear(); galleryPick = 0;
         mc::Screen& sc = screens.screens[idx];
-        if ((sc.role == ScreenRole::ItemGet || sc.role == ScreenRole::GameSaved) && sc.musicMode == 1 && !sc.music.empty()) { StopSounds(TAG_FANFARE); PlaySoundIn(SND_MUSIC, sc.music, 1.f, nullptr, TAG_FANFARE, false); }   // (the pop-up's "music" is a jingle: once, not looping; the game's music ducks meanwhile)
+        if ((sc.role == ScreenRole::ItemGet || sc.role == ScreenRole::GameSaved || sc.role == ScreenRole::Coordinates) && sc.musicMode == 1 && !sc.music.empty()) { StopSounds(TAG_FANFARE); PlaySoundIn(SND_MUSIC, sc.music, 1.f, nullptr, TAG_FANFARE, false); }   // (the pop-up's "music" is a jingle: once, not looping; the game's music ducks meanwhile)
         else if (sc.musicMode == 1 && !sc.music.empty()) PlayMusic(sc.music, sc.musicFade); else if (sc.musicMode == 2) StopMusic(sc.musicFade);
         if (!playMode && sc.bg.kind == BgKind::World) {   // (only outside play: while playing, the game stays where it is)
             if (!sc.bg.world.empty() && sc.bg.world != CurrentWorld() && std::find(worldList.begin(), worldList.end(), sc.bg.world) != worldList.end()) {
@@ -12263,7 +12269,7 @@ struct App {
     void ScreenInput() {   // keys and the mouse on the shown screen
         if (!CurScreen() || startOn) return;   // (starting a file: nothing until the game is there)
         mc::Screen* sc = CurScreen(); bool timed = sc->duration > 0 || sc->untilVideoEnds;
-        if (sc->role == ScreenRole::ItemGet || sc->role == ScreenRole::GameSaved) { ItemGetInput(); return; }   // the item pop-up: a button closes it (after its hold time)
+        if (sc->role == ScreenRole::ItemGet || sc->role == ScreenRole::GameSaved || sc->role == ScreenRole::Coordinates) { ItemGetInput(); return; }   // the item pop-up: a button closes it (after its hold time)
         if (timed && (sc->skippable || (sc->pressStart && screenT >= sc->duration)) && screenT > 0.35 && bindCapture < 0) {   // a splash / intro: any key or click goes on (press start: at its end, always)
             for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; k++) if (k != ImGuiKey_F5 && ImGui::IsKeyPressed((ImGuiKey)k, false)) {
                 if (sc->pressStart && screenT < sc->duration) { screenT = screenPrevT = sc->duration; return; }   // (press start: a key before the end skips to it - the title, waiting)
@@ -12821,7 +12827,7 @@ struct App {
                 Toast("The Phazon intro is your splash now (the old one is kept as your own screen)");
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Made for your own title: the texts are placeholders (swap the title for your logo pictures),\nthe times are seconds into the screen (match them to your music).");
-            for (ScreenRole r : { ScreenRole::MainMenu, ScreenRole::Files, ScreenRole::FileMenu, ScreenRole::Codex, ScreenRole::Intro, ScreenRole::Options, ScreenRole::Death, ScreenRole::Credits, ScreenRole::ItemGet, ScreenRole::GameSaved, ScreenRole::Custom })
+            for (ScreenRole r : { ScreenRole::MainMenu, ScreenRole::Files, ScreenRole::FileMenu, ScreenRole::Codex, ScreenRole::Intro, ScreenRole::Options, ScreenRole::Death, ScreenRole::Credits, ScreenRole::ItemGet, ScreenRole::GameSaved, ScreenRole::Coordinates, ScreenRole::Custom })
                 if (ImGui::Selectable(r == ScreenRole::Custom ? "Empty (your own)" : screenRoleName(r))) {
                     mc::Screen s = presetScreen(r); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
                     if (screens.byRole(r) >= 0 && r != ScreenRole::Custom) s.role = ScreenRole::Custom;   // (one of each role: this one is a copy to play with)
@@ -13610,6 +13616,11 @@ struct App {
         if (sc.musicMode == 1) { Prop("Music"); ch |= MusicEdit("##music", sc.music); }
         if (sc.musicMode != 0) { Prop("Fades over"); ch |= ImGui::SliderFloat("##mfade", &sc.musicFade, 0, 6, "%.1f s"); }
         Hint("WAV, MP3, M4A, WMA or FLAC from the game's sounds (import them in the sound pickers). \"Keep\" lets the music of the screen before go on (the Options screen keeps the main menu's). Playing a game fades it out.");
+        if (sc.role == ScreenRole::Coordinates) {
+            ImGui::SeparatorText("Coordinates pop-up");
+            Prop("A button closes it after"); ch |= ImGui::SliderFloat("##holdc", &sc.holdMin, 0, 5, "%.1f s");
+            Hint("Shows when coordinates to a landing site come in. {coordsite}: the site's name, {coordarea}: its kind of area (lava, ice ...), {coordhow}: where they came from (\"Decoded from a terminal\" ...).");
+        }
         if (sc.role == ScreenRole::GameSaved) {
             ImGui::SeparatorText("Game saved pop-up");
             Prop("A button closes it after"); ch |= ImGui::SliderFloat("##holdg", &sc.holdMin, 0, 5, "%.1f s");
@@ -14171,6 +14182,31 @@ struct App {
         Hint("Which HUD elements and parts show in which visor: Player > HUD, on each element and part (\"Shown in visors\").");
         ImGui::EndChild();
         if (ch) SaveVisors();
+    }
+    // ---- coordinates: a landing site that needs them is hidden on the gunship's map until they come in (a terminal scanned, a data disc, a signal, an event card)
+    std::string coordSite, coordArea, coordHow;
+    bool GiveCoords(const std::string& site, const std::string& how) {   // false: known already (nothing shown)
+        if (site.empty() || sitesOpen.count(site)) return false;
+        std::vector<SiteRef> all = AllSites(); const SiteRef* r = nullptr; for (const SiteRef& x : all) if (x.name == site) r = &x;
+        if (r && r->open) return false;
+        sitesOpen.insert(site); sitesClosed.erase(site);
+        coordSite = site; coordArea = r ? areaKindName(r->area) : ""; coordHow = how;
+        GameSnd(&PlayerSounds::itemGet, SND_WORLD);
+        int scr = screens.byRole(ScreenRole::Coordinates);
+        if (scr >= 0) { itemGetKeyPrev = true; ShowScreen(scr, false); }
+        else { savedBannerAt = animTime; savedBannerTitle = "COORDINATES RECEIVED"; savedBannerText = site + (coordArea.empty() ? "" : "  -  " + coordArea) + "\nA new destination for the gunship"; }
+        return true;
+    }
+    void CoordsInspector(WorldObject& o, bool& ch_) {
+        ImGui::SeparatorText("Coordinates");
+        Prop(o.kind == ObjKind::Pickup ? "Taking it gives" : o.kind == ObjKind::Trigger ? "A signal here gives" : "Scanning it gives");
+        if (ImGui::BeginCombo("##coords", o.coords.empty() ? "(no coordinates)" : o.coords.c_str())) {
+            if (ImGui::Selectable("(no coordinates)", o.coords.empty())) { o.coords.clear(); ch_ = true; }
+            for (const SiteRef& r : AllSites()) { std::string lab = r.name + (r.open ? "   (on the map from the start)" : ""); if (ImGui::Selectable(lab.c_str(), o.coords == r.name)) { o.coords = r.name; ch_ = true; } }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The coordinates of a landing site that needs them: it shows up on the gunship's travel map, with the \"Coordinates received\" pop-up.\n(A landing site needs coordinates when \"On the map from the start\" is off.)");
+        if (o.kind == ObjKind::Prop && !o.scan.on && !o.coords.empty()) Hint("It gives them when scanned: turn on \"Can be scanned\" above.");
     }
     void PhysicsInspector(WorldObject& o, bool& ch_) {
         PhysSettings& P = o.phys;

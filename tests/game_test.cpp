@@ -744,6 +744,12 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // coordinates to a landing site: on any object, saved; the pop-up's screen role
+        WorldObject o; o.id = 5; o.kind = ObjKind::Pickup; o.coords = "Lava Station - Core"; WorldObject p; p.id = 6;
+        saveObjects("/tmp/prim_coords.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_coords.txt", b);
+        CHECK(b.size() == 2 && b[0].coords == "Lava Station - Core" && b[1].coords.empty() && std::string(screenRoleName(ScreenRole::Coordinates)).find("Coordinates") != std::string::npos,
+              "what gives coordinates survives saving; the \"Coordinates received\" pop-up role");
+    }
     {   // flickering lamp blocks: each style stays between its low and full, actually flickers, and the marks are saved
         for (int s = 0; s < (int)LampFlicker::COUNT; s++) {
             FlickerMark m; m.style = (LampFlicker)s; m.low = 0.2f; float lo = 9, hi = -9;

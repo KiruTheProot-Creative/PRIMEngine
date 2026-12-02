@@ -106,8 +106,9 @@
         Prop("What kind of place"); { int a = (int)S.area; ImGui::SetNextItemWidth(-1);
             if (ImGui::BeginCombo("##sha", areaKindName(S.area))) { for (int i = 0; i < (int)AreaKind::COUNT; i++) if (ImGui::Selectable(areaKindName((AreaKind)i), i == a)) S.area = (AreaKind)i; ImGui::EndCombo(); } }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How the landing looks: dust, snow, ash and embers, sand, spray off the water...");
-        Prop("Open from the start"); ImGui::Checkbox("##sho", &S.open);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: it is on the map only once an event card says \"unlock the landing site\" with this name.");
+        Prop("On the map from the start"); ImGui::Checkbox("##sho", &S.open);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: it needs coordinates - hidden on the travel map until they come in: an object that gives them\n(a terminal scanned, a data disc picked up, a zone where a signal comes in: their \"Coordinates\" setting) or an event card's \"unlock the landing site\".");
+        if (!S.open) ImGui::TextDisabled("   (needs coordinates)");
         Prop("On the map"); { float xy[2] = { S.mapX, S.mapY }; ImGui::SetNextItemWidth(-1); if (ImGui::SliderFloat2("##shm", xy, 0, 1, "%.2f")) { S.mapX = xy[0]; S.mapY = xy[1]; } }
         Prop("Pilot (the player's model)"); { ImGui::SetNextItemWidth(-1);
             if (ImGui::BeginCombo("##shp", S.pilot.empty() ? "(none shown)" : S.pilot.c_str())) {

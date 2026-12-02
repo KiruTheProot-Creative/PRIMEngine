@@ -284,6 +284,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " brk " << escText(B.by) << " " << B.health << " " << B.pieces << " " << (int)B.look << " " << B.color << " " << B.shake << " " << escText(soundUseText(B.hitSound)) << " " << escText(soundUseText(B.breakSound))
               << " " << escText(B.hides) << " " << (int)B.back << " " << B.backAfter << " " << B.drops.size();
             for (const BreakDrop& d : B.drops) f << " " << escText(d.what) << " " << d.amount << " " << d.chance; }
+        if (!o.coords.empty()) f << " coords " << escText(o.coords);   // (newer files)
         if (o.phys.mode != 0) { const PhysSettings& P = o.phys;   // physics (newer files)
             f << " phys " << P.mode << " " << P.mass << " " << P.bounce << " " << P.friction << " " << P.water << " " << P.breakSpeed << " " << escText(soundUseText(P.hitSound)); }
         if (o.kind == ObjKind::GrapplePoint) f << " grp " << o.grapple.mode << " " << o.grapple.length << " " << o.grapple.reach;
@@ -350,6 +351,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
             if (t == "shipturn") { l >> o.ship.pilotTurn; continue; }
+            if (t == "coords") { std::string c; if (l >> c) o.coords = unescText(c); continue; }
             if (t == "phys") { PhysSettings& P = o.phys; std::string hs;
                 if (l >> P.mode >> P.mass >> P.bounce >> P.friction >> P.water >> P.breakSpeed >> hs) { P.mode = std::clamp(P.mode, 0, 1); P.mass = std::clamp(P.mass, 0.05f, 1000.f); P.bounce = std::clamp(P.bounce, 0.f, 1.f); P.friction = std::clamp(P.friction, 0.f, 2.f); P.water = std::clamp(P.water, 0, 1); soundUseFrom(unescText(hs), P.hitSound); }
                 continue; }
