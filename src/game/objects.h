@@ -145,6 +145,16 @@ BreakSettings breakPreset(const std::string& name);   // "Crate", "Rock" (else: 
 // what a hit does to it: the damage it takes (0: not this weapon - it glances off). bomb: a bomb or Power Bomb (weapon says which)
 float breakDamage(const BreakSettings& b, const std::string& weapon, bool missile, bool charged, float base);
 
+// physics: a dynamic object has weight - it falls, tips over, rolls, bounces, stacks, floats or sinks; shots, bombs and Samus push it
+struct PhysSettings {
+    int mode = 0;                                     // 0 static (stays where it is put), 1 dynamic
+    float mass = 1;                                   // its weight (1: a crate Samus pushes easily; 10: heavy)
+    float bounce = 0.15f, friction = 0.6f;
+    int water = 0;                                    // in water and lava: 0 sinks, 1 floats
+    SoundUse hitSound;                                // when it hits something (louder the harder)
+    float breakSpeed = 0;                             // breakable: a hit this hard (blocks a second) breaks it (0: never)
+};
+
 struct WorldObject {
     uint32_t id = 0;
     std::string name, folder = "Props", model;
@@ -168,6 +178,7 @@ struct WorldObject {
     GrappleSettings grapple;                          // grapple points
     ShipSettings ship;                                // the gunship at a landing site
     BreakSettings brk;                                // breakable: what breaks it, what is in it
+    PhysSettings phys;                                // physics: static or dynamic
     struct { bool energy = true, ammo = true; std::string anim; std::string title, text; bool ask = false; } save;   // Save Stations: what they fill up; the model's animation while saving ("": one called "save", "-": none);
                                                                                                          // the "Game Saved!" pop-up's title and text ("": automatic); ask: the old way (a Yes / No question first)
 };

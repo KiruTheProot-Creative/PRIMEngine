@@ -127,6 +127,7 @@ V3 objectPoint(const WorldObject& o, const ModelFrame& m, V3 l) {
     double a = o.yaw * 3.14159265358979 / 180, c = std::cos(a), s = std::sin(a);
     V3 k = objectStretch(o, m), d = l - m.pivot;
     V3 p{ d.x * k.x, d.y * k.y, d.z * k.z };
+    if (o.pitch != 0 || o.roll != 0) { V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); return o.pos + ax * p.x + ay * p.y + az * p.z; }   // (tilted, rolled: a tumbling object, the gunship banking)
     return { o.pos.x + p.x * c + p.z * s, o.pos.y + p.y, o.pos.z - p.x * s + p.z * c };
 }
 static Box3 turnedBox(const WorldObject& o, const ModelFrame& m, const Box3& b) {   // the box around a turned box
@@ -283,6 +284,8 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " brk " << escText(B.by) << " " << B.health << " " << B.pieces << " " << (int)B.look << " " << B.color << " " << B.shake << " " << escText(soundUseText(B.hitSound)) << " " << escText(soundUseText(B.breakSound))
               << " " << escText(B.hides) << " " << (int)B.back << " " << B.backAfter << " " << B.drops.size();
             for (const BreakDrop& d : B.drops) f << " " << escText(d.what) << " " << d.amount << " " << d.chance; }
+        if (o.phys.mode != 0) { const PhysSettings& P = o.phys;   // physics (newer files)
+            f << " phys " << P.mode << " " << P.mass << " " << P.bounce << " " << P.friction << " " << P.water << " " << P.breakSpeed << " " << escText(soundUseText(P.hitSound)); }
         if (o.kind == ObjKind::GrapplePoint) f << " grp " << o.grapple.mode << " " << o.grapple.length << " " << o.grapple.reach;
         if (o.ship.site) { const ShipSettings& S = o.ship;
             auto pts = [&](const std::vector<V3>& v) { f << " " << v.size(); for (const V3& p : v) f << " " << p.x << " " << p.y << " " << p.z; };
@@ -347,6 +350,9 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
             if (t == "shipturn") { l >> o.ship.pilotTurn; continue; }
+            if (t == "phys") { PhysSettings& P = o.phys; std::string hs;
+                if (l >> P.mode >> P.mass >> P.bounce >> P.friction >> P.water >> P.breakSpeed >> hs) { P.mode = std::clamp(P.mode, 0, 1); P.mass = std::clamp(P.mass, 0.05f, 1000.f); P.bounce = std::clamp(P.bounce, 0.f, 1.f); P.friction = std::clamp(P.friction, 0.f, 2.f); P.water = std::clamp(P.water, 0, 1); soundUseFrom(unescText(hs), P.hitSound); }
+                continue; }
             if (t == "brk") { BreakSettings& B = o.brk; std::string by, hs, bs, hd; int lk = 0, bk = 0; size_t n = 0;
                 if (l >> by >> B.health >> B.pieces >> lk >> B.color >> B.shake >> hs >> bs >> hd >> bk >> B.backAfter >> n) {
                     B.on = true; B.by = unescText(by); B.health = std::max(0.f, B.health); B.pieces = std::clamp(B.pieces, 0, 2); B.look = (BreakLook)std::clamp(lk, 0, (int)BreakLook::COUNT - 1);

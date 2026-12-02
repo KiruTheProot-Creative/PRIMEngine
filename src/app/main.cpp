@@ -40,6 +40,7 @@
 #include "../game/cutscene.h"
 #include "../game/shipcuts.h"
 #include "../game/crosshair.h"
+#include "../game/physics.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -1510,6 +1511,7 @@ struct App {
         } else { lPrev = rPrev = mPrev = true; if (stroking) EndStroke(); }
         toolValid = toolMode && !playMode && world->raycast(player.eye(), player.forward(), 160.0, toolHit);   // where the brush is (shown even with the mouse free)
         if (!paused && !frozen) UpdatePlatforms(std::min(dt, 0.05));
+        if (!paused && !frozen && playMode) UpdatePhysics(std::min(dt, 0.05));
         if (!paused && !frozen) UpdateHelpers(std::min(dt, 0.05));
         if (!paused && !frozen) UpdateParticles(std::min(dt, 0.05));
         if (playMode && !paused && !frozen) { UpdateBall(std::min(dt, 0.05)); UpdateSpheres(std::min(dt, 0.05)); }
@@ -2478,6 +2480,7 @@ struct App {
             for (const Shot& sh : shots) if (sh.mtype >= 0 && sh.age < 50) lshMovers.push_back({ sh.pos, 1.0 });
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
             for (const EnemyDropRt& d : enemyDrops) lshMovers.push_back({ d.pos, 0.6 });
+            for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
             for (const WorldObject& o : objects) {
                 if (o.kind == ObjKind::Platform) lshMovers.push_back({ o.pos + PlatformOffsets(o)[0], 4.0 });
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
@@ -2997,7 +3000,7 @@ struct App {
             RestoreBroken(); bombsOut.clear();
             travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); shots.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); shots.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
             BeginLoading(false);   // (another world: the loading screen, no boot-up)
@@ -3609,6 +3612,7 @@ struct App {
                         Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
                         MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
                         float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
+                        PhysPush(at, s.dir * (s.missile ? 9.0 : s.charged ? 6.0 : 2.5));   // a dynamic object: knocked (missiles hardest)
                         if (WorldObject* bo = BreakableAt(at, 0.08)) HitBreakable(*bo, s.weapon, s.missile, s.charged, base, at, s.dir);
                     }
                     for (const WorldObject& o : objects) {   // which named objects were hit (for "when something is shot")
@@ -4035,6 +4039,7 @@ struct App {
         if (o.kind == ObjKind::Enemy) EnemyInspector(o);
         else if (o.kind != ObjKind::MapCamera && o.kind != ObjKind::Light && o.kind != ObjKind::Trigger) ScanInspector(o);
         if (o.kind == ObjKind::Prop || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup) BreakableInspector(o, ch_);
+        if (o.kind == ObjKind::Prop) PhysicsInspector(o, ch_);
         if (o.kind == ObjKind::Door) DoorInspector(o, ch_);
         else if (o.kind != ObjKind::Trigger) { float sc = (float)o.scale; Prop("Size"); if (ImGui::SliderFloat("##scale", &sc, 0.1f, 8, "x %.2f", ImGuiSliderFlags_Logarithmic)) { o.scale = sc; ch_ = true; } }
         if (m && o.kind != ObjKind::Door && o.kind != ObjKind::Trigger) {
@@ -5214,7 +5219,7 @@ struct App {
                 if (o.kind == ObjKind::Trigger || Gone(o)) continue;   // zones: invisible (the editor shows their box)
                 if (!cutRt.empty()) { WorldObject cat; bool chid; if (const CutActorRt* cr = CutObjectActor(o, cat, chid)) { if (!chid && shadowPart != 1) DrawObject(cat, pass, camPos, cr->posed ? &cr->gpu : nullptr); continue; } }   // moved by a cutscene
                 if (spaceMode) continue;   // (out in space: only the cutscene's actors)
-                if (shadowPart) { bool moves = !playMode || o.kind == ObjKind::Enemy || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on; if (moves != (shadowPart == 2)) continue; }   // (a lamp's baked map: what stays; its copy: what moves)
+                if (shadowPart) { bool moves = !playMode || o.kind == ObjKind::Enemy || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on || o.phys.mode == 1; if (moves != (shadowPart == 2)) continue; }   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
                 if (o.kind == ObjKind::Enemy && playMode) { if (EnemyDrawable(o)) DrawEnemy(o, pass, camPos); continue; }   // enemies: where they are now
@@ -6271,7 +6276,7 @@ struct App {
         if (!weapons.missileTypes.empty() && !weapons.missileCounter.empty()) inv.counts[weapons.missileCounter] = MissilesUnlocked() ? std::min(weapons.missileStart, MissileMax()) : 0;   // no launcher yet: none
         weapState.missile = 0; chargedOn = false;
         sitesOpen.clear(); sitesClosed.clear(); sitesVisited.clear(); shipRun = ShipRun{}; shipMenu = false;
-        breakRt.clear(); brkGone.clear();
+        breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
         enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
         bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; bossBarFade = 0; spawnQueue.clear(); camShake = 0; countdownT = -1;
         curSlot = -1; playTime = 0; savePrompt = false;
@@ -6300,6 +6305,7 @@ struct App {
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
         }
         RestoreBroken(); bombsOut.clear(); flashes.clear(); StopRoll(); StopScanLoop();   // broken blocks come back
+        PhysicsHome();   // (what physics moved: back where it was put)
         ClearSpawned(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; camShake = 0; countdownT = -1;
         playMode = false; paused = false; player = editCam; player.ball = false; Capture(false); captureNext = false; platRun.clear();
         if (editClock >= 0) { settings.timeOfDay = editClock; editClock = -1; }   // (the editor's clock as it was)
@@ -14085,6 +14091,23 @@ struct App {
         ImGui::EndChild();
         if (ch) SaveVisors();
     }
+    void PhysicsInspector(WorldObject& o, bool& ch_) {
+        PhysSettings& P = o.phys;
+        ImGui::SeparatorText("Physics");
+        { const char* md[] = { "Static (stays where it is put)", "Dynamic (falls, tips over, gets pushed)" }; Prop("Physics"); ch_ |= ImGui::Combo("##phm", &P.mode, md, 2); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Dynamic: it has weight. It falls, tips over, rolls, bounces, stacks and slides; shots knock it, bombs throw it,\nSamus pushes it by walking (or rolling) into it. In Play only - back where you put it afterwards.");
+        if (P.mode != 1) return;
+        Prop("Weight"); ch_ |= ImGui::SliderFloat("##phw", &P.mass, 0.1f, 50, "%.1f", ImGuiSliderFlags_Logarithmic);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("1: a crate Samus pushes easily. 10: heavy - shots barely move it, a Power Bomb does.");
+        Prop("Bounciness"); ch_ |= ImGui::SliderFloat("##phb", &P.bounce, 0, 0.9f, "%.2f");
+        Prop("Friction"); ch_ |= ImGui::SliderFloat("##phf", &P.friction, 0, 1.5f, P.friction < 0.05f ? "ice" : "%.2f");
+        { const char* wt[] = { "Sinks", "Floats" }; Prop("In water"); ch_ |= ImGui::Combo("##phwt", &P.water, wt, 2); }
+        Prop("Hit sound"); ch_ |= SoundEdit("##phs", P.hitSound, false);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("When it lands or hits something - louder the harder.");
+        if (o.brk.on) { Prop("Breaks when it hits"); ch_ |= ImGui::SliderFloat("##phbr", &P.breakSpeed, 0, 30, P.breakSpeed <= 0 ? "never" : "this hard (%.0f blocks/s)");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("It is breakable: a hit this hard breaks it too (dropped from high up, thrown by a bomb ...). About 8: a fall of 2 blocks; 14: 5 blocks."); }
+        Hint("Its shape: its model's own collision boxes (Collision above). Placed objects it can land on, and other dynamic ones it stacks on.");
+    }
     void BreakableInspector(WorldObject& o, bool& ch_) {   // crates, rocks ...: what breaks it, how it breaks, what is in it, whether it comes back
         BreakSettings& B = o.brk; float ui = settings.uiScale;
         ImGui::SeparatorText("Breakable");
@@ -14252,6 +14275,111 @@ struct App {
             if (in > 0 && alive == 0) { zonesCleared.insert(GoneKey(z.id)); Signal(When::ZoneCleared, z.name); }
         }
     }
+    // ---- physics: dynamic objects fall, tip over, roll, bounce, stack, float or sink; shots, bombs and Samus push them (play only: back where they were put after)
+    struct PhysRt { RigidBody b; V3 mid{ 0, 0, 0 }; float hitCool = 0; };
+    struct PhysHomeT { V3 pos; double yaw = 0, pitch = 0, roll = 0; };
+    std::map<uint32_t, PhysRt> physRt; std::map<uint32_t, PhysHomeT> physHome; double physAcc = 0, physIdle = 0;
+    PhysRt* PhysOf(WorldObject& o) {   // its body (made the first time)
+        auto it = physRt.find(o.id); if (it != physRt.end()) return &it->second;
+        FrameRef f = ModelOf(o); if (!f) return nullptr;
+        PhysRt r; V3 k = objectStretch(o, *f);
+        std::vector<Box3> mb = GpuModel(o.model).boxes; if (mb.empty()) mb.push_back({ { 0, 0, 0 }, { f->sx, f->sy, f->sz } });
+        r.b = makeBody(mb, k.x, o.phys.mass, r.mid);
+        V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); r.b.q = quatFromAxes(ax, ay, az);
+        r.b.pos = objectPoint(o, *f, r.mid); r.b.bounce = o.phys.bounce; r.b.friction = o.phys.friction; r.b.water = o.phys.water;
+        r.b.asleep = true; r.b.check = 0;   // (resting as put - unless nothing holds it up)
+        if (!physHome.count(o.id)) physHome[o.id] = { o.pos, o.yaw, o.pitch, o.roll };
+        return &(physRt[o.id] = r);
+    }
+    void PhysWriteBack(WorldObject& o, const PhysRt& r) {   // the object where its body is
+        FrameRef f = ModelOf(o); if (!f) return;
+        V3 ax, ay, az; quatAxes(r.b.q, ax, ay, az); axesToTurn(ax, ay, az, o.yaw, o.pitch, o.roll);
+        turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); V3 k = objectStretch(o, *f), d = r.mid - f->pivot; d = { d.x * k.x, d.y * k.y, d.z * k.z };
+        o.pos = r.b.pos - (ax * d.x + ay * d.y + az * d.z);
+    }
+    void PhysicsHome() {
+        for (WorldObject& o : objects) { auto h = physHome.find(o.id); if (h == physHome.end()) continue; o.pos = h->second.pos; o.yaw = h->second.yaw; o.pitch = h->second.pitch; o.roll = h->second.roll; }
+        physRt.clear(); physHome.clear();
+    }
+    WorldObject* PhysBodyAt(V3 at, double g) {   // the dynamic object this point is on
+        WorldObject* best = nullptr; double bv = 1e30;
+        for (WorldObject& o : objects) {
+            if (o.phys.mode != 1 || Gone(o)) continue; FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f);
+            if (at.x < b.lo.x - g || at.x > b.hi.x + g || at.y < b.lo.y - g || at.y > b.hi.y + g || at.z < b.lo.z - g || at.z > b.hi.z + g) continue;
+            V3 e = b.hi - b.lo; double v = e.x * e.y * e.z; if (v < bv) { bv = v; best = &o; }
+        }
+        return best;
+    }
+    void PhysPush(V3 at, V3 J) { if (!playMode) return; if (WorldObject* o = PhysBodyAt(at, 0.1)) if (PhysRt* r = PhysOf(*o)) physImpulse(r->b, at, J); }
+    void PhysBlast(V3 at, double reach, double strength) {   // a bomb: everything near is thrown outward (and a little up)
+        if (!playMode) return;
+        for (WorldObject& o : objects) {
+            if (o.phys.mode != 1 || Gone(o)) continue; PhysRt* r = PhysOf(o); if (!r) continue;
+            V3 d = r->b.pos - at; double L = length(d); double near = L - length(r->b.half) * 0.5; if (near > reach) continue;
+            double k = std::clamp(1 - near / std::max(0.1, reach), 0.2, 1.0);
+            V3 dir = normalize(d + V3{ 0, 0.6, 0 }); physImpulse(r->b, r->b.pos - dir * (length(r->b.half) * 0.3), dir * (strength * k));
+        }
+    }
+    void UpdatePhysics(double dt) {
+        std::vector<RigidBody*> bodies; std::vector<WorldObject*> objs; bool anyAwake = false;
+        for (WorldObject& o : objects) {
+            if (o.phys.mode != 1) continue;
+            if (Gone(o)) { physRt.erase(o.id); continue; }
+            PhysRt* r = PhysOf(o); if (!r) continue;
+            r->hitCool = std::max(0.f, r->hitCool - (float)dt);
+            bodies.push_back(&r->b); objs.push_back(&o); if (!r->b.asleep || r->b.check <= 0) anyAwake = true;
+        }
+        if (bodies.empty()) return;
+        {   // Samus pushes what she walks (or rolls) into: the way she means to go, at about her middle (tall things tip over)
+            V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }, rt{ fw.z, 0, -fw.x };
+            double mf = (ActDown(Act::Forward) ? 1 : 0) - (ActDown(Act::Back) ? 1 : 0), mr = (ActDown(Act::Right) ? 1 : 0) - (ActDown(Act::Left) ? 1 : 0);
+            V3 wish = fw * mf + rt * mr; double wl = length(wish);
+            if (wl > 0.1 && Playing() && !play.dead() && !player.flying) {
+                wish = wish * (1 / wl); Box3 pb = PlayerBox(); pb.lo.x -= 0.14; pb.lo.z -= 0.14; pb.hi.x += 0.14; pb.hi.z += 0.14; pb.lo.y += 0.15;
+                V3 mid = PlayerMiddle();
+                for (size_t i = 0; i < objs.size(); i++) {
+                    FrameRef f = ModelOf(*objs[i]); if (!f) continue; Box3 b = objectBounds(*objs[i], *f); if (!BoxesTouch(pb, b)) continue;
+                    RigidBody& rb = *bodies[i]; V3 to = rb.pos - mid; to.y = 0; if (dot(to, wish) <= 0) continue;   // (only what is in front of where she goes)
+                    V3 at{ std::clamp(mid.x + wish.x * 0.6, b.lo.x, b.hi.x), std::clamp(player.feet.y + (player.ball ? 0.3 : player.height * 0.45), b.lo.y, b.hi.y), std::clamp(mid.z + wish.z * 0.6, b.lo.z, b.hi.z) };
+                    V3 pv = rb.vel + cross(rb.angVel, at - rb.pos); if (dot(pv, wish) > (player.ball ? 6.0 : 4.0)) continue;   // (already going as fast as she does)
+                    physImpulse(rb, at, wish * ((player.ball ? 14.0 : 22.0) * dt)); anyAwake = true;
+                }
+            }
+        }
+        if (!anyAwake) {   // all resting: now and then a look whether they are still held up (a block under one broke ...)
+            physAcc = 0; physIdle += dt; if (physIdle < 0.35) return;
+            physIdle = 0; for (RigidBody* b : bodies) b->check = 0;
+        }
+        PhysWorld w;
+        w.solid = [this](int x, int y, int z) { return EnemySolid(x, y, z); };
+        w.liquid = [this](V3 p) { return world->liquidAt(p); };
+        {   // the placed things they can land on: every other object's boxes near them (not the moving ones)
+            Box3 area{ { 1e30, 1e30, 1e30 }, { -1e30, -1e30, -1e30 } };
+            for (RigidBody* b : bodies) { if (b->asleep) continue; double r = length(b->half) + 3; area.lo = { std::min(area.lo.x, b->pos.x - r), std::min(area.lo.y, b->pos.y - r), std::min(area.lo.z, b->pos.z - r) }; area.hi = { std::max(area.hi.x, b->pos.x + r), std::max(area.hi.y, b->pos.y + r), std::max(area.hi.z, b->pos.z + r) }; }
+            for (const WorldObject& o : objects) {
+                if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || o.kind == ObjKind::Enemy || o.kind == ObjKind::Trigger) continue;
+                if (o.kind == ObjKind::Door && !DoorNow(o).blocks()) continue;
+                FrameRef f = ModelOf(o); if (!f) continue; WorldObject wo = o; if (o.kind == ObjKind::Platform) wo.pos = o.pos + PlatformOffsets(o)[0];
+                if (!BoxesTouch(objectBounds(wo, *f), area)) continue;
+                for (const Box3& b : objectBoxes(wo, *f, GpuModel(o.model).boxes)) w.boxes.push_back(b);
+            }
+        }
+        const double STEP = 1.0 / 120; physAcc = std::min(physAcc + dt, STEP * 5);
+        int n = 0; while (physAcc >= STEP && n < 5) { physStep(bodies, w, STEP); physAcc -= STEP; n++; }
+        bool moved = false;
+        for (size_t i = 0; i < objs.size(); i++) {
+            WorldObject& o = *objs[i]; PhysRt& r = physRt[o.id];
+            if (r.b.pos.y < -200) { r.b.asleep = true; r.b.vel = r.b.angVel = { 0, 0, 0 }; }   // (fell out of the world)
+            if (!r.b.asleep || r.b.still > 0) { V3 was = o.pos; double wy = o.yaw, wp = o.pitch, wr = o.roll; PhysWriteBack(o, r); if (length(o.pos - was) > 1e-5 || wy != o.yaw || wp != o.pitch || wr != o.roll) moved = true; }
+            if (r.b.impact > 1.6f) {   // a hit: its sound (louder the harder); a breakable may break
+                V3 at = r.b.impactAt;
+                if (!o.phys.hitSound.empty() && r.hitCool <= 0) { PlaySoundIn(SND_WORLD, o.phys.hitSound, std::clamp((r.b.impact - 1.6f) / 8.f, 0.12f, 1.f), &at); r.hitCool = 0.12f; }
+                if (o.brk.on && o.phys.breakSpeed > 0 && r.b.impact >= o.phys.breakSpeed) { V3 d = normalize(r.b.vel + V3{ 0, 0.01, 0 }); BreakObject(o, d); }
+            }
+            r.b.impact = 0;
+        }
+        if (moved) RebuildSolids();
+    }
     // ---- breakable objects: hit with what they need, they shake, then shatter (pieces of their own model, a burst, a sound); what was in them comes out
     struct BreakRt { float hp = -1; bool broken = false; float back = -1, shake = 0; uint32_t room = 0; };
     std::map<uint32_t, BreakRt> breakRt;
@@ -14333,6 +14461,7 @@ struct App {
             enemyDrops.push_back({ c + V3{ (Rand01() - 0.5) * 0.5, 0, (Rand01() - 0.5) * 0.5 }, d.what, d.amount, lk ? std::max(1.f, lk->life) : 12.f, ++dropSeq, V3{ (Rand01() - 0.5) * 2.0, 3.0, (Rand01() - 0.5) * 2.0 } });
         }
         BreakableState(); RebuildSolids();
+        if (!o.brk.hides.empty()) if (auto hm = physHome.find(o.id); hm != physHome.end()) for (WorldObject& h : objects) if (h.name == o.brk.hides && h.phys.mode == 0) h.pos = h.pos + (o.pos - hm->second.pos);   // (pushed about: what it hid comes out where it is now)
         if (!o.brk.hides.empty()) for (const WorldObject& h : objects) if (h.name == o.brk.hides && !Gone(h)) { FrameRef hf = ModelOf(h); if (hf) { Box3 hb = objectBounds(h, *hf); SpawnFx(particlePreset("Sparks"), (hb.lo + hb.hi) * 0.5, { 0, 1, 0 }, 0xFFF0B0); } }   // (it shows: a little sparkle)
         Signal(When::Broken, o.name);
     }
@@ -14648,8 +14777,11 @@ struct App {
     std::vector<std::pair<int, V3>> spawnQueue;
     float camShake = 0, countdownT = -1, countdownMax = 0; std::string countdownLabel;
     std::vector<WorldObject> SavedObjects() const {
-        if (spawnedIds.empty()) return objects;
-        std::vector<WorldObject> v; for (const WorldObject& o : objects) if (!spawnedIds.count(o.id)) v.push_back(o); return v;
+        if (spawnedIds.empty() && physHome.empty()) return objects;
+        std::vector<WorldObject> v; for (const WorldObject& o : objects) if (!spawnedIds.count(o.id)) {
+            v.push_back(o); auto h = physHome.find(o.id); if (h != physHome.end()) { v.back().pos = h->second.pos; v.back().yaw = h->second.yaw; v.back().pitch = h->second.pitch; v.back().roll = h->second.roll; }   // (physics moved it: saved where it was put)
+        }
+        return v;
     }
     void ClearSpawned() {
         if (spawnedIds.empty()) return;
@@ -17494,7 +17626,7 @@ struct App {
             AddSphere(at, itemFx.pbSphere, 0xFFF4C0, 1.4f);
             PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
             for (auto& p : blocksInReach(at, reach)) { TryBreak(p[0], p[1], p[2], "Power Bomb", false, false); TryBreak(p[0], p[1], p[2], "Bomb", false, false); }
-            BombEnemies(at, reach, 60, "Power Bomb"); BombBreakables(at, reach, 60, true);
+            BombEnemies(at, reach, 60, "Power Bomb"); PhysBlast(at, reach * 1.3, 30); BombBreakables(at, reach, 60, true);
             for (WorldObject& o : objects) {   // Power Bomb (and bomb) doors
                 if (o.kind != ObjKind::Door || (o.door.openedBy != "Power Bomb" && o.door.openedBy != "Bomb") || Gone(o)) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
@@ -17516,7 +17648,7 @@ struct App {
         PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
         double reach = std::max(0.3f, game.player.bombReach);
         for (auto& p : blocksInReach(at, reach)) TryBreak(p[0], p[1], p[2], "Bomb", false, false);
-        BombEnemies(at, reach, 15, "Bomb"); BombBreakables(at, reach, 15, false);
+        BombEnemies(at, reach, 15, "Bomb"); PhysBlast(at, reach + 1.2, 7); BombBreakables(at, reach, 15, false);
         if (player.ball) { double up = bombLift(at, BallCentre(), reach + 0.35, game.player.bombJumpSpeed()); if (up > 0) { player.vel.y = std::max(player.vel.y, up); player.onGround = false; } }
         for (WorldObject& o : objects) {   // bomb doors
             if (o.kind != ObjKind::Door || o.door.openedBy != "Bomb" || Gone(o)) continue;

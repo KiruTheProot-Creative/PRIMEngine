@@ -34,6 +34,7 @@
 #include "../src/game/cutscene.h"
 #include "../src/game/shipcuts.h"
 #include "../src/game/crosshair.h"
+#include "../src/game/physics.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -741,6 +742,44 @@ int main() {
         MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
     }
 
+    {   // physics: turning both ways, a crate falling and coming to rest, a tall box tipped over, floating, a stack
+        double worst = 0;
+        for (int i = 0; i < 40; i++) {
+            double y0 = i * 37.0 - 700, p0 = std::fmod(i * 23.0, 160) - 80, r0 = std::fmod(i * 51.0, 300) - 150; V3 ax, ay, az, bx, by, bz; turnAxes(y0, p0, r0, ax, ay, az);
+            double y1, p1, r1; axesToTurn(ax, ay, az, y1, p1, r1); turnAxes(y1, p1, r1, bx, by, bz);
+            worst = std::max({ worst, length(ax - bx), length(ay - by), length(az - bz) });
+            Quat q = quatFromAxes(ax, ay, az); V3 cx, cy, cz; quatAxes(q, cx, cy, cz); worst = std::max({ worst, length(ax - cx), length(ay - cy), length(az - cz) });
+        }
+        CHECK(worst < 1e-6, "an object's turn: from its axes back to yaw, pitch and roll, and through a quaternion (off by %.2g)", worst);
+        PhysWorld w; w.solid = [](int x, int y, int z) { (void)x; (void)z; return y < 0; };   // a flat floor (its top at 0)
+        V3 mid; RigidBody crate = makeBody({ { { 0, 0, 0 }, { 1, 1, 1 } } }, 1, 1, mid); crate.pos = { 0.5, 3, 0.5 };
+        std::vector<RigidBody*> one{ &crate }; float hit = 0;
+        for (int k = 0; k < 600 && !crate.asleep; k++) { physStep(one, w, 1.0 / 120); hit = std::max(hit, crate.impact); crate.impact = 0; }
+        V3 ax, ay, az; quatAxes(crate.q, ax, ay, az);
+        CHECK(crate.asleep && std::fabs(crate.pos.y - 0.5) < 0.04 && ay.y > 0.99 && hit > 4 && std::fabs(mid.x - 0.5) < 1e-9, "a crate dropped from 3 blocks lands flat on the floor and rests (middle at %.3f, landed at %.1f blocks/s)", crate.pos.y, hit);
+        RigidBody tall = makeBody({ { { 0, 0, 0 }, { 0.6, 3, 0.6 } } }, 1, 1, mid); tall.pos = { 0, 1.5, 0 };
+        physImpulse(tall, tall.pos + V3{ 0, 1.4, 0 }, { 1.2, 0, 0 });
+        std::vector<RigidBody*> t1{ &tall }; for (int k = 0; k < 1200 && !tall.asleep; k++) physStep(t1, w, 1.0 / 120);
+        quatAxes(tall.q, ax, ay, az);
+        CHECK(std::fabs(ay.y) < 0.2 && tall.pos.y < 0.5 && tall.asleep, "pushed near its top, a tall box tips over and lies on its side (up axis %.2f, middle at %.2f)", ay.y, tall.pos.y);
+        PhysWorld wet = w; wet.liquid = [](V3 p) { return p.y < 4 ? 1 : 0; };   // water up to 4
+        RigidBody log = makeBody({ { { 0, 0, 0 }, { 2, 0.6, 0.6 } } }, 1, 1, mid); log.water = 1; log.pos = { 0, 1, 0 };
+        RigidBody rock = makeBody({ { { 0, 0, 0 }, { 0.6, 0.6, 0.6 } } }, 1, 1, mid); rock.pos = { 3, 3, 0 };
+        std::vector<RigidBody*> two{ &log, &rock }; for (int k = 0; k < 1200; k++) physStep(two, wet, 1.0 / 120);
+        CHECK(log.pos.y > 3.5 && log.pos.y < 4.4 && rock.pos.y < 0.5, "in water a floating log comes up to the top (%.2f), a stone sinks (%.2f)", log.pos.y, rock.pos.y);
+        { WorldObject o; o.id = 3; o.phys.mode = 1; o.phys.mass = 4; o.phys.water = 1; o.phys.breakSpeed = 9; o.phys.hitSound.file = "sounds/thud.wav"; WorldObject s; s.id = 4;
+          saveObjects("/tmp/prim_phys.txt", { o, s }); std::vector<WorldObject> bk; loadObjects("/tmp/prim_phys.txt", bk);
+          CHECK(bk.size() == 2 && bk[0].phys.mode == 1 && bk[0].phys.mass == 4 && bk[0].phys.water == 1 && bk[0].phys.breakSpeed == 9 && bk[0].phys.hitSound.file == "sounds/thud.wav" && bk[1].phys.mode == 0, "an object's physics survives saving"); }
+        { ModelFrame m; m.sx = 2; m.sy = 1; m.sz = 1; m.pivot = { 1, 0, 0.5 }; WorldObject o; o.pos = { 5, 5, 5 }; o.roll = 90;
+          V3 top = objectPoint(o, m, { 1, 1, 0.5 }); CHECK(std::fabs(top.y - 5) < 1e-9 && std::fabs(std::fabs(top.x - 5) - 1) < 1e-9, "a rolled object: its top is to the side now (%.2f %.2f)", top.x, top.y); }
+        { PhysWorld tw = w; tw.boxes.push_back({ { -1, 0, -1 }, { 2, 1.2, 2 } });   // a table (a placed object's box)
+          RigidBody c2 = makeBody({ { { 0, 0, 0 }, { 0.5, 0.5, 0.5 } } }, 1, 1, mid); c2.pos = { 0.3, 3, 0.3 }; std::vector<RigidBody*> v1{ &c2 };
+          for (int k = 0; k < 900 && !c2.asleep; k++) physStep(v1, tw, 1.0 / 120);
+          CHECK(c2.asleep && std::fabs(c2.pos.y - 1.45) < 0.05, "a box dropped on a table (a placed object) rests on it (%.2f)", c2.pos.y); }
+        RigidBody a = makeBody({ { { 0, 0, 0 }, { 1, 1, 1 } } }, 1, 1, mid), b = a; a.pos = { 0.5, 0.5, 0.5 }; b.pos = { 0.55, 2.2, 0.45 };
+        std::vector<RigidBody*> st{ &a, &b }; for (int k = 0; k < 900; k++) physStep(st, w, 1.0 / 120);
+        CHECK(b.pos.y > 1.35 && b.pos.y < 1.6 && a.pos.y < 0.6 && std::fabs(b.pos.x - 0.55) < 0.3, "one crate dropped on another stays on it (%.2f over %.2f)", b.pos.y, a.pos.y);
+    }
     {   // breakable objects: what breaks them, the crate and rock presets, saved with the object
         BreakSettings c = breakPreset("Crate"), r = breakPreset("Rock"), none;
         CHECK(c.on && r.on && !none.on && c.back == BreakBack::LeaveRoom && r.back == BreakBack::Never && c.drops.size() == 2 && r.by == "Missile", "a crate and a rock, ready made");
