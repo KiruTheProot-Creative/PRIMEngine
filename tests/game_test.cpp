@@ -37,6 +37,7 @@
 #include "../src/game/physics.h"
 #include "../src/game/bodyanim.h"
 #include "../src/game/flicker.h"
+#include "../src/game/cable.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -759,6 +760,29 @@ int main() {
         saveObjects("/tmp/prim_coords.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_coords.txt", b);
         CHECK(b.size() == 2 && b[0].coords == "Lava Station - Core" && b[1].coords.empty() && std::string(screenRoleName(ScreenRole::Coordinates)).find("Coordinates") != std::string::npos,
               "what gives coordinates survives saving; the \"Coordinates received\" pop-up role");
+    }
+    {   // cables: hanging between their nodes, staying put when left alone, swaying when pushed and settling back; saved
+        Cable c; c.id = 1; c.nodes = { { 0, 5, 0 }, { 4, 5, 0 }, { 4, 6, 3 } }; c.sag = 0.5f; c.block = "metal plate";
+        std::vector<char> pins; std::vector<V3> r = cableRest(c, &pins);
+        double lowest = 1e9; size_t mid = 0; for (size_t i = 0; i < r.size(); i++) if (r[i].x <= 4.0001 && r[i].z == 0 && r[i].y < lowest) { lowest = r[i].y; mid = i; }
+        int pinned = 0; for (char q : pins) pinned += q;
+        CHECK(std::fabs(lowest - 4.5) < 0.02 && std::fabs(r[mid].x - 2) < 0.2 && pinned == 3 && r.front().y == 5 && std::fabs(r.back().z - 3) < 1e-9, "a cable hangs half a block in the middle of its span, fixed at its 3 nodes (lowest %.2f)", lowest);
+        CableSim s; s.init(c); V3 g{ 0, -20, 0 };
+        s.asleep = false; for (int i = 0; i < 240; i++) s.step(1.0 / 60, g, { 0, 0, 0 });
+        double drift = 0; for (size_t i = 0; i < r.size(); i++) drift = std::max(drift, length(s.p[i] - r[i]));
+        CHECK(drift < 0.12 && s.asleep, "left alone it stays as it hangs and falls asleep (moved %.3f)", drift);
+        bool hit = s.pushCapsule({ 2, 3.6, 0 }, 1.8, 0.4, { 0, 0, 4 });
+        double pushed = 0; for (size_t i = 0; i < r.size(); i++) pushed = std::max(pushed, length(s.p[i] - r[i]));
+        for (int i = 0; i < 600; i++) s.step(1.0 / 60, g, { 0, 0, 0 });
+        double back = 0; for (size_t i = 0; i < r.size(); i++) back = std::max(back, length(s.p[i] - r[i]));
+        CHECK(hit && pushed > 0.2 && back < 0.15 && length(s.p.front() - c.nodes[0]) < 1e-9, "Samus walking through pushes it aside (%.2f); it swings and settles back (%.3f); its ends never move", pushed, back);
+        s.init(c); bool shot = s.impulse({ 2, 4.5, -3 }, { 2, 4.5, 3 }, 0.4, { 0, 0, 10 });   // (a shot flying right through it, faster than a point a frame)
+        for (int i = 0; i < 6; i++) s.step(1.0 / 60, g, { 0, 0, 0 });
+        double swung = 0; for (size_t i = 0; i < r.size(); i++) swung = std::max(swung, s.p[i].z - r[i].z);
+        CHECK(shot && swung > 0.1 && !s.asleep, "a shot flying through it knocks it along (%.2f)", swung);
+        CableSet set; set.cables.push_back(c); Cable d = c; d.id = 7; d.wind = true; d.sides = 8; d.nodes.pop_back(); set.cables.push_back(d);
+        saveCables("/tmp/prim_cables.txt", set); CableSet b; loadCables("/tmp/prim_cables.txt", b);
+        CHECK(b.cables.size() == 2 && b.cables[0].block == "metal plate" && b.cables[0].nodes.size() == 3 && b.cables[1].wind && b.cables[1].sides == 8 && b.nextId == 8, "cables survive saving");
     }
     {   // flickering lamp blocks: each style stays between its low and full, actually flickers, and the marks are saved
         for (int s = 0; s < (int)LampFlicker::COUNT; s++) {

@@ -43,6 +43,7 @@
 #include "../game/physics.h"
 #include "../game/bodyanim.h"
 #include "../game/flicker.h"
+#include "../game/cable.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -1279,6 +1280,7 @@ struct App {
         if (!playMode) { std::vector<std::array<int, 3>> gone; for (auto& kv : breakables.marks) if (world->get(kv.first[0], kv.first[1], kv.first[2]) == AIR && world->loaded(kv.first[0], kv.first[1], kv.first[2])) gone.push_back(kv.first); for (auto& g : gone) breakables.marks.erase(g); }
         { std::error_code e2; if (breakables.marks.empty()) fs::remove(fs::u8path(worldDir + "/breakable.txt"), e2); else saveBreakables(worldDir + "/breakable.txt", breakables); }
         { std::error_code e2; if (flickers.marks.empty()) fs::remove(fs::u8path(worldDir + "/flicker.txt"), e2); else saveFlickers(worldDir + "/flicker.txt", flickers); }
+        { std::error_code e2; if (cables.cables.empty()) fs::remove(fs::u8path(worldDir + "/cables.txt"), e2); else saveCables(worldDir + "/cables.txt", cables); }
         saveObjects(worldDir + "/objects.txt", SavedObjects()); SaveHud();
         std::error_code ec; if (!events.empty()) saveEvents(worldDir + "/events.txt", events); else fs::remove(worldDir + "/events.txt", ec);
         SaveCutscenes();
@@ -1514,7 +1516,7 @@ struct App {
         } else { lPrev = rPrev = mPrev = true; if (stroking) EndStroke(); }
         toolValid = toolMode && !playMode && world->raycast(player.eye(), player.forward(), 160.0, toolHit);   // where the brush is (shown even with the mouse free)
         if (!paused && !frozen) UpdatePlatforms(std::min(dt, 0.05));
-        if (!paused && !frozen && playMode) UpdatePhysics(std::min(dt, 0.05));
+        if (!paused && !frozen && playMode) { UpdatePhysics(std::min(dt, 0.05)); UpdateCables(std::min(dt, 0.05)); }
         if (!paused && !frozen) UpdateHelpers(std::min(dt, 0.05));
         if (!paused && !frozen) UpdateParticles(std::min(dt, 0.05));
         if (playMode && !paused && !frozen) { UpdateBall(std::min(dt, 0.05)); UpdateSpheres(std::min(dt, 0.05)); }
@@ -2486,6 +2488,7 @@ struct App {
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
             for (const EnemyDropRt& d : enemyDrops) lshMovers.push_back({ d.pos, 0.6 });
             for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
+            for (auto& kv : cableSim) if (!kv.second.asleep) { Box3 b = kv.second.bounds(); lshMovers.push_back({ (b.lo + b.hi) * 0.5, length(b.hi - b.lo) * 0.5 + 0.5 }); }   // (swaying cables)
             for (const WorldObject& o : objects) {
                 if (o.kind == ObjKind::Platform) lshMovers.push_back({ o.pos + PlatformOffsets(o)[0], 4.0 });
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
@@ -3823,7 +3826,7 @@ struct App {
     void LoadWorldObjects() {
         objects.clear(); loadObjects(worldDir + "/objects.txt", objects); MigrateLegacyScans(); enemyRt.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); chipGpu.clear();
         spawnedIds.clear(); spawnQueue.clear(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0;
-        for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); LoadCutscenesFile();
+        for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); loadCables(worldDir + "/cables.txt", cables); cableSim.clear(); cableGpu.clear(); cableDirty.clear(); cableDraft.clear(); cableSel = 0; LoadCutscenesFile();
         nextObjId = 1; for (auto& o : objects) nextObjId = std::max(nextObjId, o.id + 1);
         movingObj = -1; placing.clear(); RebuildSolids();
     }
@@ -4158,6 +4161,7 @@ struct App {
         if (toolSel == 4) { BreakToolClick(L, R); lPrev = L; rPrev = R; return; }
         if (toolSel == 5) { FillToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel == 6) { FlickToolClick(L, R); lPrev = L; rPrev = R; return; }
+        if (toolSel == 7) { CableToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel != 0) { lPrev = L; rPrev = R; return; }   // more tools come later
         if (!stroking && ((L && !lPrev) || (R && !rPrev)) && toolValid) {
             stroking = true; strokeOp = L ? brush.op : opposite(brush.op); strokeY = toolHit.y; dabCool = 0; strokeSeed = (uint32_t)GetTickCount();
@@ -4172,7 +4176,7 @@ struct App {
         if (strokeOp == BrushOp::Add) c = { toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz };   // grows out of the surface
         stroke.apply(*world, brushEdits(*world, b, c, BrushMaterial(), strokeY, strokeSeed));
     }
-    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : "(empty tool slot)"; }
+    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : "(empty tool slot)"; }
     std::string ToolLabel() const {
         switch (toolSel) {
         case 0: return BrushLabel() + "   (Q: brush options, T: back to blocks)";
@@ -4181,6 +4185,7 @@ struct App {
         case 2: return !placing.empty() ? "Click: put down   R: turn   Alt: off the grid   Right click: stop"
                      : "Click an object   G move, R turn, Del delete";
         case 3: return "Platform path: click an object to pick it, then click where it should go.   Right click: remove the last point";
+        case 7: return cableDraft.empty() ? "Cables: click a wall where it starts (click a cable to change it, right click one to take it down)" : "Click where it goes next (more nodes: more clicks)   Right click: hang it   Ctrl: snap";
         default: return "(more tools are coming here)   T: back to blocks";
         }
     }
@@ -4188,6 +4193,13 @@ struct App {
         return std::string("Terrain brush: ") + shapeInfo(brush.shape).name + ", " + opInfo(brush.op).name + ", size " + std::to_string(brush.radius);
     }
     void ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
+        if (tool == 7) {   // cables: one hanging between two pins, swaying a little
+            float h = s * 0.42f; ImU32 col = IM_COL32(200, 205, 215, 255), pin = IM_COL32(255, 200, 90, 255); float sw = 0.12f * std::sin((float)animTime * 2.2f);
+            ImVec2 a(c.x - h, c.y - h * 0.45f), b(c.x + h, c.y - h * 0.6f); ImVec2 prev = a;
+            for (int k = 1; k <= 12; k++) { float t = k / 12.f; ImVec2 p(a.x + (b.x - a.x) * t + sw * h * 4 * t * (1 - t), a.y + (b.y - a.y) * t + h * 1.5f * 4 * t * (1 - t)); dl->AddLine(prev, p, col, 2.5f); prev = p; }
+            dl->AddCircleFilled(a, 3.5f, pin); dl->AddCircleFilled(b, 3.5f, pin);
+            return;
+        }
         if (tool == 6) {   // flicker: a light bulb, its rays broken
             float h = s * 0.42f; bool on = std::fmod(animTime * 3.1, 1.0) < 0.7 || std::fmod(animTime * 7.3, 1.0) < 0.5; ImU32 col = on ? IM_COL32(255, 220, 110, 255) : IM_COL32(150, 120, 70, 255);
             dl->AddCircle(ImVec2(c.x, c.y - h * 0.2f), h * 0.5f, col, 16, 2); dl->AddRectFilled(ImVec2(c.x - h * 0.22f, c.y + h * 0.3f), ImVec2(c.x + h * 0.22f, c.y + h * 0.55f), col, 1.5f);
@@ -5251,7 +5263,7 @@ struct App {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
-            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
+            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); DrawCables(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         ID3D11ShaderResourceView* none[5] = {};
@@ -6016,7 +6028,7 @@ struct App {
             for (auto& k : e) Line3D(dl, q[k[0]], q[k[1]], IM_COL32(255, 255, 255, 160));
         }
         DrawObjectGuides(dl);
-        DrawPaths(dl); DrawBreakables(dl); DrawFlickers(dl);
+        DrawPaths(dl); DrawBreakables(dl); DrawFlickers(dl); DrawCablesEditor(dl);
         HelperGuides(dl);
         if (!playMode && info.hasSpawn) {   // the spawn point: a green player-sized box with an arrow where it looks
             V3 f = info.spawn; double hw = player.halfW, H = player.height;
@@ -6303,7 +6315,7 @@ struct App {
         if (!weapons.missileTypes.empty() && !weapons.missileCounter.empty()) inv.counts[weapons.missileCounter] = MissilesUnlocked() ? std::min(weapons.missileStart, MissileMax()) : 0;   // no launcher yet: none
         weapState.missile = 0; chargedOn = false;
         sitesOpen.clear(); sitesClosed.clear(); sitesVisited.clear(); shipRun = ShipRun{}; shipMenu = false;
-        breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
+        breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
         enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
         bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; bossBarFade = 0; spawnQueue.clear(); camShake = 0; countdownT = -1;
         curSlot = -1; playTime = 0; savePrompt = false;
@@ -6331,7 +6343,7 @@ struct App {
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
         }
-        RestoreBroken(); bombsOut.clear(); flashes.clear(); StopRoll(); StopScanLoop();   // broken blocks come back
+        RestoreBroken(); bombsOut.clear(); flashes.clear(); StopRoll(); StopScanLoop(); CablesReset();   // broken blocks come back (cables hang still again)
         PhysicsHome();   // (what physics moved: back where it was put)
         ClearSpawned(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; camShake = 0; countdownT = -1;
         playMode = false; paused = false; player = editCam; player.ball = false; Capture(false); captureNext = false; platRun.clear();
@@ -7238,10 +7250,11 @@ struct App {
             break;
         case Sel::Tool:
             if (!toolMode) { Hint("Press T in the viewport for the tools."); break; }
-            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : "Tools");
+            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : "Tools");
             if (toolSel == 4) BreakToolInspector();
             if (toolSel == 5) FillToolInspector();
             if (toolSel == 6) FlickToolInspector();
+            if (toolSel == 7) CableToolInspector();
             if (toolSel == 0) BrushBody();
             else if (toolSel == 1) SelectionInspector();
             else if (toolSel == 3) {
@@ -17918,7 +17931,7 @@ struct App {
             PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
             BombChips(at, 4.5f, 8);
             for (auto& p : blocksInReach(at, reach)) { TryBreak(p[0], p[1], p[2], "Power Bomb", false, false); TryBreak(p[0], p[1], p[2], "Bomb", false, false); }
-            BombEnemies(at, reach, 60, "Power Bomb"); PhysBlast(at, reach * 1.3, 30); BombBreakables(at, reach, 60, true);
+            BombEnemies(at, reach, 60, "Power Bomb"); PhysBlast(at, reach * 1.3, 30); CableBlast(at, reach * 1.5, 25); BombBreakables(at, reach, 60, true);
             for (WorldObject& o : objects) {   // Power Bomb (and bomb) doors
                 if (o.kind != ObjKind::Door || (o.door.openedBy != "Power Bomb" && o.door.openedBy != "Bomb") || Gone(o)) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
@@ -17941,7 +17954,7 @@ struct App {
         double reach = std::max(0.3f, game.player.bombReach);
         BombChips(at, 2.2f, 3);
         for (auto& p : blocksInReach(at, reach)) TryBreak(p[0], p[1], p[2], "Bomb", false, false);
-        BombEnemies(at, reach, 15, "Bomb"); PhysBlast(at, reach + 1.2, 7); BombBreakables(at, reach, 15, false);
+        BombEnemies(at, reach, 15, "Bomb"); PhysBlast(at, reach + 1.2, 7); CableBlast(at, reach + 1.5, 9); BombBreakables(at, reach, 15, false);
         if (player.ball) { double up = bombLift(at, BallCentre(), reach + 0.35, game.player.bombJumpSpeed()); if (up > 0) { player.vel.y = std::max(player.vel.y, up); player.onGround = false; } }
         for (WorldObject& o : objects) {   // bomb doors
             if (o.kind != ObjKind::Door || o.door.openedBy != "Bomb" || Gone(o)) continue;
@@ -18462,6 +18475,158 @@ struct App {
             const int ed[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
             for (auto& k : ed) Line3D(dl, cc[k[0]], cc[k[1]], col);
         }
+    }
+    // ================================================================== cables (tool slot 8): hung from node to node anywhere (off the grid), swaying when touched
+    CableSet cables; Cable cableTool; std::vector<V3> cableDraft; uint32_t cableSel = 0;   // cableTool: how new ones are made; cableDraft: the nodes clicked so far
+    std::map<uint32_t, CableSim> cableSim; std::map<uint32_t, ModelGpu> cableGpu; std::map<uint32_t, V3> cableOrg; std::set<uint32_t> cableDirty;
+    CableSim& CableSimOf(const Cable& c) { auto it = cableSim.find(c.id); if (it == cableSim.end()) { it = cableSim.emplace(c.id, CableSim{}).first; it->second.init(c); cableDirty.insert(c.id); } return it->second; }
+    void CableEdited(uint32_t id) { cableSim.erase(id); cableDirty.insert(id); lampScanAge = 99; }
+    void CablesReset() { cableSim.clear(); for (const Cable& c : cables.cables) cableDirty.insert(c.id); }   // (back as they hang)
+    std::string HeldBlockName() const { BlockId b = reg.has(hotbar[hotSel]) ? typeOf(hotbar[hotSel]) : AIR; return b != AIR && reg.has(b) ? reg.get(b).name : std::string("stone"); }
+    V3 CablePoint() const {   // where the crosshair is on a wall - exactly (Ctrl: on a quarter-block grid)
+        V3 p{ toolHit.px, toolHit.py, toolHit.pz };
+        if (ImGui::GetIO().KeyCtrl) { p.x = std::round(p.x * 4) / 4; p.y = std::round(p.y * 4) / 4; p.z = std::round(p.z * 4) / 4; }
+        return p;
+    }
+    uint32_t CableUnderCrosshair(double maxT) {   // the cable the crosshair passes nearest (within its thickness and a bit), before maxT
+        V3 o = player.eye(), d = player.forward(); uint32_t best = 0; double bt = maxT;
+        for (const Cable& c : cables.cables) {
+            auto it = cableSim.find(c.id); std::vector<V3> pts = it != cableSim.end() ? it->second.p : cableRest(c);
+            for (size_t i = 0; i < pts.size(); i++) {
+                V3 q = pts[i] - o; double t = dot(q, d); if (t < 0 || t > bt) continue;
+                if (length(q - d * t) < c.thick + 0.12 + t * 0.004) { bt = t; best = c.id; }
+            }
+        }
+        return best;
+    }
+    void CableToolClick(bool L, bool R) {
+        if (L) {
+            if (cableDraft.empty()) { uint32_t hit = CableUnderCrosshair(toolValid ? toolHit.t : 160); if (hit) { cableSel = hit; sel = Sel::Tool; return; } }   // (clicking a cable: it is picked, to change it)
+            if (!toolValid) return;
+            V3 p = CablePoint(); if (!cableDraft.empty() && length(p - cableDraft.back()) < 0.05) return;
+            cableDraft.push_back(p); cableSel = 0;
+        }
+        if (R) {
+            if (cableDraft.size() >= 2) {
+                Cable c = cableTool; c.id = cables.nextId++; c.nodes = cableDraft; c.block = cableTool.block.empty() ? HeldBlockName() : cableTool.block;
+                cables.cables.push_back(c); CableEdited(c.id); cableSel = c.id; Toast("Cable hung (" + std::to_string(c.nodes.size()) + " nodes) - right click it to take it down");
+            } else if (cableDraft.empty()) {   // nothing being drawn: right click a cable takes it down
+                uint32_t hit = CableUnderCrosshair(toolValid ? toolHit.t : 160);
+                if (hit) { cables.cables.erase(std::remove_if(cables.cables.begin(), cables.cables.end(), [&](const Cable& c) { return c.id == hit; }), cables.cables.end()); cableSim.erase(hit); cableGpu.erase(hit); if (cableSel == hit) cableSel = 0; lampScanAge = 99; Toast("Cable taken down"); }
+            }
+            cableDraft.clear();
+        }
+    }
+    bool CableLook(Cable& c) {   // its looks: sag, thickness, roundness, wind - true if changed
+        bool ch = false;
+        Prop("Hangs"); ch |= ImGui::SliderFloat("##cbs", &c.sag, 0, 6, c.sag < 0.005f ? "tight" : "%.2f blocks"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far it hangs down in the middle of each span (0: pulled tight).");
+        Prop("Thickness"); ch |= ImGui::SliderFloat("##cbt", &c.thick, 0.01f, 0.5f, "%.3f", ImGuiSliderFlags_Logarithmic);
+        Prop("Roundness"); ch |= ImGui::SliderInt("##cbr", &c.sides, 3, 12, "%d sides");
+        ch |= ImGui::Checkbox("Sways in the wind", &c.wind); if (ImGui::IsItemHovered()) ImGui::SetTooltip("In play it swings gently all the time (more when the weather is windy).");
+        return ch;
+    }
+    void CableToolInspector() {
+        Cable* s = cables.byId(cableSel);
+        if (s) {
+            ImGui::SeparatorText("This cable");
+            ImGui::Text("Looks like: %s", s->block.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Use the held block##cb")) { s->block = HeldBlockName(); CableEdited(s->id); }
+            if (CableLook(*s)) CableEdited(s->id);
+            for (size_t i = 0; i < s->nodes.size(); i++) {
+                ImGui::PushID((int)i); Prop(("Node " + std::to_string(i + 1)).c_str());
+                double v[3] = { s->nodes[i].x, s->nodes[i].y, s->nodes[i].z };
+                if (ImGui::DragScalarN("##nd", ImGuiDataType_Double, v, 3, 0.02f, nullptr, nullptr, "%.2f")) { s->nodes[i] = { v[0], v[1], v[2] }; CableEdited(s->id); }
+                ImGui::PopID();
+            }
+            if (ImGui::SmallButton("Take it down##cb")) { uint32_t id = s->id; cables.cables.erase(std::remove_if(cables.cables.begin(), cables.cables.end(), [&](const Cable& c) { return c.id == id; }), cables.cables.end()); cableSim.erase(id); cableGpu.erase(id); cableSel = 0; lampScanAge = 99; return; }
+            ImGui::SameLine(); if (ImGui::SmallButton("Done##cb")) cableSel = 0;
+            return;
+        }
+        ImGui::SeparatorText("New cables");
+        ImGui::Text("Looks like: %s", (cableTool.block.empty() ? HeldBlockName() + " (the held block)" : cableTool.block).c_str());
+        if (!cableTool.block.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Follow the held block##cb")) cableTool.block.clear(); }
+        else { ImGui::SameLine(); if (ImGui::SmallButton("Keep this one##cb")) cableTool.block = HeldBlockName(); }
+        CableLook(cableTool);
+        Hint("Left click a wall where it starts, then where it goes (more clicks: more nodes, it hangs between each). Right click: hung. Ctrl: on a quarter-block grid.\n"
+             "It takes the look of the block in your hand (T, pick a block, T back). Click a cable to change it; right click one to take it down.\n"
+             "In play it sways when Samus walks through it, and when shots and bombs hit it.");
+        if (!cableDraft.empty()) ImGui::Text("%d node%s so far - right click to hang it", (int)cableDraft.size(), cableDraft.size() == 1 ? "" : "s");
+        ImGui::Text("%d cables in this world", (int)cables.cables.size());
+    }
+    void DrawCablesEditor(ImDrawList* dl) {   // the editor, with the Cable tool out: the one being drawn (as it will hang), the nodes, the picked one
+        if (playMode || !toolMode || toolSel != 7) return;
+        if (!cableDraft.empty()) {
+            Cable c = cableTool; c.nodes = cableDraft; if (toolValid) c.nodes.push_back(CablePoint());
+            std::vector<V3> r = cableRest(c); for (size_t i = 0; i + 1 < r.size(); i++) Line3D(dl, r[i], r[i + 1], IM_COL32(255, 230, 120, 230));
+        }
+        for (const Cable& c : cables.cables) {
+            ImU32 col = c.id == cableSel ? IM_COL32(120, 255, 200, 255) : IM_COL32(255, 255, 255, 140);
+            for (const V3& n : c.nodes) { const double g = 0.08; Line3D(dl, n - V3{ g, 0, 0 }, n + V3{ g, 0, 0 }, col); Line3D(dl, n - V3{ 0, g, 0 }, n + V3{ 0, g, 0 }, col); Line3D(dl, n - V3{ 0, 0, g }, n + V3{ 0, 0, g }, col); }
+            if (c.id == cableSel) { std::vector<V3> r = cableRest(c); for (size_t i = 0; i + 1 < r.size(); i++) Line3D(dl, r[i], r[i + 1], col); }
+        }
+        if (toolValid) { V3 p = CablePoint(); const double g = 0.06; Line3D(dl, p - V3{ g, 0, 0 }, p + V3{ g, 0, 0 }, IM_COL32(255, 230, 120, 255)); Line3D(dl, p - V3{ 0, g, 0 }, p + V3{ 0, g, 0 }, IM_COL32(255, 230, 120, 255)); Line3D(dl, p - V3{ 0, 0, g }, p + V3{ 0, 0, g }, IM_COL32(255, 230, 120, 255)); }
+    }
+    void UpdateCables(double dt) {   // play: Samus, shots and the wind move them
+        if (cables.cables.empty()) return;
+        double t = animTime; V3 feet = player.feet; double rad = player.halfW + 0.05;
+        int steps = std::clamp((int)std::ceil(dt / (1.0 / 60)), 1, 4); double h = dt / steps;
+        for (const Cable& c : cables.cables) {
+            CableSim& s = CableSimOf(c); Box3 b = s.bounds(); double pad = c.thick + 1.0;
+            bool nearHer = feet.x > b.lo.x - pad && feet.x < b.hi.x + pad && feet.z > b.lo.z - pad && feet.z < b.hi.z + pad && feet.y < b.hi.y + pad && feet.y + player.height > b.lo.y - pad;
+            if (nearHer) s.pushCapsule(feet, player.height, rad + c.thick, player.vel);
+            for (const Shot& sh : shots) {
+                V3 a = sh.pos - sh.dir * (sh.speed * dt); if (std::max(a.x, sh.pos.x) < b.lo.x - 1 || std::min(a.x, sh.pos.x) > b.hi.x + 1 || std::max(a.z, sh.pos.z) < b.lo.z - 1 || std::min(a.z, sh.pos.z) > b.hi.z + 1) continue;
+                s.impulse(a, sh.pos, 0.35 + c.thick, sh.dir * (sh.missile ? 14.0 : sh.charged ? 9.0 : 4.0));
+            }
+            V3 wind{ 0, 0, 0 };
+            if (c.wind) { double k = (0.6 + 2.5 * weather.now.wind) * (0.55 + 0.3 * std::sin(t * 0.9 + c.id * 1.3) + 0.15 * std::sin(t * 2.7 + c.id)); wind = V3{ std::cos(c.id * 0.7), 0, std::sin(c.id * 0.7) } * k; s.asleep = false; }
+            if (s.asleep) continue;
+            for (int i = 0; i < steps; i++) s.step(h, { 0, -20, 0 }, wind);
+            cableDirty.insert(c.id);
+        }
+    }
+    void CableBlast(V3 at, double reach, double strength) { if (!playMode) return; for (const Cable& c : cables.cables) if (CableSimOf(c).blast(at, reach, strength)) cableDirty.insert(c.id); }
+    void BuildCableMesh(const Cable& c, const std::vector<V3>& pts) {   // a tube along its points, with its block's side texture
+        ModelGpu& g = cableGpu[c.id]; g.parts.clear(); if (pts.size() < 2) return;
+        BlockId b = reg.find(c.block); if (b == AIR || !reg.has(b)) b = reg.find("stone"); const BlockDef& d = reg.get(b); int none[3] = { 0, 0, 0 };
+        V3 org = pts[0]; cableOrg[c.id] = org; int S = std::clamp(c.sides, 3, 16); double r = c.thick * 0.5;
+        uint32_t lit = packLit(1.f, none, d.light > 0, d.mirror ? 1.f : d.shine, d.mirror, d.roughness); float layer = (float)d.tex[0];
+        MeshData md; V3 nrm{ 0, 0, 0 }; double along = 0, uScale = 1.0 / std::max(0.25, 2 * 3.14159265 * r * 2);   // (the texture about square on it)
+        for (size_t i = 0; i < pts.size(); i++) {
+            V3 tg = Norm(pts[std::min(i + 1, pts.size() - 1)] - pts[i > 0 ? i - 1 : 0]);
+            if (i == 0) { V3 up = std::fabs(tg.y) < 0.9 ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }; nrm = Norm(cross(cross(tg, up), tg)); }
+            else { nrm = Norm(nrm - tg * dot(nrm, tg)); }   // (carried along: it doesn't twist)
+            V3 bn = cross(tg, nrm); if (i > 0) along += length(pts[i] - pts[i - 1]);
+            for (int k = 0; k <= S; k++) {
+                double a = 2 * 3.14159265 * k / S; V3 n = nrm * std::cos(a) + bn * std::sin(a), p = pts[i] + n * r - org;
+                double ax = std::fabs(n.x), ay = std::fabs(n.y), az = std::fabs(n.z); int f = ax >= ay && ax >= az ? (n.x > 0 ? 0 : 1) : ay >= az ? (n.y > 0 ? 2 : 3) : (n.z > 0 ? 4 : 5);
+                md.v.push_back({ (float)p.x, (float)p.y, (float)p.z, (float)(along * uScale), (float)k / S, layer, lit, packNormal((float)n.x, (float)n.y, (float)n.z, f) });
+            }
+        }
+        uint32_t W = (uint32_t)S + 1;
+        for (uint32_t i = 0; i + 1 < (uint32_t)pts.size(); i++) for (uint32_t k = 0; k < (uint32_t)S; k++) {
+            uint32_t q[4] = { i * W + k, (i + 1) * W + k, (i + 1) * W + k + 1, i * W + k + 1 }; uint32_t tri[6] = { 0, 1, 2, 0, 2, 3 };
+            for (int ti = 0; ti < 2; ti++) {
+                uint32_t i0 = q[tri[ti * 3]], i1 = q[tri[ti * 3 + 1]], i2 = q[tri[ti * 3 + 2]]; const Vtx &A = md.v[i0], &B = md.v[i1], &C = md.v[i2];
+                V3 e1{ B.x - A.x, B.y - A.y, B.z - A.z }, e2{ C.x - A.x, C.y - A.y, C.z - A.z }, ctr{ (A.x + B.x + C.x) / 3.0, (A.y + B.y + C.y) / 3.0, (A.z + B.z + C.z) / 3.0 };
+                V3 axisP = pts[i] - org; V3 tg = pts[i + 1] - pts[i]; V3 rel = ctr - axisP; V3 out = rel - Norm(tg) * dot(rel, Norm(tg));   // (outward: away from its middle line)
+                if (dot(cross(e1, e2), out) < 0) std::swap(i1, i2);   // (wound as the blocks are)
+                md.i.insert(md.i.end(), { i0, i1, i2 });
+            }
+        }
+        GpuChunk gc; Upload(md, gc.vbO, gc.ibO, gc.nO); g.parts.push_back({ I3{ 0, 0, 0 }, std::move(gc) });
+    }
+    void DrawCables(int pass, V3 cam) {
+        if (pass != 0 || cables.cables.empty()) return;
+        for (const Cable& c : cables.cables) {
+            if (cableDirty.count(c.id) || !cableGpu.count(c.id)) { auto it = cableSim.find(c.id); BuildCableMesh(c, it != cableSim.end() ? it->second.p : cableRest(c)); }
+            const ModelGpu& g = cableGpu[c.id]; if (g.parts.empty() || !g.parts[0].second.nO) continue;
+            V3 org = cableOrg[c.id] - cam; BindModelTex(g, "");
+            ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 } };
+            ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
+            const GpuChunk& gc = g.parts[0].second; UINT stride = sizeof(Vtx), off = 0; ctx->IASetVertexBuffers(0, 1, gc.vbO.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(gc.ibO.Get(), DXGI_FORMAT_R32_UINT, 0);
+            ctx->DrawIndexed(gc.nO, 0, 0);
+        }
+        cableDirty.clear();
     }
     void BreakToolClick(bool L, bool R) {   // tool slot 5: left marks (hold and sweep to paint), right unmarks
         if (!toolValid) return;
