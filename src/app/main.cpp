@@ -5234,7 +5234,7 @@ struct App {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
-            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
+            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         ID3D11ShaderResourceView* none[5] = {};
