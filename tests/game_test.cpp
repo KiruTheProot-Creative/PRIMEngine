@@ -38,6 +38,7 @@
 #include "../src/game/bodyanim.h"
 #include "../src/game/flicker.h"
 #include "../src/game/cable.h"
+#include "../src/game/shadowplan.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -760,6 +761,21 @@ int main() {
         saveObjects("/tmp/prim_coords.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_coords.txt", b);
         CHECK(b.size() == 2 && b[0].coords == "Lava Station - Core" && b[1].coords.empty() && std::string(screenRoleName(ScreenRole::Coordinates)).find("Coordinates") != std::string::npos,
               "what gives coordinates survives saving; the \"Coordinates received\" pop-up role");
+    }
+    {   // lamp shadows: 60 lamps, the nearest 20 next to moving things (a platform, enemies) - every lamp still gets baked, quickly
+        std::vector<LshNeed> n(60); for (int i = 0; i < 20; i++) n[i].moving = true; for (auto& x : n) x.baked = false;
+        int frames = 0, done = 0;
+        for (; frames < 200 && done < 60; frames++) {
+            auto p = planLampShadows(n, 48, false); for (size_t i = 0; i < n.size(); i++) if (p[i].bake) n[i].baked = true;
+            done = 0; for (auto& x : n) done += x.baked;
+        }
+        CHECK(done == 60 && frames <= 16, "60 lamps, 20 of them beside moving things: all baked in %d frames (%d)", frames, done);
+        auto p = planLampShadows(n, 48, false); int moved = 0; for (auto& q : p) moved += q.render && !q.bake;
+        CHECK(moved == 8, "once baked, the lamps by moving things get their moving copy (%d a frame on this budget)", moved);
+        n[50].changed = true; p = planLampShadows(n, 12, false);
+        CHECK(p[50].bake && !p[0].render, "a lamp whose blocks changed goes before the moving copies");
+        for (auto& x : n) x.baked = false; p = planLampShadows(n, 96, true); int b = 0; for (auto& q : p) b += q.bake;
+        CHECK(b == 8, "loading: the whole budget bakes (%d lamps a frame)", b);
     }
     {   // cables: hanging between their nodes, staying put when left alone, swaying when pushed and settling back; saved
         Cable c; c.id = 1; c.nodes = { { 0, 5, 0 }, { 4, 5, 0 }, { 4, 6, 3 } }; c.sag = 0.5f; c.block = "metal plate";

@@ -44,6 +44,7 @@
 #include "../game/bodyanim.h"
 #include "../game/flicker.h"
 #include "../game/cable.h"
+#include "../game/shadowplan.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -1856,7 +1857,8 @@ struct App {
     size_t vramBytes = 0; int shadowPart = 0;   // shadowPart: drawing a lamp's map: 0 everything, 1 only what stays (blocks, props), 2 only what moves
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
     double lshMsPerFace = 0;   // how long a lamp shadow side takes the processor to draw (measured, smoothed): the per-frame budget follows it
-    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
+    std::map<uint32_t, V3> platShadowAt;   // where each platform was last frame (moving: its lamps' shadows follow)
+    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; double seen = 0; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
@@ -2467,15 +2469,19 @@ struct App {
             std::vector<Cand> cand;
             for (size_t i = 0; i < all.size(); i++) {
                 const L& l = all[i]; if (!l.shadow) continue; uint64_t k = keyOf(l); bool has = had.count(k) > 0;
-                if (l.dist > D * (has ? 1.1 : 1.0)) continue;
+                if (l.dist > D * (has ? 1.1 : 1.0) || l.dist - l.range > 200) continue;
                 cand.push_back({ i, k, (l.lamp ? 0.0 : -100000.0) + l.dist - (has ? 6.0 : 0.0) });   // (having one: a little ahead, so two lamps at the same distance don't swap)
             }
             std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.prio < b.prio; });
             if ((int)cand.size() > wantShadows) cand.resize(wantShadows);
             std::vector<char> taken(wantShadows, 0);
             for (const Cand& c : cand) { auto it = had.find(c.key); if (it != had.end() && it->second < wantShadows) { slotOf[c.i] = it->second; taken[it->second] = 1; } }
-            for (const Cand& c : cand) if (slotOf[c.i] < 0) for (int sI = 0; sI < wantShadows; sI++) if (!taken[sI]) { taken[sI] = 1; slotOf[c.i] = sI; lshSlots[sI].key = c.key; lshSlots[sI].valid = false; break; }
-            for (int sI = 0; sI < wantShadows; sI++) if (!taken[sI]) lshSlots[sI] = LshSlot{};
+            for (const Cand& c : cand) if (slotOf[c.i] < 0) {   // a new one: an empty slot, else the one whose light has been gone longest
+                int pick = -1; for (int sI = 0; sI < wantShadows; sI++) if (!taken[sI] && (pick < 0 || !lshSlots[sI].key || (lshSlots[pick].key && lshSlots[sI].seen < lshSlots[pick].seen))) { pick = sI; if (!lshSlots[sI].key) break; }
+                if (pick >= 0) { taken[pick] = 1; slotOf[c.i] = pick; lshSlots[pick] = LshSlot{}; lshSlots[pick].key = c.key; }
+            }
+            for (int sI = 0; sI < wantShadows; sI++) if (taken[sI]) lshSlots[sI].seen = animTime;
+                else if (animTime - lshSlots[sI].seen > 1.5) lshSlots[sI] = LshSlot{};   // (held a moment: a flickering lamp going dark keeps its baked map - it used to bake it again every time it came back on)
             for (const Cand& c : cand) { double f = 1 - std::clamp((all[c.i].dist - D * 0.8) / (D * 0.2), 0.0, 1.0); keepOf[c.i] = (float)(f * f * (3 - 2 * f)); }
         }
         // what moves (its lamps' maps are drawn again each frame): enemies, the Morph Ball, missiles, doors on the move, platforms, debris, drops
@@ -2490,12 +2496,26 @@ struct App {
             for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
             for (auto& kv : cableSim) if (!kv.second.asleep) { Box3 b = kv.second.bounds(); lshMovers.push_back({ (b.lo + b.hi) * 0.5, length(b.hi - b.lo) * 0.5 + 0.5 }); }   // (swaying cables)
             for (const WorldObject& o : objects) {
-                if (o.kind == ObjKind::Platform) lshMovers.push_back({ o.pos + PlatformOffsets(o)[0], 4.0 });
+                if (o.kind == ObjKind::Platform) { V3 at = o.pos + PlatformOffsets(o)[0]; auto it = platShadowAt.find(o.id); bool moved = it == platShadowAt.end() || length(it->second - at) > 1e-4; platShadowAt[o.id] = at; if (moved) lshMovers.push_back({ at, 4.0 }); }   // (only while it actually moves - a resting elevator used to redraw its lamps every frame)
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
             }
         }
         int faceBudget = loadingOn ? 96 : 48;   // shadow map sides drawn a frame at most (the nearest first); the rest wait a frame or two
         if (!loadingOn && lshMsPerFace > 0) faceBudget = std::clamp((int)(1.6 / lshMsPerFace), 12, 48);   // (about 1.6 ms of the processor's time a frame: a slower machine draws fewer a frame)
+        // which maps get drawn this frame: never-baked first, then changed blocks, then moving copies (lamps beside a platform or an enemy used to
+        // take the whole budget every frame - the rest never got baked, and loading waited for them until it gave up)
+        std::vector<LshNeed> needs; std::vector<size_t> needOf; std::vector<int> planOf(all.size(), -1);
+        for (size_t li = 0; li < all.size() && li < (size_t)MAXLIGHTS; li++) {
+            int sI = slotOf[li]; if (sI < 0) continue; const L& l = all[li]; double hl = std::sqrt(l.half.x * l.half.x + l.half.y * l.half.y + l.half.z * l.half.z);
+            if (l.dist - l.range - hl > 200) continue;
+            LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; LshNeed n; n.faces = l.type == 1 ? 1 : 6; n.baked = slot.valid && slot.staticOk;
+            for (const V3& mc : meshesChanged) if (!n.changed) { V3 d = mc - l.p; n.changed = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
+            n.moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
+            for (const auto& mv : lshMovers) if (!n.moving) { V3 d = mv.first - l.p; n.moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
+            n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
+            planOf[li] = (int)needs.size(); needs.push_back(n);
+        }
+        std::vector<LshPlan> plan = planLampShadows(needs, faceBudget, loadingOn);
         for (const L& l : all) {
             if ((int)frameLights.size() >= MAXLIGHTS) break; double hl = std::sqrt(l.half.x * l.half.x + l.half.y * l.half.y + l.half.z * l.half.z);
             if (l.dist - l.range - hl > 200) continue;
@@ -2509,13 +2529,9 @@ struct App {
             size_t li = (size_t)(&l - all.data());
             if (int sI = slotOf[li]; sI >= 0) {   // a shadow map: kept, or drawn (again) this frame if new or something near it moved or changed
                 // its blocks are baked once (again only when blocks near it change); what moves near it is added on a copy of that - cheap
-                LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; bool redo = !slot.valid || !slot.staticOk;
-                for (const V3& mc : meshesChanged) if (!redo) { V3 d = mc - l.p; redo = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
-                bool moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
-                for (const auto& mv : lshMovers) if (!moving) { V3 d = mv.first - l.p; moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
-                bool lastLook = !moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
-                int faces = l.type == 1 ? 1 : 6, cost = redo ? faces * 2 : faces; bool render = (redo || moving || lastLook) && faceBudget >= cost;
-                if (render) { faceBudget -= cost; slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = moving; }
+                LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; int pi = planOf[li];
+                bool render = pi >= 0 && plan[pi].render, redo = pi >= 0 && plan[pi].bake;
+                if (render) { slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = needs[pi].moving; }
                 if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; casters.push_back(sc); }
             }
             frameLights.push_back(g);
