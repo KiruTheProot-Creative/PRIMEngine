@@ -14879,17 +14879,33 @@ struct App {
         for (const WorldObject& o : objects) if (o.brk.on && !o.brk.hides.empty() && !brkGone.count(o.id) && !evHidden.count(o.id))
             for (const WorldObject& h : objects) if (h.name == o.brk.hides && h.id != o.id) brkGone.insert(h.id);
     }
+    // every door of a room closed: nothing in it can be seen from outside (a door is in a room's wall: the air beside its opening is that room's)
+    bool RoomShut(uint32_t room, std::map<uint32_t, bool>& known) {
+        auto k = known.find(room); if (k != known.end()) return k->second;
+        bool shut = true;
+        for (const WorldObject& o : objects) {
+            if (o.kind != ObjKind::Door || !shut) continue;
+            auto rt = doorRt.find(o.id); if (rt == doorRt.end() || rt->second.state == DoorRuntime::Closed) continue;   // (closed: fine whatever room it is in)
+            double a = o.yaw * 3.14159265 / 180, c = std::fabs(std::cos(a)), sn = std::fabs(std::sin(a));
+            double hx = c * o.door.w * 0.5 + sn * 0.5, hz = sn * o.door.w * 0.5 + c * 0.5;
+            I3 lo{ ifloor(o.pos.x - hx + 0.01) - 1, ifloor(o.pos.y + 0.01), ifloor(o.pos.z - hz + 0.01) - 1 }, hi{ ifloor(o.pos.x + hx - 0.01) + 1, ifloor(o.pos.y + o.door.h - 0.01), ifloor(o.pos.z + hz - 0.01) + 1 };
+            for (int y = lo.y; y <= hi.y && shut; y++) for (int z = lo.z; z <= hi.z && shut; z++) for (int x = lo.x; x <= hi.x && shut; x++)
+                if (rooms.roomAt(x, y, z) == room) shut = false;   // (this open door is in its wall)
+        }
+        return known[room] = shut;
+    }
     void UpdateBreakables(double dt) {
-        bool changed = false; uint32_t here = 0; bool hereKnown = false;
+        bool changed = false; uint32_t here = 0; bool hereKnown = false; std::map<uint32_t, bool> sealed;
         for (WorldObject& o : objects) {
             if (!o.brk.on) continue; auto it = breakRt.find(o.id); if (it == breakRt.end()) continue; BreakRt& r = it->second;
             r.shake = std::max(0.f, r.shake - (float)dt * 5);
             if (!r.broken || o.brk.back == BreakBack::Never) continue;
             bool back = false;
             if (o.brk.back == BreakBack::After) { r.back -= (float)dt; back = r.back <= 0; }
-            else {   // when you have left its room (no room there: when you are far away)
+            else {   // when you have left its room and its doors have all closed behind you - never in front of you (no room there: when you are far away)
                 if (!hereKnown) { here = RoomHere(); hereKnown = true; }
-                if (r.room) back = here != r.room; else back = length(o.pos - player.feet) > 48;
+                if (r.room) back = here != r.room && (length(o.pos - player.feet) > 48 || RoomShut(r.room, sealed));
+                else back = length(o.pos - player.feet) > 48;
             }
             if (back) {
                 FrameRef f = ModelOf(o); bool inside = false;
