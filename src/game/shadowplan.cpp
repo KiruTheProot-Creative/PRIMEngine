@@ -1,4 +1,5 @@
 #include "shadowplan.h"
+#include <unordered_map>
 
 namespace mc {
 
@@ -11,6 +12,30 @@ std::vector<LshPlan> planLampShadows(const std::vector<LshNeed>& needs, int budg
     for (size_t i = 0; i < needs.size(); i++)                                                     // something moves near it: its copy
         if (!p[i].render && (needs[i].moving || needs[i].lastLook) && budget >= needs[i].faces) { budget -= needs[i].faces; p[i].render = true; }
     return p;
+}
+
+std::vector<int> assignLampSlots(std::vector<LshSlot>& slots, const std::vector<uint64_t>& wanted, double now, double hold) {
+    std::vector<int> out(wanted.size(), -1); std::vector<char> taken(slots.size(), 0);
+    std::unordered_map<uint64_t, int> had; for (int s = 0; s < (int)slots.size(); s++) if (slots[s].key) had[slots[s].key] = s;
+    for (size_t i = 0; i < wanted.size(); i++) { auto it = had.find(wanted[i]); if (it != had.end() && !taken[it->second]) { out[i] = it->second; taken[it->second] = 1; } }
+    for (size_t i = 0; i < wanted.size(); i++) if (out[i] < 0) {
+        int pick = -1;
+        for (int s = 0; s < (int)slots.size(); s++) if (!taken[s]) {
+            if (!slots[s].key) { pick = s; break; }
+            if (pick < 0 || slots[s].seen < slots[pick].seen) pick = s;
+        }
+        if (pick < 0) break;
+        taken[pick] = 1; out[i] = pick; slots[pick] = LshSlot{}; slots[pick].key = wanted[i];
+    }
+    for (int s = 0; s < (int)slots.size(); s++) {
+        LshSlot& sl = slots[s]; sl.live = taken[s] != 0;
+        if (sl.live) sl.seen = now;
+        else if (sl.key && (!sl.valid || !sl.staticOk || now - sl.seen > hold)) sl = LshSlot{};
+    }
+    return out;
+}
+void lampShadowProgress(const std::vector<LshSlot>& slots, int& done, int& all) {
+    done = all = 0; for (const LshSlot& s : slots) if (s.live) { all++; if (s.valid && s.staticOk) done++; }
 }
 
 } // namespace mc

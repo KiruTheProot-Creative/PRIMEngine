@@ -2,6 +2,7 @@
 // Lamp shadow maps: which ones get drawn this frame, within the frame's budget (map sides). Plain C++ (tested on Linux).
 // First the ones that have never been baked (nearest first), then the ones whose blocks changed, then the ones with something
 // moving near them - so lamps near a platform or an enemy can never starve the rest of their first bake.
+#include <cstdint>
 #include <vector>
 
 namespace mc {
@@ -9,5 +10,12 @@ namespace mc {
 struct LshNeed { int faces = 6; bool baked = true; bool changed = false; bool moving = false; bool lastLook = false; };   // in order, nearest first
 struct LshPlan { bool render = false; bool bake = false; };
 std::vector<LshPlan> planLampShadows(const std::vector<LshNeed>& needs, int budget, bool loading);   // loading: the world stands still - only bakes
+
+// the maps' slots: a lamp that has one keeps it; a new one takes an empty slot (else the one whose lamp has been gone longest).
+// A baked map whose lamp went dark a moment (a flickering lamp) is held a little while (by a clock that runs while loading too);
+// one never baked is not held - there is nothing to keep.
+struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false, live = false; double seen = 0; };   // live: its lamp is in use this frame
+std::vector<int> assignLampSlots(std::vector<LshSlot>& slots, const std::vector<uint64_t>& wanted, double now, double hold = 1.5);   // wanted: the lamps' keys, most important first; returns each one's slot (-1 none)
+void lampShadowProgress(const std::vector<LshSlot>& slots, int& done, int& all);   // for the loading screen: the slots in use, and how many are baked
 
 } // namespace mc

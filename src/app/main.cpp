@@ -1858,7 +1858,7 @@ struct App {
     // a light keeps its map (its slot) while it stays in reach, and the map is only drawn again when something near it moves or changes
     double lshMsPerFace = 0;   // how long a lamp shadow side takes the processor to draw (measured, smoothed): the per-frame budget follows it
     std::map<uint32_t, V3> platShadowAt;   // where each platform was last frame (moving: its lamps' shadows follow)
-    struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMover = false; double seen = 0; }; std::vector<LshSlot> lshSlots; std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
+    std::vector<LshSlot> lshSlots;   /* (LshSlot: shadowplan.h) */ std::vector<std::pair<V3, double>> lshMovers; std::vector<V3> meshesChanged;   // (hadMover: drawn with something moving near it - once more after it has gone, else its last shadow stays burned in)
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
@@ -2474,14 +2474,10 @@ struct App {
             }
             std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.prio < b.prio; });
             if ((int)cand.size() > wantShadows) cand.resize(wantShadows);
-            std::vector<char> taken(wantShadows, 0);
-            for (const Cand& c : cand) { auto it = had.find(c.key); if (it != had.end() && it->second < wantShadows) { slotOf[c.i] = it->second; taken[it->second] = 1; } }
-            for (const Cand& c : cand) if (slotOf[c.i] < 0) {   // a new one: an empty slot, else the one whose light has been gone longest
-                int pick = -1; for (int sI = 0; sI < wantShadows; sI++) if (!taken[sI] && (pick < 0 || !lshSlots[sI].key || (lshSlots[pick].key && lshSlots[sI].seen < lshSlots[pick].seen))) { pick = sI; if (!lshSlots[sI].key) break; }
-                if (pick >= 0) { taken[pick] = 1; slotOf[c.i] = pick; lshSlots[pick] = LshSlot{}; lshSlots[pick].key = c.key; }
-            }
-            for (int sI = 0; sI < wantShadows; sI++) if (taken[sI]) lshSlots[sI].seen = animTime;
-                else if (animTime - lshSlots[sI].seen > 1.5) lshSlots[sI] = LshSlot{};   // (held a moment: a flickering lamp going dark keeps its baked map - it used to bake it again every time it came back on)
+            std::vector<uint64_t> keys; for (const Cand& c : cand) keys.push_back(c.key);
+            if ((int)lshSlots.size() > wantShadows) lshSlots.resize(wantShadows);
+            std::vector<int> got = assignLampSlots(lshSlots, keys, uiClock);   // (uiClock: it runs while loading too - the game's clock stands still then)
+            for (size_t k = 0; k < cand.size(); k++) slotOf[cand[k].i] = got[k];
             for (const Cand& c : cand) { double f = 1 - std::clamp((all[c.i].dist - D * 0.8) / (D * 0.2), 0.0, 1.0); keepOf[c.i] = (float)(f * f * (3 - 2 * f)); }
         }
         // what moves (its lamps' maps are drawn again each frame): enemies, the Morph Ball, missiles, doors on the move, platforms, debris, drops
@@ -10874,7 +10870,7 @@ struct App {
             if (loadStable > 3 || loadStepT > 30) NextLoadStep();
             break; }
         case 4: {   // every lamp's shadow, baked one after another
-            int all = 0, ok = 0; for (const LshSlot& sl : lshSlots) if (sl.key) { all++; if (sl.valid && sl.staticOk) ok++; }
+            int all = 0, ok = 0; lampShadowProgress(lshSlots, ok, all);
             loadLampsAll = all; loadLampsDone = ok;
             loadWhat = all ? "Baking lamp shadows: " + std::to_string(ok) + " / " + std::to_string(all) : "Lamp shadows"; loadFrac = 0.65f + 0.3f * (all ? (float)ok / all : 1.f);
             loadStable = (loadStepT > 0.4 && ok >= all) ? loadStable + 1 : 0;

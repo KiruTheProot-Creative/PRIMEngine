@@ -777,6 +777,20 @@ int main() {
         for (auto& x : n) x.baked = false; p = planLampShadows(n, 96, true); int b = 0; for (auto& q : p) b += q.bake;
         CHECK(b == 8, "loading: the whole budget bakes (%d lamps a frame)", b);
     }
+    {   // lamp shadow slots: a lamp that changes (or goes) before its first bake never leaves loading waiting; a flickering one keeps its baked map
+        std::vector<LshSlot> s(8); double now = 5;   // (the game's clock stands still while loading: now never moves here)
+        std::vector<int> got = assignLampSlots(s, { 11, 12, 13 }, now);
+        s[got[0]].valid = s[got[0]].staticOk = true;   // 11 baked; 12, 13 still waiting their turn
+        got = assignLampSlots(s, { 11, 22, 23 }, now);  // the lamp blocks were grouped again as chunks came in: 12, 13 are now 22, 23
+        for (int g : got) s[g].valid = s[g].staticOk = true;
+        int done, all; lampShadowProgress(s, done, all);
+        CHECK(done == 3 && all == 3, "lamps regrouped before their bake: loading counts %d / %d (it used to wait for the old ones forever)", done, all);
+        got = assignLampSlots(s, { 22, 23 }, now + 0.3); int held = 0; for (auto& x : s) held += x.key == 11; lampShadowProgress(s, done, all);
+        auto back = assignLampSlots(s, { 11, 22, 23 }, now + 0.5);
+        CHECK(held == 1 && done == 2 && all == 2 && s[back[0]].valid && s[back[0]].staticOk, "a flickering lamp gone dark a moment keeps its baked map, and doesn't count while dark");
+        assignLampSlots(s, { 22, 23 }, now + 3); held = 0; for (auto& x : s) held += x.key == 11;
+        CHECK(held == 0, "gone for good: its slot is freed");
+    }
     {   // cables: hanging between their nodes, staying put when left alone, swaying when pushed and settling back; saved
         Cable c; c.id = 1; c.nodes = { { 0, 5, 0 }, { 4, 5, 0 }, { 4, 6, 3 } }; c.sag = 0.5f; c.block = "metal plate";
         std::vector<char> pins; std::vector<V3> r = cableRest(c, &pins);
