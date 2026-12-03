@@ -1,4 +1,5 @@
 #include "library.h"
+#include "../core/vfs.h"
 #include "../core/png.h"
 #include <algorithm>
 #include <fstream>
@@ -24,6 +25,10 @@ std::string Library::textureNameFor(const std::string& file) {
 
 std::map<std::string, fs::file_time_type> Library::scan() const {
     std::map<std::string, fs::file_time_type> out; std::error_code ec;
+    if (vfsInPak(texturesDir())) {   // (a built game: its pak - the files never change)
+        for (const VfsEntry& e : vfsList(texturesDir())) if (!e.dir && e.name.size() > 4 && lower(e.name.substr(e.name.size() - 4)) == ".png") out[e.name.substr(0, e.name.size() - 4)] = fs::file_time_type{};
+        return out;
+    }
     for (auto& e : fs::directory_iterator(P(texturesDir()), ec)) {
         if (!e.is_regular_file(ec) || lower(e.path().extension().string()) != ".png") continue;
         out[e.path().stem().string()] = e.last_write_time(ec);
@@ -97,8 +102,8 @@ std::vector<std::string> Library::addKitBlocks(BlockRegistry& r, const std::vect
 }
 
 bool Library::load(BlockRegistry& r, std::string* report) {
-    std::error_code ec; fs::create_directories(P(texturesDir()), ec);
-    if (!fs::exists(P(blocksFile()))) {   // first run: write the starter blocks as real files
+    std::error_code ec; bool packed = vfsInPak(blocksFile()); if (!packed) fs::create_directories(P(texturesDir()), ec);
+    if (!packed && !fs::exists(P(blocksFile()))) {   // first run: write the starter blocks as real files
         BlockRegistry b; registerBuiltinBlocks(b);
         for (size_t i = 1; i < b.textureCount(); i++) {
             const TexImage& t = b.image((int)i); std::string path = texturesDir() + "/" + t.name + ".png";
@@ -109,7 +114,7 @@ bool Library::load(BlockRegistry& r, std::string* report) {
     r = BlockRegistry{};
     stamps = scan(); int bad = 0;
     for (auto& s : stamps) if (!loadTexture(r, s.first)) bad++;
-    std::ifstream f(P(blocksFile())); std::string line; BlockId cur = AIR; BlockDef d; int blocks = 0;
+    VIn f(blocksFile()); std::string line; BlockId cur = AIR; BlockDef d; int blocks = 0;
     bool seenLight = false, seenWaves = false, seenShine = false, seenCategory = false, seenSurface = false;
     BlockRegistry builtin; registerBuiltinBlocks(builtin);   // files from before "light"/"waves" existed: starter blocks keep their glow and sway
     auto flush = [&] {

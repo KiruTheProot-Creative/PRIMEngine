@@ -1,4 +1,5 @@
 #include "materials.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -74,7 +75,7 @@ bool saveMaterials(const std::string& path, const Materials& m) {
     return (bool)f;
 }
 bool loadMaterials(const std::string& path, Materials& m) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     m = Materials{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, n; l >> k; if (k != "tex") continue;

@@ -1,4 +1,5 @@
 #include "musicloop.h"
+#include "../core/vfs.h"
 #include "visors.h"   // (escText)
 #include <algorithm>
 #include <cmath>
@@ -17,7 +18,7 @@ bool saveMusicLoops(const std::string& path, const MusicLoops& m) {
     return (bool)f;
 }
 bool loadMusicLoops(const std::string& path, MusicLoops& m) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     m = MusicLoops{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

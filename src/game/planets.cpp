@@ -1,4 +1,5 @@
 #include "planets.h"
+#include "../core/vfs.h"
 #include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <fstream>
@@ -64,7 +65,7 @@ bool savePlanets(const std::string& path, const PlanetSet& set) {
     return (bool)f;
 }
 bool loadPlanets(const std::string& path, PlanetSet& set) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     set = PlanetSet{}; std::string line; Planet* cur = nullptr;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k; int on = 1;

@@ -1,4 +1,5 @@
 #include "cable.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -22,7 +23,7 @@ bool saveCables(const std::string& path, const CableSet& s) {
     return (bool)f;
 }
 bool loadCables(const std::string& path, CableSet& s) {
-    s = CableSet{}; std::ifstream f(path); if (!f) return false;
+    s = CableSet{}; VIn f(path); if (!f) return false;
     std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k; if (k != "cable") continue;

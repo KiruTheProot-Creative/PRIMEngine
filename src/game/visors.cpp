@@ -1,4 +1,5 @@
 #include "visors.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -36,7 +37,7 @@ bool saveVisors(const std::string& path, const VisorSettings& v) {
     return (bool)f;
 }
 bool loadVisors(const std::string& path, VisorSettings& v) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     v = defaultVisors(); std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;
@@ -73,7 +74,7 @@ bool saveScanLibrary(const std::string& path, const ScanLibrary& l) {
     return (bool)f;
 }
 bool loadScanLibrary(const std::string& path, ScanLibrary& l) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     l = ScanLibrary{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream s(line); std::string k; s >> k; if (k != "scan") continue;

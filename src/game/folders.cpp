@@ -1,4 +1,5 @@
 #include "folders.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -67,7 +68,7 @@ bool saveAssetFolders(const std::string& path, const AssetFolders& a) {
     return (bool)f;
 }
 bool loadAssetFolders(const std::string& path, AssetFolders& a) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     a = AssetFolders{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, x, y; l >> k >> x >> y;

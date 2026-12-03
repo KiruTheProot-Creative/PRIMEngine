@@ -1,4 +1,5 @@
 #include "sound.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -150,7 +151,7 @@ bool savePlayerSounds(const std::string& path, const PlayerSounds& p) {
     return (bool)f;
 }
 bool loadPlayerSounds(const std::string& path, PlayerSounds& p) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     p = PlayerSounds{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k; std::string rest; std::getline(l, rest);

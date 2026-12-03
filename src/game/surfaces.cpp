@@ -1,4 +1,5 @@
 #include "surfaces.h"
+#include "../core/vfs.h"
 #include "visors.h"   // escText
 #include <fstream>
 #include <sstream>
@@ -25,7 +26,7 @@ bool saveSurfaces(const std::string& path, const SurfaceSet& s) {
     return (bool)f;
 }
 bool loadSurfaces(const std::string& path, SurfaceSet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     s = SurfaceSet{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

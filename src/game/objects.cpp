@@ -1,4 +1,5 @@
 #include "objects.h"
+#include "../core/vfs.h"
 #include "breakable.h"
 #include "../world/shapes.h"
 #include "visors.h"
@@ -22,7 +23,7 @@ bool BlockModel::save(const std::string& path) const {
     f << "\n"; return (bool)f;
 }
 bool BlockModel::load(const std::string& path) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     std::string k; int ver = 0;
     while (f >> k) {
         if (k == "model") f >> ver;
@@ -305,7 +306,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
     return (bool)f;
 }
 bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
-    objs.clear(); std::ifstream f(path); if (!f) return false;
+    objs.clear(); VIn f(path); if (!f) return false;
     std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k; if (k != "object") continue;
@@ -388,10 +389,10 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
 // ------------------------------------------------------------------ model library
 static std::string fileName(const std::string& n) { std::string f; for (char c : n) f += (std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '_') ? c : '_'; return f.empty() ? "model" : f; }
 void ModelLibrary::loadAll(const std::string& folder) {
-    dir = folder; models.clear(); std::error_code ec; fs::create_directories(dir, ec);
-    for (auto& e : fs::directory_iterator(dir, ec)) {
-        if (e.path().extension() != ".txt") continue;
-        BlockModel m; if (m.load(e.path().string())) { if (m.name.empty()) m.name = e.path().stem().string(); models[m.name] = m; }
+    dir = folder; models.clear(); std::error_code ec; if (!vfsInPak(dir)) fs::create_directories(fs::u8path(dir), ec);
+    for (const VfsEntry& e : vfsList(dir)) {
+        if (e.dir || e.name.size() < 5 || e.name.substr(e.name.size() - 4) != ".txt") continue;
+        BlockModel m; if (m.load(dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 4); models[m.name] = m; }
     }
 }
 bool ModelLibrary::store(const BlockModel& m) { models[m.name] = m; std::error_code ec; fs::create_directories(dir, ec); return m.save(dir + "/" + fileName(m.name) + ".txt"); }
@@ -433,7 +434,7 @@ bool saveAmbientPresets(const std::string& path, const std::vector<AmbientPreset
     return (bool)f;
 }
 bool loadAmbientPresets(const std::string& path, std::vector<AmbientPreset>& v) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     v.clear(); std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, n, lk; l >> k; if (k != "preset") continue;

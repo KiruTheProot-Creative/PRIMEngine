@@ -1,4 +1,5 @@
 #include "savegame.h"
+#include "../core/vfs.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -42,7 +43,7 @@ bool saveGame(const std::string& dir, const SaveGame& g) {
 }
 
 bool loadGame(const std::string& dir, SaveGame& g) {
-    std::ifstream f(fs::u8path(dir + "/save.txt")); if (!f) return false;
+    VIn f(dir + "/save.txt"); if (!f) return false;
     g = SaveGame{}; std::string line; bool ended = false; WorldMemory* mem = nullptr;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k; std::string a;

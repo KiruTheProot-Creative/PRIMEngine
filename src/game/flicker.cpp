@@ -1,4 +1,5 @@
 #include "flicker.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -38,7 +39,7 @@ bool saveFlickers(const std::string& path, const FlickerMarks& f) {
     return (bool)o;
 }
 bool loadFlickers(const std::string& path, FlickerMarks& f) {
-    f.marks.clear(); std::ifstream in(path); if (!in) return false;
+    f.marks.clear(); VIn in(path); if (!in) return false;
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;

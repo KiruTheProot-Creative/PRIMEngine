@@ -1,4 +1,5 @@
 #include "weapons.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -147,7 +148,7 @@ bool saveWeapons(const std::string& path, const WeaponSet& w) {
     return (bool)f;
 }
 bool loadWeapons(const std::string& path, WeaponSet& w) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     w = WeaponSet{}; std::string line; bool anyMissile = false; MissileType old;   // old: missiles from older files (they were per beam)
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

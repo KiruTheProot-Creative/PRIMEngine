@@ -1,4 +1,5 @@
 #include "game.h"
+#include "../core/vfs.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -45,7 +46,7 @@ const char* keyNameFallback(int vk) {
 
 // ------------------------------------------------------------------ settings
 bool Settings::load(const std::string& path) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     std::string k; bool hadRes = false;
     while (f >> k) {
         if (k == "render_distance") f >> renderDistance; else if (k == "vertical_distance") f >> verticalDistance; else if (k == "distant_detail") f >> distantDetail; else if (k == "target_fps") f >> targetFps; else if (k == "max_fps") f >> maxFps; else if (k == "hide_hidden") { int v; f >> v; hideHidden = v != 0; }
@@ -129,7 +130,7 @@ bool Settings::load(const std::string& path) {
     return true;
 }
 bool Settings::save(const std::string& path) const {
-    std::ofstream f(path); if (!f) return false;
+    std::ofstream f(std::filesystem::u8path(path)); if (!f) return false;
     f << "render_distance " << renderDistance << "\nvertical_distance " << verticalDistance << "\ndistant_detail " << distantDetail << "\ntarget_fps " << targetFps << "\nmax_fps " << maxFps << "\nhide_hidden " << (hideHidden ? 1 : 0) << "\nfov " << fov << "\nmouse_sensitivity " << mouseSensitivity << "\nsound_volume " << soundVolume
       << "\nui_scale " << uiScale << "\nvsync " << (vsync ? 1 : 0) << "\nblock_preview " << (blockPreview ? 1 : 0)
       << "\ntime_of_day " << timeOfDay << "\nday_cycle " << (dayCycle ? 1 : 0) << "\nshadows " << shadowQuality << "\nshadow_distance " << shadowDistance << "\nshadow_soft " << shadowSoft << "\nshadow_softness " << shadowSoftness
@@ -276,7 +277,7 @@ bool GameSettings::save(const std::string& path) const {
     return (bool)f;
 }
 bool GameSettings::load(const std::string& path) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     std::string k; PlayerRules& p = player;
     while (f >> k) {
         if (k == "name") { f >> std::ws; std::getline(f, name); }
@@ -360,7 +361,7 @@ bool WorldInfo::save(const std::string& dir) const {
     return (bool)f;
 }
 bool WorldInfo::load(const std::string& dir) {
-    std::ifstream f(dir + "/world.txt"); if (!f) return false;
+    VIn f(dir + "/world.txt"); if (!f) return false;
     zones.clear();
     std::string k;
     while (f >> k) {

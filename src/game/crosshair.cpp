@@ -1,4 +1,5 @@
 #include "crosshair.h"
+#include "../core/vfs.h"
 #include "visors.h"
 #include <algorithm>
 #include <cmath>
@@ -86,7 +87,7 @@ bool saveCrosshairs(const std::string& path, const CrosshairSet& s) {
     return (bool)f;
 }
 bool loadCrosshairs(const std::string& path, CrosshairSet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     CrosshairSet out; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

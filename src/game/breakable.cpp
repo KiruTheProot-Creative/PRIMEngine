@@ -1,4 +1,5 @@
 #include "breakable.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -19,7 +20,7 @@ bool saveBreakables(const std::string& path, const Breakables& b) {
     return (bool)f;
 }
 bool loadBreakables(const std::string& path, Breakables& b) {
-    b.marks.clear(); std::ifstream f(path); if (!f) return false;
+    b.marks.clear(); VIn f(path); if (!f) return false;
     std::string line; std::getline(f, line);
     while (std::getline(f, line)) { std::istringstream l(line); int x, y, z; std::string by; if (l >> x >> y >> z >> by) b.mark(x, y, z, unesc(by)); }
     return true;

@@ -1,4 +1,5 @@
 #include "screens.h"
+#include "../core/vfs.h"
 #include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <cmath>
@@ -1072,7 +1073,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
     return (bool)f;
 }
 bool loadScreens(const std::string& path, ScreenSet& set) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     set = ScreenSet{}; std::string line; Screen* cur = nullptr; int version = 1;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

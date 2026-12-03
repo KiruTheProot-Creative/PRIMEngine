@@ -1,4 +1,5 @@
 #include "map.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -110,7 +111,7 @@ bool saveSeenMap(const std::string& path, const SeenMap& m) {
     return (bool)f;
 }
 bool loadSeenMap(const std::string& path, SeenMap& m) {
-    std::ifstream f(path, std::ios::binary); if (!f) return false;
+    VIn f(path, std::ios::binary); if (!f) return false;
     uint32_t magic = 0, n = 0; f.read((char*)&magic, 4); f.read((char*)&n, 4); if (magic != 0x50414D54 && magic != 0x32414D54) return false;
     bool v2 = magic == 0x32414D54;
     m.clear();

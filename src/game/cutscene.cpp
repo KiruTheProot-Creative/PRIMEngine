@@ -1,4 +1,5 @@
 #include "cutscene.h"
+#include "../core/vfs.h"
 #include "objects.h"
 #include "particles.h"
 #include <algorithm>
@@ -253,7 +254,7 @@ bool saveCutscenes(const std::string& path, const std::vector<Cutscene>& list) {
     return (bool)f;
 }
 bool loadCutscenes(const std::string& path, std::vector<Cutscene>& list) {
-    list.clear(); std::ifstream f(path); if (!f) return false;
+    list.clear(); VIn f(path); if (!f) return false;
     std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

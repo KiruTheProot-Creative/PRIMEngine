@@ -39,6 +39,8 @@
 #include "../src/game/flicker.h"
 #include "../src/game/cable.h"
 #include "../src/game/shadowplan.h"
+#include "../src/core/vfs.h"
+#include "../src/game/gamebuild.h"
 #include <sstream>
 #include <algorithm>
 #include <map>
@@ -776,6 +778,61 @@ int main() {
         CHECK(p[50].bake && !p[0].render, "a lamp whose blocks changed goes before the moving copies");
         for (auto& x : n) x.baked = false; p = planLampShadows(n, 96, true); int b = 0; for (auto& q : p) b += q.bake;
         CHECK(b == 8, "loading: the whole budget bakes (%d lamps a frame)", b);
+    }
+    {   // the built game's data: compressed, scrambled, read back exactly; one door for reading files (folders in the editor, the pak in a game)
+        std::string text; for (int i = 0; i < 4000; i++) text += "cable " + std::to_string(i % 37) + " stone 0.4 0.06 6 0 2  1.5 2 3  4 5 6\n";
+        std::string bin; uint32_t r = 7; for (int i = 0; i < 70000; i++) { r = r * 1664525u + 1013904223u; bin.push_back((char)(r >> 24)); }
+        std::string z = lzCompress(text), back; bool okT = lzDecompress(z.data(), z.size(), text.size(), back) && back == text;
+        std::string z2 = lzCompress(bin), back2; bool okB = lzDecompress(z2.data(), z2.size(), bin.size(), back2) && back2 == bin;
+        std::string tiny = "abc", zt = lzCompress(tiny), bt; bool okS = lzDecompress(zt.data(), zt.size(), 3, bt) && bt == tiny;
+        std::string zr = lzCompress(std::string(100000, 'x')), br; bool okR = lzDecompress(zr.data(), zr.size(), 100000, br) && br == std::string(100000, 'x');
+        CHECK(okT && okB && okS && okR && z.size() < text.size() / 4, "compression gives back exactly what went in (text %zu -> %zu bytes)", text.size(), z.size());
+        for (bool scr : { false, true }) {
+            PakWriter w; w.add("project/worlds/Area 1/cables.txt", text); w.add("project/sounds/boom.wav", bin); w.add("engine/shaders/block.hlsl", "float4 PS() {}");
+            w.add("project/empty.txt", ""); w.add("PROJECT/Game.txt", "name Leviathan\r\nstart Area 1\r\n");
+            std::string bytes = w.bytes(scr); PakReader pr; std::string err; bool opened = pr.openMemory(bytes, err);
+            std::string a, b, c, e, g; bool rd = pr.read("project/worlds/area 1/CABLES.txt", a) && pr.read("project\\sounds\\boom.wav", b) && pr.read("engine/shaders/block.hlsl", c) && pr.read("project/empty.txt", e) && pr.read("project/game.txt", g);
+            CHECK(opened && rd && a == text && b == bin && c == "float4 PS() {}" && e.empty() && pr.entries().size() == 5, "a pak gives every file back (%s; names not case-sensitive) %s", scr ? "scrambled" : "plain", err.c_str());
+            if (scr) CHECK(bytes.find("cable 1 stone") == std::string::npos && bytes.find("block.hlsl") == std::string::npos, "scrambled: neither the files nor their names can be read in it");
+            std::string glued = std::string(5000, 'M') + bytes; uint64_t at = 5000; for (int i = 0; i < 8; i++) glued[glued.size() - 16 + i] = (char)(at >> (i * 8));
+            PakReader pg; std::string a2; CHECK(pg.openMemory(glued, err) && pg.read("project/game.txt", a2) && a2.size() == g.size(), "a pak glued onto the end of an .exe is found and read (%s)", scr ? "scrambled" : "plain");
+            std::string broken = bytes; broken[40] ^= 0x55; PakReader pb; std::string bad; pb.openMemory(broken, err);
+            CHECK(!pb.read("project/worlds/area 1/cables.txt", bad), "a damaged file is noticed, not handed over broken");
+        }
+        {   // the door: mounted, the project's folder reads from the pak - other folders from the disk, as always
+            PakWriter w; w.add("project/game.txt", "name Leviathan\r\nstart Area 1\r\n"); w.add("project/worlds/Area 1/world.txt", "seed 5\n"); w.add("project/worlds/Area 2/world.txt", "seed 6\n");
+            w.add("project/sounds/a.wav", "RIFF"); w.add("project/sounds/music/theme.wav", "RIFF2");
+            auto pr = std::make_shared<PakReader>(); std::string err; pr->openMemory(w.bytes(true), err);
+            vfsMount(pr, "C:\\Games\\Leviathan\\data", "project");
+            std::string g; bool rg = vfsRead("C:/Games/Leviathan/data/game.txt", g);
+            VIn in("C:/Games/Leviathan/data/./worlds/../game.txt"); std::string l1; std::getline(in, l1);
+            VIn missing("C:/Games/Leviathan/data/nothing.txt");
+            auto ls = vfsList("C:/Games/Leviathan/data/worlds"); auto snd = vfsList("C:/Games/Leviathan/data/sounds");
+            bool hasMusicDir = false; for (auto& x : snd) if (x.dir && x.name == "music") hasMusicDir = true;
+            CHECK(rg && l1 == "name Leviathan" && !missing && ls.size() == 2 && ls[0].dir && snd.size() == 2 && hasMusicDir, "mounted: the game's files come from the pak (text lines without \\r, folders listed)");
+            CHECK(vfsIsDir("C:/Games/Leviathan/data/worlds/Area 2") && vfsIsFile("c:/games/leviathan/data/WORLDS/area 2/world.txt") && !vfsExists("C:/Games/Leviathan/data/worlds/Area 3") && vfsInPak("C:/Games/Leviathan/data/x"),
+                  "... folders and files are found (not case-sensitive, like Windows)");
+            std::ofstream("/tmp/prim_vfs_disk.txt") << "on disk\r\n"; VIn d("/tmp/prim_vfs_disk.txt"); std::string dl; std::getline(d, dl);
+            CHECK(dl == "on disk" && !vfsInPak("/tmp/prim_vfs_disk.txt"), "... and anything else is read from the disk as always");
+            vfsUnmountAll(); CHECK(!vfsRead("C:/Games/Leviathan/data/game.txt", g), "unmounted: the pak is gone again");
+            CHECK(vfsNorm("a\\b//c/./d/../e") == "a/b/c/e" && vfsNorm("C:\\x\\..\\y") == "C:/y" && vfsNorm("/r/./s") == "/r/s", "paths are tidied before they are compared");
+        }
+    }
+    {   // building the game: its settings saved; which of the project's files go in (no saves, trash, backups or left-out worlds)
+        namespace fs = std::filesystem; std::string d = "/tmp/prim_build_proj"; std::error_code ec; fs::remove_all(d, ec);
+        for (const char* f : { "game.txt", "screens.txt", "screens.before-corruption-4.txt", "benchmarks.txt", "build.txt", "worlds/Area 1/world.txt", "worlds/Area 1/region/r.0.0.0.mcr",
+                               "worlds/Test Room/world.txt", "saves/file1/save.txt", "_trash/old.png", "sounds/music/theme.mp3", "models/Varia Suit.pmesh", "worlds/Area 1/region/r.1.0.0.mcr.tmp", "cook/rooms.txt" }) {
+            fs::create_directories(fs::path(d + "/" + f).parent_path(), ec); std::ofstream(d + "/" + f) << "x";
+        }
+        BuildConfig c; c.name = "Metroid Prime 4: Leviathan"; c.exe = "Leviathan"; c.pak = "Leviathan Data"; c.icon = "screens/icon.png"; c.oneFile = true; c.skipWorlds = { "Test Room" };
+        saveBuildConfig(d + "/build.txt", c); BuildConfig b; loadBuildConfig(d + "/build.txt", b);
+        CHECK(b.name == c.name && b.exe == "Leviathan" && b.pak == "Leviathan Data" && b.oneFile && b.scramble && b.skipWorlds.count("Test Room"), "the build's settings are kept");
+        std::vector<std::string> skipped; auto files = gameFiles(d, c, &skipped);
+        std::string all; for (auto& f : files) all += f + ";";
+        CHECK(all == "game.txt;models/Varia Suit.pmesh;screens.txt;sounds/music/theme.mp3;worlds/Area 1/region/r.0.0.0.mcr;worlds/Area 1/world.txt;", "the game gets only what it plays with: %s", all.c_str());
+        CHECK(skipped.size() >= 6, "... and what was left out is listed (%zu)", skipped.size());
+        CHECK(safeFileName("Metroid Prime 4: Leviathan?", "Game") == "Metroid Prime 4 Leviathan" && safeFileName("con", "x") == "con_" && safeFileName(" ..", "Game") == "Game", "names are made safe for files");
+        CHECK(!compressWorthIt("sounds/x.MP3") && compressWorthIt("worlds/a/world.txt") && !compressWorthIt("sounds/a.wav") && compressWorthIt("models/a.pmesh"), "sounds and pictures that are compressed already aren't compressed again");
     }
     {   // lamp shadow slots: a lamp that changes (or goes) before its first bake never leaves loading waiting; a flickering one keeps its baked map
         std::vector<LshSlot> s(8); double now = 5;   // (the game's clock stands still while loading: now never moves here)

@@ -1,4 +1,5 @@
 #include "bosses.h"
+#include "../core/vfs.h"
 #include "visors.h"
 #include <algorithm>
 #include <cmath>
@@ -88,7 +89,7 @@ bool saveBosses(const std::string& path, const BossSet& s) {
     return (bool)f;
 }
 bool loadBosses(const std::string& path, BossSet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     s = BossSet{}; std::string line;
     BossDef* b = nullptr; BossPhase* ph = nullptr; BossMove* mv = nullptr;
     while (std::getline(f, line)) {

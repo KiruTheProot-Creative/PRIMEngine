@@ -1,4 +1,5 @@
 #include "rooms.h"
+#include "../core/vfs.h"
 #include <chrono>
 #include <thread>
 #include "../world/shapes.h"
@@ -269,7 +270,7 @@ bool saveRooms(const std::string& path, const RoomList& l) {
     return (bool)f;
 }
 bool loadRooms(const std::string& path, RoomList& l) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     l = RoomList{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream s(line); std::string k; s >> k;

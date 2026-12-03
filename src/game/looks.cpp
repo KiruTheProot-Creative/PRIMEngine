@@ -1,4 +1,5 @@
 #include "looks.h"
+#include "../core/vfs.h"
 #include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <cmath>
@@ -77,7 +78,7 @@ bool saveLooks(const std::string& path, const LookSet& s) {
     return (bool)f;
 }
 bool loadLooks(const std::string& path, LookSet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     s = LookSet{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, n; int c = 1; l >> k; if (k != "look") continue;

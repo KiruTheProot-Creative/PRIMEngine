@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "../core/vfs.h"
 #include "shapes.h"
 #include <cstdio>
 #include <filesystem>
@@ -65,7 +66,7 @@ RegionStore::Region& RegionStore::region(I3 rp) {
             regions.erase(victim);
         }
         Region r; r.blobs.resize(RS * RS * RS);
-        std::ifstream f(path(rp), std::ios::binary);
+        VIn f(path(rp), std::ios::binary);
         if (f) {
             std::vector<uint8_t> all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             if (all.size() >= 8 + RS * RS * RS * 4 && all[0] == 'M' && all[1] == 'C' && all[2] == 'R' && all[3] == 'G') {
@@ -88,6 +89,7 @@ RegionStore::Region& RegionStore::region(I3 rp) {
 }
 
 void RegionStore::writeRegion(I3 rp, const Region& r) {
+    if (vfsInPak(path(rp))) return;   // (a built game: its worlds are read-only)
     std::vector<uint8_t> out = { 'M', 'C', 'R', 'G' }; put32(out, FORMAT);
     for (auto& b : r.blobs) put32(out, (uint32_t)b.size());
     for (auto& b : r.blobs) out.insert(out.end(), b.begin(), b.end());

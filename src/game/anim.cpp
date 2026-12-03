@@ -1,4 +1,5 @@
 #include "anim.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -93,7 +94,7 @@ bool saveAnimBlends(const std::string& path, const AnimBlends& a) {
     return (bool)f;
 }
 bool loadAnimBlends(const std::string& path, AnimBlends& a) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     a = AnimBlends{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, n; l >> k >> n; BlendSettings b;

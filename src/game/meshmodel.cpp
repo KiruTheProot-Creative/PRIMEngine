@@ -1,4 +1,5 @@
 #include "meshmodel.h"
+#include "../core/vfs.h"
 #include "../core/json.h"
 #include "../core/png.h"
 #include <algorithm>
@@ -33,9 +34,9 @@ void MeshModel::update() {
 }
 
 template <class T> static void put(std::ofstream& f, const T& v) { f.write((const char*)&v, sizeof v); }
-template <class T> static bool get(std::ifstream& f, T& v) { return (bool)f.read((char*)&v, sizeof v); }
+template <class T> static bool get(std::istream& f, T& v) { return (bool)f.read((char*)&v, sizeof v); }
 static void putStr(std::ofstream& f, const std::string& s) { uint32_t n = (uint32_t)s.size(); put(f, n); f.write(s.data(), n); }
-static bool getStr(std::ifstream& f, std::string& s) { uint32_t n; if (!get(f, n) || n > (1u << 20)) return false; s.resize(n); return (bool)f.read(&s[0], n); }
+static bool getStr(std::istream& f, std::string& s) { uint32_t n; if (!get(f, n) || n > (1u << 20)) return false; s.resize(n); return (bool)f.read(&s[0], n); }
 
 bool MeshModel::save(const std::string& path) const {
     std::ofstream f(fs::u8path(path), std::ios::binary); if (!f) return false;
@@ -54,7 +55,7 @@ bool MeshModel::save(const std::string& path) const {
     return (bool)f;
 }
 bool MeshModel::load(const std::string& path) {
-    std::ifstream f(fs::u8path(path), std::ios::binary); if (!f) return false;
+    VIn f(path, std::ios::binary); if (!f) return false;
     char m[4]; uint32_t ver = 0, nv = 0, ni = 0; int32_t w = 0, h = 0;
     if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 3) return false;
     if (!getStr(f, name) || !getStr(f, source) || !get(f, unitScale) || !get(f, nv) || nv > (1u << 24)) return false;
@@ -132,7 +133,7 @@ struct Builder {
     }
 };
 
-std::string readFile(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
+std::string readFile(const fs::path& p) { VIn f(p.u8string(), std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
 std::vector<uint8_t> dataUri(const std::string& uri) {   // data:...;base64,....
     size_t c = uri.find(','); if (c == std::string::npos) return {};
     return base64Decode(uri.substr(c + 1));
@@ -218,11 +219,11 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
 
 // ------------------------------------------------------------------ Wavefront .obj (+ .mtl)
 static bool importObj(const fs::path& path, MeshModel& m, std::string& err) {
-    std::ifstream f(path); if (!f) { err = "The file could not be opened."; return false; }
+    VIn f(path.u8string()); if (!f) { err = "The file could not be opened."; return false; }
     Builder B; std::vector<std::array<float, 3>> P, N; std::vector<std::array<float, 2>> T;
     std::map<std::string, int> matImg; int cur = -1;
     auto loadMtl = [&](const fs::path& mp) {
-        std::ifstream mf(mp); std::string line, name; float kd[3] = { 1, 1, 1 }; bool hasMap = false;
+        VIn mf(mp.u8string()); std::string line, name; float kd[3] = { 1, 1, 1 }; bool hasMap = false;
         auto close = [&]() { if (!name.empty() && !matImg.count(name)) { matImg[name] = (int)B.imgs.size(); B.imgs.push_back(solid(kd[0], kd[1], kd[2], 1)); } };
         while (std::getline(mf, line)) {
             std::istringstream l(line); std::string k; l >> k;

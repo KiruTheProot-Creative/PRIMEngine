@@ -1,4 +1,5 @@
 #include "png.h"
+#include "vfs.h"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -19,9 +20,8 @@ namespace fs = std::filesystem;
 static fs::path P(const std::string& u8) { return fs::path(u8); }
 
 bool readImage(const std::string& path, int& w, int& h, std::vector<uint8_t>& rgba) {
-    std::ifstream f(P(path), std::ios::binary); if (!f) return false;
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    return !bytes.empty() && readImageMemory(bytes.data(), bytes.size(), w, h, rgba);
+    std::string bytes; if (!vfsRead(path, bytes)) return false;   // (the editor: the disk; a built game: its pak)
+    return !bytes.empty() && readImageMemory((const uint8_t*)bytes.data(), bytes.size(), w, h, rgba);
 }
 bool readImageMemory(const uint8_t* data, size_t size, int& w, int& h, std::vector<uint8_t>& rgba) {
     if (!data || !size) return false;

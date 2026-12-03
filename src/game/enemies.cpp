@@ -1,4 +1,5 @@
 #include "enemies.h"
+#include "../core/vfs.h"
 #include "visors.h"
 #include <algorithm>
 #include <cmath>
@@ -63,7 +64,7 @@ bool saveEnemies(const std::string& path, const EnemySet& s) {
     return (bool)f;
 }
 bool loadEnemies(const std::string& path, EnemySet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     s = EnemySet{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

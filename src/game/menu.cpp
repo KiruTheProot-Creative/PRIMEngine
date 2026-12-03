@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "../core/vfs.h"
 #include "visors.h"
 #include <algorithm>
 #include <cmath>
@@ -167,7 +168,7 @@ bool saveMenu(const std::string& path, const MenuLayout& m) {
     return (bool)f;
 }
 bool loadMenu(const std::string& path, MenuLayout& m) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     m = MenuLayout{}; std::string line; std::vector<MenuPane>* panes = &m.always; int version = 1;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

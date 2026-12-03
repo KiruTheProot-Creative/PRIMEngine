@@ -1,4 +1,5 @@
 #include "assets.h"
+#include "../core/vfs.h"
 #include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <cctype>
@@ -73,7 +74,7 @@ bool saveAssetTree(const std::string& path, const AssetTree& t) {
     return (bool)f;
 }
 bool loadAssetTree(const std::string& path, AssetTree& t) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     t = AssetTree{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, a, b; l >> k;

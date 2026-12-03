@@ -45,6 +45,8 @@
 #include "../game/flicker.h"
 #include "../game/cable.h"
 #include "../game/shadowplan.h"
+#include "../core/vfs.h"
+#include "../game/gamebuild.h"
 #include "../game/glowanim.h"
 #include <tuple>
 #include <thread>
@@ -73,6 +75,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <shlobj.h>
+#include <knownfolders.h>
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <xaudio2.h>
@@ -121,7 +125,7 @@ static void Log(const std::string& line) { if (g_shotLog.empty()) return; std::o
 static std::string ExeDir() { char p[MAX_PATH]; GetModuleFileNameA(nullptr, p, MAX_PATH); std::string s(p); return s.substr(0, s.find_last_of("\\/") + 1); }
 static std::string ReadShader(const char* file) {
     for (const char* rel : { "shaders\\", "..\\shaders\\", "..\\..\\shaders\\" }) {
-        std::ifstream f(ExeDir() + rel + file, std::ios::binary); if (f) { std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
+        std::string s; if (vfsRead(ExeDir() + rel + file, s)) return s;   // (a built game: from its pak)
     }
     Fatal(std::string("Could not find shaders\\") + file + " next to the program.");
 }
@@ -696,18 +700,19 @@ struct App {
         IMGUI_CHECKVERSION(); ImGui::CreateContext();
         {   // the menus' letters (assets\fonts, SIL Open Font License): the editor keeps ImGui's own font
             ImGuiIO& io = ImGui::GetIO(); io.Fonts->AddFontDefault();
-            auto load = [&](const char* f) -> ImFont* { std::string p = ExeDir() + "assets\\fonts\\" + f; return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES ? io.Fonts->AddFontFromFileTTF(p.c_str(), 18.f) : nullptr; };
+            auto load = [&](const char* f) -> ImFont* { std::string p = ExeDir() + "assets\\fonts\\" + f, d;   // (a built game: from its pak)
+                if (!vfsRead(p, d) || d.empty()) return nullptr; void* mem = IM_ALLOC(d.size()); memcpy(mem, d.data(), d.size()); return io.Fonts->AddFontFromMemoryTTF(mem, (int)d.size(), 18.f); };
             fontDisplay = load("ChakraPetch-SemiBold.ttf"); fontBody = load("Barlow-Medium.ttf");
         }
-        static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = ini.c_str();
+        static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = gameOnly ? nullptr : ini.c_str();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         Style();
         ImGui_ImplWin32_Init(hwnd); ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
 
-        settingsPath = ExeDir() + "settings.txt"; settings.load(settingsPath);
-        Projects::migrateOld(ExeDir(), ProjectsRoot());   // the game\ and worlds\ folders from before projects become "My First Game"
+        if (gameOnly) { settingsPath = savedDir + "\\settings.txt"; if (!settings.load(settingsPath)) settings.load(ExeDir() + "default_settings.txt"); }   // (a built game: the player's own, else the ones it was built with)
+        else { settingsPath = ExeDir() + "settings.txt"; settings.load(settingsPath); Projects::migrateOld(ExeDir(), ProjectsRoot()); }   // the game\ and worlds\ folders from before projects become "My First Game"
         RAWINPUTDEVICE rid{ 0x01, 0x02, 0, hwnd }; RegisterRawInputDevices(&rid, 1, sizeof rid);   // raw mouse movement for looking around
-        RefreshProjects();
+        if (gameOnly) StartBuiltGame(); else RefreshProjects();
     }
     void MakeBackbuffer() { ComPtr<ID3D11Texture2D> bb; HR(swap->GetBuffer(0, IID_PPV_ARGS(&bb))); backRTV.Reset(); HR(dev->CreateRenderTargetView(bb.Get(), nullptr, &backRTV)); }
     // everything the 3D picture needs, at its size (rw x rh): the whole window when playing, the viewport panel in the editor
@@ -1076,9 +1081,9 @@ struct App {
         if (projectDir.empty()) return "";
         std::string base = key.rfind("model:", 0) == 0 ? key.substr(6) : key, dir = EmissionDir(); std::error_code ec;
         const std::string& own = materials.of(key).emitMap;
-        if (!own.empty()) { std::string p = dir + "/" + own; return fs::exists(fs::u8path(p), ec) ? p : ""; }
+        if (!own.empty()) { std::string p = dir + "/" + own; return vfsIsFile(p) ? p : ""; }
         for (const char* suf : { "", "_e", "_emission", "_emissive", "_glow" }) for (const char* ext : { ".png", ".jpg", ".jpeg" }) {
-            std::string p = dir + "/" + base + suf + ext; if (fs::exists(fs::u8path(p), ec)) return p;
+            std::string p = dir + "/" + base + suf + ext; if (vfsIsFile(p)) return p;
         }
         return "";
     }
@@ -1132,7 +1137,7 @@ struct App {
                 const TexImage& ti = reg.image(i); std::string f;
                 if (i > 0 && ti.variant()) {   // a glowing face's copy: its own picture, or its texture's
                     std::error_code ec2; std::string own = ti.glow.mode == 3 && !ti.glow.map.empty() ? EmissionDir() + "/" + ti.glow.map : "";
-                    f = ti.glow.mode == 3 ? (fs::exists(fs::u8path(own), ec2) ? own : "") : EmitFileFor(ti.baseName);
+                    f = ti.glow.mode == 3 ? (vfsIsFile(own) ? own : "") : EmitFileFor(ti.baseName);
                 } else if (i > 0) f = EmitFileFor(ti.name);
                 int w = 0, h = 0; std::vector<uint8_t> rgba;
                 if (!f.empty() && readImage(f, w, h, rgba) && w > 0 && h > 0) { ex[i] = ScaleNearest(rgba, w, h, S); emitInfo[i] = EmitAverage(ex[i]); }
@@ -1228,10 +1233,10 @@ struct App {
     }
 
     // ================================================================== worlds
-    std::string WorldsDir() { std::string d = projectDir + "/worlds"; std::error_code ec; fs::create_directories(d, ec); return d; }
+    std::string WorldsDir() { std::string d = projectDir + "/worlds"; std::error_code ec; if (!gameOnly) fs::create_directories(fs::u8path(d), ec); return d; }
     void RefreshWorlds() {
-        worldList.clear(); std::error_code ec;
-        for (auto& e : fs::directory_iterator(WorldsDir(), ec)) if (e.is_directory() && fs::exists(e.path() / "world.txt")) worldList.push_back(e.path().filename().string());
+        worldList.clear(); std::string wd = WorldsDir();
+        for (const VfsEntry& e : vfsList(wd)) if (e.dir && vfsIsFile(wd + "/" + e.name + "/world.txt")) worldList.push_back(e.name);
         std::sort(worldList.begin(), worldList.end());
     }
     void Toast(const std::string& s) { toast = s; toastT = 3.5; }
@@ -1276,7 +1281,7 @@ struct App {
         Toast("Opened " + info.name + ". Click the viewport to fly and build, Esc frees the mouse, F5 plays");
     }
     void SaveWorld() {
-        if (!world) return;
+        if (!world || gameOnly) return;   // (a built game: its worlds are read-only - progress goes into its saves)
         info.player = playMode ? editCam : player; info.hotSel = hotSel; info.weather = weather.type().key; info.autoWeather = weather.autoChange; for (int i = 0; i < 9; i++) info.hotbar[i] = !reg.has(hotbar[i]) ? "" : reg.get(hotbar[i]).name + (shapeOf(hotbar[i]) ? "@" + Shapes::get().info(shapeOf(hotbar[i])).key : "");
         info.save(worldDir); SaveRooms();
         { std::vector<Broken> keep = broken; RestoreBroken(); world->saveAll(); for (const Broken& b : keep) world->set(b.x, b.y, b.z, AIR); broken = keep; }   // Play mode: broken blocks are not saved broken
@@ -1372,6 +1377,7 @@ struct App {
             return;
         }
         bool typing = ImGui::GetIO().WantTextInput;
+        if (gameOnly && (k == VK_F5 || k == VK_F6)) return;   // (a built game: no editor to go back to)
         if (k == VK_F5 && !repeat) { if (menuSession) LeaveMenuSession(); else if (playMode) StopPlay(); else StartPlay(); return; }
         if (k == VK_F6 && !repeat && !playMode && !menuSession) { PlayFromMenu(); return; }
         if (Frozen()) return;   // (loading, booting up: wait)
@@ -1407,7 +1413,7 @@ struct App {
             if (!weapons.empty() && k >= '1' && k <= '9') { if (weapons.switchMode == 0) SwitchBeam((int)(k - '1')); else if (weapons.switchMode == 2) Toast("Pick beams in the menu (Esc)"); return; }   // the beams
             if (playMode && settings.keys.uses(Act::Map, (int)k) | settings.keys.uses(Act::Use, (int)k) | settings.keys.uses(Act::Visor, (int)k) | settings.keys.uses(Act::Ball, (int)k) | settings.keys.uses(Act::NextMissile, (int)k)) return;
         }
-        if (typing || playMode) return;                   // playing: no building tools
+        if (typing || playMode || gameOnly) return;       // playing: no building tools
         if (Down(VK_CONTROL) && k == 'Z') { if (history.undo(*world)) Toast("Undo"); return; }
         if (Down(VK_CONTROL) && k == 'Y') { if (history.redo(*world)) Toast("Redo"); return; }
         if (Down(VK_CONTROL) && k == 'S') { SaveWorld(); Toast("Saved"); return; }
@@ -1626,10 +1632,10 @@ struct App {
     }
     std::string MeshPath(const std::string& n) const { std::string f; for (char c : n) f += (std::isalnum((unsigned char)c) || c == ' ' || c == '-' || c == '_') ? c : '_'; return models.dir + "/" + f + ".pmesh"; }
     void LoadMeshModels() {
-        meshModels.clear(); std::error_code ec;
-        for (auto& e : fs::directory_iterator(fs::u8path(models.dir), ec)) {
-            if (e.path().extension() != ".pmesh") continue;
-            MeshModel m; if (m.load(e.path().u8string())) { if (m.name.empty()) m.name = e.path().stem().u8string(); meshModels[m.name] = m; }
+        meshModels.clear();
+        for (const VfsEntry& e : vfsList(models.dir)) {
+            if (e.dir || e.name.size() < 7 || Lower(e.name.substr(e.name.size() - 6)) != ".pmesh") continue;
+            MeshModel m; if (m.load(models.dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 6); meshModels[m.name] = m; }
         }
         AddBuiltins();
     }
@@ -5814,7 +5820,7 @@ struct App {
         { ID3D11ShaderResourceView* ex = adaptOn ? adaptSRV[adaptCur].Get() : nullptr; ctx->PSSetShaderResources(16, 1, &ex); }
         {   // your face for the glass (screens/visor_face.png, if there is one)
             ID3D11ShaderResourceView* face = nullptr;
-            if (helmetView && glass.face > 0.003f) { std::error_code ec; if (fs::exists(fs::u8path(ScreensDir() + "/visor_face.png"), ec)) face = PictureAt("visor_face.png", 0, false); }
+            if (helmetView && glass.face > 0.003f) { if (vfsIsFile(ScreensDir() + "/visor_face.png")) face = PictureAt("visor_face.png", 0, false); }
             ctx->PSSetShaderResources(54, 1, &face); ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf());
         }
         ctx->Draw(3, 0);
@@ -6355,6 +6361,7 @@ struct App {
     }
     void StopPlay() {
         if (!playMode) return;
+        if (gameOnly && !menuSession) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game with no menus: stopping is quitting)
         StopSounds(TAG_SPAWNFAN); roomMusicLater = 0; spawnUntil = -1;
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
@@ -6958,6 +6965,8 @@ struct App {
             if (ImGui::MenuItem("New world...")) { newName = "New World"; newType = 0; wantPopup = "New world"; }
             if (ImGui::MenuItem("Show the project folder")) ShellExecuteA(nullptr, "open", projectDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             ImGui::Separator();
+            if (ImGui::MenuItem("Build the game...")) buildOpen = true;
+            ImGui::Separator();
             if (ImGui::MenuItem("Close project (back to the projects)")) pending = [this] { CloseProject(); };
             if (ImGui::MenuItem("Quit")) PostMessageA(hwnd, WM_CLOSE, 0, 0);
             ImGui::EndMenu();
@@ -7318,6 +7327,7 @@ struct App {
         if (!loadSurfaces(projectDir + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces(); activeTl.clear();
         hud = HudLayout{}; loadHud(HudPath(), hud); visors = defaultVisors(); loadVisors(projectDir + "/visors.txt", visors); LoadCrosshairs(); scanLib = ScanLibrary{}; loadScanLibrary(projectDir + "/scans.txt", scanLib); MigrateLegacyScans(); menu = defaultMenu(); loadMenu(projectDir + "/menu.txt", menu); LoadPresets(); enemies = defaultEnemies(); loadEnemies(projectDir + "/enemies.txt", enemies); bosses = BossSet{}; loadBosses(projectDir + "/bosses.txt", bosses); weapons = WeaponSet{}; loadWeapons(projectDir + "/weapons.txt", weapons); weapSel = 0; weapState = WeaponState{}; hudImages.clear(); hudSel = 0; hudPlane = 0; hudEl = -1; hudPart = 0; }
     void SaveHud() {
+        if (gameOnly) return;
         if (projectDir.empty()) return; std::error_code ec;
         if (hud.empty()) fs::remove(fs::u8path(HudPath()), ec); else saveHud(HudPath(), hud);
         if (weapons.empty()) fs::remove(fs::u8path(projectDir + "/weapons.txt"), ec); else saveWeapons(projectDir + "/weapons.txt", weapons);
@@ -9941,7 +9951,7 @@ struct App {
         if (screens.byRole(ScreenRole::Coordinates) < 0) { screens.screens.push_back(presetScreen(ScreenRole::Coordinates)); SaveScreens(); }   // (... and "Coordinates received")
     }
     void SaveScreens() { if (!projectDir.empty()) saveScreens(screensPath, screens); }
-    std::string ScreensDir() { std::string d = projectDir + "/screens"; std::error_code ec; fs::create_directories(fs::u8path(d), ec); return d; }
+    std::string ScreensDir() { std::string d = projectDir + "/screens"; std::error_code ec; if (!gameOnly) fs::create_directories(fs::u8path(d), ec); return d; }
     mc::Screen* CurScreen() { return curScreen >= 0 && curScreen < (int)screens.screens.size() ? &screens.screens[curScreen] : nullptr; }
 
     // ---- pictures, GIFs and videos (in the game's "screens" folder)
@@ -11266,6 +11276,181 @@ struct App {
         ctx->Unmap(st.Get(), 0);
         B.grabbed = true;
     }
+    // ================================================================== the built game: started from its pak (no editor), and the editor's Build window that makes it
+    bool gameOnly = false; std::string builtName, savedDir; std::shared_ptr<PakReader> gamePak;
+    static std::string U8(const std::wstring& w) {
+        if (w.empty()) return ""; int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr); if (n <= 1) return "";
+        std::string s((size_t)n - 1, '\0'); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &s[0], n, nullptr, nullptr); return s;
+    }
+    static std::wstring SelfExeW() { wchar_t p[32768]; DWORD n = GetModuleFileNameW(nullptr, p, 32768); return std::wstring(p, n); }
+    // a pak next to the program (its own name first, then any) or glued onto the program itself: this is a built game
+    bool DetectBuiltGame() {
+        fs::path exe(SelfExeW()); std::error_code ec; std::vector<fs::path> cands{ exe.parent_path() / (exe.stem().wstring() + L".pak") };
+        for (auto& e : fs::directory_iterator(exe.parent_path(), ec)) if (Lower(e.path().extension().u8string()) == ".pak" && e.path() != cands[0]) cands.push_back(e.path());
+        cands.push_back(exe);
+        for (const fs::path& c : cands) {
+            if (!fs::is_regular_file(c, ec)) continue;
+            auto pr = std::make_shared<PakReader>(); std::string err;
+            if (!pr->open(c.u8string(), err) || !pr->find("engine/build.txt")) continue;
+            gamePak = pr; gameOnly = true;
+            std::string ansiName = c.filename().string();   // (the engine's own paths are built from ExeDir(): the same spelling)
+            projectDir = ExeDir() + ansiName;   // (the pak itself stands in for the project's folder: nothing can be written into it by mistake)
+            vfsMount(pr, projectDir, "project"); vfsMount(pr, ExeDir() + "shaders", "engine/shaders"); vfsMount(pr, ExeDir() + "assets", "engine/assets");
+            vfsMount(pr, ExeDir() + "default_settings.txt", "engine/settings.txt");
+            std::string man; pr->read("engine/build.txt", man); std::istringstream ms(man); std::string line;
+            while (std::getline(ms, line)) if (line.rfind("name ", 0) == 0) builtName = line.substr(5);
+            if (builtName.empty()) builtName = exe.stem().u8string();
+            PWSTR sg = nullptr; std::wstring base;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_CREATE, nullptr, &sg)) && sg) base = sg; if (sg) CoTaskMemFree(sg);
+            if (base.empty()) { wchar_t b[MAX_PATH] = {}; GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH); base = b; }
+            savedDir = U8(base) + "\\" + safeFileName(builtName, "Game"); fs::create_directories(fs::u8path(savedDir), ec);
+            return true;
+        }
+        return false;
+    }
+    void StartBuiltGame() {   // straight into the game: its splash / main menu (F6 in the editor), the editor locked away
+        OpenProject(projectDir);
+        SetWindowTextW(hwnd, Wide(builtName).c_str());
+        std::string ico; if (gamePak->read("engine/icon.png", ico) && !ico.empty()) {
+            for (int sz : { 256, 32, 16 }) if (HICON h = CreateIconFromResourceEx((PBYTE)ico.data(), (DWORD)ico.size(), TRUE, 0x00030000, sz, sz, LR_DEFAULTCOLOR))
+                SendMessageW(hwnd, WM_SETICON, sz >= 32 ? ICON_BIG : ICON_SMALL, (LPARAM)h);
+        }
+        PlayFromMenu();
+    }
+    std::string SavesRoot() const { return gameOnly ? savedDir + "\\saves" : projectDir + "/saves"; }   // (a built game: Saved Games\<its name>)
+
+    bool buildOpen = false; BuildConfig buildCfg; std::string buildCfgFor;
+    struct BuildJob { std::atomic<int> done{ 0 }, total{ 1 }; std::atomic<bool> finished{ false }; std::mutex mx; std::string msg, err, outExe, outDir; uint64_t bytes = 0; double secs = 0; };
+    std::shared_ptr<BuildJob> buildJob;
+    std::string BuildOutDir() const { return buildCfg.outDir.empty() ? ExeDir() + "builds\\" + safeFileName(buildCfg.exe, "Game") : buildCfg.outDir; }
+    static std::string IconPng(const std::string& file) {   // the icon's picture: fitted into 256 x 256 (Windows shows it at any size from that)
+        int w = 0, h = 0; std::vector<uint8_t> px; if (file.empty() || !readImage(file, w, h, px) || w <= 0 || h <= 0) return "";
+        const int S = 256; std::vector<uint8_t> o((size_t)S * S * 4, 0); double k = std::min((double)S / w, (double)S / h); int ow = std::max(1, (int)(w * k)), oh = std::max(1, (int)(h * k)), x0 = (S - ow) / 2, y0 = (S - oh) / 2;
+        for (int y = 0; y < oh; y++) for (int x = 0; x < ow; x++) {   // (a box filter: each new pixel the average of the old ones under it)
+            int sx0 = (int)(x / k), sy0 = (int)(y / k), sx1 = std::max(sx0 + 1, std::min(w, (int)((x + 1) / k))), sy1 = std::max(sy0 + 1, std::min(h, (int)((y + 1) / k)));
+            double acc[4] = { 0, 0, 0, 0 }; int n = 0;
+            for (int sy = sy0; sy < sy1 && sy < h; sy++) for (int sx = sx0; sx < sx1 && sx < w; sx++) { const uint8_t* s = &px[((size_t)sy * w + sx) * 4]; for (int c = 0; c < 4; c++) acc[c] += s[c]; n++; }
+            uint8_t* d = &o[((size_t)(y0 + y) * S + x0 + x) * 4]; for (int c = 0; c < 4; c++) d[c] = (uint8_t)(n ? acc[c] / n + 0.5 : 0);
+        }
+        std::vector<uint8_t> png = pngBytes(S, S, o); return std::string(png.begin(), png.end());
+    }
+    static bool SetExeIcon(const std::wstring& exe, const std::string& png) {   // the program's icon (what Explorer and the taskbar show): a 256 x 256 PNG icon
+#pragma pack(push, 2)
+        struct GrpEntry { BYTE w, h, colors, reserved; WORD planes, bits; DWORD bytes; WORD id; };
+        struct GrpDir { WORD reserved, type, count; GrpEntry e; };
+#pragma pack(pop)
+        HANDLE u = BeginUpdateResourceW(exe.c_str(), FALSE); if (!u) return false;
+        GrpDir g{ 0, 1, 1, { 0, 0, 0, 0, 1, 32, (DWORD)png.size(), 1 } };
+        bool ok = UpdateResourceW(u, RT_ICON, MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)png.data(), (DWORD)png.size())
+               && UpdateResourceW(u, RT_GROUP_ICON, MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), &g, sizeof g);
+        return EndUpdateResourceW(u, !ok) && ok;
+    }
+    void StartBuild() {
+        if (buildJob && !buildJob->finished) return;
+        SaveWorld(); if (!gamePath.empty()) { game.save(gamePath); SaveHud(); }   // (what you see is what gets built)
+        saveBuildConfig(projectDir + "/build.txt", buildCfg);
+        auto job = std::make_shared<BuildJob>(); buildJob = job;
+        BuildConfig cfg = buildCfg; std::string proj = projectDir, exeDir = ExeDir(), outDir = BuildOutDir(), icon = buildCfg.icon;
+        if (!icon.empty() && !fs::u8path(icon).is_absolute()) icon = projectDir + "/" + icon;
+        std::string iconPng = IconPng(icon), settingsText;
+        if (cfg.mySettings) { std::string tmp = savedDir.empty() ? exeDir + "build_settings.tmp" : savedDir + "\\build_settings.tmp"; Settings s = settings; s.save(tmp); vfsRead(tmp, settingsText); std::error_code ec; fs::remove(fs::u8path(tmp), ec); }
+        std::wstring self = SelfExeW();
+        job->outDir = outDir;
+        std::thread([job, cfg, proj, exeDir, outDir, iconPng, settingsText, self]() {
+            auto t0 = std::chrono::steady_clock::now();
+            auto fail = [&](const std::string& e) { std::lock_guard<std::mutex> lk(job->mx); job->err = e; job->finished = true; };
+            auto say = [&](const std::string& m) { std::lock_guard<std::mutex> lk(job->mx); job->msg = m; };
+            std::vector<std::string> files = gameFiles(proj, cfg);
+            if (files.empty()) { fail("The project has no files to build"); return; }
+            std::vector<std::pair<std::string, std::string>> eng;   // (pak name, file on disk): the engine's shaders and the menus' fonts
+            std::error_code ec;
+            for (const char* sub : { "shaders", "assets/fonts" }) for (auto& e : fs::directory_iterator(fs::u8path(exeDir + sub), ec)) if (e.is_regular_file(ec)) eng.push_back({ std::string("engine/") + sub + "/" + e.path().filename().u8string(), e.path().u8string() });
+            job->total = (int)(files.size() + eng.size() + 2);
+            PakWriter w;
+            for (const std::string& f : files) {
+                say("Packing " + f); std::string d;
+                if (!vfsRead(proj + "/" + f, d)) { fail("Could not read " + f); return; }
+                w.add("project/" + f, d, compressWorthIt(f)); job->done++;
+            }
+            for (auto& e : eng) { std::string d; if (vfsRead(e.second, d)) w.add(e.first, d); job->done++; }
+            if (!settingsText.empty()) w.add("engine/settings.txt", settingsText);
+            if (!iconPng.empty()) w.add("engine/icon.png", iconPng, false);
+            { char tb[64]; std::time_t now = std::time(nullptr); std::strftime(tb, sizeof tb, "%Y-%m-%d %H:%M", std::localtime(&now));
+              w.add("engine/build.txt", "name " + cfg.name + "\nexe " + cfg.exe + "\nbuilt " + tb + "\n"); }
+            say("Writing the game"); fs::create_directories(fs::u8path(outDir), ec);
+            std::string exeName = safeFileName(cfg.exe, "Game"), pakName = safeFileName(cfg.pak.empty() ? cfg.exe : cfg.pak, "Game");
+            fs::path outExe = fs::u8path(outDir) / fs::u8path(exeName + ".exe"), outPak = fs::u8path(outDir) / fs::u8path(pakName + ".pak");
+            if (!CopyFileW(self.c_str(), outExe.wstring().c_str(), FALSE)) { fail("Could not write " + outExe.u8string() + " (is the game still running?)"); return; }
+            if (!iconPng.empty()) SetExeIcon(outExe.wstring(), iconPng);
+            std::string pak = w.bytes(cfg.scramble); job->done++;
+            if (cfg.oneFile) {   // glued onto the program: the tail says where the pak starts
+                uint64_t at = (uint64_t)fs::file_size(outExe, ec); for (int i = 0; i < 8; i++) pak[pak.size() - 16 + i] = (char)(at >> (i * 8));
+                std::ofstream o(outExe, std::ios::binary | std::ios::app); o.write(pak.data(), (std::streamsize)pak.size()); if (!o) { fail("Could not write all of " + outExe.u8string() + " (is the disk full?)"); return; }
+                fs::remove(outPak, ec);   // (an old separate pak would be found first)
+            } else {
+                std::ofstream o(outPak, std::ios::binary | std::ios::trunc); o.write(pak.data(), (std::streamsize)pak.size()); if (!o) { fail("Could not write " + outPak.u8string() + " (is the disk full?)"); return; }
+            }
+            for (auto& e : fs::directory_iterator(fs::u8path(outDir), ec)) if (Lower(e.path().extension().u8string()) == ".pak" && e.path() != outPak) fs::remove(e.path(), ec);   // (old paks under other names)
+            job->done = job->total.load();
+            std::lock_guard<std::mutex> lk(job->mx);
+            job->outExe = outExe.u8string(); job->bytes = (uint64_t)fs::file_size(outExe, ec) + (cfg.oneFile ? 0 : (uint64_t)fs::file_size(outPak, ec));
+            job->secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); job->msg = "Built"; job->finished = true;
+        }).detach();
+    }
+    void BuildWindow() {
+        if (!buildOpen) return;
+        if (buildCfgFor != projectDir) {   // this project's build settings (first time: named after the game)
+            buildCfgFor = projectDir; buildCfg = BuildConfig{};
+            if (!loadBuildConfig(projectDir + "/build.txt", buildCfg) || buildCfg.name.empty()) { buildCfg.name = game.name.empty() ? "My Game" : game.name; buildCfg.exe = safeFileName(buildCfg.name, "Game"); buildCfg.pak = buildCfg.exe; }
+        }
+        float ui = settings.uiScale; ImGui::SetNextWindowSize(ImVec2(560 * ui, 640 * ui), ImGuiCond_FirstUseEver);
+        if (!ImGui::Begin("Build the game", &buildOpen)) { ImGui::End(); return; }
+        bool busy = buildJob && !buildJob->finished;
+        ImGui::BeginDisabled(busy);
+        ImGui::SeparatorText("Names");
+        Prop("Game's name"); ImGui::SetNextItemWidth(-1); ImGui::InputText("##bn", &buildCfg.name);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its window's title, and its folder in Saved Games (where the players' saves and options go).");
+        Prop("Program"); ImGui::SetNextItemWidth(-60 * ui); ImGui::InputText("##be", &buildCfg.exe); ImGui::SameLine(); ImGui::TextDisabled(".exe");
+        ImGui::BeginDisabled(buildCfg.oneFile); Prop("Data file"); ImGui::SetNextItemWidth(-60 * ui); ImGui::InputText("##bp", &buildCfg.pak); ImGui::SameLine(); ImGui::TextDisabled(".pak"); ImGui::EndDisabled();
+        Prop("Icon"); ImGui::SetNextItemWidth(-90 * ui); ImGui::InputTextWithHint("##bi", "(none)", &buildCfg.icon); ImGui::SameLine();
+        if (ImGui::Button("Pick...##bi")) {
+            std::vector<char> buf(1 << 12, 0); OPENFILENAMEA o{}; o.lStructSize = sizeof o; o.hwndOwner = hwnd; o.lpstrFile = buf.data(); o.nMaxFile = (DWORD)buf.size();
+            o.lpstrFilter = "Pictures\0*.png;*.jpg;*.jpeg\0"; o.lpstrTitle = "The game's icon"; o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameA(&o)) { std::string p = buf.data(); std::string pd = vfsNorm(projectDir) + "/", pn = vfsNorm(p); buildCfg.icon = Lower(pn).rfind(Lower(pd), 0) == 0 ? pn.substr(pd.size()) : p; }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A square picture works best (it is fitted into 256 x 256).");
+        ImGui::SeparatorText("Where");
+        Prop("Folder"); ImGui::SetNextItemWidth(-90 * ui); ImGui::InputTextWithHint("##bo", BuildOutDir().c_str(), &buildCfg.outDir); ImGui::SameLine();
+        if (ImGui::Button("Open##bo")) { std::error_code ec; fs::create_directories(fs::u8path(BuildOutDir()), ec); ShellExecuteW(nullptr, L"open", Wide(BuildOutDir()).c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+        ImGui::SeparatorText("How");
+        ImGui::Checkbox("One file (the data inside the .exe)", &buildCfg.oneFile);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: the program and a .pak next to it (smaller updates, and virus scanners trust a small program more).\nOn: one .exe to hand out.");
+        ImGui::Checkbox("Scramble the data", &buildCfg.scramble);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The .pak can't simply be opened to take your models and sounds out.\n(Not real protection - it keeps casual copying away.)");
+        ImGui::Checkbox("Start with my graphics settings", &buildCfg.mySettings);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's first start uses your settings (players change them in its options).\nOff: the engine's own defaults.");
+        ImGui::SeparatorText("Worlds in it");
+        for (const std::string& w : worldList) { bool in = !buildCfg.skipWorlds.count(w); if (ImGui::Checkbox((w + (w == game.startWorld ? "   (the game starts here)" : "") + "##bw").c_str(), &in)) { if (in) buildCfg.skipWorlds.erase(w); else buildCfg.skipWorlds.insert(w); } }
+        ImGui::EndDisabled();
+        ImGui::Spacing();
+        if (busy) {
+            int d = buildJob->done, tt = std::max(1, buildJob->total.load()); std::string m; { std::lock_guard<std::mutex> lk(buildJob->mx); m = buildJob->msg; }
+            ImGui::ProgressBar((float)d / tt, ImVec2(-1, 0)); ImGui::TextDisabled("%s", m.c_str());
+        } else {
+            if (ImGui::Button("Build", ImVec2(-1, 36 * ui))) StartBuild();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves your world, then packs the game: the worlds, models, sounds, screens, HUD and rules (not your saves, the trash or backups).");
+            if (buildJob && buildJob->finished) {
+                std::lock_guard<std::mutex> lk(buildJob->mx);
+                if (!buildJob->err.empty()) ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "Not built: %s", buildJob->err.c_str());
+                else {
+                    ImGui::TextColored(ImVec4(0.5f, 1, 0.6f, 1), "Built in %.1f s: %.1f MB", buildJob->secs, buildJob->bytes / 1048576.0); ImGui::TextWrapped("%s", buildJob->outExe.c_str());
+                    if (ImGui::Button("Run it")) { std::wstring e = Wide(buildJob->outExe), d = Wide(buildJob->outDir); ShellExecuteW(nullptr, L"open", e.c_str(), nullptr, d.c_str(), SW_SHOWNORMAL); }
+                    ImGui::SameLine(); if (ImGui::Button("Show the folder")) ShellExecuteW(nullptr, L"open", Wide(buildJob->outDir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }
+            }
+        }
+        ImGui::End();
+    }
     void CookWindow() {
         if (!cookOpenW || !world) return;
         float ui = settings.uiScale;
@@ -11788,9 +11973,9 @@ struct App {
         auto& e = galleryFiles[folder];
         if (e.first <= 0 || uiClock - e.first > 3) {   // (looked at again every few seconds: pictures put in later show up)
             e.first = uiClock + 1e-6; e.second.clear(); std::error_code ec;
-            fs::path dir = fs::u8path(ScreensDir() + "/" + folder);
-            if (fs::is_directory(dir, ec)) for (auto& f : fs::directory_iterator(dir, ec)) {
-                if (!f.is_regular_file(ec)) continue;
+            std::string dirS = ScreensDir() + "/" + folder;
+            for (const VfsEntry& vf : vfsList(dirS)) {
+                if (vf.dir) continue; fs::path fp = fs::u8path(dirS + "/" + vf.name); struct { fs::path p; const fs::path& path() const { return p; } } fobj{ fp }; auto& f = fobj;
                 std::string ext = f.path().extension().u8string(); for (char& ch : ext) ch = (char)std::tolower((unsigned char)ch);
                 if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp") e.second.push_back(f.path().filename().u8string());
             }
@@ -12263,11 +12448,12 @@ struct App {
         int first = screens.byRole(ScreenRole::Intro);   // a splash / intro first, if the game has one; else the main menu; else the save files
         if (first < 0) first = screens.byRole(ScreenRole::MainMenu);
         if (first < 0) first = screens.byRole(ScreenRole::Files);
-        if (first < 0) { Toast("There is no splash, main menu or Files screen yet (Screens editor): playing right away"); StartPlay(); return; }
+        if (first < 0) { if (!gameOnly) Toast("There is no splash, main menu or Files screen yet (Screens editor): playing right away"); StartPlay(); return; }
         menuSession = true; menuEditorWorld = CurrentWorld(); menuEditorCam = player; plainView = true; editorOpen = false;
         Capture(false); ShowScreen(first, false);
     }
     void LeaveMenuSession() {   // back to the editor, as it was
+        if (gameOnly) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: Quit quits)
         if (playMode) StopPlay();
         CloseScreens(); menuSession = false; plainView = false; StopMusic(0.4f);
         if (!menuEditorWorld.empty() && menuEditorWorld != CurrentWorld()) { travelling = true; SaveWorld(); OpenWorld(menuEditorWorld); travelling = false; }
@@ -12430,7 +12616,7 @@ struct App {
     double playTime = 0;       // seconds played in this file
     bool savePrompt = false; uint32_t saveStationId = 0;
     std::map<int, SaveGame> slotInfo; int eraseArm = 0; double eraseArmT = 0;
-    std::string SlotDir(int slot) const { return projectDir + "/saves/" + (slot <= 0 ? std::string("editor") : "file" + std::to_string(slot)); }
+    std::string SlotDir(int slot) const { return SavesRoot() + "/" + (slot <= 0 ? std::string("editor") : "file" + std::to_string(slot)); }
     int SlotCount() const { for (const mc::Screen& s : screens.screens) for (const ScreenItem& i : s.items) if (i.kind == ScreenItemKind::SaveSlots) return i.slots; return 3; }
     void RefreshSlots() { slotInfo.clear(); for (int k = 1; k <= std::max(SlotCount(), 12); k++) { SaveGame g; if (loadGame(SlotDir(k), g)) slotInfo[k] = g; } }
     int NewestSlot() const { int best = 0; int64_t at = -1; for (auto& kv : slotInfo) if (kv.first <= SlotCount() && kv.second.savedAt > at) { at = kv.second.savedAt; best = kv.first; } return best; }
@@ -12634,8 +12820,9 @@ struct App {
     ImVec2 nodePan{ 40, 40 }; float nodeZoom = 1; int linkFrom = 0, linkTo = 0, linkSlot = -1; bool linkDragging = false;
     mc::Screen* EdScreen() { return scrEd >= 0 && scrEd < (int)screens.screens.size() ? &screens.screens[scrEd] : nullptr; }
     std::vector<std::string> ScreenFiles(bool video) {
-        std::vector<std::string> v; std::error_code ec;
-        for (auto& e : fs::directory_iterator(fs::u8path(ScreensDir()), ec)) {
+        std::vector<std::string> v;
+        for (const VfsEntry& ve : vfsList(ScreensDir())) {
+            if (ve.dir) continue; struct { fs::path p; const fs::path& path() const { return p; } } e{ fs::u8path(ve.name) };
             std::string ext = Lower(e.path().extension().string());
             bool isVid = ext == ".mp4" || ext == ".wmv" || ext == ".avi" || ext == ".mov" || ext == ".mkv" || ext == ".m4v" || ext == ".webm";
             bool isPic = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".tif" || ext == ".tiff";
@@ -12854,7 +13041,7 @@ struct App {
             }
             if (ImGui::Selectable("Story (typed text, like Super Metroid's intro)")) { mc::Screen s = presetStory(); std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++); screens.screens.push_back(s); scrEd = (int)screens.screens.size() - 1; scrItem = -1; ch = true; }
             if (ImGui::Selectable("Eclipse intro (the splash timed to the menu theme: a planet rising black against its sun, something vast passing in front, the sun bursting out on the choir, the logo)")) {
-                auto has = [&](const char* f) { std::error_code ec; return fs::exists(fs::u8path(projectDir + "/screens/" + f), ec); };
+                auto has = [&](const char* f) { return vfsIsFile(projectDir + "/screens/" + f); };
                 mc::Screen s = presetEclipseIntro(planets.find("Ossyra") >= 0 ? "Ossyra" : "", has("MPL_logo_metroid_prime.png") ? "MPL_logo_metroid_prime.png" : "",
                                                   has("MPL_logo_4.png") ? "MPL_logo_4.png" : "", has("MPL_logo_leviathan.png") ? "MPL_logo_leviathan.png" : "");
                 std::string base = s.name; int k = 2; while (screens.find(s.name) >= 0) s.name = base + " " + std::to_string(k++);
@@ -16613,16 +16800,16 @@ struct App {
             if (!media::loadAudio(SoundsDir() + "/" + file, d->channels, d->rate, d->samples, err)) { Toast(file + ": " + err); return nullptr; }
             w = d; return w;
         }
-        std::ifstream f(fs::u8path(SoundsDir() + "/" + file), std::ios::binary); if (!f) return nullptr;
-        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::string raw; if (!vfsRead(SoundsDir() + "/" + file, raw)) return nullptr;
+        std::vector<uint8_t> bytes(raw.begin(), raw.end());
         if (!readWav(bytes, *d, err)) { Toast(file + ": " + err); return nullptr; }
         w = d; return w;
     }
     float SoundSeconds(const std::string& file) { auto w = LoadSound(file); return w ? w->seconds() : 0.f; }
     std::vector<std::string> SoundFiles() const {
-        std::vector<std::string> v; std::error_code ec;
-        for (auto& e : fs::directory_iterator(fs::u8path(SoundsDir()), ec)) { std::string x = Lower(e.path().extension().string());
-            if (x == ".wav" || x == ".mp3" || x == ".m4a" || x == ".aac" || x == ".wma" || x == ".flac") v.push_back(e.path().filename().u8string()); }
+        std::vector<std::string> v;
+        for (const VfsEntry& e : vfsList(SoundsDir())) { if (e.dir) continue; std::string x = Lower(fs::u8path(e.name).extension().u8string());
+            if (x == ".wav" || x == ".mp3" || x == ".m4a" || x == ".aac" || x == ".wma" || x == ".flac") v.push_back(e.name); }
         std::sort(v.begin(), v.end()); return v;
     }
     // plays a sound; at: a place in the world (quieter far away, from the side it comes from); tag: to stop it later
@@ -16786,9 +16973,9 @@ struct App {
     // ---- the soundtrack (OST): music lives in its own list (the project's sounds/music folder; picked as "music/<file>")
     static constexpr int TAG_MUSICPREVIEW = 37; std::string musicPreviewing;
     std::vector<std::string> MusicFiles() const {   // "music/<file>", sorted
-        std::vector<std::string> v; std::error_code ec;
-        for (auto& e : fs::directory_iterator(fs::u8path(SoundsDir() + "/music"), ec)) { std::string x = Lower(e.path().extension().string());
-            if (x == ".wav" || x == ".mp3" || x == ".m4a" || x == ".aac" || x == ".wma" || x == ".flac") v.push_back("music/" + e.path().filename().u8string()); }
+        std::vector<std::string> v;
+        for (const VfsEntry& e : vfsList(SoundsDir() + "/music")) { if (e.dir) continue; std::string x = Lower(fs::u8path(e.name).extension().u8string());
+            if (x == ".wav" || x == ".mp3" || x == ".m4a" || x == ".aac" || x == ".wma" || x == ".flac") v.push_back("music/" + e.name); }
         std::sort(v.begin(), v.end()); return v;
     }
     static std::string MusicTitle(const std::string& f) { std::string t = f.rfind("music/", 0) == 0 ? f.substr(6) : f; size_t d = t.rfind('.'); return d == std::string::npos ? t : t.substr(0, d); }
@@ -21231,7 +21418,7 @@ struct App {
             if (brushMenu) BrushMenu();
             ModelViewer();
             PlayerEditor(); CrosshairEditor();
-            ScreensEditor(); CutscenesEditor(); GeneratorWindow(); PlanetsEditor(); AudioEditor(); CookWindow(); RoomsWindow(); BenchWindow(); DrawVrEyes();
+            ScreensEditor(); CutscenesEditor(); GeneratorWindow(); PlanetsEditor(); AudioEditor(); CookWindow(); BuildWindow(); RoomsWindow(); BenchWindow(); DrawVrEyes();
         } else {
             if (dsFrame) DsShow(ImGui::GetBackgroundDrawList());   // the two screens (the HUD goes over the top one)
             DrawSavedBanner(ImGui::GetForegroundDrawList());
@@ -21520,6 +21707,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
         std::error_code ec; fs::create_directories(dir, ec); app.shotDir = fs::absolute(dir).string(); g_shotLog = app.shotDir + "/log.txt";
         std::ofstream(g_shotLog, std::ios::trunc).close();
     }
+    if (app.shotDir.empty()) app.DetectBuiltGame();   // a .pak next to it (or in it): this is a built game - straight into it, no editor
     WNDCLASSA wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = hi; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.lpszClassName = "PRIMEngineWnd"; RegisterClassA(&wc);
     RECT rc{ 0, 0, app.shotDir.empty() ? 1600 : 1280, app.shotDir.empty() ? 900 : 720 }; AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
     app.hwnd = CreateWindowA(wc.lpszClassName, "PRIMEngine", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top, nullptr, nullptr, hi, nullptr);

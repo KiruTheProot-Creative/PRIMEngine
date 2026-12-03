@@ -1,4 +1,5 @@
 #include "options.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -309,7 +310,7 @@ bool savePresets(const std::string& path, const std::vector<QualityPreset>& ps) 
     return (bool)f;
 }
 bool loadPresets(const std::string& path, std::vector<QualityPreset>& ps) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     std::vector<QualityPreset> out; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k, n; l >> k; if (k != "preset" || !(l >> n)) continue;

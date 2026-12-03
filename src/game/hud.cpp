@@ -1,4 +1,5 @@
 #include "hud.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -194,7 +195,7 @@ bool saveHud(const std::string& path, const HudLayout& h) {
     return (bool)f;
 }
 bool loadHud(const std::string& path, HudLayout& h) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     h = HudLayout{}; std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

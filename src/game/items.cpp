@@ -1,4 +1,5 @@
 #include "items.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -168,7 +169,7 @@ bool saveItems(const std::string& path, const ItemSet& s) {
     return (bool)f;
 }
 bool loadItems(const std::string& path, ItemSet& s) {
-    std::ifstream f(path); if (!f) return false;
+    VIn f(path); if (!f) return false;
     ItemSet out; out.items.clear(); std::string line;
     while (std::getline(f, line)) {
         std::istringstream l(line); std::string k; l >> k;

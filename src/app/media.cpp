@@ -8,6 +8,8 @@
 #include <mferror.h>
 #include <propidl.h>
 #include <wrl/client.h>
+#include <shlwapi.h>
+#include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +22,16 @@ namespace media {
 static std::wstring wide(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0); std::wstring w(n > 0 ? n - 1 : 0, L'\0');
     if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n); return w;
+}
+
+// a built game's files are in its pak: Windows' decoders read them from memory (they're told the file's name, so they know its kind)
+static HRESULT ReaderFor(const std::string& path, IMFAttributes* at, IMFSourceReader** out) {
+    if (!mc::vfsInPak(path)) return MFCreateSourceReaderFromURL(wide(path).c_str(), at, out);
+    std::string d; if (!mc::vfsRead(path, d)) return E_FAIL;
+    ComPtr<IStream> s; s.Attach(SHCreateMemStream((const BYTE*)d.data(), (UINT)d.size())); if (!s) return E_OUTOFMEMORY;
+    ComPtr<IMFByteStream> bs; HRESULT hr = MFCreateMFByteStreamOnStream(s.Get(), &bs); if (FAILED(hr)) return hr;
+    ComPtr<IMFAttributes> ba; if (SUCCEEDED(bs.As(&ba))) ba->SetString(MF_BYTESTREAM_ORIGIN_NAME, wide(path).c_str());
+    return MFCreateSourceReaderFromByteStream(bs.Get(), at, out);
 }
 
 void init() {
@@ -50,7 +62,11 @@ bool loadPicture(const std::string& path, Frames& out, std::string& err) {
     ComPtr<IWICImagingFactory> wic;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) { err = "no picture decoder (WIC)"; return false; }
     ComPtr<IWICBitmapDecoder> dec;
-    if (FAILED(wic->CreateDecoderFromFilename(wide(path).c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec))) { err = "cannot read " + path; return false; }
+    std::string bytes; ComPtr<IWICStream> ws;
+    if (mc::vfsInPak(path)) {   // (a built game: from its pak)
+        if (!mc::vfsRead(path, bytes) || bytes.empty() || FAILED(wic->CreateStream(&ws)) || FAILED(ws->InitializeFromMemory((BYTE*)&bytes[0], (DWORD)bytes.size()))
+            || FAILED(wic->CreateDecoderFromStream(ws.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &dec))) { err = "cannot read " + path; return false; }
+    } else if (FAILED(wic->CreateDecoderFromFilename(wide(path).c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec))) { err = "cannot read " + path; return false; }
     UINT count = 0; dec->GetFrameCount(&count); if (!count) { err = "no picture in " + path; return false; }
     GUID fmt{}; dec->GetContainerFormat(&fmt); bool gif = fmt == GUID_ContainerFormatGif;
     ComPtr<IWICMetadataQueryReader> gq; dec->GetMetadataQueryReader(&gq);
@@ -89,7 +105,7 @@ bool loadPicture(const std::string& path, Frames& out, std::string& err) {
 bool loadAudio(const std::string& path, int& channels, int& rate, std::vector<float>& samples, std::string& err, double maxSeconds) {
     init(); samples.clear(); channels = rate = 0;
     ComPtr<IMFSourceReader> r;
-    if (FAILED(MFCreateSourceReaderFromURL(wide(path).c_str(), nullptr, &r))) { err = "Windows cannot read this sound"; return false; }
+    if (FAILED(ReaderFor(path, nullptr, &r))) { err = "Windows cannot read this sound"; return false; }
     r->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); r->SetStreamSelection((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
     ComPtr<IMFMediaType> mt; MFCreateMediaType(&mt); mt->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio); mt->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float);
     if (FAILED(r->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, mt.Get()))) { err = "no sound in it"; return false; }
@@ -118,7 +134,7 @@ void Video::close() { if (reader) { reader->Release(); reader = nullptr; } w = h
 bool Video::open(const std::string& path, std::string& err) {
     init(); close();
     ComPtr<IMFAttributes> at; MFCreateAttributes(&at, 1); at->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
-    if (FAILED(MFCreateSourceReaderFromURL(wide(path).c_str(), at.Get(), &reader))) { reader = nullptr; err = "Windows cannot play " + path; return false; }
+    if (FAILED(ReaderFor(path, at.Get(), &reader))) { reader = nullptr; err = "Windows cannot play " + path; return false; }
     reader->SetStreamSelection((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); reader->SetStreamSelection((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
     ComPtr<IMFMediaType> mt; MFCreateMediaType(&mt); mt->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); mt->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
     if (FAILED(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, mt.Get()))) { close(); err = "no video in " + path; return false; }
