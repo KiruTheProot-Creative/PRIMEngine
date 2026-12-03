@@ -1,30 +1,15 @@
-    // ================================================================== cutscenes (src/game/cutscene.h): playing them, their actors, the editor
-    // (included inside struct App)
-    std::vector<Cutscene> cutscenes; bool cutsDirty = false;
-    struct CutRun {
-        bool on = false; Cutscene c; double t = 0, prevT = -1;
-        bool ending = false; double endT = 0; CamPose endFrom;            // after the end: the view glides back to the player's
-        double skipHeld = 0; float lookYaw = 0, lookPitch = 0;              // holding skip; looking around (Visor)
-        std::map<int, size_t> typed;                                        // readouts: letters typed so far (a sound each)
-    } cutRun;
-    std::vector<ParticleEmitter> cutFx;                                    // the cutscene's effects (one emitter each), following their actors
-    std::vector<IXAudio2SourceVoice*> cutVoices;                           // sounds the cutscene started (stopped when it is skipped)
-    bool cutSpaceWas = false, cutEdSounding = false; std::string cutMovedWas;                                             // (the last frame was out in space)
-    std::string cutQueued, cutAfterLoad; bool cutBootAfter = false, cutHoldKeys = false;   // a cutscene asked for (after this one / once loaded); the HUD boots up after it; skip keys still held
-    struct CutActorRt { ModelGpu gpu; PoseBlender blend; bool posed = false; ActorPose pose; std::string model; };
-    std::vector<CutActorRt> cutRt;   // per actor of the cutscene the world shows
+// app_cutscenes.cpp : part of App (app.h)
+#include "app.h"
 
-    // ---- which cutscene the world shows now: the one playing, else the editor's (its window open)
-    bool CutEdValid() const { return cutEd >= 0 && cutEd < (int)cutscenes.size(); }
-    const Cutscene* CutShowing(float& t) const {
+const Cutscene* App::CutShowing(float& t) const {
         if (cutRun.on) { t = (float)std::min(cutRun.t, (double)cutRun.c.length); return &cutRun.c; }
         if (cutsEdOpen && !playMode && CutEdValid()) { t = (float)cutT; return &cutscenes[cutEd]; }
         return nullptr;
     }
-    bool CutBlocksInput() const { return cutRun.on || cutHoldKeys; }
-    bool CutHidesHud() const { return cutRun.on && cutRun.c.view == CutView::Camera; }
-    CamPose PlayerPose() const { CamPose p; p.pos = player.eye(); p.yaw = player.yaw * 180 / 3.14159265358979; p.pitch = player.pitch * 180 / 3.14159265358979; p.fov = settings.fov; p.valid = true; return p; }
-    CamPose CutPoseRaw() const {   // the playing cutscene's view at its time (before gliding back)
+
+CamPose App::PlayerPose() const { CamPose p; p.pos = player.eye(); p.yaw = player.yaw * 180 / 3.14159265358979; p.pitch = player.pitch * 180 / 3.14159265358979; p.fov = settings.fov; p.valid = true; return p; }
+
+CamPose App::CutPoseRaw() const {   // the playing cutscene's view at its time (before gliding back)
         const Cutscene& c = cutRun.c; CamPose p = cameraAt(c, (float)std::min(cutRun.t, (double)c.length));
         if (!p.valid) p = PlayerPose();
         if (c.view == CutView::Visor) {
@@ -33,8 +18,8 @@
         }
         return p;
     }
-    bool CutLooking() const { return !playMode && cutLook && cutsEdOpen && CutEdValid() && !cutscenes[cutEd].cam.empty(); }
-    bool CutCamera(CamPose& out) const {   // the view a cutscene gives now (playing; or the editor looking through its camera)
+
+bool App::CutCamera(CamPose& out) const {   // the view a cutscene gives now (playing; or the editor looking through its camera)
         if (cutRun.on) {
             CamPose p = CutPoseRaw();
             if (cutRun.ending) { double k = std::clamp(cutRun.endT / std::max(0.01f, cutRun.c.blendOut), 0.0, 1.0); p = blendPose(cutRun.endFrom, PlayerPose(), k * k * (3 - 2 * k)); }
@@ -43,19 +28,18 @@
         if (CutLooking()) { out = cameraAt(cutscenes[cutEd], (float)cutT); return out.valid; }
         return false;
     }
-    const CutSpace* CutSpaceNow() const { float t; const Cutscene* c = CutShowing(t); return c ? spaceAt(*c, t) : nullptr; }   // out in space now (the world hidden)
-    void StopCutVoices() { for (IXAudio2SourceVoice* v : cutVoices) StopVoice(v); cutVoices.clear(); }
-    I3 CutStreamCenter() const {   // chunks load around the camera while a cutscene shows it somewhere else (out in space: around the player - the world waits there)
+
+I3 App::CutStreamCenter() const {   // chunks load around the camera while a cutscene shows it somewhere else (out in space: around the player - the world waits there)
         CamPose p; V3 at = !CutSpaceNow() && CutCamera(p) ? p.pos : player.feet;
         return chunkOf(ifloor(at.x), ifloor(at.y), ifloor(at.z));
     }
 
-    // ---- playing
-    bool PlayCutscene(const std::string& name) {
+bool App::PlayCutscene(const std::string& name) {
         int i = findCutscene(cutscenes, name); if (i < 0) { Toast("There is no cutscene called \"" + name + "\""); return false; }
         return PlayCutsceneData(cutscenes[i]);
     }
-    bool PlayCutsceneData(const Cutscene& from) {   // (also one made by the game: the gunship's take-off and landing)
+
+bool App::PlayCutsceneData(const Cutscene& from) {   // (also one made by the game: the gunship's take-off and landing)
         if (cutRun.on) EndCutscene();
         cutRun = CutRun{}; cutRun.on = true; cutRun.c = from; sortTracks(cutRun.c);
         Cutscene& c = cutRun.c;
@@ -67,7 +51,8 @@
         cutRt.clear(); cutRt.resize(c.actors.size());
         return true;
     }
-    void CutAction(const EventDo& d) {
+
+void App::CutAction(const EventDo& d) {
         switch (d.kind) {
         case Do::FlagOn: evRun.flags.insert(d.text.empty() ? d.target : d.text); break;
         case Do::FlagOff: evRun.flags.erase(d.text.empty() ? d.target : d.text); break;
@@ -75,7 +60,8 @@
         default: RunAction(d); break;
         }
     }
-    void EndCutscene() {
+
+void App::EndCutscene() {
         if (!cutRun.on) return;
         const Cutscene& c = cutRun.c;
         if (c.handOff) {   // the player stands where the camera ended, looking the same way
@@ -85,12 +71,14 @@
         cutRun.on = false; cutRt.clear(); cutHoldKeys = true;
         if (cutBootAfter) { cutBootAfter = false; if (BootLen() > 0.05) { bootOn = true; bootT = 0; } }   // the HUD boots up now (a new game)
     }
-    void SkipCutscene() {
+
+void App::SkipCutscene() {
         StopCutVoices();   // (its music too)
         for (const EventDo& d : skippedActions(cutRun.c, (float)cutRun.prevT)) CutAction(d);
         cutRun.t = cutRun.c.length; EndCutscene(); blackIn = 1;   // (a quick fade from black)
     }
-    void UpdateCutscene(double dt) {
+
+void App::UpdateCutscene(double dt) {
         if (!playMode) { if (cutRun.on) { cutRun.on = false; cutRt.clear(); StopCutVoices(); } cutQueued.clear(); cutAfterLoad.clear(); cutBootAfter = cutHoldKeys = false; return; }
         bool fg = GetForegroundWindow() == hwnd;
         bool skipKey = fg && (ActDown(Act::Jump) || ActDown(Act::Fire) || Down(VK_RETURN));
@@ -130,13 +118,13 @@
         }
     }
 
-    // ---- actors: posed every frame (the clip playing, blended when it changes)
-    std::string CutActorModel(const CutActor& a) const {
+std::string App::CutActorModel(const CutActor& a) const {
         if (a.object.empty()) return a.model;
         for (const WorldObject& o : objects) if (o.name == a.object) return o.model;
         return "";
     }
-    void UpdateCutActors(double dt) {
+
+void App::UpdateCutActors(double dt) {
         float t; const Cutscene* c = CutShowing(t);
         if (!c) { if (!cutRt.empty()) cutRt.clear(); cutFx.clear(); return; }
         if (cutRt.size() != c->actors.size()) { cutRt.clear(); cutRt.resize(c->actors.size()); }
@@ -155,8 +143,8 @@
             UploadMeshVerts(r.gpu, m, m.posedFrom(p)); r.gpu.mesh = true; r.gpu.tex = GpuModel(model).tex; r.posed = true;
         }
     }
-    // the effects: each an emitter following its actor (from a spot on it), making particles during its time
-    void UpdateCutEffects(const Cutscene& c, float t, double dt) {
+
+void App::UpdateCutEffects(const Cutscene& c, float t, double dt) {
         if (cutFx.size() != c.effects.size()) { cutFx.clear(); for (size_t i = 0; i < c.effects.size(); i++) cutFx.emplace_back(ParticleSettings{}, (uint32_t)(i * 2654435761u + 77)); }
         for (size_t i = 0; i < c.effects.size(); i++) {
             const CutEffect& e = c.effects[i]; ParticleEmitter& em = cutFx[i];
@@ -173,8 +161,8 @@
             else em.update(std::min(dt, 0.1), effectSpot(at, yaw, pitch, roll, e.offset), yaw, nullptr, there && effectOn(e, t));
         }
     }
-    // a world object a cutscene moves: where it is now (false: draw it as it is)
-    const CutActorRt* CutObjectActor(const WorldObject& o, WorldObject& at, bool& hidden) const {
+
+const App::CutActorRt* App::CutObjectActor(const WorldObject& o, WorldObject& at, bool& hidden) const {
         float t; const Cutscene* c = CutShowing(t); hidden = false;
         if (!c || cutRt.size() != c->actors.size()) return nullptr;
         for (size_t i = 0; i < c->actors.size(); i++) {
@@ -186,8 +174,8 @@
         }
         return nullptr;
     }
-    bool CutControls(const WorldObject& o) const { WorldObject at; bool h; return CutObjectActor(o, at, h) != nullptr; }
-    void DrawCutModels(int pass) {   // the actors that are models of their own (Samus)
+
+void App::DrawCutModels(int pass) {   // the actors that are models of their own (Samus)
         float t; const Cutscene* c = CutShowing(t);
         if (!c || cutRt.size() != c->actors.size()) return;
         for (size_t i = 0; i < c->actors.size(); i++) {
@@ -199,8 +187,7 @@
         }
     }
 
-    // ---- over the picture: black bars, texts, fades, "hold to skip". True: nothing else of the HUD (a film camera)
-    bool CutOverlay(ImDrawList* dl, float x0, float y0, float W, float H) {
+bool App::CutOverlay(ImDrawList* dl, float x0, float y0, float W, float H) {
         float t; const Cutscene* c = nullptr; bool live = cutRun.on;
         if (live) { c = &cutRun.c; t = (float)std::min(cutRun.t, (double)c->length); }
         else if (CutLooking()) { c = &cutscenes[cutEd]; t = (float)cutT; }
@@ -262,21 +249,18 @@
         return live ? c->view == CutView::Camera : true;
     }
 
-    // ================================================================== the Cutscenes editor
-    bool cutsEdOpen = false, focusCutsEd = false, cutLook = false, cutPlaying = false, cutAudible = true;
-    int cutEd = 0; double cutT = 0, cutPrevT = -1;
-    int cutSelKind = 0, cutSelRow = 0, cutSelIdx = -1;   // 1 camera key, 2 actor key, 3 actor clip, 4 text, 5 sound, 6 fade, 7 action, 8 an actor (row: which actor)
-    float cutPps = 40, cutScroll = 0, cutRowScroll = 0; int cutDrag = 0; float cutGrabT = 0, cutOrigT = 0, cutOrigLen = 0;
-    void CutSelect(int kind, int row, int idx) { cutSelKind = kind; cutSelRow = row; cutSelIdx = idx; }
-    void SaveCutscenes() { if (!worldDir.empty()) { std::error_code ec; if (!cutscenes.empty()) saveCutscenes(worldDir + "/cutscenes.txt", cutscenes); else fs::remove(worldDir + "/cutscenes.txt", ec); } cutsDirty = false; }
-    void LoadCutscenesFile() { cutscenes.clear(); loadCutscenes(worldDir + "/cutscenes.txt", cutscenes); cutEd = std::clamp(cutEd, 0, std::max(0, (int)cutscenes.size() - 1)); cutRt.clear(); }
-    CamKey CamKeyFromView(float t) const { CamKey k; k.t = t; k.pos = player.eye(); k.yaw = (float)(player.yaw * 180 / 3.14159265358979); k.pitch = (float)(player.pitch * 180 / 3.14159265358979); k.fov = settings.fov; return k; }
-    bool PointedSpot(V3& at) const {   // where the editor camera points: on top of the block it looks at
+void App::SaveCutscenes() { if (!worldDir.empty()) { std::error_code ec; if (!cutscenes.empty()) saveCutscenes(worldDir + "/cutscenes.txt", cutscenes); else fs::remove(worldDir + "/cutscenes.txt", ec); } cutsDirty = false; }
+
+void App::LoadCutscenesFile() { cutscenes.clear(); loadCutscenes(worldDir + "/cutscenes.txt", cutscenes); cutEd = std::clamp(cutEd, 0, std::max(0, (int)cutscenes.size() - 1)); cutRt.clear(); }
+
+CamKey App::CamKeyFromView(float t) const { CamKey k; k.t = t; k.pos = player.eye(); k.yaw = (float)(player.yaw * 180 / 3.14159265358979); k.pitch = (float)(player.pitch * 180 / 3.14159265358979); k.fov = settings.fov; return k; }
+
+bool App::PointedSpot(V3& at) const {   // where the editor camera points: on top of the block it looks at
         Hit h; if (!world || !world->raycast(player.eye(), player.forward(), 300.0, h)) return false;
         at = { h.px + h.nx * 0.001, h.py + h.ny * 0.001, h.pz + h.nz * 0.001 }; return true;
     }
-    std::vector<std::string> CutsceneNames() const { std::vector<std::string> v; for (const Cutscene& c : cutscenes) v.push_back(c.name); return v; }
-    void CutsceneSettings(Cutscene& c, bool& ch) {
+
+void App::CutsceneSettings(Cutscene& c, bool& ch) {
         float ui = settings.uiScale;
         Prop("Name"); ch |= ImGui::InputText("##cname", &c.name);
         Prop("View"); if (ImGui::BeginCombo("##cview", cutViewName(c.view))) { for (int i = 0; i < (int)CutView::COUNT; i++) if (ImGui::Selectable(cutViewName((CutView)i), (int)c.view == i)) { c.view = (CutView)i; ch = true; } ImGui::EndCombo(); }
@@ -294,7 +278,8 @@
         if (!c.handOff) { Prop("Glide back"); ch |= ImGui::SliderFloat("##cblend", &c.blendOut, 0, 3, c.blendOut <= 0.01f ? "a cut" : "%.2f s"); }
         (void)ui;
     }
-    void CutscenesEditor() {
+
+void App::CutscenesEditor() {
         if (!cutsEdOpen) return;
         float ui = settings.uiScale; bool ch = false;
         if (focusCutsEd) { ImGui::SetNextWindowFocus(); focusCutsEd = false; }
@@ -342,7 +327,8 @@
         ImGui::End();
         if (ch) cutsDirty = true;
     }
-    void CutTransport(Cutscene& c, bool& ch) {
+
+void App::CutTransport(Cutscene& c, bool& ch) {
         float ui = settings.uiScale;
         if (ImGui::Button(cutPlaying ? "Pause" : "Play", ImVec2(64 * ui, 0))) { cutPlaying = !cutPlaying; if (cutPlaying && cutT >= c.length) cutT = 0; cutPrevT = cutT - 0.001; }
         ImGui::SameLine(); if (ImGui::Button("|<")) { cutT = 0; cutPrevT = -1; }
@@ -399,15 +385,15 @@
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Particles that follow an actor: re-entry fire around a ship, dust as it lands, thrusters...");
         ImGui::SameLine(); ImGui::SetNextItemWidth(std::max(60.f, ImGui::GetContentRegionAvail().x)); ImGui::SliderFloat("##cz", &cutPps, 8, 300, "zoom %.0f", ImGuiSliderFlags_Logarithmic);
     }
-    // the rows of the timeline: the camera, each actor (its keys, its clips), texts, sounds, fades, actions
-    struct CutRow { int kind; int actor; const char* label; };
-    std::vector<CutRow> CutRows(const Cutscene& c) const {
+
+std::vector<App::CutRow> App::CutRows(const Cutscene& c) const {
         std::vector<CutRow> r; r.push_back({ 1, 0, "Camera" });
         for (int i = 0; i < (int)c.actors.size(); i++) { r.push_back({ 2, i, nullptr }); r.push_back({ 3, i, "   animations" }); }
         r.push_back({ 4, 0, "Texts" }); r.push_back({ 5, 0, "Sounds" }); r.push_back({ 6, 0, "Fades" }); r.push_back({ 9, 0, "Space" }); r.push_back({ 10, 0, "Effects" }); r.push_back({ 7, 0, "Actions" });
         return r;
     }
-    void CutTimeline(Cutscene& c, bool& ch, float height) {
+
+void App::CutTimeline(Cutscene& c, bool& ch, float height) {
         float ui = settings.uiScale; ImGuiIO& io = ImGui::GetIO();
         ImGui::BeginChild("cuttl", ImVec2(0, std::max(80.f, height)), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImVec2 o = ImGui::GetCursorScreenPos(), sz = ImGui::GetContentRegionAvail();
@@ -555,8 +541,8 @@
         dl->PopClipRect();
         ImGui::EndChild();
     }
-    // the picked thing's settings
-    void CutPicked(Cutscene& c, bool& ch) {
+
+void App::CutPicked(Cutscene& c, bool& ch) {
         float ui = settings.uiScale; (void)ui;
         auto timeField = [&](float& t) { Prop("Time"); ch |= ImGui::DragFloat("##pt", &t, 0.02f, 0, 600, "%.2f s"); t = std::max(0.f, t); };
         auto delButton = [&](const char* what) { bool d = ImGui::Button((std::string("Delete this ") + what).c_str()); if (d) ch = true; return d; };
@@ -704,8 +690,8 @@
             if (delButton("effect")) { c.effects.erase(c.effects.begin() + cutSelIdx); CutSelect(0, 0, -1); }
         } else Hint("Click a key or a bar on the timeline to change it here. Drag them to move them in time.\n\nThe camera: fly the editor camera to a spot, move the playhead, press \"+ Camera key\". It glides from key to key.\n\nActors: Samus (a model shown only here) or the gunship (an object of the world that moves).");
     }
-    // the editor's guides in the viewport: the camera's path (and each actor's), the keys, the camera at the playhead
-    void CutGuides(ImDrawList* dl) {
+
+void App::CutGuides(ImDrawList* dl) {
         if (!cutsEdOpen || playMode || !CutEdValid() || CutLooking()) return;
         const Cutscene& c = cutscenes[cutEd];
         auto path = [&](auto at, float from, float to, ImU32 col) {
@@ -736,7 +722,8 @@
             for (int k = 0; k < (int)a.keys.size(); k++) { ImVec2 s; if (Project(a.keys[k].pos, s)) dl->AddCircleFilled(s, cutSelKind == 2 && cutSelRow == i && cutSelIdx == k ? 6.f : 4.f, IM_COL32(80, 220, 150, 255)); }
         }
     }
-    void UpdateCutEditor(double dt) {   // the editor's playhead: playing on, its sounds
+
+void App::UpdateCutEditor(double dt) {   // the editor's playhead: playing on, its sounds
         if (!cutsEdOpen || playMode || !CutEdValid()) { if (cutEdSounding) { StopCutVoices(); cutEdSounding = false; } cutPlaying = false; return; }
         const Cutscene& c = cutscenes[cutEd];
         if (cutPlaying && !cutEdSounding && cutAudible) {   // started (maybe in the middle): sounds already going (music) start from where they would be

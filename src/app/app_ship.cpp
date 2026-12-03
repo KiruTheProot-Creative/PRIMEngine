@@ -1,18 +1,7 @@
-    // ================================================================== the gunship: landing sites, boarding, the ship's menu, travel
-    // (included inside struct App)
-    // A landing site is a world object (the gunship) with "This is a landing site" ticked (ShipSettings). Interact with it: you step
-    // onto its lift (a short shot from outside), the ship's menu opens: Save, Travel, Leave. Leave: you are where you stood before.
-    // Travel: the sites of every world that are unlocked; the ship lifts you in, takes off, hops to the edge of space and lands there.
-    // The take-off and landing are made here (ready-made, fitted to each pad), unless the site names cutscenes of its own.
-    std::set<std::string> sitesOpen, sitesClosed, sitesVisited;   // (saved with the game)
-    struct SiteRef { std::string world, object, name; AreaKind area = AreaKind::Plain; float mapX = 0.5f, mapY = 0.5f; bool open = true, here = false; };
-    enum class ShipStep { None, Boarding, Menu, Leaving, Departing, Arriving };
-    struct ShipRun { ShipStep step = ShipStep::None; uint32_t id = 0; bool map = false; std::vector<SiteRef> sites; SiteRef dest; std::string arriveAt; bool arriveShort = false; } shipRun;
-    bool shipMenu = false;
+// app_ship.cpp : part of App (app.h)
+#include "app.h"
 
-    static std::string SiteName(const WorldObject& o, const std::string& world) { return o.ship.siteName.empty() ? world : o.ship.siteName; }
-    bool SiteIsOpen(const std::string& name, bool byDefault) const { if (sitesClosed.count(name)) return false; return byDefault || sitesOpen.count(name); }
-    std::vector<SiteRef> AllSites() {   // every world's landing sites (this world's as they are now; the others' from their files)
+std::vector<App::SiteRef> App::AllSites() {   // every world's landing sites (this world's as they are now; the others' from their files)
         std::vector<SiteRef> v; std::string cur = CurrentWorld();
         auto add = [&](const std::vector<WorldObject>& objs, const std::string& w) {
             for (const WorldObject& o : objs) if (o.ship.site) {
@@ -24,13 +13,13 @@
         for (const std::string& w : worldList) if (w != cur) { std::vector<WorldObject> objs; loadObjects(WorldsDir() + "/" + w + "/objects.txt", objs); add(objs, w); }
         return v;
     }
-    V3 ShipSpot(const WorldObject& o, V3 local) const { return shipSpot(o, local); }
-    const MeshModel* ShipModel(const WorldObject& o) const { auto it = meshModels.find(o.model); return it == meshModels.end() ? nullptr : &it->second; }
-    SolidAt CamSolid() const {   // (the ready-made cutscenes keep their cameras out of the ground)
+
+SolidAt App::CamSolid() const {   // (the ready-made cutscenes keep their cameras out of the ground)
         return [this](V3 p) { if (!world) return false; int x = ifloor(p.x), y = ifloor(p.y), z = ifloor(p.z); if (!world->loaded(x, y, z)) return false;
             BlockId b = world->get(x, y, z); return b != AIR && reg.get(b).render == Render::Opaque; };
     }
-    WorldObject* ShipInReach() {   // the gunship you stand by (its lift, or anywhere close round it)
+
+WorldObject* App::ShipInReach() {   // the gunship you stand by (its lift, or anywhere close round it)
         if (!playMode || player.ball || play.dead() || cutRun.on || shipRun.step != ShipStep::None) return nullptr;
         for (WorldObject& o : objects) {
             if (!o.ship.site || Gone(o)) continue;
@@ -40,25 +29,25 @@
         return nullptr;
     }
 
-    // ---- the steps
-    void BoardShip(WorldObject& o) {
+void App::BoardShip(WorldObject& o) {
         shipRun = ShipRun{}; shipRun.step = ShipStep::Boarding; shipRun.id = o.id;
         PlayCutsceneData(shipBoardCut(o, player.feet, CamSolid())); player.vel = { 0, 0, 0 };
     }
-    void OpenShipMenu() { shipRun.step = ShipStep::Menu; shipRun.map = false; shipMenu = true; paused = true; menuSel = -2; Capture(false); }
-    void CloseShipMenu() { shipMenu = false; paused = false; Capture(true); }
-    void LeaveShip() {   // back where you stood (the view glides back)
+
+void App::LeaveShip() {   // back where you stood (the view glides back)
         CloseShipMenu(); shipRun.step = ShipStep::Leaving;
         if (cutRun.on) { cutRun.endFrom = CutPoseRaw(); cutRun.ending = true; cutRun.endT = 0; }
     }
-    void DepartTo(const SiteRef& d) {
+
+void App::DepartTo(const SiteRef& d) {
         const WorldObject* o = ObjById(shipRun.id); if (!o) { LeaveShip(); return; }
         CloseShipMenu(); shipRun.dest = d; shipRun.step = ShipStep::Departing;
         if (cutRun.on) EndCutscene();
         bool own = !o->ship.takeoffCut.empty() && findCutscene(cutscenes, o->ship.takeoffCut) >= 0;
         if (own) PlayCutscene(o->ship.takeoffCut); else PlayCutsceneData(shipTakeoffCut(*o, sitesVisited.count(SiteName(*o, CurrentWorld())) > 0, CamSolid(), ShipModel(*o)));   // (the short one from where you landed before)
     }
-    void ArriveNow() {   // (the world is there now): the landing at the site's gunship
+
+void App::ArriveNow() {   // (the world is there now): the landing at the site's gunship
         WorldObject* o = nullptr; for (WorldObject& x : objects) if (x.name == shipRun.arriveAt && x.ship.site) o = &x;
         shipRun.step = ShipStep::Arriving;
         if (!o) { shipRun.step = ShipStep::None; return; }
@@ -71,7 +60,8 @@
         V3 out = shipExitSpot(*o);
         player.feet = out; player.vel = { 0, 0, 0 }; player.yaw = shipExitYaw(*o); player.pitch = 0; playSpawn = out; playYaw = player.yaw;
     }
-    void UpdateShip() {
+
+void App::UpdateShip() {
         if (!playMode) { if (shipRun.step != ShipStep::None) { shipRun = ShipRun{}; shipMenu = false; } return; }
         switch (shipRun.step) {
         case ShipStep::Boarding: if (!cutRun.on) { shipRun.step = ShipStep::None; break; } if (cutRun.t >= 2.2) OpenShipMenu(); break;
@@ -94,8 +84,7 @@
         }
     }
 
-    // ---- the editor: a model that is the gunship at a landing site
-    void ShipInspector(WorldObject& o) {
+void App::ShipInspector(WorldObject& o) {
         ImGui::SeparatorText("Landing site");
         Prop("This is a landing site"); ImGui::Checkbox("##shs", &o.ship.site);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("This model is the gunship standing at a landing site. Play: walk up to it and press E - onto its lift, its menu (Save, Travel, Leave).");
@@ -140,8 +129,8 @@
             ImGui::TreePop();
         }
     }
-    // ---- the ship's menu (a pane like the Save Station's question)
-    MenuPane ShipMenuPane() {
+
+MenuPane App::ShipMenuPane() {
         MenuPane p; p.name = "Gunship"; p.pos = { 0, -0.02, 0.85 }; p.width = 0.9f; p.color = 0x6FD8FF; p.backing = 0.72f; p.bendX = 0.3f; p.bendY = 0.12f;
         auto text = [&](const std::string& t, float x, float y, float w, float h, float size, float al, int align = 0) { MenuItem i; i.kind = MenuKind::Text; i.text = t; i.x = x; i.y = y; i.w = w; i.h = h; i.textSize = size; i.alpha = al; i.color = 0xCFF2FF; i.align = align; p.items.push_back(i); };
         auto button = [&](const std::string& t, float x, float y, float w, float h, const std::string& tg, float size = 40) { MenuItem i; i.kind = MenuKind::Button; i.text = t; i.x = x; i.y = y; i.w = w; i.h = h; i.textSize = size; i.color = 0x6FD8FF; i.target = tg; p.items.push_back(i); };
@@ -171,7 +160,8 @@
         button("Back", 0.35f, (0.14f + 0.075f * rows) / H, 0.3f, 0.12f / H, "ship:back", 34);
         return p;
     }
-    bool ShipMenuDo(const std::string& tg) {
+
+bool App::ShipMenuDo(const std::string& tg) {
         if (tg.rfind("ship:", 0) != 0) return false;
         if (tg == "ship:leave") LeaveShip();
         else if (tg == "ship:back") { shipRun.map = false; menuSel = -2; }

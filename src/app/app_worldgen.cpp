@@ -1,13 +1,7 @@
-    // ================================================================== the world generator (included inside struct App)
-    // Its window: for a new world (then "Create the world") or the open one (then "Make the land again"). The settings on
-    // the left, a live map from above and a cut through the land on the right (made on another thread as you change things).
-    bool genEdOpen = false, genForNew = false, focusGenEd = false; TerrainSettings genEd; std::string genNewName = "New World";
-    std::future<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> genFut; bool genBusy = false; uint64_t genHaveSig = 0, genBusySig = 0;
-    ComPtr<ID3D11Texture2D> genMapTex, genCutTex; ComPtr<ID3D11ShaderResourceView> genMapSRV, genCutSRV; float genZoom = 2.0f;
-    static constexpr int GEN_W = 384, GEN_H = 384, GEN_CW = 384, GEN_CH = 128;
+// app_worldgen.cpp : part of App (app.h)
+#include "app.h"
 
-    uint64_t GenSig() const { return std::hash<std::string>{}(terrainText(genEd)) ^ ((uint64_t)(genZoom * 1000) << 1); }
-    void GenUpload(ComPtr<ID3D11Texture2D>& tex, ComPtr<ID3D11ShaderResourceView>& srv, int w, int h, const std::vector<uint8_t>& px) {
+void App::GenUpload(ComPtr<ID3D11Texture2D>& tex, ComPtr<ID3D11ShaderResourceView>& srv, int w, int h, const std::vector<uint8_t>& px) {
         if (px.size() != (size_t)w * h * 4) return;
         if (!tex) {
             D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -15,7 +9,8 @@
         }
         ctx->UpdateSubresource(tex.Get(), 0, nullptr, px.data(), (UINT)w * 4, 0);
     }
-    void GenPreviewUpdate() {   // a finished preview goes up; a new one starts when the settings changed (one at a time: the newest wins)
+
+void App::GenPreviewUpdate() {   // a finished preview goes up; a new one starts when the settings changed (one at a time: the newest wins)
         if (genBusy && genFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             auto r = genFut.get(); genBusy = false; genHaveSig = genBusySig;
             GenUpload(genMapTex, genMapSRV, GEN_W, GEN_H, r.first); GenUpload(genCutTex, genCutSRV, GEN_CW, GEN_CH, r.second);
@@ -28,18 +23,22 @@
             genBusy = true; genBusySig = want;
         }
     }
-    std::vector<std::string> GenMissingBlocks(const TerrainSettings& t) const { std::vector<std::string> v; for (const std::string& n : terrainBlocksUsed(t)) if (reg.find(n) == AIR) v.push_back(n); return v; }
-    void GenAddBlocks(const TerrainSettings& t) {   // the terrain kit's blocks the world needs and the game does not have yet
+
+std::vector<std::string> App::GenMissingBlocks(const TerrainSettings& t) const { std::vector<std::string> v; for (const std::string& n : terrainBlocksUsed(t)) if (reg.find(n) == AIR) v.push_back(n); return v; }
+
+void App::GenAddBlocks(const TerrainSettings& t) {   // the terrain kit's blocks the world needs and the game does not have yet
         std::vector<std::string> miss = GenMissingBlocks(t); if (miss.empty()) return;
         std::vector<std::string> added; ChangeBlocks([&] { added = library.addKitBlocks(reg, miss); });
         if (!added.empty()) { std::string s; for (auto& a : added) s += (s.empty() ? "" : ", ") + a; Toast("New blocks: " + s); }
     }
-    void OpenGenerator(bool forNew) {
+
+void App::OpenGenerator(bool forNew) {
         genForNew = forNew; genEdOpen = true; focusGenEd = true; genHaveSig = 0;
         if (forNew) { genEd = terrainPreset("Overgrown"); genEd.seed = (uint32_t)(std::time(nullptr) % 100000); genNewName = "New World"; }
         else genEd = info.genKind == Generator::Terrain ? info.terrain : terrainPreset("Overgrown");
     }
-    void CreateGeneratedWorld(const std::string& name, const TerrainSettings& t) {
+
+void App::CreateGeneratedWorld(const std::string& name, const TerrainSettings& t) {
         GenAddBlocks(t);
         std::string folder = Projects::uniqueFolder(WorldsDir(), name.empty() ? "World" : name);
         WorldInfo wi; wi.name = name; wi.genKind = Generator::Terrain; wi.terrain = t; wi.layers.clear();
@@ -55,7 +54,8 @@
         if (findWeather(wi.weather) < 0) { wi.weather = "partly_cloudy"; wi.save(dir); }
         OpenWorld(folder); Toast("A new " + t.type + " world: " + name);
     }
-    void RegenerateWorld(const TerrainSettings& t) {   // the open world: its land made again (what was built in it is gone; its objects stay)
+
+void App::RegenerateWorld(const TerrainSettings& t) {   // the open world: its land made again (what was built in it is gone; its objects stay)
         if (!world) return;
         GenAddBlocks(t);
         std::string folder = CurrentWorld(), dir = worldDir;
@@ -67,7 +67,7 @@
         OpenWorld(folder); Toast("The land is made again");
     }
 
-    bool GenBlockCombo(const char* id, std::string& name, int what) {   // what: 0 solid blocks, 1 liquids (or none), 2 solid or none
+bool App::GenBlockCombo(const char* id, std::string& name, int what) {   // what: 0 solid blocks, 1 liquids (or none), 2 solid or none
         bool ch = false; std::string shown = name.empty() ? "(none)" : name;
         if (!name.empty() && reg.find(name) == AIR) shown += "  (new)";
         if (ImGui::BeginCombo(id, shown.c_str(), ImGuiComboFlags_HeightLarge)) {
@@ -93,7 +93,7 @@
         return ch;
     }
 
-    void GeneratorWindow() {
+void App::GeneratorWindow() {
         if (!genEdOpen) return;
         GenPreviewUpdate();
         float ui = settings.uiScale;

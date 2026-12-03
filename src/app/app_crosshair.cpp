@@ -1,12 +1,7 @@
-    // ================================================================== crosshairs (src/game/crosshair.h): drawing them in play, their editor
-    // (included inside struct App)
-    CrosshairSet xh; XhRun xhMain, xhLock, xhHint, xhPrev; uint32_t xhLockWas = 0, xhHintWas = 0;
-    bool xhEdOpen = false; int xhSel = 0, xhLayerSel = 0, xhPrevState = 0; float xhPrevCharge = 0, xhPrevKick = 0; bool xhPrevCharging = false;
-    void LoadCrosshairs() { xh = defaultCrosshairs(); loadCrosshairs(projectDir + "/crosshairs.txt", xh); xhMain = xhLock = xhHint = xhPrev = XhRun{}; }
-    void SaveCrosshairs() { saveCrosshairs(projectDir + "/crosshairs.txt", xh); }
+// app_crosshair.cpp : part of App (app.h)
+#include "app.h"
 
-    // ---- one layer, its look now, round c
-    void DrawXhLayer(ImDrawList* dl, const XhLayer& L, const XhNow& n, float turnDeg, ImVec2 c, float ui) {
+void App::DrawXhLayer(ImDrawList* dl, const XhLayer& L, const XhNow& n, float turnDeg, ImVec2 c, float ui) {
         float a = std::clamp(n.alpha * n.shown, 0.f, 1.f); if (a < 0.004f) return;
         auto col = [&](float al) { return IM_COL32((int)(std::clamp(n.r, 0.f, 1.f) * 255), (int)(std::clamp(n.g, 0.f, 1.f) * 255), (int)(std::clamp(n.b, 0.f, 1.f) * 255), (int)(std::clamp(al, 0.f, 1.f) * 255)); };
         c.x += L.x * ui; c.y += L.y * ui;
@@ -44,13 +39,12 @@
         if (L.glow > 0.01f && L.shape != XhShape::Picture) { pass(col(a * 0.16f * L.glow), th + 5 * ui * L.glow, 2.5f * ui * L.glow); pass(col(a * 0.3f * L.glow), th + 2 * ui * L.glow, 1.2f * ui * L.glow); }
         pass(col(a), th, 0);
     }
-    void DrawXh(ImDrawList* dl, const Crosshair& c, const XhRun& run, ImVec2 at, float ui) {
+
+void App::DrawXh(ImDrawList* dl, const Crosshair& c, const XhRun& run, ImVec2 at, float ui) {
         for (size_t i = 0; i < c.layers.size() && i < run.now.size(); i++) DrawXhLayer(dl, c.layers[i], run.now[i], run.turnOf(i), at, ui);
     }
-    float XhUi(float screenH) const { return std::max(0.5f, screenH / 1080.f) * settings.uiScale; }
 
-    // ---- play: the crosshair of the visor in use, in its state now
-    bool DrawPlayCrosshair(ImDrawList* dl, ImVec2 m, float screenH) {   // false: none made (the plain one shows)
+bool App::DrawPlayCrosshair(ImDrawList* dl, ImVec2 m, float screenH) {   // false: none made (the plain one shows)
         const Crosshair* c = xh.forVisor(visor); if (!c || c->layers.empty()) return false;
         if (xh.hideWhileLocked && lockId && visor != 1) return true;
         float dt = std::min(0.1f, (float)ImGui::GetIO().DeltaTime);
@@ -67,8 +61,8 @@
         DrawXh(dl, *c, xhMain, m, ui);
         return true;
     }
-    // ---- the lock-on reticle on the target (true: drawn - else the built-in one)
-    bool DrawLockReticle(ImDrawList* dl, ImVec2 p, float screenH, bool hint) {
+
+bool App::DrawLockReticle(ImDrawList* dl, ImVec2 p, float screenH, bool hint) {
         const Crosshair* c = xh.find(hint ? xh.lockHint : xh.lockOn); if (!c || c->layers.empty()) return false;
         float dt = std::min(0.1f, (float)ImGui::GetIO().DeltaTime);
         XhRun& run = hint ? xhHint : xhLock; uint32_t& was = hint ? xhHintWas : xhLockWas; uint32_t id = hint ? lockHint : lockId;
@@ -79,8 +73,7 @@
         return true;
     }
 
-    // ---- the editor
-    void CrosshairEditor() {
+void App::CrosshairEditor() {
         if (!xhEdOpen) return;
         float ui = settings.uiScale;
         ImGui::SetNextWindowSize(ImVec2(900 * ui, 620 * ui), ImGuiCond_FirstUseEver);
