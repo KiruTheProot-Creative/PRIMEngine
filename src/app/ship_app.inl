@@ -35,7 +35,7 @@
         for (WorldObject& o : objects) {
             if (!o.ship.site || Gone(o)) continue;
             V3 l = ShipSpot(o, o.ship.lift); double dx = player.feet.x - l.x, dz = player.feet.z - l.z, dy = player.feet.y - l.y;
-            if (dx * dx + dz * dz < 4.5 * 4.5 && dy > -1.5 && dy < 3) return &o;
+            if (dx * dx + dz * dz < 4.5 * 4.5 && dy > -1.5 && dy < 3 && world && (canSee(*world, player.eye(), l + V3{ 0, 1.0, 0 }, 8) || canSee(*world, player.eye(), l + V3{ 0, 0.3, 0 }, 8))) return &o;   // (not through a wall)
         }
         return nullptr;
     }

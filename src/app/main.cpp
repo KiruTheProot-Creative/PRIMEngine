@@ -16065,7 +16065,7 @@ struct App {
         for (WorldObject& o : objects) {
             if (o.kind == ObjKind::SaveStation) {   // standing on its pad is enough
                 double dx = player.feet.x - o.pos.x, dz = player.feet.z - o.pos.z, dy = player.feet.y - o.pos.y;
-                if (dx * dx + dz * dz < 1.1 * 1.1 && dy > -0.5 && dy < 1.5) return &o;
+                if (dx * dx + dz * dz < 1.1 * 1.1 && dy > -0.5 && dy < 1.5 && world && canSee(*world, player.feet + V3{ 0, 0.5, 0 }, o.pos + V3{ 0, 0.5, 0 }, 4)) return &o;   // (not through a wall or floor)
                 continue;
             }
             if (o.kind != ObjKind::MapStation) continue;
@@ -16073,6 +16073,7 @@ struct App {
             if (l > 2.8 || l < 1e-3) continue;
             double hx = d.x / l, hz = d.z / l, fl = std::sqrt(f.x * f.x + f.z * f.z); if (fl < 1e-3) continue;
             if ((hx * f.x + hz * f.z) / fl < 0.55 * std::sqrt(hx * hx + hz * hz) && l > 1.0) continue;   // roughly facing it (sideways is fine when very close)
+            if (world && !canSee(*world, eye, c, 4) && !canSee(*world, eye, c + V3{ 0, 0.6, 0 }, 4)) continue;   // (never through a wall)
             if (l < bestD) { bestD = l; best = &o; }
         }
         return best;
