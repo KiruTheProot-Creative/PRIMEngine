@@ -361,6 +361,19 @@ float skyExposed(float3 rel)
     if (any(uv < 0) || any(uv > 1)) return 1;
     return gSkyMap.SampleCmpLevelZero(gShadowSamp, uv, s.z - 0.003);
 }
+// does rain reach this surface? Tops: is the sky open straight above. Walls and steep slopes: also the air just outside them
+// (slanted rain reaches a wall where the space beside it is open) - else a curved hull, tested only straight up at a quarter
+// block per map pixel, found its own top above half its spots: stripes of wet and dry
+float rainReaches(float3 rel, float3 nF)
+{
+    if (gWeather2.w < 0.5) return 1;
+    float top = skyExposed(rel + nF * 0.3);
+    float side = 1 - saturate((abs(nF.y) - 0.35) * 2.5);   // (from about 70 degrees steep: fully a wall)
+    if (side <= 0.01 || top > 0.99) return top;
+    float2 o = nF.xz / max(length(nF.xz), 1e-4);
+    float beside = 0.5 * skyExposed(rel + float3(o.x, 0, o.y) * 0.75 + float3(0, 0.1, 0)) + 0.5 * skyExposed(rel + float3(o.x, 0, o.y) * 1.25 + float3(0, 0.1, 0));
+    return max(top, beside * side);
+}
 // true darkness: how much sky light reaches a spot. The "roofs" map (opaque things seen from above, around you) says whether
 // anything is overhead; a few spots around it too, so light fades in near openings and cave mouths instead of a hard edge
 Texture2D<float> gSkyOcc : register(t18);
@@ -805,7 +818,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     if ((gSurf.x > 0 || gSurf.y > 0) && dot(i.rel, i.rel) < 4096) surfaceDetail(i, n, albedo, m);   // (past 64 blocks the bumps are smaller than a pixel: skipped)
     if (gSurf.z < 0.5) { m.a = 0; }                                                               // materials off: plain
     // weather on surfaces: snow settles on tops open to the sky, rain makes things darker and shiny
-    float open = (gWeather.w > 0.01 || gWeather2.x > 0.01) ? skyExposed(i.rel + nFlat * 0.3) : 0;
+    float open = (gWeather.w > 0.01 || gWeather2.x > 0.01) ? rainReaches(i.rel, nFlat) : 0;
     float snowy = gWeather2.x * open * smoothstep(0.35, 0.85, nFlat.y);
     albedo = lerp(albedo, float3(0.92, 0.95, 1.0), snowy * 0.95);
     float wet = gWeather.w * open * (1 - snowy);
