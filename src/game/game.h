@@ -215,6 +215,11 @@ private:
     std::vector<std::vector<Edit>> undos, redos;
 };
 
+// how light itself is worked out (not only its colours): the engine's own; Unreal-like (physically based); Metroid Prime's
+// (GameCube: soft painted light, baked lamp shadows, big glow); Prime Hunters' (DS: light from block to block, stepped)
+enum class LightStyle { Classic, UE, Prime, Hunters, COUNT };
+const char* lightStyleName(LightStyle s);
+const char* lightStyleHint(LightStyle s);
 struct WorldInfo {
     std::string name = "New World";
     int genKind = Generator::Flat;
@@ -225,6 +230,7 @@ struct WorldInfo {
     std::string weather = "partly_cloudy"; bool autoWeather = false;
     std::string environment = "temperate";
     std::string look = "Natural";                   // the colour look (Looks: tone curve, exposure, bloom, grading ...)
+    LightStyle lightStyle = LightStyle::Classic;    // how light is worked out here
     bool trueDark = true;                           // no sky light under roofs and in caves: only lights, lamps and glowing things light them
     float nightDark = 0.85f;                        // how dark nights are: 0 bright (the old nights) .. 1 pitch dark (only the moon, faintly, and your lights)
     float minLight = 0; uint32_t minLightColor = 0x8C9AB0;   // true darkness: the least light in closed spaces (0 none .. 1 bright), in this colour

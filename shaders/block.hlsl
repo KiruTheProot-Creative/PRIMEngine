@@ -74,6 +74,8 @@ float3 pixSnap(float3 rel, float3 n)
     return s - gCamPos.xyz;
 }
 float3 probeLight(float3 rel, float3 n, bool leakCheck, out float wsum);   // (light probes: further down, next to the blocks' copy they trace through)
+// the world's lighting style (gWet2.z): 0 CLASSIC, 1 UE (physically based), 2 PRIME (GameCube: soft painted light), 3 HUNTERS (DS: stepped)
+int lightStyle() { return (int)round(gWet2.z); }
 float lookFogAt(float y) { return gLookFog.x * (gLookFog.z > 0.01 ? exp(-max(y - gLookFog.y, 0) / gLookFog.z) : 1); }
 cbuffer ChunkCB : register(b1)
 {
@@ -131,6 +133,13 @@ float lightShadow(LightData L, float3 p, int type, bool whole = false)   // whol
     float mw, mh, mn; gLightShadow.GetDimensions(mw, mh, mn);
     const float t = 1.0 / mw; float z = q.z - 0.00025, r = 0;
     if (gCl0.x < 0.5 || dot(p - L.pos.xyz, p - L.pos.xyz) > 100) return lerp(1, gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv, sl), z), keep);   // far from the light (or the helmet's pass): one look (still smoothed 2 x 2 by the hardware)
+    int ls = lightStyle();
+    if (ls == 1 || ls == 2)   // UE: soft edges; PRIME: softer still (its lightmaps were soft) - 8 looks on a ring
+    {
+        float rad = (ls == 2 ? 2.2 : 1.6) * t;
+        [unroll] for (int k = 0; k < 8; k++) { float a = k * 0.785398 + 0.39; r += gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv + float2(cos(a), sin(a)) * rad * (k & 1 ? 1.0 : 0.55), sl), z); }
+        return lerp(1, r * 0.125, keep);
+    }
     r += gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv + float2(-0.5, -0.5) * t, sl), z);
     r += gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv + float2(0.5, -0.5) * t, sl), z);
     r += gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv + float2(-0.5, 0.5) * t, sl), z);
@@ -815,7 +824,8 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     float3 albedo0 = albedo;                                                                      // the texture's own colour: what glows is decided by it (rain and the bumps' shade darken the rest, never the glow)
     TexMat m = (TexMat)0; m.b = float4(1, 1, 0, 0);
     if (i.uvl.z < 16000) m = gMats[(uint)round(i.uvl.z)]; else { m.a = gMM0; m.b = gMM1; }
-    if ((gSurf.x > 0 || gSurf.y > 0) && dot(i.rel, i.rel) < 4096) surfaceDetail(i, n, albedo, m);   // (past 64 blocks the bumps are smaller than a pixel: skipped)
+    int ls = lightStyle();
+    if ((gSurf.x > 0 || gSurf.y > 0) && dot(i.rel, i.rel) < 4096 && ls < 2) surfaceDetail(i, n, albedo, m);   // (PRIME, HUNTERS: smooth, painted - no bumpy pixels)   // (past 64 blocks the bumps are smaller than a pixel: skipped)
     if (gSurf.z < 0.5) { m.a = 0; }                                                               // materials off: plain
     // weather on surfaces: snow settles on tops open to the sky, rain makes things darker and shiny
     float open = (gWeather.w > 0.01 || gWeather2.x > 0.01) ? rainReaches(i.rel, nFlat) : 0;
@@ -843,6 +853,8 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     float ndlFlat = saturate(dot(nFlat, gSunDir.xyz));                                            // shadows ask with the flat face: the bumps would push each pixel's test
     float sh = ndlFlat > 0 ? shadowAt(i.rel, nFlat, ndlFlat, i.pos.xy) * cloudShadow(i.rel) : 0; // a different way and the face would shadow itself in stripes
     float skyV = skyVis(i.rel, nFlat);                                 // true darkness: no sky light where the sky is not
+    if (ls == 2) { ndl = saturate((dot(n, gSunDir.xyz) + 0.3) / 1.3); ndl *= ndl; sh = lerp(0.3, 1, sh) * (ndlFlat > 0 || dot(nFlat, gSunDir.xyz) > -0.3 ? 1 : 0); }   // PRIME: light wraps softly round things, shadows never black
+    if (ls == 3) { float d = dot(n, gSunDir.xyz); ndl = d > 0.45 ? 1 : d > 0.05 ? 0.55 : 0; sh = (ndlFlat > 0 ? shadowAt(i.rel, nFlat, max(ndlFlat, 0.2), i.pos.xy) : 1) * step(0.5, skyV); }   // HUNTERS: three steps; only characters cast shadows, roofs keep the sun out
     {   // past the sun's shadow maps (or with shadows off) the roofs map keeps the sun out of caves
         float farOut = gSunDir.w < 0.5 ? 1 : saturate((length(i.rel) - gCascR.w * 0.92) / max(gCascR.w * 0.08, 1));
         sh *= lerp(1, skyV, farOut);
@@ -860,12 +872,15 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
         float4 amb = ambAt(i.rel + nFlat * 0.5, n); if (amb.a <= 0 && dot(amb.rgb, 1) <= 0) amb = ambAt(i.rel + nFlat * 1.3, n);
         ambientNow = ambientNow * (1 - amb.a) + amb.rgb;
     }   // an ambient light's room: its own light from each direction
-    float3 light = sunC * ndl * sh + ambientNow * i.ao * ambMul + bounced;
+    float aoK = ls == 2 ? lerp(i.ao, 1, 0.45) : ls == 3 ? lerp(i.ao, 1, 0.3) : i.ao;   // (PRIME, HUNTERS: softer corners)
+    if (ls == 2) ambientNow *= 1.2;                                                                 // PRIME: the room's own colour carries the mood
+    float3 light = sunC * ndl * sh + ambientNow * aoK * ambMul + bounced;
     light += lavaGlow(i.rel + nFlat * 0.02, nFlat) * lerp(0.5, 1, i.ao) * ambMul;   // lava nearby lights it
     light = max(light, gMinLight.rgb * sky * i.ao * (1 - skyV));                                   // closed spaces: never darker than the world's minimum
     float lamp = max(i.lamp.r, max(i.lamp.g, i.lamp.b));
     float3 hue = lamp > 0 ? i.lamp.rgb / lamp : 0;                                                   // the colour of the lamps nearby
-    light += hue * (pow(lamp, 3.2) * 0.9) * gExtra.w * lerp(0.5, 1, i.ao) * ambMul;
+    if (ls == 3) { float lq = floor(lamp * 10 + 0.5) / 10; light += hue * (pow(lq, 1.7) * 2.2) * gExtra.w * lerp(0.7, 1, i.ao) * ambMul; }   // HUNTERS: the lamps' light from block to block is all there is (bright, a little stepped)
+    else light += hue * (pow(lamp, 3.2) * 0.9) * gExtra.w * lerp(0.5, 1, i.ao) * ambMul;
     float metal = saturate(m.a.y) * saturate(max(saturate(m.a.x), i.mat.x) * 4);   // (metal only shows when it is shiny at all: matt metal is just its colour)
     float dShine = max(max(max(saturate(m.a.x), i.mat.x), wet * 0.9), puddle);                                  // how shiny for the lights' highlights (wet streets!)
     float3 dSpec;
@@ -873,19 +888,32 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     float3 dyn = dynLightsSpec(i.rel, n, -normalize(i.rel), lerp(10, 380, dShine * dShine), gOffset.w < 0.5, dSpec) * lerp(0.6, 1, i.ao) * ambMul;
     sFlatN = 0;   // placed lights, strips, glowing emitters, shots
     if (gCook.y > 0.5 && gOffset.w > 0.5) dyn += cookLight(i.rel, nFlat, n) * lerp(0.6, 1, i.ao) * ambMul;   // the cooked world: the lamps' baked light, far away
-    float3 c = albedo * (light + dyn) * (1 - 0.75 * metal);                                       // metal: little plain colour ...
+    float3 c = albedo * (light + dyn) * (1 - (ls == 1 ? 0.96 : 0.75) * metal);                    // metal: little plain colour (UE: none - metal only reflects) ...
     c += dSpec * lerp(float3(0.04, 0.04, 0.04) + 0.5 * dShine, albedo * 1.4, metal) * max(dShine, 0.12);   // the lights' highlights
     if (gFS0.x > 0.5 && gOffset.w < 0.5) c += fakeShine(i, n);                                    // fake shine (models): painted-on glints, like Prime's arm cannon
     indirect = albedo * (light - sunC * ndl * sh) * (1 - 0.75 * metal);
     float3 v0 = -normalize(i.rel);
     float mshine = saturate(m.a.x);
-    if (mshine > 0.01 || metal > 0.01)                                                            // ... and the sun as a highlight, in its own colour for metal
+    if (ls == 1)   // UE: physically based - GGX highlights (rough: wide and soft, polished: small and sharp), Fresnel on everything
+    {
+        float rough = clamp(1 - max(mshine, wet * 0.85), 0.06, 1), a2 = rough * rough * rough * rough;
+        float3 hv = normalize(gSunDir.xyz + v0);
+        float nh = saturate(dot(n, hv)), nv = saturate(dot(n, v0)) + 1e-4, vh = saturate(dot(v0, hv)), nl = saturate(dot(n, gSunDir.xyz));
+        float D = a2 / (3.14159 * pow(nh * nh * (a2 - 1) + 1, 2)), k = (rough + 1) * (rough + 1) / 8;
+        float G = (nl / (nl * (1 - k) + k)) * (nv / (nv * (1 - k) + k));
+        float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metal), F = F0 + (1 - F0) * pow(1 - vh, 5);
+        c *= 1 - F * (1 - metal) * 0.5;                                                           // (what is reflected isn't also scattered)
+        c += gSunColor.rgb * sh * D * G * F / max(4 * nv, 1e-3);
+        float3 Fv = F0 + (1 - F0) * pow(1 - nv, 5) * (1 - rough);                                  // the sky in everything at grazing angles (a sheen, less the rougher)
+        if (max(max(i.mat.x, mshine), wet * 0.25) < 0.02) c += skyColor(reflect(-v0, n)) * Fv * (1 - rough * 0.7) * skyV * lerp(0.4, 1, i.ao) * 0.6;
+    }
+    else if ((mshine > 0.01 || metal > 0.01) && ls != 3)                                           // ... and the sun as a highlight, in its own colour for metal (PRIME: metal only; HUNTERS: none)
     {
         float3 hv = normalize(gSunDir.xyz + v0);
         float pw = lerp(12, 500, mshine * mshine);
         float spec = pow(saturate(dot(n, hv)), pw) * (pw + 8) / 60;
         float3 specCol = lerp(float3(0.04, 0.04, 0.04) + 0.3 * mshine, albedo * 1.4, metal);
-        c += gSunColor.rgb * sh * ndl * spec * specCol * max(mshine, 0.35);
+        c += gSunColor.rgb * sh * ndl * spec * specCol * max(mshine, 0.35) * (ls == 2 ? metal : 1);
     }
     float3 gTint = glowTint(i.uvl.z < 16000 ? m.b.w : 0);                                        // a glowing face's colour (white: its own)
     float gAnim = i.uvl.z < 16000 ? glowAnimOf(m.c, gCamPos.xyz + i.rel, nFlat) : 1;              // pulsing, blinking ... (models: done by the app)
@@ -895,12 +923,12 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     {
         float lum = sqrt(lumOf(albedo0));
         float e = m.a.z * smoothstep(m.a.w, m.a.w + 0.08, lum);
-        c += albedo0 * gTint * e * 3.0;
+        c += albedo0 * gTint * e * (ls == 2 ? 4.8 : 3.0);   // (PRIME: glowing things really glow)
     }
     if (m.b.z > 0)                                                                                // its emission map: what glows, in its own colours
     {
         float3 em = i.uvl.z < 16000 ? gEmitTex.Sample(gSamp, i.uvl).rgb : gMeshEmit.Sample(gSamp, i.uvl.xy).rgb;
-        c += em * gTint * m.b.z * 2.5;
+        c += em * gTint * m.b.z * (ls == 2 ? 4.0 : 2.5);
     }
     if (i.lamp.a > 0.5)                                                                               // the lamp itself glows in its colour
     {
@@ -923,6 +951,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     float d = length(i.rel);
     float f = saturate((d - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1));
+    if (ls == 3) f = floor(f * 7 + 0.5) / 7;                                                       // HUNTERS: the DS's banded fog
     indirect *= 1 - f * f;
     return lerp(c, skyColor(normalize(i.rel)) * max(skyV, gOcc.y), f * f);   // in a cave the distance fades to dark, not to the sky
 }

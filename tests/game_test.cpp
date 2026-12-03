@@ -818,6 +818,11 @@ int main() {
             CHECK(vfsNorm("a\\b//c/./d/../e") == "a/b/c/e" && vfsNorm("C:\\x\\..\\y") == "C:/y" && vfsNorm("/r/./s") == "/r/s", "paths are tidied before they are compared");
         }
     }
+    {   // lighting styles: kept with the world (CLASSIC: nothing written - old worlds stay as they were)
+        WorldInfo w; w.name = "Style test"; w.lightStyle = LightStyle::Prime; w.save("/tmp/prim_style_world"); WorldInfo b; b.load("/tmp/prim_style_world");
+        WorldInfo c; c.save("/tmp/prim_style_world2"); std::string txt; { std::ifstream f("/tmp/prim_style_world2/world.txt"); std::stringstream ss; ss << f.rdbuf(); txt = ss.str(); }
+        CHECK(b.lightStyle == LightStyle::Prime && txt.find("light_style") == std::string::npos && std::string(lightStyleName(LightStyle::Hunters)) == "HUNTERS", "a world's lighting style is kept (CLASSIC worlds unchanged)");
+    }
     {   // building the game: its settings saved; which of the project's files go in (no saves, trash, backups or left-out worlds)
         namespace fs = std::filesystem; std::string d = "/tmp/prim_build_proj"; std::error_code ec; fs::remove_all(d, ec);
         for (const char* f : { "game.txt", "screens.txt", "screens.before-corruption-4.txt", "benchmarks.txt", "build.txt", "worlds/Area 1/world.txt", "worlds/Area 1/region/r.0.0.0.mcr",

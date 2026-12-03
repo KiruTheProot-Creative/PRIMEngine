@@ -344,6 +344,17 @@ PlayState::Event PlayState::tick(const World& w, Player& p, const PlayerRules& r
 // ------------------------------------------------------------------ world info (world.txt)
 static std::string escLook(std::string s) { for (size_t p; (p = s.find(' ')) != std::string::npos;) s.replace(p, 1, "%20"); return s.empty() ? "-" : s; }
 static std::string unescLook(std::string s) { if (s == "-") return ""; for (size_t p; (p = s.find("%20")) != std::string::npos;) s.replace(p, 3, " "); return s; }
+const char* lightStyleName(LightStyle s) {
+    switch (s) { case LightStyle::UE: return "UE"; case LightStyle::Prime: return "PRIME"; case LightStyle::Hunters: return "HUNTERS"; default: return "CLASSIC"; }
+}
+const char* lightStyleHint(LightStyle s) {
+    switch (s) {
+    case LightStyle::UE: return "Realistic, Unreal-like: physically based shine (rough and polished metal, a sheen on everything at grazing angles),\nsoft shadows, deeper corner shading and the film tone curve. The heaviest.";
+    case LightStyle::Prime: return "Metroid Prime (GameCube): soft painted light without bumpy pixels, the rooms' ambient colour in charge,\nbig glow on glowing things. Lamp shadows are baked once (blocks only) - cheaper than CLASSIC.";
+    case LightStyle::Hunters: return "Metroid Prime Hunters (DS): lamps light the world block by block (never through walls), stepped shading,\nonly characters cast shadows, banded fog. The cheapest. Goes well with the DS mode.";
+    default: return "The engine's own light: real-time lamp shadows, everything as it is now.";
+    }
+}
 bool WorldInfo::save(const std::string& dir) const {
     std::error_code ec; std::filesystem::create_directories(dir, ec);
     std::ofstream f(dir + "/world.txt"); if (!f) return false;
@@ -354,6 +365,7 @@ bool WorldInfo::save(const std::string& dir) const {
     f << "\nplayer " << player.feet.x << " " << player.feet.y << " " << player.feet.z << " " << player.yaw << " " << player.pitch << " " << (player.flying ? 1 : 0) << "\nhotbar " << hotSel;
     for (auto& h : hotbar) { std::string e = h; for (size_t p; (p = e.find(' ')) != std::string::npos;) e.replace(p, 1, "%20"); f << " " << (e.empty() ? "-" : e); }   // names may have spaces
     f << "\nweather " << weather << " " << (autoWeather ? 1 : 0) << "\nenvironment " << environment << "\ntrue_dark " << (trueDark ? 1 : 0) << "\nnight_dark " << nightDark << "\n";
+    if (lightStyle != LightStyle::Classic) f << "light_style " << (int)lightStyle << "\n";
     f << "min_light " << minLight << " " << minLightColor << "\nstart_hour " << startHour << " " << (keepClock ? 1 : 0) << "\n";
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
@@ -374,6 +386,7 @@ bool WorldInfo::load(const std::string& dir) {
         else if (k == "weather") { int a = 0; f >> weather >> a; autoWeather = a != 0; }
         else if (k == "environment") f >> environment;
         else if (k == "true_dark") { int v; f >> v; trueDark = v != 0; }
+        else if (k == "light_style") { int v = 0; f >> v; lightStyle = v > 0 && v < (int)LightStyle::COUNT ? (LightStyle)v : LightStyle::Classic; }
         else if (k == "night_dark") { f >> nightDark; nightDark = std::clamp(nightDark, 0.f, 1.f); }
         else if (k == "min_light") { f >> minLight >> minLightColor; minLight = std::clamp(minLight, 0.f, 1.f); }
         else if (k == "start_hour") { int kc = 0; f >> startHour >> kc; keepClock = kc != 0; startHour = std::clamp(startHour, 0.f, 23.99f); }

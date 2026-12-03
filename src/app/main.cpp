@@ -2013,13 +2013,13 @@ struct App {
     // glowing blocks near you as lights too - only for objects, models, enemies and the HUD (blocks get theirs from the mesher)
     void UpdateLampProxies(double dt) {
         {   // real lamp blocks: their spreading light is only a soft fill (the chunks are built again when that changes)
-            int want = settings.lampBlocks > 0 ? (int)std::lround((1 - std::clamp(settings.lampFill, 0.f, 1.f)) * 12) : 0;
+            int want = LampBlocks() > 0 ? (int)std::lround((1 - std::clamp(settings.lampFill, 0.f, 1.f)) * 12) : 0;
             if (want != lampDropNow) { bool first = lampDropNow < 0; lampDropNow = want; setLampFillDrop(want); if (world && !first) { latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first); } }
         }
         lampScanAge += dt; if (!world) { lampProxies.clear(); realLamps.clear(); return; }
         V3 d = camPos - lampScanAt; if (lampScanAge < 0.5 && d.x * d.x + d.y * d.y + d.z * d.z < 2.0) return;
         lampScanAge = 0; lampScanAt = camPos; lampProxies.clear(); realLamps.clear();
-        bool real = settings.lampBlocks > 0;
+        bool real = LampBlocks() > 0;
         if (real) {
             const int RR = (int)std::clamp(settings.lampDistance, 16.f, 256.f); int cx = (int)std::floor(camPos.x), cy = (int)std::floor(camPos.y), cz = (int)std::floor(camPos.z);
             realLamps = RealLampLights({ floorDiv(cx - RR, CS), floorDiv(cy - RR, CS), floorDiv(cz - RR, CS) }, { floorDiv(cx + RR, CS), floorDiv(cy + RR, CS), floorDiv(cz + RR, CS) }, true);
@@ -2206,7 +2206,7 @@ struct App {
     void ResetVoxels() {
         brickOf.clear(); brickModel.clear(); brickUsed.clear(); layerColor.clear(); voxIdx.clear(); voxPal.clear(); voxPalDirty = true; for (auto& sl : voxSlots) sl = VoxSlot{}; voxReady = false; }
     void UpdateVoxels() {
-        bool want = settings.rayTracing && ((settings.reflections > 0 && settings.rtReflect) || settings.probes > 0 || settings.lampBlocks >= 2);   // (lamps without a shadow map step through it)
+        bool want = settings.rayTracing && ((settings.reflections > 0 && settings.rtReflect) || settings.probes > 0 || LampBlocks() >= 2);   // (lamps without a shadow map step through it)
         if (!world || !want) { voxReady = false; return; }   // (reflection rays, light probes and lamp shadows step through it)
         if (!voxTex) {
             D3D11_TEXTURE3D_DESC d{}; d.Width = VCX * CS; d.Height = VCY * CS; d.Depth = VCZ * CS; d.MipLevels = 1; d.Format = DXGI_FORMAT_R16_UINT; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -2458,7 +2458,7 @@ struct App {
                     if (lp.anim.on()) f *= glowAt(lp.anim, GlowTime(), lp.seed);   // (blinking, pulsing lamp blocks: their light with them)
                     if (!flickers.marks.empty() && lp.half.x <= 0.6 && lp.half.y <= 0.6 && lp.half.z <= 0.6) f *= FlickNow(ifloor(lp.p.x), ifloor(lp.p.y), ifloor(lp.p.z));   // (a marked lamp: flickering - never merged with others, so a single block)
                 }   // (dark for a moment: it stays in the list, unlit - so it keeps its baked shadow and never bakes it again when it comes back on)
-                bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, settings.lampBlocks >= 2, dd, true, lp.nearZ, lp.eye, box }); }
+                bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, LampBlocks() >= 2, dd, true, lp.nearZ, lp.eye, box }); }
         }
         std::sort(all.begin(), all.end(), [](const L& a, const L& b) { return a.dist - a.range < b.dist - b.range; });
         frameLights.clear(); casters.clear();
@@ -2517,6 +2517,7 @@ struct App {
             LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; LshNeed n; n.faces = l.type == 1 ? 1 : 6; n.baked = slot.valid && slot.staticOk;
             for (const V3& mc : meshesChanged) if (!n.changed) { V3 d = mc - l.p; n.changed = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
             n.moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
+            if (info.lightStyle == LightStyle::Prime) { n.moving = false; planOf[li] = (int)needs.size(); needs.push_back(n); continue; }   // PRIME: lamp shadows baked once, from the blocks - never a moving copy
             for (const auto& mv : lshMovers) if (!n.moving) { V3 d = mv.first - l.p; n.moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
             n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
             planOf[li] = (int)needs.size(); needs.push_back(n);
@@ -5094,6 +5095,7 @@ struct App {
             if (shotDir.size() && !cascLogged) { cascLogged = true; char b[160]; snprintf(b, sizeof b, "shadow cascades: %.0f / %.0f / %.0f / %.0f blocks, near pixel %.3f blocks", fc.cascR[0], fc.cascR[1], fc.cascR[2], fc.cascR[3], fc.cascTexel[0]); Log(b); }
             fc.shadowInfo[0] = 1.f / shadowSize; fc.shadowInfo[1] = fc.cascR[CASCADES - 1]; fc.shadowInfo[2] = fc.cascTexel[0] * 1.5f; fc.shadowInfo[3] = 1.6f;
             fc.shadow2[0] = (float)std::clamp(settings.shadowSoft, 0, 2); fc.shadow2[1] = std::clamp(settings.shadowSoftness, 0.1f, 4.f);
+            if (info.lightStyle == LightStyle::UE) { fc.shadow2[0] = 2; fc.shadow2[1] = std::max(fc.shadow2[1], 1.2f); }   // UE: shadows soft like real sunlight
             fc.surf[0] = std::clamp(settings.bumps, 0.f, 3.f); fc.surf[1] = std::clamp(settings.coat, 0.f, 3.f); fc.surf[2] = settings.materials ? 1.f : 0.f;
         } else fc.sunDir[3] = 0;
         XMStoreFloat4x4(&fc.shadowVP, svp);
@@ -5149,9 +5151,9 @@ struct App {
         fc.refl[3] = lastMirror.valid ? 1.f : 0.f;
         CpuMark("setup: block and object copies for rays");
         fc.ao[0] = settings.ambientOcclusion > 0 ? 1.f : 0.f; fc.ao[1] = settings.ambientOcclusion >= 2 ? 3.0f : 2.0f;
-        fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f); fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;
+        fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f);   // (UE: deeper corners) fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;
         fc.refl[0] = settings.reflections > 0 ? 1.f : 0.f; fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
-        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm()); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;
+        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Prime ? 1.7f : info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
         bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
         XMMATRIX skyvp = XMMatrixIdentity();
@@ -5216,6 +5218,7 @@ struct App {
         }
         fc.weather[0] = W.rain; fc.weather[1] = W.snow; fc.weather[2] = W.dark; fc.weather[3] = weather.wetness * E.atmosphere;
         fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = 0; fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
+        fc.wet2[2] = (float)(int)info.lightStyle;   // the lighting style (block.hlsl lightStyle())
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
         ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
@@ -5299,6 +5302,11 @@ struct App {
                 if (!cascUpd[c]) continue;   // (kept from a frame before)
                 FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
                 ID3D11PixelShader* cut = c >= 2 ? nullptr : psShadowCut.Get();   // (far maps: leaves and glass shadow whole - their holes are smaller than a pixel there)
+                if (info.lightStyle == LightStyle::Hunters) {   // HUNTERS: only characters (what moves) cast the sun's shadow - the blocks never do
+                    ctx->OMSetRenderTargets(0, nullptr, cascDSV[c].Get()); ctx->ClearDepthStencilView(cascDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
+                    shadowPart = 2; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
+                    shadowPart = 0; cascStaticOk[c] = false; cascDrawn++; continue;
+                }
                 if (c > 0 && cascStatic) {   // the kept still part (drawn again only when needed), copied in, what moves on top
                     if (cascRedo[c]) {
                         ctx->OMSetRenderTargets(0, nullptr, cascStaticDSV[c].Get()); ctx->ClearDepthStencilView(cascStaticDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
@@ -5342,10 +5350,12 @@ struct App {
                     ctx->OMSetRenderTargets(0, nullptr, nullptr);
                     ctx->CopySubresourceRegion(lshTex.Get(), (UINT)sl, 0, 0, 0, lshStatic.Get(), (UINT)sl, nullptr);   // the baked map, then what moves on top
                     ctx->OMSetRenderTargets(0, nullptr, lshDSV[sl].Get());
-                    shadowPart = 2;
-                    ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(m, 0, false);
-                    ctx->PSSetShader(psShadowCut.Get(), nullptr, 0); drawChunks(m, 1, false);
-                    shadowPart = 0;
+                    if (info.lightStyle != LightStyle::Prime) {   // (PRIME: only the baked blocks)
+                        shadowPart = 2;
+                        ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(m, 0, false);
+                        ctx->PSSetShader(psShadowCut.Get(), nullptr, 0); drawChunks(m, 1, false);
+                        shadowPart = 0;
+                    }
                 }
                 lightShadowPass = false;
                 ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
@@ -5754,7 +5764,7 @@ struct App {
         const ColorLook& lk = lookState.now; bool adaptOn = settings.eyeAdapt && lk.adapt > 0.001f;
         {
             LookCB lc{}; auto lin = [](uint32_t c, float* o) { for (int k = 0; k < 3; k++) o[k] = std::pow(((c >> (16 - 8 * k)) & 255) / 255.f, 2.2f); };
-            lc.k0[0] = (float)(int)lk.curve; lc.k0[1] = lk.exposure; lc.k0[2] = lk.contrast; lc.k0[3] = lk.saturation;
+            lc.k0[0] = (float)(int)lk.curve; if (info.lightStyle == LightStyle::UE && lc.k0[0] < 0.5f) lc.k0[0] = 1; lc.k0[1] = lk.exposure;   // (UE: the film curve, unless the look picks its own) lc.k0[2] = lk.contrast; lc.k0[3] = lk.saturation;
             lc.k1[0] = lk.warmth; lc.k1[1] = settings.filmFx ? lk.fringes : 0; lc.k1[2] = settings.filmFx ? lk.grain : 0; lc.k1[3] = lk.vignette;
             lin(lk.shadows, lc.shadow); lc.shadow[3] = lk.shadowsAmount; lin(lk.highlights, lc.high); lc.high[3] = lk.highlightsAmount;
             lc.adapt[0] = adaptOn ? lk.adapt : 0; lc.adapt[1] = std::min(ImGui::GetIO().DeltaTime, 0.1f); lc.adapt[2] = std::max(0.05f, lk.adaptSpeed); lc.adapt[3] = spaceMode ? 0.f : nightEyeLimit;   // (space: the eye does not brighten the black up)
@@ -6551,7 +6561,21 @@ struct App {
         info.zones.push_back({ "Zone " + std::to_string(info.zones.size() + 1), "space", { here.x - 8, here.y - 4, here.z - 8 }, { here.x + 8, here.y + 12, here.z + 8 } });
         sel = Sel::Zone; selIndex = (int)info.zones.size() - 1;
     }
+    // the lighting style: HUNTERS lights the world block by block (the lamp blocks' spreading light, never through walls) - no real lamps
+    int LampBlocks() const { return info.lightStyle == LightStyle::Hunters ? 0 : settings.lampBlocks; }
+    void SetLightStyle(LightStyle s) {
+        if (s == info.lightStyle) return;
+        info.lightStyle = s; lampScanAge = 99;
+        for (LshSlot& sl : lshSlots) { sl.staticOk = false; sl.valid = false; } for (bool& o : cascStaticOk) o = false; for (bool& v : cascValid) v = false;   // (every shadow drawn again the new way)
+        Toast(std::string("Lighting: ") + lightStyleName(s));
+    }
     void EnvBody() {
+        Prop("Lighting style");
+        if (ImGui::BeginCombo("##lstyle", lightStyleName(info.lightStyle))) {
+            for (int k = 0; k < (int)LightStyle::COUNT; k++) { if (ImGui::Selectable(lightStyleName((LightStyle)k), (int)info.lightStyle == k)) SetLightStyle((LightStyle)k); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", lightStyleHint((LightStyle)k)); }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", lightStyleHint(info.lightStyle));
         Prop("Air"); EnvCombo("##air", info.environment);
         Hint("The air of this whole world. Zones (in the Outliner) can have their own.");
         Hint("You are in: %s", envState.inZone ? ("the zone \"" + envState.zoneName + "\"").c_str() : "the world's own air");
@@ -11193,7 +11217,7 @@ struct App {
         cookCullOn = cookUse && cookHave && !cookChunkRooms.empty();
         cookCamRoom = cookHave ? cookRes.roomAt(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z)) : 0;
         if (cookCullOn) { XMFLOAT4X4 m; XMStoreFloat4x4(&m, vp); visibleRooms(cookRes, &m._11, camPos, cookVis); cookSeenRooms = 0; for (size_t k = 1; k < cookVis.size(); k++) cookSeenRooms += cookVis[k]; }
-        cookLitOn = cookUse && cookLitHave && settings.lampBlocks > 0;
+        cookLitOn = cookUse && cookLitHave && LampBlocks() > 0;
         CookCB& c = cookCB; std::memset(c.cook, 0, sizeof c.cook); std::memset(c.litO, 0, sizeof c.litO); std::memset(c.litS, 0, sizeof c.litS);
         int np = cookUse && cookCubeSRV ? std::min(cookProbesReady, 64) : 0;
         c.cook[0] = (float)np; c.cook[1] = cookLitOn ? 1.f : 0.f; c.cook[2] = 64; c.cook[3] = 96;   // reflections: real time to 64 blocks, the rooms' pictures from 96 on
