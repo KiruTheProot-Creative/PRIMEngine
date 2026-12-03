@@ -1,8 +1,7 @@
 // app.h : the engine's App - its data, its types, what it can do (the doing is in the app_*.cpp files, by topic)
 #pragma once
-// main.cpp : PRIMEngine, Windows + Direct3D 11.
-// Title screen (worlds) -> creative mode in an unlimited block world. The world, mesher and player live in
-// src/world and src/game (no Windows code there); this file is the window, the renderer and the menus.
+// PRIMEngine, Windows + Direct3D 11. The world, mesher and player live in src/world and src/game (no Windows code there);
+// App is the window, the renderer, the editor and the menus. main.cpp: the window's start (WinMain) and messages.
 #include "../world/mesher.h"
 #include "../world/lod.h"
 #include "../game/game.h"
