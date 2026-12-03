@@ -403,6 +403,7 @@ void App::DrawHudPartsLit(const FrameCB& fc, V3 f, V3 r, V3 u, ID3D11ShaderResou
         {   // the world's lights always fall on the helmet's parts (the nearest ones, glowing blocks around you too), and each HUD plane's own light
             std::vector<LightGpu> hl; for (int k = 0; k < frameLightCount; k++) hl.push_back(frameLights[k]);
             std::sort(hl.begin(), hl.end(), [](const LightGpu& a, const LightGpu& b) { return a.pos[0] * a.pos[0] + a.pos[1] * a.pos[1] + a.pos[2] * a.pos[2] - a.pos[3] * a.pos[3] < b.pos[0] * b.pos[0] + b.pos[1] * b.pos[1] + b.pos[2] * b.pos[2] - b.pos[3] * b.pos[3]; });
+            hl.erase(std::remove_if(hl.begin(), hl.end(), [](const LightGpu& a) { double d2 = a.pos[0] * a.pos[0] + a.pos[1] * a.pos[1] + a.pos[2] * a.pos[2], r = a.pos[3] + 4 + std::sqrt(a.ext[0] * a.ext[0] + a.ext[1] * a.ext[1] + a.ext[2] * a.ext[2]); return d2 > r * r; }), hl.end());   // (they sit at your eyes: a light that doesn't reach you adds nothing - every pixel of them went through it anyway)
             if (hl.size() > 12) hl.resize(12);   // the helmet and arm cannon: the 12 lights nearest you are plenty (every one of its pixels goes through all of them)
             if (settings.hudGlow) for (const HudPlane& p : hud.planes) {
                 if ((int)hl.size() >= HUDLIGHTS || !p.visible || p.lightUp <= 0) continue;
