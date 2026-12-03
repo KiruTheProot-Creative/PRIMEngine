@@ -11341,8 +11341,8 @@ struct App {
 #pragma pack(pop)
         HANDLE u = BeginUpdateResourceW(exe.c_str(), FALSE); if (!u) return false;
         GrpDir g{ 0, 1, 1, { 0, 0, 0, 0, 1, 32, (DWORD)png.size(), 1 } };
-        bool ok = UpdateResourceW(u, RT_ICON, MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)png.data(), (DWORD)png.size())
-               && UpdateResourceW(u, RT_GROUP_ICON, MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), &g, sizeof g);
+        bool ok = UpdateResourceW(u, MAKEINTRESOURCEW(3), MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), (void*)png.data(), (DWORD)png.size())
+               && UpdateResourceW(u, MAKEINTRESOURCEW(14), MAKEINTRESOURCEW(1), MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL), &g, sizeof g);
         return EndUpdateResourceW(u, !ok) && ok;
     }
     void StartBuild() {
