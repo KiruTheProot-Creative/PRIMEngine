@@ -372,10 +372,12 @@ struct App {
             Prop("Reach"); ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##amr", &A.reach, 4, 128, "%.0f blocks");
             Prop("Soft edge"); ImGui::SetNextItemWidth(-1); ImGui::SliderInt("##amb", &A.blend, 0, 8, "%d blocks");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far it spills through doorways and openings, fading: walking into the next room changes the light softly.");
+            ImGui::Checkbox("Shines through glass##amg", &A.throughGlass);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: glass walls (and grates, leaf blocks) stop it like any wall - the room behind keeps its own light.\nOn: it fills on through them. Plants never stop it.");
         }
         auto diff = [](const AmbientSettings& A, const AmbientSettings& B) {
             return A.up != B.up || A.down != B.down || A.north != B.north || A.south != B.south || A.east != B.east || A.west != B.west || A.strength != B.strength || A.mix != B.mix
-                || A.fog != B.fog || A.fogAmount != B.fogAmount || A.reach != B.reach || A.blend != B.blend || A.look != B.look || A.preset != B.preset; };
+                || A.fog != B.fog || A.fogAmount != B.fogAmount || A.reach != B.reach || A.blend != B.blend || A.throughGlass != B.throughGlass || A.look != B.look || A.preset != B.preset; };
         if (linked && diff(E, beforeE)) ambPresetsDirty = true;
         return diff(A, before) || (linked && diff(E, beforeE));
     }
@@ -10535,7 +10537,7 @@ struct App {
     }
     // ---- ambient lights (objects): each fills its room (air up to the walls, doors and its reach, spilling a little further). The blocks of air
     // around you (128 x 64 x 128) know whose room they are in (up to two where they blend); the card gets that and each light's colours
-    struct AmbRt { std::shared_ptr<const AmbientFill> fill = std::make_shared<AmbientFill>(); uint64_t sig = 0; V3 pos{ 1e30, 0, 0 }; float reach = -1; int blend = -1; double age = 99; };
+    struct AmbRt { std::shared_ptr<const AmbientFill> fill = std::make_shared<AmbientFill>(); uint64_t sig = 0; V3 pos{ 1e30, 0, 0 }; float reach = -1; int blend = -1; int glass = -1; double age = 99; };
     std::unordered_map<uint32_t, AmbRt> ambRt; std::vector<uint32_t> ambOrder; size_t ambBreakN = 0;
     std::future<AmbientFill> ambFut; bool ambBusy = false; uint32_t ambJobId = 0;   // a fill on its own thread (on a copy of the chunks: no stutter)
     static constexpr int AMBX = 128, AMBY = 64, AMBZ = 128;
@@ -10570,7 +10572,7 @@ struct App {
         }
         for (const WorldObject* o : list) {
             AmbRt& rt = ambRt[o->id]; rt.age += dt;
-            bool param = rt.pos.x != o->pos.x || rt.pos.y != o->pos.y || rt.pos.z != o->pos.z || rt.reach != o->ambient.reach || rt.blend != o->ambient.blend;
+            bool param = rt.pos.x != o->pos.x || rt.pos.y != o->pos.y || rt.pos.z != o->pos.z || rt.reach != o->ambient.reach || rt.blend != o->ambient.blend || rt.glass != (int)o->ambient.throughGlass;
             bool check = !playMode && rt.age > 1.0;   // (the editor: blocks around it may change - a look now and then; playing: it stays as it was filled at loading)
             if (!(param && rt.age > 0.1) && !check && rt.age < 50) continue;   // (dragging it around: a few times a second)
             rt.age = 0;
@@ -10594,16 +10596,16 @@ struct App {
                 for (int y = k0.y; y <= k1.y; y++) for (int z = k0.z; z <= k1.z; z++) for (int x = k0.x; x <= k1.x; x++) if (const Chunk* c = rw.chunkAt({ x, y, z })) (*snap)[I3{ x, y, z }] = std::make_unique<Chunk>(*c);
                 auto marks = std::make_shared<std::unordered_set<I3, I3Hash>>();
                 for (const auto& kv : breakables.marks) { I3 p{ kv.first[0], kv.first[1], kv.first[2] }; if (p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z) marks->insert(p); }
-                V3 at = o->pos; float reach = o->ambient.reach; int blend = o->ambient.blend; const BlockRegistry* rg = &reg; std::vector<CookDoor> dc = doors;
-                ambFut = std::async(std::launch::async, [snap, marks, dc, at, reach, blend, rg]() {
+                V3 at = o->pos; float reach = o->ambient.reach; int blend = o->ambient.blend; bool glassWalls = !o->ambient.throughGlass; const BlockRegistry* rg = &reg; std::vector<CookDoor> dc = doors;
+                ambFut = std::async(std::launch::async, [snap, marks, dc, at, reach, blend, rg, glassWalls]() {
                     AmbientFill f;
                     fillAmbient(*rg, [&](I3 c) -> const Chunk* { auto it = snap->find(c); return it == snap->end() ? nullptr : it->second.get(); }, at, reach, blend, dc, f, 400000,
-                                [&](int x, int y, int z) { return marks->count(I3{ x, y, z }) > 0; });
+                                [&](int x, int y, int z) { return marks->count(I3{ x, y, z }) > 0; }, glassWalls);
                     return f;
                 });
                 ambBusy = true; ambJobId = o->id;
             }
-            rt.pos = o->pos; rt.reach = o->ambient.reach; rt.blend = o->ambient.blend;
+            rt.pos = o->pos; rt.reach = o->ambient.reach; rt.blend = o->ambient.blend; rt.glass = (int)o->ambient.throughGlass;
         }
         I3 cb{ ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z) };
         I3 want{ floorDiv(cb.x - AMBX / 2, 16) * 16, floorDiv(cb.y - AMBY / 2, 16) * 16, floorDiv(cb.z - AMBZ / 2, 16) * 16 };

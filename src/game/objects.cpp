@@ -276,6 +276,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " amb " << A.up << " " << A.down << " " << A.north << " " << A.south << " " << A.east << " " << A.west << " " << A.strength << " " << A.mix
               << " " << A.fog << " " << A.fogAmount << " " << A.reach << " " << A.blend << " " << escText(A.look);
             if (!A.preset.empty()) f << " ambp " << escText(A.preset);
+            if (A.throughGlass) f << " ambg 1";
         }
         if (o.kind == ObjKind::Platform && (p.pressE || !p.levels.empty() || !p.announce || !p.startSound.empty() || !p.moveSound.empty() || !p.stopSound.empty())) {   // an elevator's prompt, level names, sounds
             f << " lift " << (p.pressE ? 1 : 0) << " " << (p.announce ? 1 : 0) << " " << p.levels.size(); for (const std::string& n : p.levels) f << " " << escText(n);
@@ -371,6 +372,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                   P2.wobble = std::clamp(P2.wobble, 0.f, 5.f); P2.fogsVisor = std::clamp(P2.fogsVisor, 0.f, 1.f); P2.stayIn = std::clamp(si, 0, 1); P2.arc = ar != 0;
                   P2.arcBolts = std::clamp(P2.arcBolts, 1, 6); P2.arcJag = std::clamp(P2.arcJag, 0.f, 1.f); } }
           else if (t == "grp") { GrappleSettings& G = o.grapple; if (l >> G.mode >> G.length >> G.reach) { G.mode = std::clamp(G.mode, 0, 1); G.reach = std::clamp(G.reach, 2.f, 80.f); G.length = std::clamp(G.length, 0.f, 60.f); } }
+          else if (t == "ambg") { int g = 0; if (l >> g) o.ambient.throughGlass = g != 0; }
           else if (t == "ambp") { std::string n; if (l >> n) o.ambient.preset = unescText(n); }
           else if (t == "amb") {   // an ambient light's settings (newer files)
             AmbientSettings& A = o.ambient; std::string lk;

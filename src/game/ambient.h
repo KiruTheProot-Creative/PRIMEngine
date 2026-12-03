@@ -1,5 +1,5 @@
 // ambient.h : an ambient light fills the room it stands in. From its spot it spreads through the air (like the cook's rooms:
-// air, glass, plants, liquids and shapes that aren't whole blocks let it through), up to the walls, closed doors (a door is always a wall
+// air, plants, liquids and shapes that aren't whole blocks let it through; glass too if the light says so), up to the walls, closed doors (a door is always a wall
 // for it) and its reach. Then it spills a few blocks further - through doorways and openings, doors too - fading out, so walking from
 // one room into the next changes the light softly. Doors and solid blocks (any shape) are hard walls for it, the spill too.
 #pragma once
@@ -17,10 +17,11 @@ struct AmbientFill {
 // chunkAt: the chunks (null: not loaded) - a copy of them can be filled on another thread
 using AmbChunkAt = std::function<const Chunk*(I3)>;
 void fillAmbient(const BlockRegistry& reg, const AmbChunkAt& chunkAt, V3 at, float reach, int blend, const std::vector<CookDoor>& doors, AmbientFill& out,
-                 size_t maxCells = 400000, const std::function<bool(int, int, int)>& through = nullptr);
+                 size_t maxCells = 400000, const std::function<bool(int, int, int)>& through = nullptr, bool glassWalls = true);
+// glassWalls: see-through whole blocks (glass, grates, leaves) are walls for it - plants and other see-through bits never are
 inline void fillAmbient(World& w, V3 at, float reach, int blend, const std::vector<CookDoor>& doors, AmbientFill& out, size_t maxCells = 400000,
-                        const std::function<bool(int, int, int)>& through = nullptr) {
-    fillAmbient(w.reg, [&](I3 c) { return (const Chunk*)w.chunk(c); }, at, reach, blend, doors, out, maxCells, through);
+                        const std::function<bool(int, int, int)>& through = nullptr, bool glassWalls = true) {
+    fillAmbient(w.reg, [&](I3 c) { return (const Chunk*)w.chunk(c); }, at, reach, blend, doors, out, maxCells, through, glassWalls);
 }
 // the box of blocks a fill can look at (its chunks: what a copy needs)
 inline void ambientBox(V3 at, float reach, int blend, I3& lo, I3& hi) {

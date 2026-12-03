@@ -2274,6 +2274,11 @@ int main() {
                     AmbientFill thr; fillAmbient(cw, V3{ 5.5, 1.5, 5.5 }, 48, 0, doors, thr, 400000, [&](int x, int y, int z) { return x == 12 && y >= 1 && y <= 2 && z == 10; });
                     bool behind = false; for (auto& c : thr.cells) if (c.first == I3{ 18, 2, 10 }) behind = true;
                     CHECK(behind, "an ambient light goes through blocks marked breakable");
+                    BlockId gl = cw.reg.find("glass"); BlockId was1 = cw.get(12, 1, 10), was2 = cw.get(12, 2, 10); cw.set(12, 1, 10, gl); cw.set(12, 2, 10, gl);   // (that hole in the wall: glass now)
+                    auto reaches = [&](bool glassWalls) { AmbientFill g; fillAmbient(cw, V3{ 5.5, 1.5, 5.5 }, 48, 0, doors, g, 400000, nullptr, glassWalls); for (auto& c : g.cells) if (c.first == I3{ 18, 2, 10 }) return true; return false; };
+                    bool stops = !reaches(true), shines = reaches(false);
+                    cw.set(12, 1, 10, was1); cw.set(12, 2, 10, was2);
+                    CHECK(gl != AIR && stops && shines, "a glass wall stops an ambient light (the room behind keeps its own) - unless it is set to shine through glass");
                 }
                 {   // shapes (map details: slabs, panels, pipes) don't stop it; it only stops at the sides they cover completely
                     int slabS = Shapes::get().find("half"); BlockId slab = makeBlock(typeOf(st), slabS, 0);

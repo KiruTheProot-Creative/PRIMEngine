@@ -50,6 +50,7 @@ struct AmbientSettings {
     uint32_t fog = 0x5A6E8A; float fogAmount = 0;   // its fog's colour and thickness (0: none)
     float reach = 48;                 // how far it fills (blocks)
     int blend = 3;                    // how many blocks it spills through doors and openings (soft change from one room to the next)
+    bool throughGlass = false;        // shines through glass walls (and grates, leaves) into the room behind - normally they stop it
     std::string look;                 // its colour look while you are in it ("": the world's / the zone's)
     std::string preset;               // follows one of your presets (its colours, fog, look come from there; "": its own)
 };

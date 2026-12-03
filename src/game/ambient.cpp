@@ -6,7 +6,7 @@
 namespace mc {
 
 // (fast: everything in flat arrays over the box it can reach - a fill of a big room takes a few milliseconds)
-void fillAmbient(const BlockRegistry& reg, const AmbChunkAt& chunkAt, V3 at, float reach, int blend, const std::vector<CookDoor>& doors, AmbientFill& out, size_t maxCells, const std::function<bool(int, int, int)>& through) {
+void fillAmbient(const BlockRegistry& reg, const AmbChunkAt& chunkAt, V3 at, float reach, int blend, const std::vector<CookDoor>& doors, AmbientFill& out, size_t maxCells, const std::function<bool(int, int, int)>& through, bool glassWalls) {
     out = AmbientFill{};
     int R = (int)std::ceil(std::max(1.f, reach)) + std::max(0, blend) + 2;
     R = std::min(R, 160);   // (a very long reach: as far as the box can hold)
@@ -31,7 +31,9 @@ void fillAmbient(const BlockRegistry& reg, const AmbChunkAt& chunkAt, V3 at, flo
         if (through && through(x, y, z)) return k = 1;
         BlockId v = ch->get(floorMod(x, CS), floorMod(y, CS), floorMod(z, CS));
         if (v == AIR) return k = 1;
-        const BlockDef& d = reg.get(v); if (d.liquid || d.render != Render::Opaque) return k = 1;   // (see-through blocks, liquids)
+        const BlockDef& d = reg.get(v);
+        bool seeWall = glassWalls && d.render == Render::Cutout && d.shape == Shape::Cube && !d.liquid;   // (a glass wall: a wall - a glass slab: like any shape)
+        if (d.liquid || (d.render != Render::Opaque && !seeWall)) return k = 1;   // (plants, see-through bits, liquids)
         int sh = resolveShape(v, d); if (sh == Shapes::FULL) return k = 2;
         const ShapeVariant& sv = Shapes::get().variant(sh, rotOf(v)); uint8_t m = 0;   // a shape: walls only where it covers a side completely
         for (int f = 0; f < 6; f++) if (sv.full[f]) m |= (uint8_t)(1u << f);
