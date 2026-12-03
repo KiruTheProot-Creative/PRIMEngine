@@ -873,6 +873,18 @@ int main() {
         for (int i = 0; i < 6; i++) s.step(1.0 / 60, g, { 0, 0, 0 });
         double swung = 0; for (size_t i = 0; i < r.size(); i++) swung = std::max(swung, s.p[i].z - r[i].z);
         CHECK(shot && swung > 0.1 && !s.asleep, "a shot flying through it knocks it along (%.2f)", swung);
+        {   // a loose cable: one node, hanging straight down its length; pushed, its free end swings and settles back under its node
+            Cable lc; lc.id = 3; lc.nodes = { { 10, 8, 0 } }; lc.length = 3; lc.spark = true; lc.sparkEvery = 0.7f; lc.sparkSound = "zap 2.wav";
+            std::vector<char> lp; auto lr = cableRest(lc, &lp); int pinned2 = 0; for (char q : lp) pinned2 += q;
+            CHECK(lc.loose() && pinned2 == 1 && std::fabs(lr.back().y - 5) < 1e-9 && lr.back().x == 10, "a loose cable hangs straight down its length, fixed only at its node");
+            CableSim ls; ls.init(lc); ls.impulse(lr.back(), lr.back(), 0.5, { 8, 0, 0 });
+            double far = 0; for (int i = 0; i < 30; i++) { ls.step(1.0 / 60, g, { 0, 0, 0 }); far = std::max(far, ls.p.back().x - 10); }
+            for (int i = 0; i < 900; i++) ls.step(1.0 / 60, g, { 0, 0, 0 });
+            double len = 0; for (size_t i = 0; i + 1 < ls.p.size(); i++) len += length(ls.p[i + 1] - ls.p[i]);
+            CHECK(far > 0.3 && std::fabs(ls.p.back().x - 10) < 0.1 && std::fabs(len - 3) < 0.05 && ls.p.front().y == 8, "its free end swings (%.2f) and settles back under its node, keeping its length (%.2f)", far, len);
+            CableSet ss; ss.cables.push_back(lc); ss.cables.push_back(c); saveCables("/tmp/prim_cables2.txt", ss); CableSet lb; loadCables("/tmp/prim_cables2.txt", lb);
+            CHECK(lb.cables.size() == 2 && lb.cables[0].loose() && lb.cables[0].length == 3 && lb.cables[0].spark && std::fabs(lb.cables[0].sparkEvery - 0.7f) < 1e-6 && lb.cables[0].sparkSound == "zap 2.wav" && !lb.cables[1].loose(), "loose cables survive saving (length, sparks, their sound)");
+        }
         CableSet set; set.cables.push_back(c); Cable d = c; d.id = 7; d.wind = true; d.sides = 8; d.nodes.pop_back(); set.cables.push_back(d);
         saveCables("/tmp/prim_cables.txt", set); CableSet b; loadCables("/tmp/prim_cables.txt", b);
         CHECK(b.cables.size() == 2 && b.cables[0].block == "metal plate" && b.cables[0].nodes.size() == 3 && b.cables[1].wind && b.cables[1].sides == 8 && b.nextId == 8, "cables survive saving");

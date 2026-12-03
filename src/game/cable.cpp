@@ -18,6 +18,10 @@ bool saveCables(const std::string& path, const CableSet& s) {
         std::string b = c.block; for (char& ch : b) if (ch == ' ') ch = '\x1f';
         f << "cable " << c.id << " " << (b.empty() ? "-" : b) << " " << c.sag << " " << c.thick << " " << c.sides << " " << (c.wind ? 1 : 0) << " " << c.nodes.size();
         for (const V3& n : c.nodes) f << " " << n.x << " " << n.y << " " << n.z;
+        if (c.loose()) {
+            std::string snd = c.sparkSound; for (char& ch : snd) if (ch == ' ') ch = '\x1f';
+            f << " len " << c.length << " spark " << (c.spark ? 1 : 0) << " every " << c.sparkEvery << " snd " << (snd.empty() ? "-" : snd);
+        }
         f << "\n";
     }
     return (bool)f;
@@ -32,7 +36,13 @@ bool loadCables(const std::string& path, CableSet& s) {
         for (char& ch : b) if (ch == '\x1f') ch = ' '; c.block = b == "-" ? "" : b; c.wind = w != 0;
         c.sag = std::clamp(c.sag, 0.f, 20.f); c.thick = std::clamp(c.thick, 0.005f, 1.f); c.sides = std::clamp(c.sides, 3, 16);
         for (size_t i = 0; i < n && i < 256; i++) { V3 p; if (l >> p.x >> p.y >> p.z) c.nodes.push_back(p); }
-        if (c.nodes.size() < 2) continue;
+        std::string k2;
+        while (l >> k2) {   // (loose cables: what follows its node)
+            if (k2 == "len") l >> c.length; else if (k2 == "spark") { int v = 0; l >> v; c.spark = v != 0; } else if (k2 == "every") l >> c.sparkEvery;
+            else if (k2 == "snd") { std::string s; l >> s; for (char& ch : s) if (ch == '\x1f') ch = ' '; c.sparkSound = s == "-" ? "" : s; }
+        }
+        c.length = std::clamp(c.length, 0.1f, 64.f); c.sparkEvery = std::clamp(c.sparkEvery, 0.05f, 60.f);
+        if (c.nodes.empty()) continue;
         s.nextId = std::max(s.nextId, c.id + 1); s.cables.push_back(c);
     }
     return true;
@@ -40,6 +50,11 @@ bool loadCables(const std::string& path, CableSet& s) {
 
 std::vector<V3> cableRest(const Cable& c, std::vector<char>* pins, double spacing) {
     std::vector<V3> r; if (pins) pins->clear();
+    if (c.loose()) {   // straight down from its node, free at the end
+        int n = std::clamp((int)std::ceil(c.length / std::max(0.05, spacing)), 2, 128);
+        for (int i = 0; i <= n; i++) { r.push_back(c.nodes[0] - V3{ 0, (double)c.length * i / n, 0 }); if (pins) pins->push_back(i == 0 ? 1 : 0); }
+        return r;
+    }
     for (size_t s = 0; s + 1 < c.nodes.size(); s++) {
         V3 a = c.nodes[s], b = c.nodes[s + 1];
         int n = std::clamp((int)std::ceil(len3(b - a) / std::max(0.05, spacing)), 2, 64);

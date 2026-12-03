@@ -15,12 +15,18 @@ struct Cable {
     float thick = 0.06f;                   // how thick (blocks)
     int sides = 6;                         // how round (4 .. 12)
     bool wind = false;                     // sways in the wind all the time
+    // a loose cable: one node, hanging free from it (a torn live wire)
+    float length = 2.f;                    // how long it hangs (blocks)
+    bool spark = false;                    // its free end sparks (and twitches)
+    float sparkEvery = 1.5f;               // about how often (seconds; each time a little different)
+    std::string sparkSound;                // a sound when it sparks ("": none)
+    bool loose() const { return nodes.size() == 1; }
 };
 struct CableSet { std::vector<Cable> cables; uint32_t nextId = 1; Cable* byId(uint32_t id); };
 bool saveCables(const std::string& path, const CableSet& s);
 bool loadCables(const std::string& path, CableSet& s);
 
-// its resting shape: points every `spacing` along each span, hanging (pins: which points are its nodes)
+// its resting shape: points every `spacing` along each span, hanging (pins: which points are its nodes); loose: straight down from its node
 std::vector<V3> cableRest(const Cable& c, std::vector<char>* pins = nullptr, double spacing = 0.25);
 
 // the rope: points kept apart by their rest lengths, the nodes fixed; asleep when still (until something pushes it)

@@ -4185,6 +4185,7 @@ struct App {
         if (toolSel == 5) { FillToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel == 6) { FlickToolClick(L, R); lPrev = L; rPrev = R; return; }
         if (toolSel == 7) { CableToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
+        if (toolSel == 8) { LooseToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel != 0) { lPrev = L; rPrev = R; return; }   // more tools come later
         if (!stroking && ((L && !lPrev) || (R && !rPrev)) && toolValid) {
             stroking = true; strokeOp = L ? brush.op : opposite(brush.op); strokeY = toolHit.y; dabCool = 0; strokeSeed = (uint32_t)GetTickCount();
@@ -4199,7 +4200,7 @@ struct App {
         if (strokeOp == BrushOp::Add) c = { toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz };   // grows out of the surface
         stroke.apply(*world, brushEdits(*world, b, c, BrushMaterial(), strokeY, strokeSeed));
     }
-    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : "(empty tool slot)"; }
+    std::string ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : toolSel == 8 ? std::string("Loose cables") : "(empty tool slot)"; }
     std::string ToolLabel() const {
         switch (toolSel) {
         case 0: return BrushLabel() + "   (Q: brush options, T: back to blocks)";
@@ -4208,6 +4209,7 @@ struct App {
         case 2: return !placing.empty() ? "Click: put down   R: turn   Alt: off the grid   Right click: stop"
                      : "Click an object   G move, R turn, Del delete";
         case 3: return "Platform path: click an object to pick it, then click where it should go.   Right click: remove the last point";
+        case 8: return "Loose cables: click where it hangs from (click a cable to change it, right click one to take it down)   Ctrl: snap";
         case 7: return cableDraft.empty() ? "Cables: click a wall where it starts (click a cable to change it, right click one to take it down)" : "Click where it goes next (more nodes: more clicks)   Right click: hang it   Ctrl: snap";
         default: return "(more tools are coming here)   T: back to blocks";
         }
@@ -4216,6 +4218,14 @@ struct App {
         return std::string("Terrain brush: ") + shapeInfo(brush.shape).name + ", " + opInfo(brush.op).name + ", size " + std::to_string(brush.radius);
     }
     void ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
+        if (tool == 8) {   // loose cables: one hanging from a pin, sparking at its end
+            float h = s * 0.42f, sw = 0.25f * std::sin((float)animTime * 2.6f); ImU32 col = IM_COL32(200, 205, 215, 255);
+            ImVec2 a(c.x - h * 0.2f, c.y - h * 0.85f), prev = a, tip = a;
+            for (int k = 1; k <= 10; k++) { float t2 = k / 10.f; tip = ImVec2(a.x + sw * h * t2 * t2, a.y + h * 1.45f * t2); dl->AddLine(prev, tip, col, 2.5f); prev = tip; }
+            dl->AddCircleFilled(a, 3.5f, IM_COL32(255, 200, 90, 255));
+            if (std::fmod((float)animTime, 1.3f) < 0.25f) for (int k = 0; k < 5; k++) { float an = k * 1.25f + (float)animTime * 7; dl->AddLine(tip, ImVec2(tip.x + std::cos(an) * h * 0.35f, tip.y + std::sin(an) * h * 0.35f), IM_COL32(255, 240, 160, 255), 1.5f); }
+            return;
+        }
         if (tool == 7) {   // cables: one hanging between two pins, swaying a little
             float h = s * 0.42f; ImU32 col = IM_COL32(200, 205, 215, 255), pin = IM_COL32(255, 200, 90, 255); float sw = 0.12f * std::sin((float)animTime * 2.2f);
             ImVec2 a(c.x - h, c.y - h * 0.45f), b(c.x + h, c.y - h * 0.6f); ImVec2 prev = a;
@@ -7301,11 +7311,11 @@ struct App {
             break;
         case Sel::Tool:
             if (!toolMode) { Hint("Press T in the viewport for the tools."); break; }
-            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : "Tools");
+            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : toolSel == 8 ? "Loose cables" : "Tools");
             if (toolSel == 4) BreakToolInspector();
             if (toolSel == 5) FillToolInspector();
             if (toolSel == 6) FlickToolInspector();
-            if (toolSel == 7) CableToolInspector();
+            if (toolSel == 7 || toolSel == 8) CableToolInspector();
             if (toolSel == 0) BrushBody();
             else if (toolSel == 1) SelectionInspector();
             else if (toolSel == 3) {
@@ -18727,7 +18737,10 @@ struct App {
         }
     }
     // ================================================================== cables (tool slot 8): hung from node to node anywhere (off the grid), swaying when touched
-    CableSet cables; Cable cableTool; std::vector<V3> cableDraft; uint32_t cableSel = 0;   // cableTool: how new ones are made; cableDraft: the nodes clicked so far
+    CableSet cables; Cable cableTool; std::vector<V3> cableDraft; uint32_t cableSel = 0;
+    Cable looseTool = [] { Cable c; c.length = 2.5f; c.spark = true; c.thick = 0.07f; return c; }();   // (tool slot 9: loose cables)
+    std::map<uint32_t, float> cableSparkIn;   // each sparking loose cable: seconds until its next spark
+    uint32_t cableRng = 0x9E3779B9u; uint32_t CableRand() { cableRng ^= cableRng << 13; cableRng ^= cableRng >> 17; cableRng ^= cableRng << 5; return cableRng; }   // cableTool: how new ones are made; cableDraft: the nodes clicked so far
     std::map<uint32_t, CableSim> cableSim; std::map<uint32_t, ModelGpu> cableGpu; std::map<uint32_t, V3> cableOrg; std::set<uint32_t> cableDirty;
     CableSim& CableSimOf(const Cable& c) { auto it = cableSim.find(c.id); if (it == cableSim.end()) { it = cableSim.emplace(c.id, CableSim{}).first; it->second.init(c); cableDirty.insert(c.id); } return it->second; }
     void CableEdited(uint32_t id) { cableSim.erase(id); cableDirty.insert(id); lampScanAge = 99; }
@@ -18767,9 +18780,32 @@ struct App {
             cableDraft.clear();
         }
     }
-    bool CableLook(Cable& c) {   // its looks: sag, thickness, roundness, wind - true if changed
+    void LooseToolClick(bool L, bool R) {   // loose cables (tool slot 9): click where it hangs from - it is hung right away
+        if (L) {
+            uint32_t hit = CableUnderCrosshair(toolValid ? toolHit.t : 160); if (hit) { cableSel = hit; sel = Sel::Tool; return; }   // (clicking a cable: it is picked, to change it)
+            if (!toolValid) return;
+            Cable c = looseTool; c.id = cables.nextId++; c.nodes = { CablePoint() }; c.block = looseTool.block.empty() ? HeldBlockName() : looseTool.block;
+            cables.cables.push_back(c); CableEdited(c.id); cableSel = c.id; Toast(c.spark ? "Live wire hung - it sparks in play" : "Loose cable hung");
+        }
+        if (R) {   // right click a cable: taken down
+            uint32_t hit = CableUnderCrosshair(toolValid ? toolHit.t : 160);
+            if (hit) { cables.cables.erase(std::remove_if(cables.cables.begin(), cables.cables.end(), [&](const Cable& c) { return c.id == hit; }), cables.cables.end()); cableSim.erase(hit); cableGpu.erase(hit); if (cableSel == hit) cableSel = 0; lampScanAge = 99; Toast("Cable taken down"); }
+        }
+    }
+    bool LooseLook(Cable& c) {   // a loose cable's own: how long, its sparks
         bool ch = false;
-        Prop("Hangs"); ch |= ImGui::SliderFloat("##cbs", &c.sag, 0, 6, c.sag < 0.005f ? "tight" : "%.2f blocks"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far it hangs down in the middle of each span (0: pulled tight).");
+        Prop("Length"); ch |= ImGui::SliderFloat("##lcl", &c.length, 0.2f, 16, "%.2f blocks");
+        ch |= ImGui::Checkbox("Sparks##lcs", &c.spark); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its free end sparks now and then in play (a flash of light, a shower of sparks, a twitch).");
+        if (c.spark) {
+            Prop("Every"); ch |= ImGui::SliderFloat("##lce", &c.sparkEvery, 0.1f, 10, "about %.1f s", ImGuiSliderFlags_Logarithmic);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("About how often (each time a little different, like a real faulty wire).");
+            Prop("Sound"); SoundUse su; su.file = c.sparkSound; if (SoundEdit("##lcsnd", su, false)) { c.sparkSound = su.file; ch = true; }
+        }
+        return ch;
+    }
+    bool CableLook(Cable& c, bool loose = false) {   // its looks: sag, thickness, roundness, wind - true if changed
+        bool ch = false;
+        if (!loose) { Prop("Hangs"); ch |= ImGui::SliderFloat("##cbs", &c.sag, 0, 6, c.sag < 0.005f ? "tight" : "%.2f blocks"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far it hangs down in the middle of each span (0: pulled tight)."); }
         Prop("Thickness"); ch |= ImGui::SliderFloat("##cbt", &c.thick, 0.01f, 0.5f, "%.3f", ImGuiSliderFlags_Logarithmic);
         Prop("Roundness"); ch |= ImGui::SliderInt("##cbr", &c.sides, 3, 12, "%d sides");
         ch |= ImGui::Checkbox("Sways in the wind", &c.wind); if (ImGui::IsItemHovered()) ImGui::SetTooltip("In play it swings gently all the time (more when the weather is windy).");
@@ -18780,7 +18816,8 @@ struct App {
         if (s) {
             ImGui::SeparatorText("This cable");
             ImGui::Text("Looks like: %s", s->block.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Use the held block##cb")) { s->block = HeldBlockName(); CableEdited(s->id); }
-            if (CableLook(*s)) CableEdited(s->id);
+            if (s->loose() && LooseLook(*s)) CableEdited(s->id);
+            if (CableLook(*s, s->loose())) CableEdited(s->id);
             for (size_t i = 0; i < s->nodes.size(); i++) {
                 ImGui::PushID((int)i); Prop(("Node " + std::to_string(i + 1)).c_str());
                 double v[3] = { s->nodes[i].x, s->nodes[i].y, s->nodes[i].z };
@@ -18789,6 +18826,16 @@ struct App {
             }
             if (ImGui::SmallButton("Take it down##cb")) { uint32_t id = s->id; cables.cables.erase(std::remove_if(cables.cables.begin(), cables.cables.end(), [&](const Cable& c) { return c.id == id; }), cables.cables.end()); cableSim.erase(id); cableGpu.erase(id); cableSel = 0; lampScanAge = 99; return; }
             ImGui::SameLine(); if (ImGui::SmallButton("Done##cb")) cableSel = 0;
+            return;
+        }
+        if (toolSel == 8) {   // loose cables
+            ImGui::SeparatorText("New loose cables");
+            ImGui::Text("Looks like: %s", (looseTool.block.empty() ? HeldBlockName() + " (the held block)" : looseTool.block).c_str());
+            if (!looseTool.block.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Follow the held block##lc")) looseTool.block.clear(); }
+            else { ImGui::SameLine(); if (ImGui::SmallButton("Keep this one##lc")) looseTool.block = HeldBlockName(); }
+            LooseLook(looseTool); CableLook(looseTool, true);
+            Hint("Left click a ceiling or wall where it hangs from: it hangs free from there (Ctrl: on a quarter-block grid).\n"
+                 "Click a cable to change it; right click one to take it down.\nIn play it swings when Samus walks through it, shots and bombs hit it - and its end sparks if it is live.");
             return;
         }
         ImGui::SeparatorText("New cables");
@@ -18803,7 +18850,8 @@ struct App {
         ImGui::Text("%d cables in this world", (int)cables.cables.size());
     }
     void DrawCablesEditor(ImDrawList* dl) {   // the editor, with the Cable tool out: the one being drawn (as it will hang), the nodes, the picked one
-        if (playMode || !toolMode || toolSel != 7) return;
+        if (playMode || !toolMode || (toolSel != 7 && toolSel != 8)) return;
+        if (toolSel == 8 && toolValid) { V3 p = CablePoint(); Line3D(dl, p, p - V3{ 0, (double)looseTool.length, 0 }, IM_COL32(255, 230, 120, 230)); }   // (how it will hang)
         if (!cableDraft.empty()) {
             Cable c = cableTool; c.nodes = cableDraft; if (toolValid) c.nodes.push_back(CablePoint());
             std::vector<V3> r = cableRest(c); for (size_t i = 0; i + 1 < r.size(); i++) Line3D(dl, r[i], r[i + 1], IM_COL32(255, 230, 120, 230));
@@ -18826,6 +18874,18 @@ struct App {
             for (const Shot& sh : shots) {
                 V3 a = sh.pos - sh.dir * (sh.speed * dt); if (std::max(a.x, sh.pos.x) < b.lo.x - 1 || std::min(a.x, sh.pos.x) > b.hi.x + 1 || std::max(a.z, sh.pos.z) < b.lo.z - 1 || std::min(a.z, sh.pos.z) > b.hi.z + 1) continue;
                 s.impulse(a, sh.pos, 0.35 + c.thick, sh.dir * (sh.missile ? 14.0 : sh.charged ? 9.0 : 4.0));
+            }
+            if (c.loose() && c.spark && !s.p.empty()) {   // a live wire: its end sparks now and then (a flash, a shower, a twitch)
+                float& in = cableSparkIn[c.id]; if (in <= 0 || in > c.sparkEvery * 3) in = c.sparkEvery * (0.3f + 1.4f * (float)((c.id * 2654435761u >> 8) % 1000) / 1000.f);
+                in -= (float)dt;
+                if (in <= 0) {
+                    V3 tip = s.p.back(), dir = s.p.size() > 1 ? Norm(s.p.back() - s.p[s.p.size() - 2]) : V3{ 0, -1, 0 };
+                    ParticleSettings ps = particlePreset("Sparks"); ps.burst = 10 + (int)(CableRand() % 14); ps.speed = 4.5f; SpawnFx(ps, tip, dir);
+                    flashes.push_back({ tip, 0.f, { 1.7, 1.6, 1.3 }, 3.5 });
+                    if (!c.sparkSound.empty()) { SoundUse su; su.file = c.sparkSound; su.pitchVar = 0.15f; PlaySoundIn(SND_WORLD, su, 0.8f, &tip); }
+                    double a = (CableRand() % 6283) / 1000.0; s.impulse(tip, tip, 0.8, V3{ std::cos(a), 0.3, std::sin(a) } * (2.5 + (CableRand() % 100) / 40.0));   // (it twitches)
+                    in = c.sparkEvery * (0.4f + 1.2f * (float)(CableRand() % 1000) / 1000.f);
+                }
             }
             V3 wind{ 0, 0, 0 };
             if (c.wind) { double k = (0.6 + 2.5 * weather.now.wind) * (0.55 + 0.3 * std::sin(t * 0.9 + c.id * 1.3) + 0.15 * std::sin(t * 2.7 + c.id)); wind = V3{ std::cos(c.id * 0.7), 0, std::sin(c.id * 0.7) } * k; s.asleep = false; }
@@ -18861,6 +18921,17 @@ struct App {
                 V3 axisP = pts[i] - org; V3 tg = pts[i + 1] - pts[i]; V3 rel = ctr - axisP; V3 out = rel - Norm(tg) * dot(rel, Norm(tg));   // (outward: away from its middle line)
                 if (dot(cross(e1, e2), out) < 0) std::swap(i1, i2);   // (wound as the blocks are)
                 md.i.insert(md.i.end(), { i0, i1, i2 });
+            }
+        }
+        if (c.loose()) {   // its free end: closed (else you see into the tube from below)
+            V3 tg = Norm(pts.back() - pts[pts.size() - 2]), e = pts.back() - org; uint32_t base = (uint32_t)(pts.size() - 1) * W, mid = (uint32_t)md.v.size();
+            int f = std::fabs(tg.x) >= std::fabs(tg.y) && std::fabs(tg.x) >= std::fabs(tg.z) ? (tg.x > 0 ? 0 : 1) : std::fabs(tg.y) >= std::fabs(tg.z) ? (tg.y > 0 ? 2 : 3) : (tg.z > 0 ? 4 : 5);
+            md.v.push_back({ (float)e.x, (float)e.y, (float)e.z, 0.5f, 0.5f, layer, lit, packNormal((float)tg.x, (float)tg.y, (float)tg.z, f) });
+            for (uint32_t k = 0; k < (uint32_t)S; k++) {
+                uint32_t i1 = base + k, i2 = base + k + 1; const Vtx &A = md.v[mid], &B = md.v[i1], &C = md.v[i2];
+                V3 e1{ B.x - A.x, B.y - A.y, B.z - A.z }, e2{ C.x - A.x, C.y - A.y, C.z - A.z };
+                if (dot(cross(e1, e2), tg) < 0) std::swap(i1, i2);   // (facing out of the end)
+                md.i.insert(md.i.end(), { mid, i1, i2 });
             }
         }
         GpuChunk gc; Upload(md, gc.vbO, gc.ibO, gc.nO); g.parts.push_back({ I3{ 0, 0, 0 }, std::move(gc) });
