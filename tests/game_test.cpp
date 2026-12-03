@@ -59,6 +59,7 @@ int fails = 0;
 
 static double wrapTest(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: if a test ever crashes, the last line printed is the one before it)
     BlockRegistry reg; registerBuiltinBlocks(reg);
     World w(reg); WorldInfo info; info.applyGenerator(w.gen, reg); w.stream({ 0, 0, 0 }, 4, 2, 100000);
     Player p; p.feet = { 0.5, 5, 0.5 }; p.flying = false; Controls c;
@@ -2114,7 +2115,7 @@ int main() {
         setPopup(is, own); is.fanfare.file = "jingle.ogg"; is.musicDuck = 0.3f;
         saveItems("/tmp/prim_popups.txt", is); ItemSet il; loadItems("/tmp/prim_popups.txt", il);
         GetPopup back = popupFor(il, "Morph Ball", HINT_MORPH);
-        CHECK(back.title == "MORPH BALL" && back.text == own.text && back.fanfare.file == "item fanfare.wav" && back.model == "orb" && il.fanfare.file == "jingle.ogg" && il.musicDuck == 0.3f, "pop-ups save and load (new lines, spaces and % too)");
+        CHECK(back.title == "MORPH BALL" && back.text == own.text && back.fanfare.file == "item fanfare.wav" && back.model == "orb" && il.fanfare.file == "jingle.ogg" && il.musicDuck == 0.3f, "pop-ups save and load (new lines, spaces and %% too)");
         ScreenSet ss = defaultScreens(); int ig = ss.byRole(ScreenRole::ItemGet);
         CHECK(ig >= 0 && ss.screens[ig].bg.kind == BgKind::Game, "new games come with an Item get screen, over the game");
         bool hasModel = false; for (auto& it : ss.screens[ig].items) hasModel |= it.kind == ScreenItemKind::ItemModel;
