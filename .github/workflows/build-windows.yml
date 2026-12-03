@@ -36,6 +36,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) failed" }
           }
 
+      - name: Quick look (a few small pictures, checked)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--quicklook quicklook" -PassThru
+          if (-not $p.WaitForExit(480000)) { $p.Kill(); "TIMEOUT after 8 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
+          Get-Content quicklook/log.txt
+          if ($p.ExitCode -ne 0) { throw "Quick look found problems (exit $($p.ExitCode)) - see the pictures in the quicklook artifact" }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: quicklook
+          path: quicklook
+
       - name: Take screenshots
         if: ${{ inputs.screenshots }}
         shell: pwsh

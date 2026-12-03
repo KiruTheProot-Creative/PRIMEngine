@@ -1,7 +1,7 @@
 // app_frame.cpp : part of App (app.h)
 #include "app.h"
 
-void App::SaveShot(const std::string& path) {
+void App::SaveShot(const std::string& path, std::vector<uint8_t>* keep) {
         ComPtr<ID3D11Texture2D> bb; HR(swap->GetBuffer(0, IID_PPV_ARGS(&bb)));
         D3D11_TEXTURE2D_DESC d; bb->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
         ComPtr<ID3D11Texture2D> st; HR(dev->CreateTexture2D(&d, nullptr, &st)); ctx->CopyResource(st.Get(), bb.Get());
@@ -12,6 +12,88 @@ void App::SaveShot(const std::string& path) {
         double sum = 0; for (size_t i = 0; i < px.size(); i += 4) sum += px[i] + px[i + 1] + px[i + 2];
         char b[96]; snprintf(b, sizeof b, "  average brightness %.1f of 255", sum / (px.size() / 4 * 3.0)); Log(b);
         if (!writePng(path, (int)d.Width, (int)d.Height, px)) Log("could not write " + path);
+        if (keep) *keep = std::move(px);
+    }
+
+int App::RunQuickLook() {
+        // the safety net for every build: a few small pictures of the demo place, each checked for what a broken renderer shows -
+        // no colour (everything grey), no light, blown out, broken (black) pixels, and the lighting styles looking like CLASSIC
+        auto t0 = std::chrono::steady_clock::now();
+        Log("PRIMEngine quick look, drawing with: " + driverName + ", " + std::to_string(cw) + "x" + std::to_string(ch));
+        settings = Settings{}; settings.renderDistance = 4; settings.verticalDistance = 2; settings.blockPreview = false; cloudTime = 37;
+        plainView = true; ImGui::GetIO().IniFilename = nullptr;
+        OpenProject(Projects::create(ProjectsRoot(), "Quick Look"));
+        BlockId lampB = reg.find("lamp");
+        if (lampB) for (auto c : { std::make_pair("blue lamp", 0x3070FFu), std::make_pair("red lamp", 0xFF2A20u), std::make_pair("green lamp", 0x40FF60u) }) {
+            BlockDef d = reg.get(lampB); d.name = c.first; d.lightColor = c.second; if (!reg.find(c.first)) reg.add(d);
+        }
+        CreateWorld("Quick look", 0); Capture(false); buildDemo(*world, reg);
+        auto waitLoaded = [&]() {
+            I3 pc = chunkOf(ifloor(player.feet.x), ifloor(player.feet.y), ifloor(player.feet.z)); int frames = 0;
+            for (; frames < 3000; frames++) {
+                size_t before = world->loadedCount(); world->stream(pc, settings.renderDistance, settings.verticalDistance, 64);
+                ScheduleMeshing(pc); CollectMeshes();
+                if (frames > 4 && world->loadedCount() == before && world->dirty.empty() && workers->pending() == 0) break;
+                Sleep(2);
+            }
+            return frames;
+        };
+        struct Pic { std::string name; std::vector<uint8_t> px; bool night; };
+        std::vector<Pic> pics; int n = 0;
+        auto take = [&](const DemoShot& sh, const std::string& name, LightStyle style, bool night) {
+            SetLightStyle(style);
+            V3 dl = sh.target - sh.eye; double hz = std::sqrt(dl.x * dl.x + dl.z * dl.z);
+            player.feet = { sh.eye.x, sh.eye.y - player.eyeH, sh.eye.z }; player.yaw = std::atan2(dl.x, dl.z); player.pitch = std::atan2(dl.y, hz); player.vel = { 0, 0, 0 };
+            settings.timeOfDay = sh.hour; info.environment = sh.env; info.zones.clear(); envState.update(0, player.eye(), info.environment, info.zones, true);
+            int wi = findWeather(sh.weather); weather.set(wi < 0 ? 1 : wi, true); weather.autoChange = false;
+            weather.wetness = weather.now.rain > 0.1f ? 1.f : 0.f; weather.puddles = weather.now.rain > 0.5f ? 0.6f : 0.f; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
+            waitLoaded();
+            for (int f = 0; f < 3; f++) { RenderWorld(backRTV.Get()); if (f < 2) { swap->Present(0, 0); retired.clear(); } }   // (a few frames: what builds over frames settles a little)
+            char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name.c_str());
+            Pic p; p.name = name; p.night = night; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
+        };
+        std::vector<DemoShot> ds = demoShots(); auto find = [&](const char* nm) { for (auto& d : ds) if (d.name == nm) return d; return ds[0]; };
+        take(find("house_noon"), "day_classic", LightStyle::Classic, false);
+        take(find("rain"), "rain", LightStyle::Classic, false);
+        take(find("night_lamps"), "night_lamps", LightStyle::Classic, true);
+        take(find("colored_lamps"), "colored_lamps", LightStyle::Classic, true);
+        take(find("reflections_metal_floor"), "reflections", LightStyle::Classic, false);
+        take(find("house_noon"), "day_ue", LightStyle::UE, false);
+        take(find("house_noon"), "day_prime", LightStyle::Prime, false);
+        take(find("house_noon"), "day_hunters", LightStyle::Hunters, false);
+        SetLightStyle(LightStyle::Classic);
+        // ---- the checks
+        std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
+        auto stats = [](const std::vector<uint8_t>& px, double& lum, double& sat, double& dark) {
+            lum = sat = dark = 0; size_t N = px.size() / 4; if (!N) return;
+            for (size_t i = 0; i < px.size(); i += 4) {
+                int r = px[i], g = px[i + 1], b = px[i + 2], mx = std::max(r, std::max(g, b)), mn = std::min(r, std::min(g, b));
+                lum += 0.2126 * r + 0.7152 * g + 0.0722 * b; sat += mx > 8 ? (double)(mx - mn) / mx : 0; dark += mx <= 3 ? 1 : 0;
+            }
+            lum /= N; sat /= N; dark /= N;
+        };
+        auto diff = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) { if (a.size() != b.size() || a.empty()) return 0.0; double s = 0; for (size_t i = 0; i < a.size(); i++) if ((i & 3) != 3) s += std::abs((int)a[i] - (int)b[i]); return s / (a.size() / 4 * 3.0); };
+        for (const Pic& p : pics) {
+            double lum, sat, dark; stats(p.px, lum, sat, dark);
+            char line[256]; snprintf(line, sizeof line, "%-16s brightness %6.1f   colour %.3f   black pixels %5.1f%%", p.name.c_str(), lum, sat, dark * 100); rep << line << "\n"; Log(line);
+            if (p.px.empty()) fails.push_back(p.name + ": no picture");
+            else {
+                if (lum < (p.night ? 3 : 25)) fails.push_back(p.name + ": too dark (" + std::to_string((int)lum) + ")");
+                if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")");
+                if (!p.night && sat < 0.06) fails.push_back(p.name + ": no colour - everything grey (" + std::to_string(sat).substr(0, 5) + ")");
+                if (!p.night && dark > 0.25) fails.push_back(p.name + ": " + std::to_string((int)(dark * 100)) + "% black pixels");
+            }
+        }
+        auto pic = [&](const char* nm) -> const std::vector<uint8_t>& { static std::vector<uint8_t> none; for (auto& p : pics) if (p.name == nm) return p.px; return none; };
+        for (const char* st : { "day_ue", "day_prime", "day_hunters" }) {
+            double d = diff(pic("day_classic"), pic(st)); char line[160]; snprintf(line, sizeof line, "%-16s differs from CLASSIC by %.2f", st, d); rep << line << "\n"; Log(line);
+            if (d < 0.4) fails.push_back(std::string(st) + ": looks just like CLASSIC (the style does nothing)");
+        }
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        for (const std::string& f : fails) { rep << "FAIL " << f << "\n"; Log("FAIL " + f); }
+        rep << (fails.empty() ? "ALL FINE" : "PROBLEMS") << " (" << (int)secs << " s)\n";
+        Log(std::string(fails.empty() ? "ALL FINE" : "PROBLEMS") + " in " + std::to_string((int)secs) + " s");
+        return fails.empty() ? 0 : 2;
     }
 
 void App::RunScreenshots() {

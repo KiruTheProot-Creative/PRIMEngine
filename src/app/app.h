@@ -2324,9 +2324,10 @@ struct App {
     void Popups();
 
     // ================================================================== screenshot mode (--screenshots <folder>)
-    std::string shotDir;
-    void SaveShot(const std::string& path);
+    std::string shotDir; bool quickLook = false;
+    void SaveShot(const std::string& path, std::vector<uint8_t>* keep = nullptr);
     void RunScreenshots();
+    int RunQuickLook();   // --quicklook <folder>: a few small pictures of the demo place, checked (colour, light, broken pixels, the styles) - 0: all fine
 
     // ================================================================== frame
     float dynScale = 1.f; double dynT = 0;
