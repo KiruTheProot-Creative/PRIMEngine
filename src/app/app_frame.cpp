@@ -1080,7 +1080,8 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         if (screen == Screen::Game) {
             CpuMark("game: player, objects");
             float slow = DeathNow().slow; double gdt = dt * slow; UpdateGame(gdt);
-            if (bench.loading) { BenchPlace(); if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; Toast("Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight)
+            if (bench.loading) { BenchPlace(); if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; Toast(bench.cost ? "Cost check: each effect off in turn, hands off ..." : "Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight)
+            else if (bench.on && bench.cost) CostStep();   // (the cost check: standing still, one effect off after the other)
             else if (bench.on) { bench.t += dt; BenchPlace(); if (bench.t >= BENCH_LEN) FinishBench(); }   // (the benchmark's flight: the camera where it should be now)
             CpuMark("screens, death");
             if (slow < 1 && playMode && !paused && play.dead()) play.deadFor += dt - gdt;   // (slow motion: the world slows, the sequence does not)
@@ -1191,9 +1192,9 @@ void App::DrawVrEyes() {   // over everything: both eyes side by side, fitted to
         dl->AddText(ImVec2(12, 10), IM_COL32(120, 230, 255, 255), b);
     }
 
-void App::StartBench(bool vr) {
+void App::StartBench(bool vr, bool cost) {
         if (playMode || !world) return;
-        bench = Bench{}; bench.vr = vr; bench.loading = true; bench.keepFeet = player.feet; bench.keepYaw = player.yaw; bench.keepPitch = player.pitch; bench.keepFly = player.flying;
+        bench = Bench{}; bench.vr = vr; bench.cost = cost; bench.keepS = settings; bench.loading = true; bench.keepFeet = player.feet; bench.keepYaw = player.yaw; bench.keepPitch = player.pitch; bench.keepFly = player.flying;
         bench.start = info.hasSpawn ? info.spawn + V3{ 0, 0.5, 0 } : player.feet; bench.yaw0 = info.hasSpawn ? info.spawnYaw : player.yaw;
         Capture(false); BenchPlace();   // (at the start of the flight: everything around it loaded first, the same way every run)
         BeginLoading(false);
@@ -1212,6 +1213,7 @@ void App::BenchNote() {   // after each frame: its time, and where it went
         if (!bench.on || cpuT.acc.empty()) return;
         double ms = 0; std::vector<std::pair<const std::string*, float>> fr; fr.reserve(cpuT.acc.size());
         for (auto& kv : cpuT.acc) { ms += kv.second; auto it = bench.cpuSum.try_emplace(kv.first, 0.0).first; it->second += kv.second; fr.push_back({ &it->first, (float)kv.second }); }
+        if (bench.cost) { if (bench.measuring) { bench.cAcc += ms; bench.cN++; } return; }
         if (bench.t > 0.5) { bench.ms.push_back((float)ms); bench.frames.push_back(std::move(fr)); }   // (the first half second: settling)
     }
 
@@ -1341,4 +1343,76 @@ float App::DrawFrameGraph(ImDrawList* dl, ImVec2 topRight) {
             dl->AddText(ImVec2(x0, y), IM_COL32(180, 200, 255, 230), t.c_str()); y += lh;
         }
         return y + 12;
+    }
+
+std::vector<App::CostItem> App::CostItems() {   // what the cost check turns off, one at a time (each: back as it was before the next)
+        return {
+            { "Bumps (generated normals)", [](Settings& s) { if (s.bumps <= 0) return false; s.bumps = 0; return true; } },
+            { "Coat (fine noise on textures)", [](Settings& s) { if (s.coat <= 0) return false; s.coat = 0; return true; } },
+            { "Materials (shine, metal, glow)", [](Settings& s) { if (!s.materials) return false; s.materials = false; return true; } },
+            { "Sun shadows", [](Settings& s) { if (s.shadowQuality <= 0) return false; s.shadowQuality = 0; return true; } },
+            { "Soft sun shadow edges", [](Settings& s) { if (s.shadowSoft <= 0 || s.shadowQuality <= 0) return false; s.shadowSoft = 0; return true; } },
+            { "Lamp shadows", [](Settings& s) { if (s.lightShadows <= 0) return false; s.lightShadows = 0; return true; } },
+            { "Reflections", [](Settings& s) { if (s.reflections <= 0) return false; s.reflections = 0; return true; } },
+            { "Reflections at half size", [](Settings& s) { if (s.reflections <= 0 || s.reflectRes >= 2) return false; s.reflectRes = 2; return true; } },
+            { "Rays through the blocks", [](Settings& s) { if (!s.rayTracing) return false; s.rayTracing = false; return true; } },
+            { "Mirror floors (planar)", [](Settings& s) { if (!s.planarFloors) return false; s.planarFloors = false; return true; } },
+            { "Bounce light", [](Settings& s) { if (s.bounce <= 0) return false; s.bounce = 0; return true; } },
+            { "Light probes", [](Settings& s) { if (s.probes <= 0) return false; s.probes = 0; return true; } },
+            { "Ambient occlusion", [](Settings& s) { if (s.ambientOcclusion <= 0) return false; s.ambientOcclusion = 0; return true; } },
+            { "Smooth fog (3D grid)", [](Settings& s) { if (!s.fogGrid) return false; s.fogGrid = false; return true; } },
+            { "Lights glow in the air", [](Settings& s) { if (!s.lightFog) return false; s.lightFog = false; return true; } },
+            { "Ground fog", [](Settings& s) { if (s.groundFog <= 0) return false; s.groundFog = 0; return true; } },
+            { "God rays", [](Settings& s) { if (s.godrays <= 0) return false; s.godrays = 0; return true; } },
+            { "Cloud shadows", [](Settings& s) { if (!s.cloudShadows) return false; s.cloudShadows = false; return true; } },
+            { "Grass blades", [](Settings& s) { if (s.grassDistance <= 0) return false; s.grassDistance = 0; return true; } },
+            { "Swaying plants", [](Settings& s) { if (!s.swaying) return false; s.swaying = false; return true; } },
+            { "Water caustics", [](Settings& s) { if (s.waterCaustics <= 0) return false; s.waterCaustics = 0; return true; } },
+            { "Water foam", [](Settings& s) { if (!s.waterFoam) return false; s.waterFoam = false; return true; } },
+            { "Distant detail (far copies)", [](Settings& s) { if (s.distantDetail <= 0) return false; s.distantDetail = 0; return true; } },
+            { "Bloom", [](Settings& s) { if (s.bloom <= 0) return false; s.bloom = 0; return true; } },
+            { "Motion blur", [](Settings& s) { if (s.motionBlur <= 0) return false; s.motionBlur = 0; return true; } },
+            { "Eye adaptation", [](Settings& s) { if (!s.eyeAdapt) return false; s.eyeAdapt = false; return true; } },
+            { "Film grain and fringes", [](Settings& s) { if (!s.filmFx) return false; s.filmFx = false; return true; } },
+            { "Lens flares", [](Settings& s) { if (!s.lensFlares) return false; s.lensFlares = false; return true; } },
+            { "PrimeScaler (Sharp instead)", [](Settings& s) { if (s.upscaler == 0) return false; s.upscaler = 0; return true; } },
+            { "(for comparison) render scale 75%", [](Settings& s) { if (s.renderScale <= 0.76f) return false; s.renderScale = 0.75f; return true; } },
+        };
+    }
+
+void App::CostStep() {   // a frame of the cost check: settle, measure, next
+        BenchPlace();   // (bench.t stays 0: the start's view, standing still)
+        const int SETTLE = 24, MEASURE = 40;
+        static const std::vector<CostItem> items = CostItems();
+        bench.frame++;
+        if (bench.frame == SETTLE) { bench.measuring = true; bench.gAcc = bench.cAcc = 0; bench.gN = bench.cN = 0; }
+        if (bench.frame < SETTLE + MEASURE) return;
+        bench.measuring = false;
+        double g = bench.gN ? bench.gAcc / bench.gN : 0, c = bench.cN ? bench.cAcc / bench.cN : 0;
+        std::string nm = bench.item < 0 ? "(everything on, at the start)" : bench.item >= (int)items.size() ? "(everything on, at the end)" : items[bench.item].name;
+        bench.costRes.push_back({ nm, { g, c } });
+        settings = bench.keepS; bench.frame = 0;
+        for (bench.item++; bench.item < (int)items.size(); bench.item++) { Settings s = settings; if (items[bench.item].off(s)) { settings = s; return; } }   // (the next one that is on now)
+        if (bench.item == (int)items.size()) return;   // (the last round: everything on again, to see the drift)
+        FinishCost();
+    }
+
+void App::FinishCost() {
+        bench.on = false; settings = bench.keepS; player.feet = bench.keepFeet; player.yaw = bench.keepYaw; player.pitch = bench.keepPitch; player.flying = bench.keepFly;
+        if (bench.costRes.size() < 3) { Toast("Cost check: too few measurements"); return; }
+        double g0 = (bench.costRes.front().second.first + bench.costRes.back().second.first) * 0.5, c0 = (bench.costRes.front().second.second + bench.costRes.back().second.second) * 0.5;
+        std::vector<std::tuple<double, double, std::string>> v;
+        for (size_t i = 1; i + 1 < bench.costRes.size(); i++) v.push_back({ g0 - bench.costRes[i].second.first, c0 - bench.costRes[i].second.second, bench.costRes[i].first });
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
+        char b[256]; std::string res;
+        snprintf(b, sizeof b, "Cost check%s: standing at the start, each effect turned off in turn\neverything on: graphics card %.2f ms, processor %.2f ms a frame (start %.2f, end %.2f: the drift)\n\n",
+                 bench.vr ? " (VR)" : "", g0, c0, bench.costRes.front().second.first, bench.costRes.back().second.first); res += b;
+        res += "  saves (graphics card)   processor   turned off\n";
+        for (auto& e : v) { snprintf(b, sizeof b, "  %6.2f ms  %4.0f%%        %6.2f ms   %s\n", std::get<0>(e), g0 > 0 ? std::get<0>(e) / g0 * 100 : 0.0, std::get<1>(e), std::get<2>(e).c_str()); res += b; }
+        snprintf(b, sizeof b, "\n(differences under ~0.05 ms are measuring noise)\ndrawn at %d x %d%s", bench.vr ? VrW() : BENCH_RES[benchRes][0], bench.vr ? VrH() : BENCH_RES[benchRes][1], bench.vr ? " per eye (both eyes)" : ""); res += b;
+        bench.result = res; bench.show = true;
+        if (!projectDir.empty()) {
+            std::time_t now = std::time(nullptr); char tb[64]; std::strftime(tb, sizeof tb, "%Y-%m-%d %H:%M", std::localtime(&now));
+            std::ofstream f(fs::u8path(projectDir + "/benchmarks.txt"), std::ios::app); f << "==== " << tb << "  " << CurrentWorld() << "  (cost check)\n" << res << "\n\n";
+        }
     }

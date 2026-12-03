@@ -166,7 +166,8 @@ void App::GpuEnd() {
                 for (auto& kv : now) gpuWorst.top.push_back({ kv.second, kv.first });
                 std::sort(gpuWorst.top.rbegin(), gpuWorst.top.rend());
             }
-            if (bench.on && bench.t > 0.5) { bench.gms.push_back((float)tot); for (auto& kv : now) bench.gpuSum[kv.first] += kv.second; }
+            if (bench.on && bench.cost) { if (bench.measuring) { bench.gAcc += tot; bench.gN++; } }
+            else if (bench.on && bench.t > 0.5) { bench.gms.push_back((float)tot); for (auto& kv : now) bench.gpuSum[kv.first] += kv.second; }
             for (auto& kv : gpuT.ms) kv.second *= 0.9;
             for (auto& kv : now) gpuT.ms[kv.first] += kv.second * 0.1;
             gpuT.total = gpuT.total * 0.9 + tot * 0.1;

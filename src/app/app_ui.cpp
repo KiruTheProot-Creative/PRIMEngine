@@ -1115,6 +1115,9 @@ void App::Toolbar() {
                 ImGui::TextUnformatted("30 seconds of flight, drawn at a real screen's size:");
                 for (int i = 0; i < 4; i++) { char b[32]; snprintf(b, sizeof b, "%d x %d", BENCH_RES[i][0], BENCH_RES[i][1]); if (i) ImGui::SameLine(); ImGui::RadioButton(b, &benchRes, i); }
                 if (ImGui::Button("Start")) { ImGui::CloseCurrentPopup(); StartBench(); }
+                ImGui::SameLine(); if (ImGui::Button("Cost check")) { ImGui::CloseCurrentPopup(); StartBench(false, true); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs: standing at the start, every effect turned off in turn
+(about half a minute) - what the graphics card and the processor save. Your settings stay as they are.");
                 ImGui::EndPopup();
             }
             ImGui::SameLine(); if (ImGui::Button("VR benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("vrbench");
@@ -1127,6 +1130,8 @@ void App::Toolbar() {
                 ImGui::SliderFloat("Drawn at", &vrDraw, 0.5f, 1.0f, "%.2f");
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each eye drawn smaller, then the PrimeScaler brings it up to full size\n(it uses the frames before for the missing detail). 1.00: drawn at full size.");
                 if (ImGui::Button("Start")) { ImGui::CloseCurrentPopup(); StartBench(true); }
+                ImGui::SameLine(); if (ImGui::Button("Cost check")) { ImGui::CloseCurrentPopup(); StartBench(true, true); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs in VR (both eyes): every effect turned off in turn, standing at the start.");
                 ImGui::EndPopup();
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("30 seconds, the same flight every time (from the spawn point): every frame measured.\nThe result is kept in benchmarks.txt, to compare with the next run.");

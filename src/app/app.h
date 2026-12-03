@@ -2345,7 +2345,10 @@ struct App {
     // (projectDir/benchmarks.txt) so each optimization can be compared with the run before. 0-8 s: a full turn; 8-19 s: flying ahead; 19-30 s: back, rising
     struct Bench { bool on = false, loading = false, vr = false; double t = 0; V3 start{ 0, 0, 0 }, keepFeet{ 0, 0, 0 }; double yaw0 = 0, keepYaw = 0, keepPitch = 0; bool keepFly = false;
                    std::vector<float> ms, gms; std::map<std::string, double> cpuSum, gpuSum; std::string result; bool show = false;
-                   std::vector<std::vector<std::pair<const std::string*, float>>> frames; } bench;   // frames: each frame's steps (to see what the spikes were made of)
+                   std::vector<std::vector<std::pair<const std::string*, float>>> frames;
+                   // the cost check: standing still at the start, each effect turned off in turn - what the graphics card and the processor save
+                   bool cost = false, measuring = false; int item = -1, frame = 0; Settings keepS; double gAcc = 0, cAcc = 0; int gN = 0, cN = 0;
+                   std::vector<std::pair<std::string, std::pair<double, double>>> costRes; } bench;   // frames: each frame's steps (to see what the spikes were made of)
     static constexpr double BENCH_LEN = 30;
     // VR: the same flight drawn as a headset needs it - both eyes (each its own full frame, a little apart), at a headset's size. Not a VR mode: no headset needed
     struct VrHeadset { const char* name; int w, h; float fov; };
@@ -2361,10 +2364,14 @@ struct App {
     ComPtr<ID3D11Texture2D> vrTex[2]; ComPtr<ID3D11RenderTargetView> vrRTV[2]; ComPtr<ID3D11ShaderResourceView> vrSRV[2]; int vrTexW = 0, vrTexH = 0;
     void VrTargets();
     void DrawVrEyes();
-    void StartBench(bool vr = false);
+    void StartBench(bool vr = false, bool cost = false);
     void BenchPlace();
     void BenchNote();
     void FinishBench();
+    struct CostItem { const char* name; std::function<bool(Settings&)> off; };   // off: turns it off (false: it is off already - skipped)
+    static std::vector<CostItem> CostItems();
+    void CostStep();
+    void FinishCost();
     void BenchWindow();
     // ---- the frame cap: frames evenly spaced (a high-resolution timer, then a short spin for the last bit)
     std::chrono::steady_clock::time_point capPrev{}; HANDLE capTimer = nullptr;
