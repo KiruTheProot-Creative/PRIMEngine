@@ -5101,7 +5101,9 @@ struct App {
         XMStoreFloat4x4(&fc.shadowVP, svp);
         // volumetrics: where the camera is (wrapped, the cloud noise repeats every 14400 blocks), cloud cover, fog for this hour
         const double wrapP = 14400.0;
-        fc.camPos[0] = (float)(camPos.x - std::floor(camPos.x / wrapP) * wrapP); fc.camPos[1] = (float)camPos.y; fc.camPos[2] = (float)(camPos.z - std::floor(camPos.z / wrapP) * wrapP);
+        // (centred: -7200 .. +7200 - wrapped from 0 up, stepping over x or z = 0 jumped the shader's world from 0 to 14400:
+        //  the clouds repeat every 14400 blocks, but the grass blades, water and puddles don't, and they jumped to another spot of their patterns)
+        fc.camPos[0] = (float)(camPos.x - std::round(camPos.x / wrapP) * wrapP); fc.camPos[1] = (float)camPos.y; fc.camPos[2] = (float)(camPos.z - std::round(camPos.z / wrapP) * wrapP);
         float hr = settings.timeOfDay, morning = std::exp(-std::pow((hr - 6.8f) / 1.5f, 2.f)), evening = std::exp(-std::pow((hr - 20.f) / 2.f, 2.f));
         const WeatherLook W = EffWeather(); const EnvLook& E = envState.now;
         fc.volume[0] = settings.cloudCover <= 0 ? 0.f : std::min(1.f, W.cover * settings.cloudCover / 0.5f);
@@ -18705,7 +18707,7 @@ struct App {
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);
             for (const auto& kv : flickers.marks) { V3 p{ kv.first[0] + 0.5, kv.first[1] + 0.5, kv.first[2] + 0.5 }; double dd = length(p - camPos); if (dd < D) nl.push_back({ dd, kv.first[0], kv.first[1], kv.first[2] }); }
             std::sort(nl.begin(), nl.end(), [](const N& a, const N& b) { return a.dd < b.dd; }); if (nl.size() > 32) nl.resize(32);
-            const double wrapP = 14400; double ox = std::floor(camPos.x / wrapP) * wrapP, oz = std::floor(camPos.z / wrapP) * wrapP;   // (as the shader counts: x and z wrapped with the camera)
+            const double wrapP = 14400; double ox = std::round(camPos.x / wrapP) * wrapP, oz = std::round(camPos.z / wrapP) * wrapP;   // (as the shader counts: x and z wrapped with the camera, centred)
             d[0] = (float)nl.size();
             for (size_t i = 0; i < nl.size(); i++) { float* e = &d[4 * (i + 1)]; e[0] = (float)(nl[i].x - ox); e[1] = (float)nl[i].y; e[2] = (float)(nl[i].z - oz); e[3] = FlickNow(nl[i].x, nl[i].y, nl[i].z); }
         }
