@@ -5153,7 +5153,7 @@ struct App {
         fc.ao[0] = settings.ambientOcclusion > 0 ? 1.f : 0.f; fc.ao[1] = settings.ambientOcclusion >= 2 ? 3.0f : 2.0f;
         fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f);   // (UE: deeper corners) fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;
         fc.refl[0] = settings.reflections > 0 ? 1.f : 0.f; fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
-        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Prime ? 1.7f : info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;
+        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f));   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey) fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
         bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
         XMMATRIX skyvp = XMMatrixIdentity();
