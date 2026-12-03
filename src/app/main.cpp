@@ -5151,9 +5151,9 @@ struct App {
         fc.refl[3] = lastMirror.valid ? 1.f : 0.f;
         CpuMark("setup: block and object copies for rays");
         fc.ao[0] = settings.ambientOcclusion > 0 ? 1.f : 0.f; fc.ao[1] = settings.ambientOcclusion >= 2 ? 3.0f : 2.0f;
-        fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f);   // (UE: deeper corners) fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;
+        fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f); fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;   // (UE: deeper corners)
         fc.refl[0] = settings.reflections > 0 ? 1.f : 0.f; fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
-        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f));   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey) fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;
+        fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey)
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
         bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
         XMMATRIX skyvp = XMMatrixIdentity();
@@ -5764,7 +5764,7 @@ struct App {
         const ColorLook& lk = lookState.now; bool adaptOn = settings.eyeAdapt && lk.adapt > 0.001f;
         {
             LookCB lc{}; auto lin = [](uint32_t c, float* o) { for (int k = 0; k < 3; k++) o[k] = std::pow(((c >> (16 - 8 * k)) & 255) / 255.f, 2.2f); };
-            lc.k0[0] = (float)(int)lk.curve; if (info.lightStyle == LightStyle::UE && lc.k0[0] < 0.5f) lc.k0[0] = 1; lc.k0[1] = lk.exposure;   // (UE: the film curve, unless the look picks its own) lc.k0[2] = lk.contrast; lc.k0[3] = lk.saturation;
+            lc.k0[0] = (float)(int)lk.curve; if (info.lightStyle == LightStyle::UE && lc.k0[0] < 0.5f) lc.k0[0] = 1; lc.k0[1] = lk.exposure; lc.k0[2] = lk.contrast; lc.k0[3] = lk.saturation;   // (UE: the film curve, unless the look picks its own)
             lc.k1[0] = lk.warmth; lc.k1[1] = settings.filmFx ? lk.fringes : 0; lc.k1[2] = settings.filmFx ? lk.grain : 0; lc.k1[3] = lk.vignette;
             lin(lk.shadows, lc.shadow); lc.shadow[3] = lk.shadowsAmount; lin(lk.highlights, lc.high); lc.high[3] = lk.highlightsAmount;
             lc.adapt[0] = adaptOn ? lk.adapt : 0; lc.adapt[1] = std::min(ImGui::GetIO().DeltaTime, 0.1f); lc.adapt[2] = std::max(0.05f, lk.adaptSpeed); lc.adapt[3] = spaceMode ? 0.f : nightEyeLimit;   // (space: the eye does not brighten the black up)
