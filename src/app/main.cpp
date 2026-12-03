@@ -2446,8 +2446,10 @@ struct App {
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);
             for (const LampProxy& lp : realLamps) { double dd = dist(lp.p), f = 1 - std::clamp((dd - D * 0.75) / (D * 0.25), 0.0, 1.0); if (f <= 0) continue;
                 if (cookLitOn && dd - lp.range > CookLampFar() && CookInArea(lp.p)) continue;   // (the cooked world: its light only reaches where the baked light has taken over)
-                if (lp.anim.on()) { f *= glowAt(lp.anim, GlowTime(), lp.seed); if (f <= 0.001) continue; }   // (blinking, pulsing lamp blocks: their light with them)
-                if (!flickers.marks.empty() && lp.half.x <= 0.6 && lp.half.y <= 0.6 && lp.half.z <= 0.6) { f *= FlickNow(ifloor(lp.p.x), ifloor(lp.p.y), ifloor(lp.p.z)); if (f <= 0.001) continue; }   // (a marked lamp: flickering - never merged with others, so a single block)
+                if (!loadingOn) {   // (loading: every lamp on, so each one's shadow gets baked - the flicker starts after)
+                    if (lp.anim.on()) f *= glowAt(lp.anim, GlowTime(), lp.seed);   // (blinking, pulsing lamp blocks: their light with them)
+                    if (!flickers.marks.empty() && lp.half.x <= 0.6 && lp.half.y <= 0.6 && lp.half.z <= 0.6) f *= FlickNow(ifloor(lp.p.x), ifloor(lp.p.y), ifloor(lp.p.z));   // (a marked lamp: flickering - never merged with others, so a single block)
+                }   // (dark for a moment: it stays in the list, unlit - so it keeps its baked shadow and never bakes it again when it comes back on)
                 bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, settings.lampBlocks >= 2, dd, true, lp.nearZ, lp.eye, box }); }
         }
         std::sort(all.begin(), all.end(), [](const L& a, const L& b) { return a.dist - a.range < b.dist - b.range; });
