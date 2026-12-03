@@ -371,7 +371,11 @@ struct App {
     bool plainView = false;                       // screenshots: just the 3D picture, no editor around it
     GameSettings game; std::string gamePath;
     bool playMode = false; PlayState play; Player editCam; V3 playSpawn{}; double playYaw = 0;
-    bool EditorView() const { return screen == Screen::Game && !playMode && !plainView; }
+    bool EditorView() const { return screen == Screen::Game && !playMode && !plainView && !bench.on && !bench.loading; }   // (the benchmark measures the game: no editor around it)
+    // the editor: which objects really changed since the frame before (moved, turned, sized, swapped, added, removed) - only the shadows
+    // near them are drawn again (it used to redraw every lamp's moving things every 8th frame, and every object into the sun's maps every frame)
+    std::unordered_map<uint32_t, std::pair<uint64_t, V3>> edObjSig; std::vector<std::pair<V3, double>> edChanged;
+    void TrackEditorChanges();
     std::string newName = "New World"; int newType = 0; std::string deleteAsk, renameFrom;
     std::string projectDir; std::vector<ProjectEntry> projects; int projSel = 0; std::string newProjName; int newWorldType = 0;
     std::function<void()> pending;                // a big change (open a project or world) done at the start of the next frame, not in the middle of drawing

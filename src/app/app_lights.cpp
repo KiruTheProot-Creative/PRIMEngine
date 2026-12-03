@@ -596,6 +596,7 @@ void App::CollectLights() {
             for (const Cand& c : cand) { double f = 1 - std::clamp((all[c.i].dist - D * 0.8) / (D * 0.2), 0.0, 1.0); keepOf[c.i] = (float)(f * f * (3 - 2 * f)); }
         }
         // what moves (its lamps' maps are drawn again each frame): enemies, the Morph Ball, missiles, doors on the move, platforms, debris, drops
+        TrackEditorChanges();   // (the editor: what changed since the frame before)
         lshMovers.clear();
         if (playMode) {
             for (auto& kv : enemyRt) if (kv.second.alive()) { const EnemyType* t = enemies.find(kv.second.type); lshMovers.push_back({ kv.second.pos, t ? std::max(1.0, (double)t->size) : 2.0 }); }
@@ -621,7 +622,7 @@ void App::CollectLights() {
             if (l.dist - l.range - hl > 200) continue;
             LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; LshNeed n; n.faces = l.type == 1 ? 1 : 6; n.baked = slot.valid && slot.staticOk;
             for (const V3& mc : meshesChanged) if (!n.changed) { V3 d = mc - l.p; n.changed = d.x * d.x + d.y * d.y + d.z * d.z < (reach + CS) * (reach + CS); }
-            n.moving = !playMode && (frameNo + sI) % 8 == 0;   // (the editor: objects get dragged around - all of them are "moving" there)
+            if (!playMode) for (const auto& ch : edChanged) { V3 d = ch.first - l.p; if (d.x * d.x + d.y * d.y + d.z * d.z < (reach + ch.second) * (reach + ch.second)) { slot.staticOk = false; n.baked = false; break; } }   // (the editor: an object changed near it - baked again)
             if (info.lightStyle == LightStyle::Prime) { n.moving = false; planOf[li] = (int)needs.size(); needs.push_back(n); continue; }   // PRIME: lamp shadows baked once, from the blocks - never a moving copy
             for (const auto& mv : lshMovers) if (!n.moving) { V3 d = mv.first - l.p; n.moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
             n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
@@ -932,4 +933,25 @@ void App::ParticleInspector(WorldObject& o) {
         }
         if (ImGui::Button("Restart it")) emitters.erase(o.id);
         Hint("%d particles on screen in all.", particleCount);
+    }
+
+void App::TrackEditorChanges() {   // the editor, once a frame: what changed among the objects (their old and new places go to edChanged)
+        edChanged.clear();
+        if (playMode) { edObjSig.clear(); return; }
+        std::unordered_map<uint32_t, std::pair<uint64_t, V3>> now; now.reserve(objects.size());
+        for (const WorldObject& o : objects) {
+            uint64_t h = 1469598103934665603ull; auto mix = [&](const void* p, size_t n) { const unsigned char* b = (const unsigned char*)p; for (size_t i = 0; i < n; i++) { h ^= b[i]; h *= 1099511628211ull; } };
+            mix(&o.pos, sizeof o.pos); mix(&o.yaw, sizeof o.yaw); mix(&o.pitch, sizeof o.pitch); mix(&o.roll, sizeof o.roll); mix(&o.scale, sizeof o.scale); mix(&o.kind, sizeof o.kind);
+            mix(o.model.data(), o.model.size());
+            now[o.id] = { h, o.pos };
+            auto it = edObjSig.find(o.id);
+            if (it == edObjSig.end() || it->second.first != h) {
+                double r = 2.5 + 2.0 * std::max(1.0, (double)o.scale);
+                edChanged.push_back({ o.pos, r }); if (it != edObjSig.end()) edChanged.push_back({ it->second.second, r });   // (where it is, and where it was)
+            }
+        }
+        for (const auto& kv : edObjSig) if (!now.count(kv.first)) edChanged.push_back({ kv.second.second, 4.5 });   // (removed)
+        if (edObjSig.empty() && !now.empty()) edChanged.clear();   // (the first frame: nothing "changed" - everything is simply there)
+        edObjSig = std::move(now);
+        if (!edChanged.empty()) for (bool& o : cascStaticOk) o = false;   // (the sun's far maps keep what stands still: drawn again)
     }

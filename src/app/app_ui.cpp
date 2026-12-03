@@ -444,6 +444,7 @@ void App::StopPlay() {
         }
         RestoreBroken(); bombsOut.clear(); flashes.clear(); StopRoll(); StopScanLoop(); CablesReset();   // broken blocks come back (cables hang still again)
         PhysicsHome();   // (what physics moved: back where it was put)
+        for (LshSlot& sl : lshSlots) sl.staticOk = false; for (bool& o : cascStaticOk) o = false; edObjSig.clear();   // (the editor: every object stands still again - the baked shadows drawn with them)
         ClearSpawned(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; camShake = 0; countdownT = -1;
         playMode = false; paused = false; player = editCam; player.ball = false; Capture(false); captureNext = false; platRun.clear();
         if (editClock >= 0) { settings.timeOfDay = editClock; editClock = -1; }   // (the editor's clock as it was)
