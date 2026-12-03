@@ -799,6 +799,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
 {
     n = front ? i.n : -i.n;
     float3 nFlat = n;                                                                             // the face itself, before the generated bumps
+    float3 albedo0 = albedo;                                                                      // the texture's own colour: what glows is decided by it (rain and the bumps' shade darken the rest, never the glow)
     TexMat m = (TexMat)0; m.b = float4(1, 1, 0, 0);
     if (i.uvl.z < 16000) m = gMats[(uint)round(i.uvl.z)]; else { m.a = gMM0; m.b = gMM1; }
     if ((gSurf.x > 0 || gSurf.y > 0) && dot(i.rel, i.rel) < 4096) surfaceDetail(i, n, albedo, m);   // (past 64 blocks the bumps are smaller than a pixel: skipped)
@@ -879,9 +880,9 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     m.a.z *= gAnim; m.b.z *= gAnim;
     if (m.a.z > 0)                                                                                // glowing pixels (the bright ones, if set)
     {
-        float lum = sqrt(lumOf(albedo));
+        float lum = sqrt(lumOf(albedo0));
         float e = m.a.z * smoothstep(m.a.w, m.a.w + 0.08, lum);
-        c += albedo * gTint * e * 3.0;
+        c += albedo0 * gTint * e * 3.0;
     }
     if (m.b.z > 0)                                                                                // its emission map: what glows, in its own colours
     {
@@ -890,7 +891,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     if (i.lamp.a > 0.5)                                                                               // the lamp itself glows in its colour
     {
-        c = (dot(albedo, float3(0.2126, 0.7152, 0.0722)) * hue * 0.85 + albedo * hue * 0.3) * 3.2 * gExtra.w * gAnim;
+        c = (dot(albedo0, float3(0.2126, 0.7152, 0.0722)) * hue * 0.85 + albedo0 * hue * 0.3) * 3.2 * gExtra.w * gAnim;
         indirect = 0;                                                                                 // glowing things are never shaded
     }
     float3 v = -normalize(i.rel);
