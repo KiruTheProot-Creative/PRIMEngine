@@ -50,6 +50,20 @@ jobs:
           name: quicklook
           path: quicklook
 
+      - name: Publish the quick look to the "quicklook" branch
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path quicklook)) { exit 0 }
+          New-Item -ItemType Directory -Force qpub | Out-Null
+          Copy-Item quicklook/* qpub/
+          "${{ github.sha }}" | Out-File qpub/commit.txt
+          cd qpub
+          git init -q; git checkout -q -b quicklook
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add -A; git commit -qm "Quick look for ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" quicklook
+
       - name: Take screenshots
         if: ${{ inputs.screenshots }}
         shell: pwsh
