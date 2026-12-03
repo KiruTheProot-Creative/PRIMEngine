@@ -11391,6 +11391,10 @@ struct App {
                 std::ofstream o(outPak, std::ios::binary | std::ios::trunc); o.write(pak.data(), (std::streamsize)pak.size()); if (!o) { fail("Could not write " + outPak.u8string() + " (is the disk full?)"); return; }
             }
             for (auto& e : fs::directory_iterator(fs::u8path(outDir), ec)) if (Lower(e.path().extension().u8string()) == ".pak" && e.path() != outPak) fs::remove(e.path(), ec);   // (old paks under other names)
+            {   // the menus' fonts come with their licence (SIL Open Font License: it has to go along with them)
+                fs::path lic = fs::u8path(outDir) / "licenses"; fs::create_directories(lic, ec);
+                for (auto& e : fs::directory_iterator(fs::u8path(exeDir + "assets/fonts"), ec)) if (Lower(e.path().extension().u8string()) == ".txt") fs::copy_file(e.path(), lic / e.path().filename(), fs::copy_options::overwrite_existing, ec);
+            }
             job->done = job->total.load();
             std::lock_guard<std::mutex> lk(job->mx);
             job->outExe = outExe.u8string(); job->bytes = (uint64_t)fs::file_size(outExe, ec) + (cfg.oneFile ? 0 : (uint64_t)fs::file_size(outPak, ec));
