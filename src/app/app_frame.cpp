@@ -104,6 +104,22 @@ int App::RunQuickLook() {
             Log("smooth ground: faceted and rounded differ by " + std::to_string(d));
             info.smoothFaceted = true; setSmoothFaceted(true);
         }
+        {   // connected textures: grass (connecting, 8 wide) creeping over a stone patch, cobblestone and grass both creeping - seen from just above
+            BlockId G = reg.find("grass"), S = reg.find("stone"), C = reg.find("cobblestone");
+            if (G && S && C) {
+                { BlockDef g = reg.get(G); g.connects = true; g.connectWidth = 8; reg.put(G, g); BlockDef c = reg.get(C); c.connects = true; c.connectWidth = 3; reg.put(C, c); }
+                const int px = 40, pz = -30; int gy = 0; waitLoaded();
+                for (int y = 60; y > -60; y--) { BlockId v = world->get(px, y, pz); if (v != AIR && !reg.get(v).liquid) { gy = y; break; } }
+                for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) {
+                    BlockId b = G; if (std::abs(x) <= 2 && std::abs(z) <= 2) b = S; if (x >= 4 && std::abs(z) <= 1) b = C;
+                    world->set(px + x, gy, pz + z, b); for (int y = gy + 1; y < gy + 5; y++) world->set(px + x, y, pz + z, AIR);
+                }
+                float keepG = settings.grassDistance; settings.grassDistance = 0;
+                DemoShot ct{ "connected", { px - 0.5, gy + 4.2, pz - 4.5 }, { px + 0.5, (double)gy, (double)pz }, 13.0f };
+                take(ct, "connected_textures", LightStyle::Classic, false);
+                settings.grassDistance = keepG;
+            }
+        }
         {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
             ApplyLayoutNow(ScreenLayout::Terminal);
             int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);
