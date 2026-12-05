@@ -1100,7 +1100,7 @@ bool App::ImpactOnScreen(const mc::Screen& sc, double t, float aspect, float& x,
         V3 w = rot(I, up, spin);
         double at = v.axisTilt * D, lean = pl.ringTilt * D; V3 ax{ -std::sin(at) * std::cos(lean), std::cos(at) * std::cos(lean), std::sin(lean) };
         V3 k = cross(ax, up); double sn = length(k), c = dot(ax, up);
-        V3 n = sn > 1e-4 ? rot(w, k / sn, -std::atan2(sn, c)) : w;
+        V3 n = sn > 1e-4 ? rot(w, k * (1.0 / sn), -std::atan2(sn, c)) : w;
         if (n.z < 0.25) return false;   // (round the back, or right at the edge)
         float R = std::max(0.01f, v.planetSize);
         x = v.planetX + (float)n.x * R / aspect; y = v.planetYAt(t) - (float)n.y * R;
