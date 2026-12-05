@@ -102,7 +102,8 @@ int App::RunQuickLook() {
             double d = 0; { const std::vector<uint8_t>* a = nullptr; const std::vector<uint8_t>* b = nullptr; for (auto& p : pics) { if (p.name == "smooth_faceted") a = &p.px; if (p.name == "smooth_rounded") b = &p.px; }
                 if (a && b && a->size() == b->size()) { for (size_t i = 0; i < a->size(); i++) if ((i & 3) != 3) d += std::abs((int)(*a)[i] - (int)(*b)[i]); d /= (double)a->size() * 0.75; } }
             Log("smooth ground: faceted and rounded differ by " + std::to_string(d));
-            info.smoothFaceted = true; setSmoothFaceted(true);
+            info.smoothFaceted = true; setSmoothFaceted(true); latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
+            { DemoShot wet = hill; wet.weather = "rain"; take(wet, "smooth_rain_puddles", LightStyle::Classic, false); }   // rain on smooth ground: soft puddles that don't follow the triangles
         }
         {   // connected textures: grass (connecting, 8 wide) creeping over a stone patch, cobblestone and grass both creeping - seen from just above
             BlockId G = reg.find("grass"), S = reg.find("stone"), C = reg.find("cobblestone");

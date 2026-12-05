@@ -114,6 +114,7 @@ uint clusterOf(float3 rel)
     return (cz * gy + cy) * gx + cx;
 }
 static float sPuddle = 0;   // this pixel is in a puddle (0..1): smooth as a mirror (set while a block is lit)
+static float sWet = 0;      // how wet this pixel is (0..1): a film of water - shiny, but a soft, blurry reflection
 static float sReach = 0;   // how far this pixel's reflection rays go (0: the setting's full reach); rough surfaces don't need far ones (blurred away)
 float reflReach() { return sReach > 0 ? sReach : gRefl.z; }
 float lightShadow(LightData L, float3 p, int type, bool whole = false)   // whole: the map's own answer (not faded out far away)
@@ -835,15 +836,16 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     albedo *= lerp(1, 0.55, wet);
     n = normalize(lerp(n, nFlat, saturate(wet * 1.5 + snowy)));                                   // water and snow fill the little dents: smooth again
     float puddle = 0;
-    if (gWet2.x > 0.01 && wet > 0.5 && nFlat.y > 0.99)   // puddles: water gathers in patches that spread in a long rain (from the noise's low spots out) and shrink as they dry
-    {
+    if (gWet2.x > 0.01 && wet > 0.5 && nFlat.y > 0.86)   // puddles: water gathers in patches that spread in a long rain (from the noise's low spots out) and shrink as they dry
+    {   // (on flat and gently sloping ground, fading out by 30 degrees: smooth ground's triangles each tilt a little differently - a hard
+        //  "only dead flat" rule put puddles on some triangles and not their neighbours, in triangle shapes)
         float2 wp = (gCamPos.xyz + i.rel).xz;
         float pm = rnoise(wp * 0.16) * 0.7 + rnoise(wp * 0.53 + 3.1) * 0.3, th = 1 - gWet2.x * 0.5;
-        puddle = smoothstep(th, th + 0.05, pm) * saturate((wet - 0.5) * 4);
+        puddle = smoothstep(th, th + 0.12, pm) * saturate((wet - 0.5) * 4) * smoothstep(0.86, 0.96, nFlat.y);
         albedo *= lerp(1, 0.6, puddle);
         n = normalize(lerp(n, nFlat, puddle));
     }
-    sPuddle = puddle;
+    sPuddle = puddle; sWet = wet;
     if (gWeather.x > 0.02 && wet > 0.2 && nFlat.y > 0.9)                                          // raining on wet tops: drops land in the film of water
     {
         float2 rip = rainRipples((gCamPos.xyz + i.rel).xz, gVolume.z) * saturate(gWeather.x * 1.5) * saturate((wet - 0.2) * 2) * saturate(1 - length(i.rel) / 40) * (1 + puddle * 0.8);
@@ -1044,7 +1046,8 @@ PSOut PS_Opaque(VSOut i, bool front : SV_IsFrontFace)
     o.color = float4(hdrSafe(lightBlock(i, t.rgb, front, n, sh, ind)), 1);
     o.surface = float4(n * 0.5 + 0.5, i.mat.y > 0.5 ? 1 : min(sh, 0.98));   // 1 = mirror
     o.indirect = float4(ind, 0);
-    o.albedo.a = lerp(o.albedo.a, 0.02, sPuddle);   // (a puddle: sharp reflections)
+    o.albedo.a = max(o.albedo.a, 0.3 * sWet);           // (wet: a thin film on a rough surface - a soft reflection, not glass)
+    o.albedo.a = lerp(o.albedo.a, 0.1, sPuddle);         // (a puddle: clearer, still a little soft - rain stirs it)
     return o;
 }
 
