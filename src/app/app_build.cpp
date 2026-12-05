@@ -855,7 +855,7 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
 
 void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
         if (!screenList) screenList = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
-        ImDrawList* dl = screenList.get(); dl->_ResetForNewFrame(); screenHits.clear(); if (live) screenTrans.clear();
+        ImDrawList* dl = screenList.get(); dl->_ResetForNewFrame(); dl->_SetPixelDensity(1.0f); screenHits.clear(); if (live) screenTrans.clear();
         dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
         auto C = [&](uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); };
         auto brackets = [&](ImVec2 a, ImVec2 b, ImU32 c, float th) {   // a visor frame's corners: short L shapes just outside the box

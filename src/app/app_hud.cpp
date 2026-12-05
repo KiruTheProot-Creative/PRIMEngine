@@ -197,7 +197,7 @@ void App::BuildHudLists() {
         for (size_t i = 0; i < hud.planes.size(); i++) {
             const HudPlane& p = hud.planes[i]; int W, H; PlaneRes(p, W, H);
             if (!hudLists[i]) hudLists[i] = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
-            ImDrawList* dl = hudLists[i].get(); dl->_ResetForNewFrame();
+            ImDrawList* dl = hudLists[i].get(); dl->_ResetForNewFrame(); dl->_SetPixelDensity(1.0f);   // (its line width scale: else every line is 0 wide and dropped)
             hudPx = W / 1024.f;
             dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
             for (const HudElement& e : p.elements) {

@@ -776,7 +776,7 @@ void App::BuildMenuLists() {
         if (menuLists.size() < menuPanes.size()) menuLists.resize(menuPanes.size());
         for (size_t i = 0; i < menuPanes.size(); i++) {
             if (!menuLists[i]) menuLists[i] = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
-            ImDrawList* dl = menuLists[i].get(); dl->_ResetForNewFrame();
+            ImDrawList* dl = menuLists[i].get(); dl->_ResetForNewFrame(); dl->_SetPixelDensity(1.0f);   // (a list of our own: its line width scale has to be set, else every line is 0 wide and dropped)
             dl->PushClipRect(ImVec2(0, 0), ImVec2((float)MENU_PANE_W, (float)menuPaneHeight(menuPanes[i]))); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
             DrawMenuPane(dl, menuPanes[i], (int)i);
             dl->PopTexture(); dl->PopClipRect();
