@@ -447,8 +447,9 @@ bool World::boxFreeWith(V3 f, double h, double H, const SmoothNear* sn, bool obj
     return true;
 }
 
-V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGround, double stepUp) const {
+V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGround, double stepUp, double steepY) const {
     bool wasOnGround = onGround; onGround = false;
+    V3 start = feet;
     V3 total = vel * dt;
     SmoothNear sn;   // smooth ground around the whole move, gathered once
     if (reg.smoothUsed) {
@@ -458,6 +459,28 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
         smoothNear(lo, hi, sn);
     }
     auto fits = [&](V3 p, double hw, double hh) { return boxFreeWith(p, hw, hh, &sn); };
+    // what holds the box up at p: 0 nothing, 1 only smooth ground steeper than steepY (n = its slope), 2 something you can stand on
+    SmoothNear none;
+    auto support = [&](V3 p, V3& n) -> int {
+        V3 dn = p; dn.y -= 0.03;
+        if (!boxFreeWith(dn, h, H, &none)) return 2;   // blocks, shapes and objects are always floor
+        if (!sn.any) return 0;
+        const double e = 1e-5;
+        double lo[3] = { p.x - h + e, p.y - 0.03, p.z - h + e }, hi[3] = { p.x + h - e, p.y + 0.02, p.z + h - e };
+        for (const I3& b : sn.buried)
+            if (lo[0] < b.x + 1 && hi[0] > b.x && lo[1] < b.y + 1 && hi[1] > b.y && lo[2] < b.z + 1 && hi[2] > b.z) return 2;
+        int got = 0; double bestY = -2;
+        for (const SmoothTri& t : sn.tris) {
+            if (!triTouchesBox(t.a, t.b, t.c, lo, hi)) continue;
+            V3 nn = cross(t.b - t.a, t.c - t.a); double l = length(nn); if (l < 1e-12) continue;
+            nn = nn * (1.0 / l); if (nn.y < 0) nn = nn * -1.0;
+            if (nn.y > bestY) { bestY = nn.y; n = nn; }
+            got = 1;
+        }
+        if (!got) return 0;
+        return bestY >= steepY ? 2 : 1;
+    };
+    auto steepAt = [&](V3 p) { V3 n; return steepY > 0 && sn.any && support(p, n) == 1; };
     int steps = std::max(1, (int)std::ceil(std::max(std::fabs(total.x), std::max(std::fabs(total.y), std::fabs(total.z))) / 0.25));
     V3 step = total * (1.0 / steps);
     for (int s = 0; s < steps; s++) {
@@ -472,14 +495,24 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
                 if (fits(raised, h, H) && fits(up, h, H)) {
                     double lo = 0, hi = stepUp;
                     for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = np; t.y += m; if (fits(t, h, H)) hi = m; else lo = m; }
-                    feet = np; feet.y += hi; onGround = true; continue;
+                    V3 top = np; top.y += hi;
+                    if (!steepAt(top)) { feet = top; onGround = true; continue; }   // (not up a smooth cliff: you'd slide back down it)
                 }
             }
             // blocked: move as far as possible (binary search), then stop on that axis
             double lo = 0, hi = std::fabs(d); V3 best = feet;
             for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = feet; (axis == 0 ? t.x : axis == 1 ? t.y : t.z) += d > 0 ? m : -m; if (fits(t, h, H)) { lo = m; best = t; } else hi = m; }
             feet = best;
-            if (axis == 1) { if (d < 0) onGround = true; vel.y = 0; step.y = 0; }
+            if (axis == 1) {
+                V3 n;
+                if (d < 0 && steepY > 0 && sn.any && support(feet, n) == 1) {   // on smooth ground too steep to stand on: slide down it (what pushed into the slope goes along it)
+                    double vn = vel.x * n.x + vel.y * n.y + vel.z * n.z;
+                    if (vn < 0) vel = vel - n * vn;
+                    double sn2 = step.x * n.x + step.y * n.y + step.z * n.z;
+                    if (sn2 < 0) { step.x -= n.x * sn2; step.z -= n.z * sn2; }
+                    step.y = 0;
+                } else { if (d < 0) onGround = true; vel.y = 0; step.y = 0; }
+            }
             else if (axis == 0) { vel.x = 0; step.x = 0; } else { vel.z = 0; step.z = 0; }
         }
     }
@@ -489,8 +522,13 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
         if (!fits(down, h, H)) {
             double lo = 0, hi = stepUp;
             for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = feet; t.y -= m; if (fits(t, h, H)) lo = m; else hi = m; }
-            feet.y -= lo; onGround = true; vel.y = 0;
+            V3 snapped = feet; snapped.y -= lo;
+            if (!steepAt(snapped)) { feet = snapped; onGround = true; vel.y = 0; }   // (over the edge of a smooth cliff: you go off it, not glued down it)
         }
+    }
+    if (onGround && steepAt(feet)) {   // only a too-steep smooth slope under you: that's not floor...
+        double mx = feet.x - start.x, my = feet.y - start.y, mz = feet.z - start.z;
+        onGround = mx * mx + my * my + mz * mz < 1e-8 && vel.y <= 0;   // ...unless you're wedged (a narrow V between two): then you stand, and can jump out
     }
     return feet;
 }

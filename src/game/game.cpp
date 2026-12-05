@@ -259,7 +259,7 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
         } else if (!onGround && jumpEdge && airJumpsUsed < r.airJumps) { vel.y = r.jumpSpeed(); airJumpsUsed++; }   // Space Jump: again in the air
     }
     V3 bbVel = vel, bbFeet = feet; bool bbWasGround = onGround;
-    feet = w.moveBox(feet, vel, halfW, height, dt, onGround, flying ? 0.0 : stepH);   // walking climbs half blocks and stairs by itself
+    feet = w.moveBox(feet, vel, halfW, height, dt, onGround, flying ? 0.0 : stepH, ball && bbBoosted ? 0.0 : 0.6);   // walking climbs half blocks and stairs by itself
     if (ball && r.bbOn) {   // the Boost Ball on ramps and half-pipes
         double hs0 = std::sqrt(bbVel.x * bbVel.x + bbVel.z * bbVel.z);
         double climbed = feet.y - (bbFeet.y + std::max(0.0, bbVel.y) * dt);

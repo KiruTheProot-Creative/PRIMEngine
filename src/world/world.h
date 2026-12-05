@@ -74,7 +74,7 @@ public:
     std::vector<Box3> sightBlockers;                  // what you can't see (or light can't get) through besides blocks: shut doors
     double sightBlocked(V3 o, V3 d, double maxT, const V3* ignoreInside = nullptr) const;   // the nearest blocker along the ray (maxT: none); ignoreInside: not the box with this point in it
     // moves a box (feet position) with collision; stepUp > 0 lets a walker climb steps that low while on the ground
-    V3 moveBox(V3 feet, V3& vel, double halfW, double height, double dt, bool& onGround, double stepUp = 0) const;
+    V3 moveBox(V3 feet, V3& vel, double halfW, double height, double dt, bool& onGround, double stepUp = 0, double steepY = 0.6) const;   // steepY: smooth ground whose normal points up less than this (about 53 degrees) is too steep to stand on (0: any)
     // smooth ground (smooth.h) right under a point (within `reach` below it): which way it faces
     bool groundNormal(V3 feet, double reach, V3& n) const;
 

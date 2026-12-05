@@ -365,6 +365,19 @@ int main() {
             setEnemyBoxTest(nullptr);
             CHECK(etop > 3 && efloat < 0.35, "a walking enemy chases you up the smooth slope (to y = %.2f), on its surface (at most %.2f above it)", etop, efloat);
         }
+        {   // a smooth cliff (two blocks up every block): too steep to stand on - you slide down it, and can't walk up it
+            for (int z = 30; z < 36; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 2 * (z - 30); y++) w->set(x, y, z, dirt);
+            for (int z = 36; z < 40; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 10; y++) w->set(x, y, z, dirt);
+            Player s; s.feet = { 23.5, 7.5, 33.3 }; s.flying = false; s.onGround = false; int stood = 0;
+            for (int i = 0; i < 20; i++) s.update(*w, Controls{}, 1.0 / 60);
+            double y0 = s.feet.y, z0 = s.feet.z;
+            for (int i = 0; i < 120; i++) { s.update(*w, Controls{}, 1.0 / 60); if (s.onGround && s.feet.y > 1.5) stood++; }
+            CHECK(s.feet.y < y0 - 2.5 && s.feet.z < z0 - 1.0 && stood < 5, "on a smooth cliff you slide down (%.2f down, %.2f back, %d frames standing on it)", y0 - s.feet.y, z0 - s.feet.z, stood);
+            Player u; u.feet = { 23.5, 0, 28.5 }; u.flying = false; u.yaw = 0; u.onGround = true; Controls c; c.forward = true; double top = 0;
+            for (int i = 0; i < 180; i++) { u.update(*w, c, 1.0 / 60); top = std::max(top, u.feet.y); }
+            CHECK(top < 2.0, "and you can't walk up it (got to y = %.2f)", top);
+            for (int z = 30; z < 40; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 10; y++) w->set(x, y, z, AIR);
+        }
         {   // connected textures on smooth ground: a connecting smooth grass creeps over a smooth stone patch, as on cubes
             BlockId stn = reg.find("stone"), grs = reg.find("grass");
             BlockDef g = reg.get(grs), s = reg.get(stn); BlockDef g0 = g, s0 = s; g.connects = true; g.connectWidth = 3; g.smooth = true; s.smooth = true; reg.put(grs, g); reg.put(stn, s);
