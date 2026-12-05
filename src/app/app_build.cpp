@@ -856,6 +856,7 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
 void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
         if (!screenList) screenList = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
         ImDrawList* dl = screenList.get(); dl->_ResetForNewFrame(); screenHits.clear(); if (live) screenTrans.clear();
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedLinesUseTex;   // (lines as plain shapes: this list is drawn on its own, so not through the font texture's baked lines - those came out missing)
         dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
         auto C = [&](uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); };
         auto brackets = [&](ImVec2 a, ImVec2 b, ImU32 c, float th) {   // a visor frame's corners: short L shapes just outside the box
@@ -1121,7 +1122,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
             case ScreenItemKind::Grid: {   // a terminal's backdrop: faint grid lines drifting up-left, technical drawings in them
                 float bw = b.x - a.x, bh = b.y - a.y; if (bw < 4 || bh < 4) break;
                 float cell = bh / (float)std::max(2, it.gridCells), off = (float)std::fmod(screenT * it.gridDrift, 4.0) * cell;
-                ImU32 l1 = C(col.accent, 0.07f * al), l4 = C(col.accent, 0.16f * al), pc = C(col.accent, 0.22f * al), lab = C(col.dim, 0.55f * al);
+                ImU32 l1 = C(col.accent, 0.12f * al), l4 = C(col.accent, 0.26f * al), pc = C(col.accent, 0.34f * al), lab = C(col.dim, 0.75f * al);
                 float th = std::max(1.f, H / 1080.f);
                 dl->PushClipRect(a, b, true);
                 int k = 0; for (float x = a.x - off; x <= b.x; x += cell, k++) dl->AddLine(ImVec2(x, a.y), ImVec2(x, b.y), k % 4 == 0 ? l4 : l1, th);

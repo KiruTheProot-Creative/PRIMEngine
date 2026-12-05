@@ -657,7 +657,7 @@ static void tmCrt(Screen& s, float scan, float grain, float glitch, float bulge)
     { CompNode& n = *s.comp.find(sl); n.p[0] = scan; n.p[1] = 360; n.p[2] = 6; }
     { CompNode& n = *s.comp.find(gr); n.p[0] = grain; n.p[1] = 1.5f; n.p[2] = 1; }
     { CompNode& n = *s.comp.find(gt); n.p[0] = glitch; n.p[1] = 0; n.p[2] = 0; n.p[3] = 64; n.p[4] = 10; n.p[5] = 5; n.c[0] = 0x6FB4FF; n.mute = glitch <= 0; }
-    s.comp.find(ld)->p[0] = bulge;
+    s.comp.find(ld)->p[0] = bulge; s.comp.find(ld)->mute = bulge <= 0;
     { CompNode& n = *s.comp.find(vig); n.p[0] = 0.55f; n.p[1] = 0.8f; n.p[2] = 0.5f; }
     s.comp.connect(bg, over, 0); s.comp.connect(ui, over, 1); s.comp.connect(over, gl, 0); s.comp.connect(gl, ch, 0); s.comp.connect(ch, sl, 0); s.comp.connect(sl, gr, 0);
     s.comp.connect(gr, gt, 0); s.comp.connect(gt, ld, 0); s.comp.connect(ld, vig, 0); s.comp.connect(vig, out, 0);
@@ -667,7 +667,7 @@ static ScreenItem tmText(const std::string& name, const std::string& t, float x,
 }
 static ScreenItem tmPanel(const std::string& name, float x, float y, float w, float h, float at) {   // a terminal panel: dark, a thin blue line, bracket corners, drawn in by a scan line
     ScreenItem p; p.name = name; p.kind = ScreenItemKind::Panel; p.x = x; p.y = y; p.w = w; p.h = h; p.rounding = 0; p.border = 1.5f; p.corners = true; p.fillFade = 0.25f;
-    p.col.fill = TM_FILL; p.col.fillAlpha = 0.78f; p.col.accent = TM_ACC; p.col.picked = TM_PICK; p.showAt = at; p.inFx = 3; p.inFxTime = 0.45f; return p;
+    p.col.fill = 0x0B1A2C; p.col.fillAlpha = 0.72f; p.col.accent = TM_ACC; p.col.picked = TM_PICK; p.showAt = at; p.inFx = 3; p.inFxTime = 0.45f; return p;
 }
 static ScreenItem tmButton(const std::string& label, ScreenAct a, float x, float y, float w, float h, float at) {
     ScreenItem b; b.name = label; b.kind = ScreenItemKind::Button; b.text = label; b.act = a; b.x = x; b.y = y; b.w = w; b.h = h;
@@ -676,7 +676,7 @@ static ScreenItem tmButton(const std::string& label, ScreenAct a, float x, float
     b.showAt = at; b.fade = 0.2f; return b;
 }
 static void tmBase(Screen& s, const std::string& title, bool hints = true) {   // every terminal screen: the dark, the grid, a title bar typed in with its code, the hints along the bottom
-    s.bg = ScreenBg{}; s.bg.kind = BgKind::Color; s.bg.color = 0x061424; s.bg.color2 = 0x020509;
+    s.bg = ScreenBg{}; s.bg.kind = BgKind::Color; s.bg.color = 0x0C2036; s.bg.color2 = 0x03080F;
     ScreenItem g; g.name = "Grid"; g.kind = ScreenItemKind::Grid; g.x = 0; g.y = 0; g.w = 1; g.h = 1; g.col.accent = TM_ACC; g.col.dim = TM_DIM; g.gridCells = 22; g.gridSchem = 0.6f;
     g.gridSeed = 1 + (int)(title.size() * 37 % 97); g.showAt = 0; g.fade = 0.6f; s.items.push_back(g);
     s.items.push_back(tmPanel("Title bar", 0.04f, 0.05f, 0.92f, 0.075f, 0.05f));
@@ -689,11 +689,11 @@ static void tmBase(Screen& s, const std::string& title, bool hints = true) {   /
 }
 static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black, then the planet, the title, press start (and the dive on start)
     s.name = "Title"; s.role = ScreenRole::Intro; s.fadeIn = 0.01f; s.skippable = true; s.pressStart = true; s.useStack = false; s.stack.clear(); s.items.clear();
-    s.bg = ScreenBg{}; s.bg.kind = BgKind::Space; s.bg.planet = "Veyra"; s.bg.planetSize = 0.36f; s.bg.planetX = 0.5f; s.bg.planetY = 0.56f; s.bg.spin = 2.5f; s.bg.axisTilt = 18;
+    s.bg = ScreenBg{}; s.bg.kind = BgKind::Space; s.bg.planet = "Veyra"; s.bg.planetSize = 0.27f; s.bg.planetX = 0.5f; s.bg.planetY = 0.575f; s.bg.spin = 2.5f; s.bg.axisTilt = 18;
     s.bg.sunYaw = -70; s.bg.sunPitch = 18; s.bg.stars = 0.55f; s.bg.nebula = 0.35f; s.bg.nebulaColor = 0x0E2050;
     // the typed lines: ~95 ms a letter, held 1.6 s, scrambling away over 0.35 s, 0.5 s of black between; rougher each line
     struct L { const char* t; float size; uint32_t col; float rough; };
-    const L lines[] = { { "KIRU PRESENTS", 0.032f, TM_WHITE, 0.35f }, { "A FAN GAME BASED ON NINTENDO'S METROID", 0.026f, TM_WHITE, 0.45f },
+    const L lines[] = { { "KIRU PRESENTS", 0.036f, TM_WHITE, 0.35f }, { "A FAN GAME BASED ON NINTENDO'S METROID", 0.03f, TM_WHITE, 0.45f },
                         { "METROID PRIME 4", 0.04f, TM_WHITE, 0.6f }, { "REQUIEM", 0.075f, TM_REQ, 0.85f } };
     float t = 0.8f;
     for (const L& l : lines) {
@@ -709,11 +709,11 @@ static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black
     float title = t + 2.0f;
     ScreenItem m = text("Game", "METROID PRIME 4", 0.1f, 0.1f, 0.8f, 0.07f, 0.06f, 1); m.font = 1; m.weight = 0.35f; m.col.text = 0xE8F2FA; m.showAt = title; m.fade = 1.2f; m.inFx = 1; m.inFxTime = 1.0f; s.items.push_back(m);
     ScreenItem r = tmText("Requiem", "REQUIEM", 0.1f, 0.175f, 0.8f, 0.07f, 0.05f, 1, TM_REQ); r.inFx = 5; r.inFxTime = 0.4f; r.typeSpeed = 12; r.showAt = title + 0.9f; r.fade = 0.02f; s.items.push_back(r);
-    ScreenItem p = tmText("Press start", "PRESS START", 0.3f, 0.86f, 0.4f, 0.05f, 0.022f, 1, 0xBFE6FF); p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.4f; s.items.push_back(p);
+    ScreenItem p = tmText("Press start", "PRESS START", 0.25f, 0.875f, 0.5f, 0.06f, 0.03f, 1, 0xBFE6FF); p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.4f; s.items.push_back(p);
     s.duration = title + 2.4f;
-    tmCrt(s, 0.12f, 0.05f, 0.12f, 0.05f);
+    tmCrt(s, 0.12f, 0.05f, 0.12f, 0.f);   // (no bulge: diving in, the picture's edges would smear)
     s.in = Transition{}; s.out = Transition{};
-    s.dive = 1.6f; s.diveX = 0.46f; s.diveY = 0.5f; s.diveZoom = 18;   // (start: into a glowing patch up-left of its middle)
+    s.dive = 1.6f; s.diveX = 0.47f; s.diveY = 0.54f; s.diveZoom = 18;   // (start: into a glowing patch up-left of its middle)
 }
 static Screen presetTerminal(ScreenRole r) {
     Screen s; s.role = r;
