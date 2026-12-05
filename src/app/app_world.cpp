@@ -101,7 +101,12 @@ void App::RunAction(const EventDo& d) {
         case Do::GiveKey: if (!nm.empty()) { inv.keys.insert(nm); Toast("You got the " + nm); } break;
         case Do::TakeKey: inv.keys.erase(nm); break;
         case Do::AddCount: if (!nm.empty()) inv.counts[nm] += (int)std::lround(d.number); break;
-        case Do::Win: Message(d.text.empty() ? "You win!" : d.text); bigMsgT = 10; Toast("You won! F5: back to the editor"); break;
+        case Do::Win: {   // the game is finished: which ending goes into the file (its card shows "CLEARED" and the ending), saved at once
+            for (auto f = evRun.flags.begin(); f != evRun.flags.end();) f = f->rfind("ending:", 0) == 0 ? evRun.flags.erase(f) : std::next(f);
+            evRun.flags.insert("ending:" + (d.target.empty() ? std::string("Cleared") : d.target));
+            Message(d.text.empty() ? "You win!" : d.text); bigMsgT = 10;
+            if (curSlot > 0) WriteSave(true); else Toast("You won! F5: back to the editor");
+            break; }
         case Do::HudShow: hudShown[nm] = true; break;
         case Do::HudHide: hudShown[nm] = false; break;
         case Do::HudFlash: hudFlashAt[nm] = animTime; hudShown[nm] = true; break;

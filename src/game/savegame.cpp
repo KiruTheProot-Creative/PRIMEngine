@@ -82,6 +82,10 @@ bool loadGame(const std::string& dir, SaveGame& g) {
 
 bool eraseGame(const std::string& dir) { std::error_code ec; fs::remove_all(fs::u8path(dir), ec); return !ec; }
 
+std::string endingOf(const SaveGame& g) {
+    for (const std::string& f : g.flags) if (f.rfind("ending:", 0) == 0) return f.substr(7);
+    return "";
+}
 std::string playTimeText(double s) {
     long m = (long)(s / 60); char b[32]; std::snprintf(b, sizeof b, "%ld:%02ld", m / 60, m % 60); return b;
 }

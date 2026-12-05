@@ -174,13 +174,20 @@ bool App::TransEdit(const char* label, Transition& t) {   // a transition's kind
     }
 
 void App::ApplyLayoutNow(ScreenLayout l) {   // a whole layout in: the screens file backed up first (screens.before-<layout>.txt, numbered if there is one)
-        std::error_code ec; std::string tag = l == ScreenLayout::Corruption ? "corruption" : "visor", bk = projectDir + "/screens.before-" + tag + ".txt";
+        std::error_code ec; std::string tag = l == ScreenLayout::Corruption ? "corruption" : l == ScreenLayout::Terminal ? "terminal" : "visor", bk = projectDir + "/screens.before-" + tag + ".txt";
         for (int k = 2; fs::exists(fs::u8path(bk), ec) && k < 100; k++) bk = projectDir + "/screens.before-" + tag + "-" + std::to_string(k) + ".txt";
         if (!screensPath.empty() && fs::exists(fs::u8path(screensPath), ec)) fs::copy_file(fs::u8path(screensPath), fs::u8path(bk), ec);
         int n = applyLayout(screens, l);
         if (l == ScreenLayout::Corruption) {
             if (planets.find("Corrupted world") < 0) { planets.planets.push_back(planetPreset("Corrupted world")); planetsDirty = true; }   // (the scan's planet)
             fs::create_directories(fs::u8path(ScreensDir() + "/gallery"), ec);   // (the Concept Gallery's pictures go here)
+        }
+        if (l == ScreenLayout::Terminal) {   // the title's planet: green under a blue sky, streaked with glowing Phazon (edit it in the Planets editor: "Veyra")
+            if (planets.find("Veyra") < 0) {
+                Planet p = planetPreset("Corrupted world"); p.name = "Veyra"; p.seed = 11; p.corruptAmount = 0.38f; p.veins = 0.95f; p.veinPulse = 0.45f; p.veinColor = 0x4AA8FF;
+                p.tendrils = 0.25f; p.tendrilLength = 0.6f; p.tendrilCount = 7; p.atmoGlow = 1.4f; planets.planets.push_back(p); planetsDirty = true;
+            }
+            fs::create_directories(fs::u8path(ScreensDir() + "/gallery"), ec);
         }
         SaveScreens(); scrItem = -1;
         Toast(std::string(screenLayoutName(l)) + ": " + std::to_string(n) + " screens (your old ones: " + fs::u8path(bk).filename().u8string() + ")");
@@ -222,7 +229,8 @@ void App::ScreensEditor() {
             ImGui::Separator(); ImGui::TextDisabled("A whole layout - the menu screens in one look:");
             for (int l = 0; l < (int)ScreenLayout::COUNT; l++) {
                 if (ImGui::Selectable(screenLayoutName((ScreenLayout)l))) { ApplyLayoutNow((ScreenLayout)l); ch = true; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip(l == (int)ScreenLayout::Corruption
+                if (ImGui::IsItemHovered() && l == (int)ScreenLayout::Terminal) ImGui::SetTooltip("MP4R's menus: the intro types its lines over black (glitching, letters jittering, scrambling away), then the planet Veyra\nappears with its Phazon glow through a faint old-screen look, the title, PRESS START. Start dives into the glow;\na burst of static and the terminal boots: a drifting grid with technical drawings, mono letters, blue Phazon accents,\npanels drawn in line by line. Main menu (files on the right), files, a file's menu, codex, options, credits, Extras, gallery.\nYour intro screen is replaced - a backup of your screens file is kept first. The planet: Planets editor, \"Veyra\".");
+                else if (ImGui::IsItemHovered()) ImGui::SetTooltip(l == (int)ScreenLayout::Corruption
                     ? "Like Metroid Prime 3's menus: the main menu, files, a file's menu and the codex as a scan (your planet as a negative, cyan to white)\nseen through a visor frame, choices in [ brackets ]; options, credits, Extras and a Concept Gallery on metal plates\nover turning rings; a glowing blue pointer. The splash goes on to the main menu; its Back goes to the title.\nKept: each screen's name, music and sounds. Your screens file is backed up first (screens.before-corruption.txt)."
                     : "PRIMEngine's own visor look for the menu screens (a backup of your screens file is kept first).");
             }
@@ -636,8 +644,8 @@ void App::ScreenStack(mc::Screen& sc, bool& ch, float height) {
 
 bool App::TextLookUI(float& weight, float& outline, uint32_t& outlineColor, int* font) {   // the font, thickness and outline (texts, buttons, credits, stack texts)
         bool c = false;
-        if (font) { const char* fn[] = { "The engine's", "Display (Chakra Petch)", "Text (Barlow)" }; Prop("Font"); c |= ImGui::Combo("##tlf", font, fn, 3);
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Display: titles, buttons, labels. Text: sentences. (assets\\fonts next to the program)"); }
+        if (font) { const char* fn[] = { "The engine's", "Display (Chakra Petch)", "Text (Barlow)", "Mono (Liberation Mono)" }; Prop("Font"); c |= ImGui::Combo("##tlf", font, fn, 4);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Display: titles, buttons, labels. Text: sentences. Mono: every letter as wide - terminals, typed intros. (assets\\fonts next to the program)"); }
         Prop("Thickness"); c |= ImGui::SliderFloat("##tlw", &weight, 0, 1, weight <= 0 ? "normal" : "%.2f");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Thicker letters (0: as the font is).");
         Prop("Outline"); c |= ImGui::SliderFloat("##tlo", &outline, 0, 1, outline <= 0 ? "none" : "%.2f");
@@ -788,6 +796,7 @@ void App::ScreenLayoutTab(mc::Screen& sc, bool& ch) {
                 if (it.kind == ScreenItemKind::Flare) { it.x = 0.45f; it.y = 0.45f; it.w = 0.1f; it.h = 0.1f; it.col.accent = 0xBFE4FF; it.flareKeys = "0:1"; }
                 if (it.kind == ScreenItemKind::Shadow) { it.x = -0.1f; it.y = 0.05f; it.w = 1.2f; it.h = 0.5f; it.col.fill = 0x020306; it.col.accent = 0x6FA8D8; it.shadowFrom = 0; it.shadowTime = 12; }
                 if (it.kind == ScreenItemKind::Dust) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0xBFD8EA; }
+                if (it.kind == ScreenItemKind::Grid) { it.x = 0; it.y = 0; it.w = 1; it.h = 1; it.col.accent = 0x3A8CFF; it.col.dim = 0x5A86B0; }
                 if (it.kind == ScreenItemKind::Minimap) { it.x = 0.06f; it.y = 0.3f; it.w = 0.88f; it.h = 0.62f; }
                 if (it.kind == ScreenItemKind::Messages) { it.x = 0.06f; it.y = 0.07f; it.w = 0.88f; it.h = 0.2f; it.textSize = 0.07f; it.font = 2; it.col.fillAlpha = 0.75f; }
                 if (it.kind == ScreenItemKind::HudPart) { it.x = 0.06f; it.y = 0.06f; it.w = 0.5f; it.h = 0.12f; for (const HudPlane& p : hud.planes) if (!p.elements.empty()) { it.text = p.elements[0].name; break; } }
@@ -875,6 +884,13 @@ void App::ScreenItemProps(ScreenItem& it, bool& ch) {
                 ImGui::EndCombo();
             }
             Hint("This HUD element is drawn here, fitted to the box, and leaves the visor while the DS render mode is on.");
+        }
+        if (it.kind == ScreenItemKind::Grid) {
+            Prop("Lines across"); ch |= ImGui::SliderInt("##sgc", &it.gridCells, 4, 80);
+            Prop("Drawings"); ch |= ImGui::SliderFloat("##sgs", &it.gridSchem, 0, 1, it.gridSchem <= 0.01f ? "none" : "%.2f");
+            Prop("Drift"); ch |= ImGui::SliderFloat("##sgd", &it.gridDrift, 0, 0.5f, it.gridDrift <= 0.001f ? "still" : "%.2f cells a second");
+            Prop("Pattern"); ch |= ImGui::SliderInt("##sgp", &it.gridSeed, 1, 999);
+            Hint("A terminal's backdrop: faint grid lines drifting slowly, every 4th a little brighter, with technical drawings in them\n(outlines, circles, measuring lines, crosshairs, little code labels). Accent colour: the lines and drawings; Dim: the labels.");
         }
         if (it.kind == ScreenItemKind::Dust) {
             Prop("How many"); ch |= ImGui::SliderInt("##sdc", &it.dustCount, 0, 300);
@@ -967,6 +983,7 @@ void App::ScreenItemProps(ScreenItem& it, bool& ch) {
         else if (it.kind == ScreenItemKind::Flare) { Prop("Glow, streak"); ch |= ColorU32("##sfA", c.accent); }
         else if (it.kind == ScreenItemKind::Shadow) { Prop("Body"); ch |= ColorU32("##shF", c.fill); Prop("Lit edge"); ch |= ColorU32("##shA", c.accent); }
         else if (it.kind == ScreenItemKind::Dust) { Prop("Specks"); ch |= ColorU32("##sdA", c.accent); }
+        else if (it.kind == ScreenItemKind::Grid) { Prop("Lines, drawings"); ch |= ColorU32("##sgA", c.accent); Prop("Labels"); ch |= ColorU32("##sgD", c.dim); }
         else if (it.kind == ScreenItemKind::Minimap || it.kind == ScreenItemKind::HudPart) { ImGui::TextDisabled("(its own, from the map / the HUD)"); }
         else if (it.kind == ScreenItemKind::Messages) { Prop("Text"); ch |= ColorU32("##smct", c.text); Prop("Title, frame"); ch |= ColorU32("##smca", c.accent); Prop("Backing"); ch |= ColorU32("##smcf", c.fill); Prop("Backing strength"); ch |= ImGui::SliderFloat("##smcfa", &c.fillAlpha, 0, 1, "%.2f"); }
         else if (it.kind == ScreenItemKind::Frame || it.kind == ScreenItemKind::Gallery) {
@@ -1005,9 +1022,10 @@ void App::ScreenItemProps(ScreenItem& it, bool& ch) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Made-up code around it, typed with it: a tag before it, a little line above and one under it (in the Dim colour).\nThe same text always gets the same code.");
         }
         if (it.kind == ScreenItemKind::Text || it.kind == ScreenItemKind::Image || it.kind == ScreenItemKind::Panel) {
-            Prop("Comes in with"); if (ImGui::BeginCombo("##tifx", inFxName(it.inFx))) { for (int f = 0; f < IN_FX_COUNT; f++) if (ImGui::Selectable(inFxName(f), it.inFx == f)) { it.inFx = f; ch = true; } ImGui::EndCombo(); }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fade: fades in (above). Scan: a bright line sweeps across, what it passed shows (the line uses the Accent colour).\nGlitch: it jumps about in slices, settling. Scan + glitch: both.");
-            if (it.inFx) { Prop("Over"); ch |= ImGui::SliderFloat("##tifxt", &it.inFxTime, 0.1f, 5, "%.2f s"); }
+            Prop("Comes in with"); if (ImGui::BeginCombo("##tifx", inFxName(it.inFx))) { for (int f = 0; f < IN_FX_COUNT; f++) if ((f != 5 || it.kind == ScreenItemKind::Text) && ImGui::Selectable(inFxName(f), it.inFx == f)) { if (f == 5 && it.inFx != 5) { it.inFxTime = 0.5f; if (it.typeSpeed <= 0) it.typeSpeed = 10.5f; } it.inFx = f; ch = true; } ImGui::EndCombo(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fade: fades in (above). Scan: a bright line sweeps across, what it passed shows (the line uses the Accent colour).\nGlitch: it jumps about in slices, settling. Scan + glitch: both.\nGlitch typing (texts): typed with a junk letter as the cursor, letters jittering with a blue / cyan split, \"_\" at the end,\nscrambling away as it goes (set when it goes and its fade out). Its typing speed: Typing, above.");
+            if (it.inFx == 5) { Prop("Roughness"); ch |= ImGui::SliderFloat("##tifxr", &it.inFxTime, 0, 1, "%.2f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How often letters jitter (0.5: about 1 in 8) and how far."); }
+            else if (it.inFx) { Prop("Over"); ch |= ImGui::SliderFloat("##tifxt", &it.inFxTime, 0.1f, 5, "%.2f s"); }
         }
         Prop("Breathes"); ch |= ImGui::SliderFloat("##tpul", &it.pulse, 0, 6, it.pulse <= 0.01f ? "no (steady)" : "every %.1f s");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Slowly brighter and dimmer - a \"press start\" line. ({START} in a text: the key that starts, ENTER.)");
@@ -1082,6 +1100,15 @@ void App::ScreenSoundTab(mc::Screen& sc, bool& ch) {
         Prop("A key or click skips"); ch |= ImGui::Checkbox("##sqskip", &sc.skippable);
         Prop("Then waits: press start"); ch |= ImGui::Checkbox("##sqps", &sc.pressStart);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("At its end it stays (it doesn't go on by itself) until a key: \"press start\".\nA key before that skips to the end first.");
+        if (sc.pressStart && sc.bg.kind == BgKind::Space) {
+            Prop("On start: dive in"); ch |= ImGui::SliderFloat("##sqdv", &sc.dive, 0, 4, sc.dive <= 0.01f ? "no" : "over %.1f s");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pressing start dives into the planet first: it grows toward the spot below, rushing in at the end, while the title and the rest fade away.\nThen the next screen (give it a Static or Flash transition in, for the burst). Keep it short for VR (about 1 s).");
+            if (sc.dive > 0.01f) {
+                Prop("Toward"); { float v[2] = { sc.diveX, sc.diveY }; if (ImGui::SliderFloat2("##sqdt", v, 0, 1, "%.2f")) { sc.diveX = v[0]; sc.diveY = v[1]; ch = true; } }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where on the screen the spot is (0..1 across, down): a glowing patch of Phazon on the planet, say.");
+                Prop("How close"); ch |= ImGui::SliderFloat("##sqdz", &sc.diveZoom, 2, 60, "%.0f times");
+            }
+        }
         ImGui::SeparatorText("Shake");
         Prop("Shakes from"); ch |= ImGui::SliderFloat("##shka", &sc.shakeAt, 0, 120, "%.1f s");
         Prop("For"); ch |= ImGui::SliderFloat("##shkt", &sc.shakeTime, 0, 20, sc.shakeTime <= 0 ? "never" : "%.1f s");

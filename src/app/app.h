@@ -1413,8 +1413,8 @@ struct App {
     bool transHave = false, transOn = false, transOut = false, pendingTransSet = false; float transT = 0; int transPrev = -2; Transition transNow, pendingTrans;
     std::vector<Transition> screenTrans;   // the shown screen's buttons' own transitions (MenuHit::trans)
     void TransitionStep(double dt, bool ev);
-    ImFont* fontDisplay = nullptr; ImFont* fontBody = nullptr;   // Chakra Petch (titles, buttons), Barlow (sentences); null: not found next to the program
-    ImFont* FontOf(int k) const { return k == 1 && fontDisplay ? fontDisplay : k == 2 && fontBody ? fontBody : ImGui::GetIO().Fonts->Fonts[0]; }
+    ImFont* fontDisplay = nullptr; ImFont* fontBody = nullptr; ImFont* fontMono = nullptr;   // Chakra Petch (titles, buttons), Barlow (sentences), Liberation Mono (terminals); null: not found next to the program
+    ImFont* FontOf(int k) const { return k == 1 && fontDisplay ? fontDisplay : k == 2 && fontBody ? fontBody : k == 3 && fontMono ? fontMono : ImGui::GetIO().Fonts->Fonts[0]; }
     // the save files as cards side by side: FILE k and its %, where it was saved, energy tanks, time and missiles (an empty one: a new game)
     void SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a, ImVec2 b, float ts, float al, bool live);
     void BuildScreenList(const mc::Screen& sc, int W, int H, bool live);
@@ -1906,6 +1906,7 @@ struct App {
     bool HasMorphBall() const { int m = game.player.morphBall; return m == 1 || (m == 2 && inv.keys.count("Morph Ball")); }
     bool HasBombs() const { int m = game.player.bombs; return HasMorphBall() && (m == 1 || (m == 2 && inv.keys.count("Bombs"))); }
     void BoostBallFx(double dt);
+    bool diveOn = false; double diveT = 0;   // (press start on a title with a dive: diving into the planet, this far in - seconds)
     bool bbWasCharging = false; float bbChargeFx = 0; std::unordered_set<uint32_t> bbHitIds;   // (the Boost Ball: charging last frame; the next charge sparkle; what this boost has hit)
     V3 BallCentre() const { return { player.feet.x, player.feet.y + player.height * 0.5, player.feet.z }; }
     // the nearest spot (a little sideways, or up onto a step) where a body this size fits - never through a wall

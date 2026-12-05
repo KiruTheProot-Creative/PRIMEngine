@@ -400,7 +400,12 @@ void App::RenderScreenPicture(const mc::Screen& sc, ID3D11RenderTargetView* out,
         else if (bg.kind == BgKind::Video) pic = VideoAt(bg.file, screenT * bg.speed, bg.loop, &iw, &ih);
         if (pic) { FitRect(iw, ih, W, H, bg.fit, cb.rect); CompPass(compBg.rtv.Get(), W, H, 2, pic, nullptr, cb); }
         else if ((bg.kind == BgKind::World || bg.kind == BgKind::Game) && sceneReady) { cb.p0[0] = 1; CompPass(compBg.rtv.Get(), W, H, 0, sceneSRV.Get(), nullptr, cb); }
-        else if (bg.kind == BgKind::Space) DrawPlanet(compBg.rtv.Get(), W, H, PlanetFor(bg.planet), bg, uiClock);
+        else if (bg.kind == BgKind::Space) {
+            ScreenBg d = bg;   // (its rise and moving light: seconds into this screen)
+            d.planetY = bg.planetYAt(screenT); d.riseTime = 0; float sy, sp; bg.sunAt(screenT, sy, sp); d.sunYaw = sy; d.sunPitch = sp; d.sunTime = 0;
+            if (diveOn && &sc == CurScreen() && sc.dive > 0) diveBg(sc, (float)(diveT / sc.dive), d);   // (diving into the planet)
+            DrawPlanet(compBg.rtv.Get(), W, H, PlanetFor(bg.planet), d, uiClock);
+        }
         else { CompColor(cb.c0, bg.color); CompColor(cb.c1, bg.kind == BgKind::Color ? bg.color2 : bg.color); CompPass(compBg.rtv.Get(), W, H, 1, nullptr, nullptr, cb); }
         CompRT* bgOut = &compBg;
         if (bg.dim > 0.001f) { cb = base; cb.p0[0] = bg.dim; CompPass(compBg2.rtv.Get(), W, H, 3, compBg.srv.Get(), nullptr, cb); bgOut = &compBg2; }
@@ -825,7 +830,9 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
             TextIn(dl, fh, pc, ts * 0.9f, ImVec2(x0, y), ImVec2(x1, y + ts * 1.5f), 2, acc);
             y += ts * 2.4f;
             TextIn(dl, fh, "LAST SAVE", ts * 0.6f, ImVec2(x0, y), ImVec2(x1, y + ts * 0.8f), 0, dim); y += ts * 0.9f;
-            TextIn(dl, fb, g.place.empty() ? g.world : g.place, ts, ImVec2(x0, y), ImVec2(x1, y + ts * 1.2f), 0, C(col.text, al)); y += ts * 1.2f;
+            std::string endG = endingOf(g);
+            if (!endG.empty()) { TextIn(dl, fh, "CLEARED", ts * 0.6f, ImVec2(x0, y - ts * 0.9f), ImVec2(x1, y - ts * 0.1f), 2, acc); }
+            TextIn(dl, fb, !endG.empty() ? endG : g.place.empty() ? g.world : g.place, ts, ImVec2(x0, y), ImVec2(x1, y + ts * 1.2f), 0, C(col.text, al)); y += ts * 1.2f;
             TextIn(dl, fb, g.world, ts * 0.75f, ImVec2(x0, y), ImVec2(x1, y + ts), 0, dim); y += ts * 1.8f;
             TextIn(dl, fh, "ENERGY", ts * 0.6f, ImVec2(x0, y), ImVec2(x1, y + ts * 0.8f), 0, dim); y += ts * 1.0f;
             {   // energy tanks: one square per 100 above the first 99, filled as far as the energy goes
@@ -874,6 +881,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
             ItemPose ps = itemPose(it, screenT);
             float al0 = it.alpha * shown * std::clamp(ps.alpha, 0.f, 1.f), age = (float)std::max(0.0, screenT - it.showAt), k = (1 + it.grow * age) * std::max(0.01f, ps.scale);
             if (it.pulse > 0.01f) al0 *= 0.62f + 0.38f * (float)std::cos((screenT - it.showAt) * 6.2831853 / it.pulse);   // (breathing)
+            if (diveOn && sc.dive > 0 && &sc == CurScreen()) al0 *= std::clamp(1.f - (float)(diveT / (sc.dive * 0.3)), 0.f, 1.f);   // (diving into the planet: the title and the rest fade away)
             float cx = (ps.x + it.w * 0.5f + it.driftX * age) * W, cy = (ps.y + it.h * 0.5f + it.driftY * age) * H;
             ImVec2 a0(cx - it.w * W * 0.5f * k, cy - it.h * H * 0.5f * k), b0(cx + it.w * W * 0.5f * k, cy + it.h * H * 0.5f * k);
             ImVec2 typedEnd(-1, -1); float typedH = 0;   // (Text: where the typed letters end - for the cursor)
@@ -895,6 +903,45 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     if (live || screenAudible) { size_t& was = typed[ii]; if (n > was && n <= s.size() && !std::isspace((unsigned char)s[n - 1])) { if (!it.typeSound.empty()) PlaySoundIn(SND_MENUS, it.typeSound); else PlayUi(4); } was = n; }   // (its own letter sound, else the game's)
                 }
                 else if ((live || screenAudible) && !s.empty() && !appeared.count(ii)) { appeared.insert(ii); PlayUi(3); }   // a text appearing all at once: the game's "text appears" sound
+                if (it.inFx == 5) {   // glitch typing: a junk letter as the cursor, letters jittering with a blue / cyan split, "_" at the end, scrambling away as it goes
+                    auto hs = [](uint32_t v) { v ^= v * 0x9E3779B9u; v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13; return (v & 0xFFFF) / 65535.f; };
+                    float fo = it.fadeOutTime(), outP = 0;
+                    if (it.hideAt > 0 && fo > 0.01f) outP = std::clamp((float)((screenT - (it.hideAt - fo)) / fo), 0.f, 1.f);
+                    const float gap = ts * 0.28f;   // (its letters spread wide)
+                    auto letters = [&](const char* p0, const char* p1) { int k = 0; for (const char* q = p0; q < p1; q++) if (((unsigned char)*q & 0xC0) != 0x80) k++; return k; };
+                    auto measure = [&](const char* p0, const char* p1) { return font->CalcTextSizeA(ts, FLT_MAX, 0, p0, p1).x + gap * letters(p0, p1); };
+                    std::vector<TextLine> lines = wrapText(s, b.x - a.x, measure);
+                    TextLook look{ it.weight, it.outline, it.outlineColor };
+                    float lh = ts * 1.2f, total = lines.empty() ? 0 : lh * (lines.size() - 1) + ts, px = std::max(1.f, H / 1080.f) * 2;
+                    float y = it.valign == 0 ? a.y : it.valign == 2 ? b.y - total : (a.y + b.y - total) * 0.5f;
+                    uint32_t fr = (uint32_t)(screenT * 16) + (uint32_t)(it.showAt * 977);
+                    ImU32 cMain = C(col.text, al), cBlue = C(0x2A5BFF, al * 0.8f), cCyan = C(0x3AF0FF, al * 0.7f);
+                    ImVec2 endAt(-1, -1);
+                    for (const TextLine& ln : lines) {
+                        float lw = measure(s.data() + ln.start, s.data() + ln.end) - gap;   // (no gap after the last letter)
+                        float x0 = it.align == 0 ? a.x : it.align == 2 ? b.x - lw : (a.x + b.x - lw) * 0.5f;
+                        size_t vis = std::min(ln.end, n);
+                        for (size_t i = ln.start; i < vis;) {
+                            size_t j = i + 1; while (j < vis && ((unsigned char)s[j] & 0xC0) == 0x80) j++;
+                            std::string ch = s.substr(i, j - i);
+                            if (outP > 0 && !std::isspace((unsigned char)s[i]) && hs((uint32_t)i * 131u + fr) < outP) ch = std::string(1, glitchJunk((uint32_t)(hs((uint32_t)i + fr * 7u) * 9973)));
+                            float lx = x0 + measure(s.data() + ln.start, s.data() + i);
+                            GlitchLetter g = glitchLetter(it, i, screenT); float dx = g.dx * ts;
+                            if (g.split) { StyledText(dl, font, ts, ImVec2(lx + dx - px, y), cBlue, ch.data(), ch.data() + ch.size(), look); StyledText(dl, font, ts, ImVec2(lx + dx + px, y), cCyan, ch.data(), ch.data() + ch.size(), look); }
+                            StyledText(dl, font, ts, ImVec2(lx + dx, y), cMain, ch.data(), ch.data() + ch.size(), look);
+                            i = j;
+                        }
+                        if (n > ln.start || endAt.x < 0) endAt = ImVec2(x0 + measure(s.data() + ln.start, s.data() + std::min(std::max(n, ln.start), ln.end)), y);
+                        y += lh;
+                    }
+                    if (endAt.x >= 0 && outP <= 0) {   // the cursor: a junk letter flickering while it types, then "_"
+                        bool typing = n < s.size() && screenT >= it.showAt;
+                        std::string cur = typing ? std::string(1, glitchJunk((uint32_t)(screenT * 14) * 2654435761u >> 7)) : std::string("_");
+                        StyledText(dl, font, ts, ImVec2(endAt.x + ts * 0.06f, endAt.y), C(typing ? col.accent : col.text, al), cur.data(), cur.data() + cur.size(), look);
+                    }
+                    typedEnd = endAt; typedH = ts;
+                    break;
+                }
                 // laid out whole (typed letters appear where they will stay), lined up left / middle / right and top / middle / bottom
                 auto measure = [&](const char* p0, const char* p1) { return font->CalcTextSizeA(ts, FLT_MAX, 0, p0, p1).x; };
                 std::vector<TextLine> lines = wrapText(s, b.x - a.x, measure);
@@ -987,7 +1034,8 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                         if (!used) { TextInStyled(dl, font, "New Game", ts, ImVec2(p0.x + colW, p0.y), ImVec2(p1.x - pad, p1.y), 0, C(col.dim, al), lk); }
                         else {
                             const SaveGame& g = info->second; float mid = (p0.y + p1.y) * 0.5f; ImFont* fb = it.font ? FontOf(2) : font;
-                            TextInStyled(dl, font, g.place.empty() ? g.world : g.place + "  -  " + g.world, ts, ImVec2(p0.x + colW, p0.y + cardH * 0.08f), ImVec2(p1.x - pad, mid), 0, C(col.text, al), lk);
+                            std::string endG = endingOf(g);
+                            TextInStyled(dl, font, !endG.empty() ? "CLEARED  -  " + endG : g.place.empty() ? g.world : g.place + "  -  " + g.world, ts, ImVec2(p0.x + colW, p0.y + cardH * 0.08f), ImVec2(p1.x - pad, mid), 0, C(col.text, al), lk);
                             char line[160]; std::snprintf(line, sizeof line, "%s      Energy %d      %d%%", playTimeText(g.playTime).c_str(), (int)std::lround(g.health), (int)std::lround(g.completion * 100));
                             TextInStyled(dl, fb, line, ts * 0.82f, ImVec2(p0.x + colW, mid), ImVec2(p1.x - pad, p1.y - cardH * 0.08f), 0, C(col.dim, al), lk);
                         }
@@ -1070,6 +1118,30 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
             case ScreenItemKind::Minimap: DrawScreenMinimap(dl, it, a, b, al); break;
             case ScreenItemKind::Messages: DrawScreenMessages(dl, it, a, b, font, ts, al); break;
             case ScreenItemKind::HudPart: DrawScreenHudPart(dl, it, a, b, al); break;
+            case ScreenItemKind::Grid: {   // a terminal's backdrop: faint grid lines drifting up-left, technical drawings in them
+                float bw = b.x - a.x, bh = b.y - a.y; if (bw < 4 || bh < 4) break;
+                float cell = bh / (float)std::max(2, it.gridCells), off = (float)std::fmod(screenT * it.gridDrift, 4.0) * cell;
+                ImU32 l1 = C(col.accent, 0.07f * al), l4 = C(col.accent, 0.16f * al), pc = C(col.accent, 0.22f * al), lab = C(col.dim, 0.55f * al);
+                float th = std::max(1.f, H / 1080.f);
+                dl->PushClipRect(a, b, true);
+                int k = 0; for (float x = a.x - off; x <= b.x; x += cell, k++) dl->AddLine(ImVec2(x, a.y), ImVec2(x, b.y), k % 4 == 0 ? l4 : l1, th);
+                k = 0; for (float y = a.y - off; y <= b.y; y += cell, k++) dl->AddLine(ImVec2(a.x, y), ImVec2(b.x, y), k % 4 == 0 ? l4 : l1, th);
+                for (const SchemPart& p : gridSchematics(it)) {
+                    ImVec2 p0(a.x + p.x0 * bw, a.y + p.y0 * bh), p1(a.x + p.x1 * bw, a.y + p.y1 * bh);
+                    switch (p.kind) {
+                    case 0: dl->AddRect(p0, p1, pc, 0, 0, th); dl->AddLine(ImVec2(p0.x, p0.y + (p1.y - p0.y) * 0.3f), ImVec2(p1.x, p0.y + (p1.y - p0.y) * 0.3f), pc, th); break;
+                    case 1: { float r = std::max(3.f, (p.x1 - p.x0) * bw); dl->AddCircle(p0, r, pc, 40, th); dl->AddCircle(p0, r * 0.55f, pc, 32, th);
+                              dl->AddLine(ImVec2(p0.x - r * 1.2f, p0.y), ImVec2(p0.x + r * 1.2f, p0.y), pc, th); dl->AddLine(ImVec2(p0.x, p0.y - r * 1.2f), ImVec2(p0.x, p0.y + r * 1.2f), pc, th); break; }
+                    case 2: { float tk = bh * 0.008f; dl->AddLine(ImVec2(p0.x, p0.y), ImVec2(p1.x, p0.y), pc, th); dl->AddLine(ImVec2(p0.x, p0.y - tk), ImVec2(p0.x, p0.y + tk), pc, th);
+                              dl->AddLine(ImVec2(p1.x, p0.y - tk), ImVec2(p1.x, p0.y + tk), pc, th); for (int q = 1; q < 8; q++) { float x = p0.x + (p1.x - p0.x) * q / 8; dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p0.y + tk * 0.6f), pc, th); } break; }
+                    case 3: { ImVec2 c((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f); float r = (p1.y - p0.y) * 0.35f; dl->AddCircle(c, r, pc, 24, th);
+                              dl->AddLine(ImVec2(c.x - r * 1.8f, c.y), ImVec2(c.x - r * 0.5f, c.y), pc, th); dl->AddLine(ImVec2(c.x + r * 0.5f, c.y), ImVec2(c.x + r * 1.8f, c.y), pc, th);
+                              dl->AddLine(ImVec2(c.x, c.y - r * 1.8f), ImVec2(c.x, c.y - r * 0.5f), pc, th); dl->AddLine(ImVec2(c.x, c.y + r * 0.5f), ImVec2(c.x, c.y + r * 1.8f), pc, th); break; }
+                    default: { ImFont* fb = FontOf(0); float tsz = std::max(7.f, bh * 0.016f); dl->AddText(fb, tsz, p0, lab, p.text.c_str()); break; }
+                    }
+                }
+                dl->PopClipRect();
+                break; }
             default: break;
             }
             };
@@ -1157,6 +1229,7 @@ void App::PlaceScreenCamera(const mc::Screen& sc) {   // a world background: loo
     }
 
 void App::ShowScreen(int idx, bool remember) {
+        diveOn = false;
         if (idx < 0 || idx >= (int)screens.screens.size()) return;
         if (remember && curScreen >= 0 && curScreen != idx) screenBack.push_back(curScreen);
         curScreen = idx; screenT = 0; screenPrevT = -1; screenSel = -2; bindCapture = -1; RefreshSlots(); typed.clear(); appeared.clear(); galleryPick = 0;
@@ -1237,12 +1310,13 @@ void App::ScreenBack() {
     }
 
 void App::ScreenInput() {   // keys and the mouse on the shown screen
-        if (!CurScreen() || startOn) return;   // (starting a file: nothing until the game is there)
+        if (!CurScreen() || startOn || diveOn) return;   // (starting a file: nothing until the game is there; diving into the planet: wait for it)
         mc::Screen* sc = CurScreen(); bool timed = sc->duration > 0 || sc->untilVideoEnds;
         if (sc->role == ScreenRole::ItemGet || sc->role == ScreenRole::GameSaved || sc->role == ScreenRole::Coordinates) { ItemGetInput(); return; }   // the item pop-up: a button closes it (after its hold time)
         if (timed && (sc->skippable || (sc->pressStart && screenT >= sc->duration)) && screenT > 0.35 && bindCapture < 0) {   // a splash / intro: any key or click goes on (press start: at its end, always)
             for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; k++) if (k != ImGuiKey_F5 && ImGui::IsKeyPressed((ImGuiKey)k, false)) {
                 if (sc->pressStart && screenT < sc->duration) { screenT = screenPrevT = sc->duration; return; }   // (press start: a key before the end skips to it - the title, waiting)
+                if (sc->pressStart && sc->dive > 0 && sc->bg.kind == BgKind::Space) { diveOn = true; diveT = 0; PlayUi(1); return; }   // (first the dive into the planet)
                 ScreenNext(); return;
             }
         }
@@ -1279,6 +1353,7 @@ void App::ScreenNext() {   // a splash / intro is over: its next screen (or the 
 void App::UpdateScreens(double dt) {
         mc::Screen* sc = CurScreen(); if (!sc) return;
         screenT += dt;
+        if (diveOn) { diveT += dt; if (diveT >= sc->dive) { diveOn = false; ScreenNext(); } return; }   // (diving into the planet: then the next screen)
         if (sc->duration > 0 && screenT >= sc->duration && !sc->pressStart) { ScreenNext(); return; }   // (press start: it waits there for a key)
         if (sc->untilVideoEnds && sc->bg.kind == BgKind::Video && screenT > 0.5) {
             auto it = vids.find(sc->bg.file); if (it == vids.end() || !it->second || it->second->failed || (it->second->v.done() && !sc->bg.loop)) { ScreenNext(); return; }

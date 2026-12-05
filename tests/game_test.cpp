@@ -1598,6 +1598,47 @@ int main() {
         bool infoOk = true; for (int t = 0; t < (int)NodeType::COUNT; t++) { const NodeInfo& in = nodeInfo((NodeType)t); infoOk &= in.name && in.inputs >= 0 && in.inputs <= 2 && in.params <= NODE_PARAMS;
             for (int k = 0; k < in.params; k++) infoOk &= in.pDef[k] >= in.pMin[k] && in.pDef[k] <= in.pMax[k]; }
         CHECK(infoOk, "every node type: a name, inputs, values in their ranges (%d types)", (int)NodeType::COUNT);
+        {   // the Terminal layout: typed intro -> planet title (press start, dive) -> terminal menus; glitch typing, the dive, the grid
+            ScreenSet ts = defaultScreens(); int n = applyLayout(ts, ScreenLayout::Terminal);
+            int it = ts.byRole(ScreenRole::Intro), mm = ts.byRole(ScreenRole::MainMenu);
+            bool flow = it >= 0 && mm >= 0 && ts.screens[it].pressStart && ts.screens[it].dive > 0 && ts.screens[it].bg.kind == BgKind::Space && ts.screens[it].bg.planet == "Veyra"
+                        && ts.screens[mm].in.kind == TransKind::Static && ts.find("Extras") >= 0 && ts.find("Concept Gallery") >= 0;
+            std::vector<const ScreenItem*> typed; for (const ScreenItem& i : ts.screens[it].items) if (i.inFx == 5 && i.hideAt > 0) typed.push_back(&i);
+            bool lines = typed.size() == 4 && typed[0]->text == "KIRU PRESENTS" && typed[3]->text == "REQUIEM";
+            for (size_t k = 0; k + 1 < typed.size() && lines; k++) lines = typed[k]->hideAt + 0.45f < typed[k + 1]->showAt && typed[k]->hideAt - typed[k]->showAt > 1.6f;   // (each held, then 0.5 s of black)
+            bool rougher = lines && typed[0]->inFxTime < typed[3]->inFxTime;
+            bool grid = false; for (const ScreenItem& i : ts.screens[mm].items) grid |= i.kind == ScreenItemKind::Grid;
+            CHECK(n >= 9 && flow && lines && rougher && grid && ts.screens[it].duration > typed[3]->hideAt,
+                  "Terminal layout: the typed intro (4 lines, each held then gone, rougher each line), the planet title waiting for start with its dive, terminal menus with the grid");
+            // glitch typing: about 12% of the letters jitter at roughness 0.5, a junk letter is never a space
+            ScreenItem g; g.inFx = 5; g.inFxTime = 0.5f; int jit = 0, all = 0;
+            for (int f = 0; f < 200; f++) for (size_t i = 0; i < 30; i++) { all++; if (glitchLetter(g, i, f / 9.0 + 0.01).split) jit++; }
+            bool junk = true; for (uint32_t k = 0; k < 500; k++) junk = junk && glitchJunk(k) != ' ' && glitchJunk(k) != 0;
+            CHECK(jit > all * 0.09 && jit < all * 0.15 && junk && inFxProgress(g, 0) == 1.f, "glitch typing: %.1f%% of letters jitter at roughness 0.5 (about 12%%)", 100.0 * jit / all);
+            // the dive: at the start nothing moves; at the end the spot is in the middle and the planet is diveZoom times bigger
+            mc::Screen ds = ts.screens[it]; ScreenBg b0 = ds.bg, b1 = ds.bg; diveBg(ds, 0, b0); diveBg(ds, 1, b1);
+            float spotX = b1.planetX + (ds.diveX - ds.bg.planetX) * ds.diveZoom, spotY = b1.planetY + (ds.diveY - ds.bg.planetY) * ds.diveZoom;
+            CHECK(std::fabs(b0.planetSize - ds.bg.planetSize) < 1e-5f && std::fabs(b0.planetX - ds.bg.planetX) < 1e-5f && std::fabs(b1.planetSize / ds.bg.planetSize - ds.diveZoom) < 1e-3f
+                  && std::fabs(spotX - 0.5f) < 1e-4f && std::fabs(spotY - 0.5f) < 1e-4f, "the dive: still at first, the glowing spot in the middle and %.0f times closer at the end", ds.diveZoom);
+            // the grid's drawings: the same every time, inside the box, more of them with more
+            ScreenItem gi; gi.kind = ScreenItemKind::Grid; gi.gridSchem = 1; auto s1 = gridSchematics(gi), s2 = gridSchematics(gi); gi.gridSchem = 0.25f; auto s3 = gridSchematics(gi);
+            bool same = s1.size() == s2.size(); for (size_t k = 0; same && k < s1.size(); k++) same = s1[k].kind == s2[k].kind && s1[k].x0 == s2[k].x0 && s1[k].text == s2[k].text;
+            bool inside = true; for (auto& p : s1) inside = inside && p.x0 >= 0 && p.x0 <= 1 && p.y0 >= 0 && p.y0 <= 1;
+            CHECK(same && inside && s1.size() > s3.size() && !s3.empty(), "terminal grid: drawings always the same, inside its box, more with more (%zu / %zu)", s1.size(), s3.size());
+            // saved and loaded: the dive, the grid, glitch typing, the mono font
+            saveScreens("/tmp/prim_terminal.txt", ts); ScreenSet tl; loadScreens("/tmp/prim_terminal.txt", tl);
+            int it2 = tl.byRole(ScreenRole::Intro), mm2 = tl.byRole(ScreenRole::MainMenu); bool kept = it2 >= 0 && mm2 >= 0;
+            if (kept) {
+                const mc::Screen& a = tl.screens[it2]; kept = std::fabs(a.dive - ds.dive) < 1e-4f && std::fabs(a.diveX - ds.diveX) < 1e-4f && std::fabs(a.diveZoom - ds.diveZoom) < 1e-3f;
+                int t5 = 0, mono = 0; for (const ScreenItem& i : a.items) { if (i.inFx == 5) t5++; if (i.font == 3) mono++; }
+                const ScreenItem* gr = nullptr; for (const ScreenItem& i : tl.screens[mm2].items) if (i.kind == ScreenItemKind::Grid) gr = &i;
+                kept = kept && t5 == 5 && mono >= 5 && gr && gr->gridCells == 22 && std::fabs(gr->gridSchem - 0.6f) < 1e-4f;
+            }
+            CHECK(kept, "Terminal screens save and load: the dive, the grid, glitch typing, mono letters");
+            // a finished file: its ending
+            SaveGame fin; fin.flags = { "got:Missile", "ending:Veyra lives" }; SaveGame open; open.flags = { "got:Missile" };
+            CHECK(endingOf(fin) == "Veyra lives" && endingOf(open).empty(), "a finished file knows its ending");
+        }
         // save / load
         ss.screens[0].bg.kind = BgKind::World; ss.screens[0].bg.world = "Title Valley"; ss.screens[0].bg.camera = "Menu cam"; ss.screens[0].bg.turn = 3;
         ss.screens[0].items[0].col.accent = 0x123456; ss.screens[0].items[0].text = "Two words\nand a line";

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <sstream>
@@ -20,7 +21,7 @@ const char* bgKindName(BgKind k) {
     int i = (int)k; return i >= 0 && i < (int)BgKind::COUNT ? n[i] : "?";
 }
 const char* screenItemKindName(ScreenItemKind k) {
-    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line", "Light flare", "Passing shadow", "Drifting dust", "Minimap", "Text pop-ups", "HUD element" };
+    static const char* n[] = { "Panel", "Text", "Picture", "Button", "Options", "Credits roll", "Save files", "Sound", "Item model", "Scan list (codex)", "Visor frame", "Scan target lines", "Turning rings", "Picture gallery", "Corruption veins", "Code word cloud", "Signal line", "Light flare", "Passing shadow", "Drifting dust", "Minimap", "Text pop-ups", "HUD element", "Terminal grid" };
     int i = (int)k; return i >= 0 && i < (int)ScreenItemKind::COUNT ? n[i] : "?";
 }
 const char* screenActName(ScreenAct a) {
@@ -643,10 +644,157 @@ static Screen crGallery() {   // "Concept Gallery": the pictures in screens/gall
     crCommon(s, false);
     return s;
 }
-const char* screenLayoutName(ScreenLayout l) { static const char* n[] = { "Visor (PRIMEngine's own)", "Corruption (like Metroid Prime 3)" }; int i = (int)l; return i >= 0 && i < (int)ScreenLayout::COUNT ? n[i] : "?"; }
-std::vector<ScreenRole> layoutRoles(ScreenLayout) { return { ScreenRole::MainMenu, ScreenRole::Files, ScreenRole::FileMenu, ScreenRole::Codex, ScreenRole::Options, ScreenRole::Credits }; }
-std::vector<Screen> layoutOwnScreens(ScreenLayout l) { if (l == ScreenLayout::Corruption) return { crExtras(), crGallery() }; return {}; }
-Screen presetScreen(ScreenRole r, ScreenLayout l) { return l == ScreenLayout::Corruption ? presetCorruption(r) : presetScreen(r); }
+// ---- the Terminal layout: a glitch-typed intro over black, the planet with its Phazon glow and the title through a faint CRT, start dives into the glow;
+// then menus on a terminal - a drifting grid with technical drawings, mono letters, blue Phazon accents, panels drawing in line by line as it boots
+static const uint32_t TM_TEXT = 0xCFE3F2, TM_ACC = 0x3A8CFF, TM_PICK = 0x9FE0FF, TM_DIM = 0x5A86B0, TM_FILL = 0x06101C, TM_WHITE = 0xE8ECEF, TM_REQ = 0x8FD4FF;
+static void tmCrt(Screen& s, float scan, float grain, float glitch, float bulge) {   // the faint CRT: glare, colour fringes, scanlines, grain, a little row-glitching, a slight bulge, darker edges
+    s.comp = Compositor{};
+    int bg = s.comp.add(NodeType::Background, 40, 60), ui = s.comp.add(NodeType::UI, 40, 260), over = s.comp.add(NodeType::AlphaOver, 300, 160);
+    int gl = s.comp.add(NodeType::Glare, 520, 160), ch = s.comp.add(NodeType::Chromatic, 740, 160), sl = s.comp.add(NodeType::Scanlines, 960, 160), gr = s.comp.add(NodeType::Grain, 1180, 160);
+    int gt = s.comp.add(NodeType::Glitch, 1400, 160), ld = s.comp.add(NodeType::LensDistort, 1620, 160), vig = s.comp.add(NodeType::Vignette, 1840, 160), out = s.comp.add(NodeType::Output, 2060, 160);
+    { CompNode& n = *s.comp.find(gl); n.p[0] = 0.7f; n.p[1] = 0.7f; n.p[2] = 26; n.c[0] = 0xBFE0FF; }
+    s.comp.find(ch)->p[0] = 1.2f;
+    { CompNode& n = *s.comp.find(sl); n.p[0] = scan; n.p[1] = 360; n.p[2] = 6; }
+    { CompNode& n = *s.comp.find(gr); n.p[0] = grain; n.p[1] = 1.5f; n.p[2] = 1; }
+    { CompNode& n = *s.comp.find(gt); n.p[0] = glitch; n.p[1] = 0; n.p[2] = 0; n.p[3] = 64; n.p[4] = 10; n.p[5] = 5; n.c[0] = 0x6FB4FF; n.mute = glitch <= 0; }
+    s.comp.find(ld)->p[0] = bulge;
+    { CompNode& n = *s.comp.find(vig); n.p[0] = 0.55f; n.p[1] = 0.8f; n.p[2] = 0.5f; }
+    s.comp.connect(bg, over, 0); s.comp.connect(ui, over, 1); s.comp.connect(over, gl, 0); s.comp.connect(gl, ch, 0); s.comp.connect(ch, sl, 0); s.comp.connect(sl, gr, 0);
+    s.comp.connect(gr, gt, 0); s.comp.connect(gt, ld, 0); s.comp.connect(ld, vig, 0); s.comp.connect(vig, out, 0);
+}
+static ScreenItem tmText(const std::string& name, const std::string& t, float x, float y, float w, float h, float size, int align, uint32_t col) {
+    ScreenItem i = text(name, t, x, y, w, h, size, align); i.font = 3; i.col.text = col; return i;
+}
+static ScreenItem tmPanel(const std::string& name, float x, float y, float w, float h, float at) {   // a terminal panel: dark, a thin blue line, bracket corners, drawn in by a scan line
+    ScreenItem p; p.name = name; p.kind = ScreenItemKind::Panel; p.x = x; p.y = y; p.w = w; p.h = h; p.rounding = 0; p.border = 1.5f; p.corners = true; p.fillFade = 0.25f;
+    p.col.fill = TM_FILL; p.col.fillAlpha = 0.78f; p.col.accent = TM_ACC; p.col.picked = TM_PICK; p.showAt = at; p.inFx = 3; p.inFxTime = 0.45f; return p;
+}
+static ScreenItem tmButton(const std::string& label, ScreenAct a, float x, float y, float w, float h, float at) {
+    ScreenItem b; b.name = label; b.kind = ScreenItemKind::Button; b.text = label; b.act = a; b.x = x; b.y = y; b.w = w; b.h = h;
+    b.textSize = std::min(0.03f, h * 0.42f); b.align = 0; b.font = 3; b.style = 0; b.filled = true; b.frame = false; b.corners = true; b.rounding = 0; b.border = 1.5f;
+    b.fillFade = 0.7f; b.pickFill = 0.45f; b.col.text = TM_TEXT; b.col.accent = TM_ACC; b.col.picked = TM_PICK; b.col.fill = TM_FILL; b.col.fillAlpha = 0.5f; b.col.dim = TM_DIM;
+    b.showAt = at; b.fade = 0.2f; return b;
+}
+static void tmBase(Screen& s, const std::string& title, bool hints = true) {   // every terminal screen: the dark, the grid, a title bar typed in with its code, the hints along the bottom
+    s.bg = ScreenBg{}; s.bg.kind = BgKind::Color; s.bg.color = 0x061424; s.bg.color2 = 0x020509;
+    ScreenItem g; g.name = "Grid"; g.kind = ScreenItemKind::Grid; g.x = 0; g.y = 0; g.w = 1; g.h = 1; g.col.accent = TM_ACC; g.col.dim = TM_DIM; g.gridCells = 22; g.gridSchem = 0.6f;
+    g.gridSeed = 1 + (int)(title.size() * 37 % 97); g.showAt = 0; g.fade = 0.6f; s.items.push_back(g);
+    s.items.push_back(tmPanel("Title bar", 0.04f, 0.05f, 0.92f, 0.075f, 0.05f));
+    ScreenItem h = tmText("Title", title, 0.06f, 0.055f, 0.6f, 0.065f, 0.032f, 0, TM_PICK); h.showAt = 0.25f; h.fade = 0.05f; h.typeSpeed = 40; h.code = true; h.cursor = true; s.items.push_back(h);
+    ScreenItem st = tmText("Status", "SYS ONLINE  //  PHAZON SIGNAL: TRACE", 0.5f, 0.055f, 0.44f, 0.065f, 0.017f, 2, TM_DIM); st.showAt = 0.5f; st.inFx = 4; st.inFxTime = 0.6f; st.fade = 0.05f; s.items.push_back(st);
+    if (hints) { ScreenItem k = tmText("Hints", "{START}: SELECT     ESC: BACK", 0.06f, 0.905f, 0.88f, 0.04f, 0.017f, 0, TM_DIM); k.showAt = 0.6f; k.fade = 0.3f; s.items.push_back(k); }
+    tmCrt(s, 0.1f, 0.04f, 0.0f, 0.03f);
+    s.fadeIn = 0.2f; s.in = Transition{}; s.out = Transition{}; s.in.kind = TransKind::Crossfade; s.in.time = 0.25f; s.out.kind = TransKind::Crossfade; s.out.time = 0.25f;
+    s.pointer = true;
+}
+static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black, then the planet, the title, press start (and the dive on start)
+    s.name = "Title"; s.role = ScreenRole::Intro; s.fadeIn = 0.01f; s.skippable = true; s.pressStart = true; s.useStack = false; s.stack.clear(); s.items.clear();
+    s.bg = ScreenBg{}; s.bg.kind = BgKind::Space; s.bg.planet = "Veyra"; s.bg.planetSize = 0.36f; s.bg.planetX = 0.5f; s.bg.planetY = 0.56f; s.bg.spin = 2.5f; s.bg.axisTilt = 18;
+    s.bg.sunYaw = -70; s.bg.sunPitch = 18; s.bg.stars = 0.55f; s.bg.nebula = 0.35f; s.bg.nebulaColor = 0x0E2050;
+    // the typed lines: ~95 ms a letter, held 1.6 s, scrambling away over 0.35 s, 0.5 s of black between; rougher each line
+    struct L { const char* t; float size; uint32_t col; float rough; };
+    const L lines[] = { { "KIRU PRESENTS", 0.032f, TM_WHITE, 0.35f }, { "A FAN GAME BASED ON NINTENDO'S METROID", 0.026f, TM_WHITE, 0.45f },
+                        { "METROID PRIME 4", 0.04f, TM_WHITE, 0.6f }, { "REQUIEM", 0.075f, TM_REQ, 0.85f } };
+    float t = 0.8f;
+    for (const L& l : lines) {
+        size_t n = 0; for (const char* c = l.t; *c; c++) if (((unsigned char)*c & 0xC0) != 0x80) n++;
+        float typed = n / 10.5f, out = &l == &lines[3] ? 0.5f : 0.35f;
+        ScreenItem i = tmText(l.t, l.t, 0.05f, 0.45f, 0.9f, 0.1f, l.size, 1, l.col); i.inFx = 5; i.inFxTime = l.rough; i.typeSpeed = 10.5f;
+        i.showAt = t; i.fade = 0.02f; i.hideAt = t + typed + 1.6f + out; i.fadeOut = out; if (&l == &lines[3]) i.weight = 0.2f; s.items.insert(s.items.begin() + (s.items.empty() ? 0 : s.items.size()), i);
+        t = i.hideAt + 0.5f;
+    }
+    // black over the planet until the words are done, then it fades away (the planet appears first)
+    ScreenItem k; k.name = "Black"; k.kind = ScreenItemKind::Panel; k.x = -0.05f; k.y = -0.05f; k.w = 1.1f; k.h = 1.1f; k.frame = false; k.rounding = 0; k.col.fill = 0x000000; k.col.fillAlpha = 1;
+    k.showAt = 0; k.fade = 0.01f; k.hideAt = t + 2.2f; k.fadeOut = 2.2f; s.items.insert(s.items.begin(), k);
+    float title = t + 2.0f;
+    ScreenItem m = text("Game", "METROID PRIME 4", 0.1f, 0.1f, 0.8f, 0.07f, 0.06f, 1); m.font = 1; m.weight = 0.35f; m.col.text = 0xE8F2FA; m.showAt = title; m.fade = 1.2f; m.inFx = 1; m.inFxTime = 1.0f; s.items.push_back(m);
+    ScreenItem r = tmText("Requiem", "REQUIEM", 0.1f, 0.175f, 0.8f, 0.07f, 0.05f, 1, TM_REQ); r.inFx = 5; r.inFxTime = 0.4f; r.typeSpeed = 12; r.showAt = title + 0.9f; r.fade = 0.02f; s.items.push_back(r);
+    ScreenItem p = tmText("Press start", "PRESS START", 0.3f, 0.86f, 0.4f, 0.05f, 0.022f, 1, 0xBFE6FF); p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.4f; s.items.push_back(p);
+    s.duration = title + 2.4f;
+    tmCrt(s, 0.12f, 0.05f, 0.12f, 0.05f);
+    s.in = Transition{}; s.out = Transition{};
+    s.dive = 1.6f; s.diveX = 0.46f; s.diveY = 0.5f; s.diveZoom = 18;   // (start: into a glowing patch up-left of its middle)
+}
+static Screen presetTerminal(ScreenRole r) {
+    Screen s; s.role = r;
+    const float L = 0.06f;
+    switch (r) {
+    case ScreenRole::Intro: tmTitleIntro(s); return s;
+    case ScreenRole::MainMenu: {   // the list on the left, the files on the right
+        s.name = "Main menu"; tmBase(s, "MAIN MENU");
+        s.items.push_back(tmPanel("Menu", L - 0.015f, 0.17f, 0.34f, 0.68f, 0.15f));
+        const char* lbl[] = { "PLAY", "OPTIONS", "EXTRAS", "BACK" }; ScreenAct act[] = { ScreenAct::Files, ScreenAct::Options, ScreenAct::GoTo, ScreenAct::Title };
+        const float ys[] = { 0.21f, 0.3f, 0.39f, 0.74f };
+        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.07f, 0.45f + i * 0.08f); if (act[i] == ScreenAct::GoTo) b.target = "Extras"; s.items.push_back(b); }
+        s.items.push_back(tmPanel("Files panel", 0.42f, 0.17f, 0.54f, 0.68f, 0.3f));
+        ScreenItem fh = tmText("Files heading", "FILES", 0.445f, 0.185f, 0.3f, 0.04f, 0.02f, 0, TM_DIM); fh.showAt = 0.55f; fh.fade = 0.05f; fh.typeSpeed = 30; s.items.push_back(fh);
+        ScreenItem f; f.name = "Save files"; f.kind = ScreenItemKind::SaveSlots; f.x = 0.445f; f.y = 0.24f; f.w = 0.49f; f.h = 0.56f; f.slots = 3; f.cards = 0; f.style = 0; f.fillFade = 0.6f; f.pickFill = 0.45f;
+        f.textSize = 0.026f; f.font = 3; f.border = 1.5f; f.rounding = 0; f.corners = true; f.showAt = 0.6f; f.fade = 0.3f;
+        f.col.text = TM_TEXT; f.col.accent = TM_ACC; f.col.picked = TM_PICK; f.col.fill = TM_FILL; f.col.fillAlpha = 0.6f; f.col.dim = TM_DIM; s.items.push_back(f);
+        s.in.kind = TransKind::Static; s.in.time = 0.7f;   // (from the dive: a burst of static)
+        return s; }
+    case ScreenRole::Files: {
+        s.name = "Files"; tmBase(s, "SELECT FILE");
+        s.items.push_back(tmPanel("Files panel", L - 0.015f, 0.17f, 0.9f, 0.6f, 0.15f));
+        ScreenItem f; f.name = "Save files"; f.kind = ScreenItemKind::SaveSlots; f.x = L; f.y = 0.2f; f.w = 0.87f; f.h = 0.54f; f.slots = 3; f.cards = 0; f.style = 0; f.fillFade = 0.6f; f.pickFill = 0.45f;
+        f.textSize = 0.03f; f.font = 3; f.border = 1.5f; f.rounding = 0; f.corners = true; f.showAt = 0.35f; f.fade = 0.3f;
+        f.col.text = TM_TEXT; f.col.accent = TM_ACC; f.col.picked = TM_PICK; f.col.fill = TM_FILL; f.col.fillAlpha = 0.6f; f.col.dim = TM_DIM; s.items.push_back(f);
+        s.items.push_back(tmButton("BACK", ScreenAct::Back, L, 0.8f, 0.22f, 0.065f, 0.5f));
+        return s; }
+    case ScreenRole::FileMenu: {
+        s.name = "File menu"; tmBase(s, "{FILE}");
+        s.items.push_back(tmPanel("Menu", L - 0.015f, 0.17f, 0.34f, 0.68f, 0.15f));
+        const char* lbl[] = { "{FILEACTION}", "CODEX", "OPTIONS", "BACK" }; ScreenAct act[] = { ScreenAct::PlayFile, ScreenAct::Codex, ScreenAct::Options, ScreenAct::Back };
+        const float ys[] = { 0.21f, 0.3f, 0.39f, 0.74f };
+        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.07f, 0.4f + i * 0.08f); if (i == 0) b.name = "Play"; s.items.push_back(b); }
+        s.items.push_back(tmPanel("File panel", 0.42f, 0.17f, 0.54f, 0.68f, 0.3f));
+        ScreenItem it = tmText("File info", "{fileinfo}", 0.445f, 0.2f, 0.49f, 0.6f, 0.025f, 0, TM_TEXT); it.valign = 0; it.typeSpeed = 90; it.showAt = 0.6f; it.fade = 0.05f; s.items.push_back(it);
+        return s; }
+    case ScreenRole::Codex: {
+        s.name = "Codex"; tmBase(s, "CODEX");
+        ScreenItem l; l.name = "Scans"; l.kind = ScreenItemKind::ScanList; l.x = L; l.y = 0.17f; l.w = 0.88f; l.h = 0.66f; l.textSize = 0.023f; l.font = 3; l.showAt = 0.3f; l.fade = 0.3f;
+        l.col.text = TM_TEXT; l.col.accent = TM_ACC; l.col.dim = TM_DIM; l.col.picked = TM_PICK; l.col.fill = TM_FILL; l.col.fillAlpha = 0.75f; s.items.push_back(l);
+        s.items.push_back(tmButton("BACK", ScreenAct::Back, L, 0.85f, 0.22f, 0.05f, 0.5f));
+        return s; }
+    case ScreenRole::Options: {
+        s.name = "Options"; tmBase(s, "OPTIONS");
+        s.items.push_back(tmPanel("Options panel", L - 0.015f, 0.16f, 0.9f, 0.68f, 0.15f));
+        ScreenItem o; o.name = "Options"; o.kind = ScreenItemKind::Options; o.x = L; o.y = 0.18f; o.w = 0.87f; o.h = 0.64f; o.textSize = 0.026f; o.font = 3; o.showAt = 0.35f; o.fade = 0.3f;
+        o.col.text = TM_TEXT; o.col.accent = TM_ACC; o.col.picked = TM_PICK; o.col.dim = TM_DIM; s.items.push_back(o);
+        s.items.push_back(tmButton("BACK", ScreenAct::Back, L, 0.85f, 0.22f, 0.05f, 0.5f));
+        return s; }
+    case ScreenRole::Credits: {
+        s.name = "Credits"; tmBase(s, "CREDITS");
+        ScreenItem c; c.name = "Credits roll"; c.kind = ScreenItemKind::Credits; c.x = 0.25f; c.y = 0.16f; c.w = 0.5f; c.h = 0.68f; c.textSize = 0.028f; c.font = 3;
+        c.text = "# {game}\n\n# Made by\nYou\n\n# Made with\nPRIMEngine\n\n\nTHANK YOU FOR PLAYING"; c.col.text = TM_TEXT; c.col.accent = TM_PICK; s.items.push_back(c);
+        s.items.push_back(tmButton("BACK", ScreenAct::Back, L, 0.85f, 0.22f, 0.05f, 0.5f));
+        return s; }
+    default: return presetScreen(r);
+    }
+}
+static Screen tmExtras() {
+    Screen s; s.name = "Extras"; tmBase(s, "EXTRAS");
+    s.items.push_back(tmPanel("Menu", 0.045f, 0.17f, 0.34f, 0.68f, 0.15f));
+    const char* lbl[] = { "CONCEPT GALLERY", "CREDITS", "BACK" }; ScreenAct act[] = { ScreenAct::GoTo, ScreenAct::Credits, ScreenAct::Back };
+    const float ys[] = { 0.21f, 0.3f, 0.74f };
+    for (int i = 0; i < 3; i++) { ScreenItem b = tmButton(lbl[i], act[i], 0.06f, ys[i], 0.3f, 0.07f, 0.4f + i * 0.08f); if (i == 0) b.target = "Concept Gallery"; s.items.push_back(b); }
+    return s;
+}
+static Screen tmGallery() {
+    Screen s; s.name = "Concept Gallery"; tmBase(s, "CONCEPT GALLERY");
+    ScreenItem g; g.name = "Gallery"; g.kind = ScreenItemKind::Gallery; g.image = "gallery"; g.x = 0.06f; g.y = 0.16f; g.w = 0.88f; g.h = 0.67f; g.textSize = 0.024f; g.font = 3; g.showAt = 0.3f; g.fade = 0.3f;
+    g.col.text = TM_TEXT; g.col.accent = TM_ACC; g.col.picked = TM_PICK; g.col.dim = TM_DIM; g.col.fill = TM_FILL; g.col.fillAlpha = 0.7f; s.items.push_back(g);
+    s.items.push_back(tmButton("BACK", ScreenAct::Back, 0.06f, 0.85f, 0.22f, 0.05f, 0.5f));
+    return s;
+}
+const char* screenLayoutName(ScreenLayout l) { static const char* n[] = { "Visor (PRIMEngine's own)", "Corruption (like Metroid Prime 3)", "Terminal (typed intro, planet dive, terminal menus)" }; int i = (int)l; return i >= 0 && i < (int)ScreenLayout::COUNT ? n[i] : "?"; }
+std::vector<ScreenRole> layoutRoles(ScreenLayout l) {
+    std::vector<ScreenRole> r{ ScreenRole::MainMenu, ScreenRole::Files, ScreenRole::FileMenu, ScreenRole::Codex, ScreenRole::Options, ScreenRole::Credits };
+    if (l == ScreenLayout::Terminal) r.insert(r.begin(), ScreenRole::Intro);   // (the Terminal brings its intro and title too)
+    return r;
+}
+std::vector<Screen> layoutOwnScreens(ScreenLayout l) { if (l == ScreenLayout::Corruption) return { crExtras(), crGallery() }; if (l == ScreenLayout::Terminal) return { tmExtras(), tmGallery() }; return {}; }
+Screen presetScreen(ScreenRole r, ScreenLayout l) { return l == ScreenLayout::Corruption ? presetCorruption(r) : l == ScreenLayout::Terminal ? presetTerminal(r) : presetScreen(r); }
 int applyLayout(ScreenSet& set, ScreenLayout l) {
     int n = 0;
     auto adopt = [](Screen& dst, const Screen& p) {   // the layout's look; its name (buttons lead there by name), role, music and sounds stay
@@ -876,6 +1024,45 @@ std::string decodeText(const std::string& s, float p, uint32_t frame) {
     for (size_t i = lock; i < n; i++) { unsigned char c = (unsigned char)s[i]; if (c >= 0x80 || std::isspace(c)) continue; o[i] = g[(size_t)(vHash((uint32_t)i * 977u + frame * 13u) * 40) % 40]; }
     return o;
 }
+// ---- the dive into the planet
+void diveBg(const Screen& s, float p, ScreenBg& bg) {
+    p = std::clamp(p, 0.f, 1.f);
+    float e = p * p * (3 - 2 * p), z = std::pow(std::max(1.f, s.diveZoom), p * p);   // (slow at first, rushing in at the end)
+    float tx = s.diveX + (0.5f - s.diveX) * e, ty = s.diveY + (0.5f - s.diveY) * e;   // (the spot glides to the middle)
+    bg.planetX = tx + (bg.planetX - s.diveX) * z;
+    bg.planetY = ty + (bg.planetY - s.diveY) * z; bg.riseTime = 0;   // (no more rising: it is where it is)
+    bg.planetSize *= z;
+    bg.stars *= 1 - e * 0.7f;
+}
+// ---- Terminal grid: its drawings
+static float gHash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return (x & 0xFFFFFF) / 16777216.f; }
+std::vector<SchemPart> gridSchematics(const ScreenItem& it) {
+    std::vector<SchemPart> v; uint32_t s = (uint32_t)it.gridSeed * 7919u + 17u; int k = 0;
+    auto r = [&]() { return gHash(s + (uint32_t)(k++) * 2654435761u); };
+    int n = (int)std::lround(std::clamp(it.gridSchem, 0.f, 1.f) * 16);
+    static const char* tag[] = { "SEC-", "VX/", "nP_", "ARC ", "Rn-", "LVL ", "CH.", "PZN " };
+    for (int i = 0; i < n; i++) {
+        float x = 0.04f + r() * 0.82f, y = 0.05f + r() * 0.8f, w = 0.05f + r() * 0.16f, h = 0.04f + r() * 0.14f;
+        int kind = (int)(r() * 4.999f);
+        SchemPart p{ kind, x, y, std::min(0.98f, x + w), std::min(0.97f, y + h), "" };
+        if (kind == 1) { p.x1 = x + h * 0.6f; p.y1 = y + h; }   // (a circle: x0 y0 its middle, x1 - x0 its radius across, y1 - y0 down)
+        if (kind == 4) { char b[24]; std::snprintf(b, sizeof b, "%s%02d%c", tag[(int)(r() * 7.999f)], (int)(r() * 99), "ABCDEFKRX"[(int)(r() * 8.999f)]); p.text = b; }
+        v.push_back(p);
+    }
+    return v;
+}
+// ---- Glitch typing
+char glitchJunk(uint32_t n) { static const char* g = "#%&@$?!<>/\\|=+*~^[]{}0123456789ABDEFGHKMNPQRSTUVWXZ"; return g[n % (uint32_t)std::strlen(g)]; }
+GlitchLetter glitchLetter(const ScreenItem& it, size_t i, double t) {
+    float rough = std::clamp(it.inFxTime, 0.f, 1.f);
+    uint32_t beat = (uint32_t)std::floor(t * 9);   // (a new look 9 times a second)
+    GlitchLetter g;
+    if (gHash((uint32_t)i * 7907u + beat * 104729u + 3u) < 0.24f * rough) {   // (at roughness 0.5: about 12% of the letters)
+        g.dx = (gHash((uint32_t)i * 31u + beat * 977u) - 0.5f) * 2 * (0.06f + 0.1f * rough);
+        g.split = true;
+    }
+    return g;
+}
 // ---- Veins
 static float vHash(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return (x & 0xFFFFFF) / 16777216.f; }
 std::vector<VeinSeg> veinTree(const ScreenItem& it) {
@@ -922,9 +1109,9 @@ float veinPulseAt(const ScreenItem& it, double t, float at) {
         double front = e / 0.55; v += (float)(std::exp(-std::pow((at - front) / 0.12, 2)) * (1 - e / 1.2) * 1.6); }
     return v;
 }
-const char* inFxName(int fx) { static const char* n[IN_FX_COUNT] = { "Fade", "Scan + glitch", "Glitch", "Scan", "Decode" }; return n[fx >= 0 && fx < IN_FX_COUNT ? fx : 0]; }
+const char* inFxName(int fx) { static const char* n[IN_FX_COUNT] = { "Fade", "Scan + glitch", "Glitch", "Scan", "Decode", "Glitch typing" }; return n[fx >= 0 && fx < IN_FX_COUNT ? fx : 0]; }
 float inFxProgress(const ScreenItem& it, double t) {
-    if (it.inFx <= 0 || it.inFx >= IN_FX_COUNT) return 1.f;
+    if (it.inFx <= 0 || it.inFx >= IN_FX_COUNT || it.inFx == 5) return 1.f;   // (glitch typing: the typing is its coming in)
     return (float)std::clamp((t - it.showAt) / std::max(0.05, (double)it.inFxTime), 0.0, 1.0);
 }
 CodeBits codeBits(const std::string& text) {   // made-up, but always the same for the same text: a tag, a line above, a line under
@@ -1032,6 +1219,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
         if (s.in.kind != TransKind::None || s.out.kind != TransKind::None) f << "trans " << transText(s.in) << " " << transText(s.out) << "\n";
         if (s.role == ScreenRole::ItemGet || s.role == ScreenRole::GameSaved || s.role == ScreenRole::Coordinates) f << "hold " << s.holdMin << "\n";
         if (s.pointer) f << "pointer 1\n";
+        if (s.dive > 0) f << "dive " << s.dive << " " << s.diveX << " " << s.diveY << " " << s.diveZoom << "\n";
         if (s.shakeTime > 0 || s.pressStart) f << "shake " << s.shakeAt << " " << s.shakeTime << " " << s.shakeAmount << " " << (s.pressStart ? 1 : 0) << "\n";
         for (const StackStep& st : s.stack) {
             f << "step " << (int)st.kind << " " << escText(st.file) << " " << (st.zoom ? 1 : 0) << " " << st.zoomTo << " " << st.zoomTime << " " << st.place << " " << escText(st.text) << " "
@@ -1057,6 +1245,7 @@ bool saveScreens(const std::string& path, const ScreenSet& set) {
             if (i.kind == ScreenItemKind::Shadow) f << "shadow " << i.shadowFrom << " " << i.shadowTime << " " << i.shadowSeed << "\n";
             if (i.kind == ScreenItemKind::Minimap) f << "minimap " << i.mapRange << " " << i.mapTilt << " " << (i.mapTurns ? 1 : 0) << "\n";
             if (i.kind == ScreenItemKind::Dust) f << "dust " << i.dustCount << " " << i.dustSpeed << "\n";
+            if (i.kind == ScreenItemKind::Grid) f << "grid " << i.gridCells << " " << i.gridSchem << " " << i.gridDrift << " " << i.gridSeed << "\n";
             if (i.kind == ScreenItemKind::Signal) f << "signal " << escText(i.sigBeats) << " " << i.sigClip << " " << i.sigAmp << "\n";
             if (i.kind == ScreenItemKind::Veins) f << "veins " << i.veinFrom << " " << i.veinFull << " " << i.veinBurst << " " << i.veinCount << " " << i.veinThick << " " << i.veinReach << " " << i.veinSeed << " " << escText(i.veinPulses) << "\n";
             if (i.style || i.fillFade > 0) f << "look3 " << i.style << " " << i.fillFade << "\n";
@@ -1124,7 +1313,7 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
                 cur->stack.push_back(st);
             }
         }
-        else if (k == "stfont" && !cur->stack.empty()) { int fo = 0; l >> fo; cur->stack.back().font = std::clamp(fo, 0, 2); }
+        else if (k == "stfont" && !cur->stack.empty()) { int fo = 0; l >> fo; cur->stack.back().font = std::clamp(fo, 0, 3); }
         else if (k == "stsound" && !cur->stack.empty()) { std::string rest; std::getline(l, rest); soundUseFrom(rest, cur->stack.back().sound); }
         else if (k == "hold") l >> cur->holdMin;
         else if (k == "seq") { int uv = 0, sk = 1; std::string nx; l >> cur->duration >> uv >> sk >> nx; cur->untilVideoEnds = uv != 0; cur->skippable = sk != 0; cur->next = unescText(nx); }
@@ -1132,7 +1321,7 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
             ScreenItem& i = cur->items.back(); std::string rest;
             l >> i.showAt >> i.hideAt >> i.fade >> i.typeSpeed >> i.driftX >> i.driftY >> i.grow; std::getline(l, rest); soundUseFrom(rest, i.typeSound);
         }
-        else if (k == "look2" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int co = 0; std::string tp; l >> i.cards >> i.pickFill >> co >> tp; i.corners = co != 0; i.tip = unescText(tp); i.pickFill = std::clamp(i.pickFill, 0.f, 1.f); int fo; if (l >> fo) i.font = std::clamp(fo, 0, 2); }
+        else if (k == "look2" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int co = 0; std::string tp; l >> i.cards >> i.pickFill >> co >> tp; i.corners = co != 0; i.tip = unescText(tp); i.pickFill = std::clamp(i.pickFill, 0.f, 1.f); int fo; if (l >> fo) i.font = std::clamp(fo, 0, 3); }
         else if (k == "tstyle" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.weight >> i.outline >> i.outlineColor; }
         else if (k == "anim2" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.fadeOut >> i.valign; i.valign = std::clamp(i.valign, 0, 2); }
         else if (k == "key" && !cur->items.empty()) { ItemKey kk; int sm = 1; if (l >> kk.t >> kk.x >> kk.y >> kk.scale >> kk.alpha >> sm) { kk.smooth = sm != 0; setKey(cur->items.back(), kk); } }
@@ -1142,6 +1331,8 @@ bool loadScreens(const std::string& path, ScreenSet& set) {
         else if (k == "flare" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string a, b; if (l >> a >> b >> i.flareStreak) { i.flareKeys = unescText(a); i.flareBeats = unescText(b); } }
         else if (k == "shadow" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.shadowFrom >> i.shadowTime >> i.shadowSeed; i.shadowTime = std::max(0.1f, i.shadowTime); }
         else if (k == "minimap" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); int t = 1; l >> i.mapRange >> i.mapTilt >> t; i.mapTurns = t != 0; i.mapRange = std::clamp(i.mapRange, 4.f, 200.f); i.mapTilt = std::clamp(i.mapTilt, 10.f, 90.f); }
+        else if (k == "grid" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.gridCells >> i.gridSchem >> i.gridDrift >> i.gridSeed; i.gridCells = std::clamp(i.gridCells, 2, 200); }
+        else if (k == "dive") l >> cur->dive >> cur->diveX >> cur->diveY >> cur->diveZoom;
         else if (k == "dust" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); l >> i.dustCount >> i.dustSpeed; i.dustCount = std::clamp(i.dustCount, 0, 400); }
         else if (k == "signal" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string b; if (l >> b >> i.sigClip >> i.sigAmp) i.sigBeats = unescText(b); }
         else if (k == "veins" && !cur->items.empty()) { ScreenItem& i = cur->items.back(); std::string p;

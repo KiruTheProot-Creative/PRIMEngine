@@ -50,6 +50,7 @@ std::string App::MenuValue(const std::string& n) {
                 std::snprintf(b, sizeof b, "%s%s\n\nTime  %s\nEnergy  %d / %d\nItems  %d%%\nScans  %d", g.world.c_str(), g.place.empty() ? "" : ("  -  " + g.place).c_str(), playTimeText(g.playTime).c_str(),
                               (int)std::lround(g.health), (int)std::lround(g.maxHealth), (int)std::lround(g.completion * 100), (int)g.scans.size());
                 r = b;
+                if (std::string e = endingOf(g); !e.empty()) r = "CLEARED  -  " + e + "\n" + r;   // (a finished file: its ending first)
             }
             if (n == "FILE" || n == "FILEACTION") for (char& c : r) c = (char)std::toupper((unsigned char)c);
             return r;

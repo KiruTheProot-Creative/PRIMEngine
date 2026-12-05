@@ -48,6 +48,8 @@ struct SaveGame {
 bool saveGame(const std::string& dir, const SaveGame& g);   // dir/save.txt (the folder is made)
 bool loadGame(const std::string& dir, SaveGame& g);
 bool eraseGame(const std::string& dir);
-std::string playTimeText(double seconds);            // "0:07", "12:34" (hours : minutes)
+std::string playTimeText(double seconds);
+// a finished file: the ending it reached (an event's "win" with the ending's name puts the flag "ending:<name>"); "" not finished
+std::string endingOf(const SaveGame& g);            // "0:07", "12:34" (hours : minutes)
 
 } // namespace mc

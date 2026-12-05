@@ -350,7 +350,7 @@ void App::Init() {
             ImGuiIO& io = ImGui::GetIO(); io.Fonts->AddFontDefault();
             auto load = [&](const char* f) -> ImFont* { std::string p = ExeDir() + "assets\\fonts\\" + f, d;   // (a built game: from its pak)
                 if (!vfsRead(p, d) || d.empty()) return nullptr; void* mem = IM_ALLOC(d.size()); memcpy(mem, d.data(), d.size()); return io.Fonts->AddFontFromMemoryTTF(mem, (int)d.size(), 18.f); };
-            fontDisplay = load("ChakraPetch-SemiBold.ttf"); fontBody = load("Barlow-Medium.ttf");
+            fontDisplay = load("ChakraPetch-SemiBold.ttf"); fontBody = load("Barlow-Medium.ttf"); fontMono = load("LiberationMono-Regular.ttf");
         }
         static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = gameOnly ? nullptr : ini.c_str();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;

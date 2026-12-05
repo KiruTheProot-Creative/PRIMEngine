@@ -38,7 +38,7 @@ int App::RunQuickLook() {
             }
             return frames;
         };
-        struct Pic { std::string name; std::vector<uint8_t> px; bool night; };
+        struct Pic { std::string name; std::vector<uint8_t> px; bool night; bool loose = false; };   // (loose: a menu screen - mostly dark on purpose; only checked for being there and not blown out)
         std::vector<Pic> pics; int n = 0;
         auto take = [&](const DemoShot& sh, const std::string& name, LightStyle style, bool night) {
             SetLightStyle(style);
@@ -85,6 +85,35 @@ int App::RunQuickLook() {
             Log("smooth ground: faceted and rounded differ by " + std::to_string(d));
             info.smoothFaceted = true; setSmoothFaceted(true);
         }
+        {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
+            ApplyLayoutNow(ScreenLayout::Terminal);
+            int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);
+            auto takeScreen = [&](int idx, double t, double diveP, const std::string& name) {
+                if (idx < 0) return;
+                ShowScreen(idx, false); mc::Screen& sc = screens.screens[idx];
+                diveOn = diveP >= 0; diveT = diveOn ? diveP * sc.dive : 0;
+                for (int f = 0; f < 3; f++) {
+                    screenT = screenPrevT = t + f * 0.02;
+                    ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
+                    BuildScreenList(sc, cw, ch, false);
+                    ImGui::Render(); ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());   // (the letters' pictures go up first)
+                    RenderScreenPicture(sc, backRTV.Get(), cw, ch, screenList.get(), 1.f, false);
+                    if (f < 2) { swap->Present(0, 0); retired.clear(); }
+                }
+                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name.c_str());
+                Pic p; p.name = name; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
+                diveOn = false;
+            };
+            if (ti >= 0) {
+                const mc::Screen& s = screens.screens[ti]; double line2 = 0; int k = 0;
+                for (const ScreenItem& i : s.items) if (i.inFx == 5 && i.hideAt > 0 && ++k == 2) line2 = i.showAt;
+                takeScreen(ti, line2 + 2.4, -1, "menu_intro_typing");
+                takeScreen(ti, s.duration + 0.5, -1, "menu_title");
+                takeScreen(ti, s.duration + 0.5, 0.7, "menu_dive");
+            }
+            takeScreen(mi, 2.5, -1, "menu_terminal");
+            CloseScreens();
+        }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
         auto stats = [](const std::vector<uint8_t>& px, double& lum, double& sat, double& dark) {
@@ -100,6 +129,7 @@ int App::RunQuickLook() {
             double lum, sat, dark; stats(p.px, lum, sat, dark);
             char line[256]; snprintf(line, sizeof line, "%-16s brightness %6.1f   colour %.3f   black pixels %5.1f%%", p.name.c_str(), lum, sat, dark * 100); rep << line << "\n"; Log(line);
             if (p.px.empty()) fails.push_back(p.name + ": no picture");
+            else if (p.loose) { if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")"); }
             else {
                 if (lum < (p.night ? 3 : 25)) fails.push_back(p.name + ": too dark (" + std::to_string((int)lum) + ")");
                 if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")");

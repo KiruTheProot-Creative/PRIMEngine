@@ -57,7 +57,7 @@ const Need& needOf(Do d) {
         { "add to a counter", false, true, false, true, "", "how many" },
         { "turn a flag on", false, true }, { "turn a flag off", false, true },
         { "wait", false, false, false, true, "", "seconds" },
-        { "win: show", false, false, true },
+        { "win - the ending (its name: shown on the file) - and show", false, true, true },
         { "show HUD element", false, true }, { "hide HUD element", false, true }, { "flash HUD element", false, true },
         { "start the boss fight of", true, false, false, false, "enemy" },
         { "shake the screen", false, false, false, true, "", "how hard" },

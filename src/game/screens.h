@@ -44,7 +44,8 @@ struct ScreenBg {
     float planetYAt(double t) const;
 };
 
-enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, Flare, Shadow, Dust, Minimap, Messages, HudPart, COUNT };
+enum class ScreenItemKind { Panel, Text, Image, Button, Options, Credits, SaveSlots, Sound, ItemModel, ScanList, Frame, TargetLines, Rings, Gallery, Veins, CodeCloud, Signal, Flare, Shadow, Dust, Minimap, Messages, HudPart, Grid, COUNT };
+// Grid: a terminal's backdrop - faint grid lines drifting slowly, with technical drawings in them (outlines, circles, measuring lines, little code labels)
 // Flare: a light (a star) in the middle of its box: a core, a glow and a long flat streak; how bright it is over time ("time:brightness" pairs), flicking up on beats
 // Shadow: something vast and dark passing across its box (right to left): a long body, thick in front, a ridge along its back, a faint lit edge
 // Dust: specks drifting slowly through its box, twinkling
@@ -129,6 +130,8 @@ struct ScreenItem {
     float shadowFrom = 0, shadowTime = 12; int shadowSeed = 1;
     // Dust: how many specks, how fast they drift (screen heights a second)
     int dustCount = 60; float dustSpeed = 0.008f;
+    // Grid: lines across its height, how many drawings in it (0..1), how fast it drifts (cells a second, up-left), their pattern
+    int gridCells = 18; float gridSchem = 0.6f, gridDrift = 0.04f; int gridSeed = 1;
     float mapRange = 22, mapTilt = 70; bool mapTurns = true;   // Minimap: how far around you (blocks), how steeply it looks down (90: straight down), turns with you
     float fadeOutTime() const { return fadeOut < 0 ? fade : fadeOut; }
 };
@@ -165,7 +168,7 @@ std::vector<TextLine> wrapText(const std::string& s, float width, const std::fun
 // how much of an item shows t seconds into its screen (0..1), from its timing
 float itemShown(const ScreenItem& it, double t);
 const char* inFxName(int fx);                            // "Fade", "Scan + glitch", "Glitch", "Scan"
-constexpr int IN_FX_COUNT = 5;   // ... and "Decode" (4): scrambled letters locking in from the left
+constexpr int IN_FX_COUNT = 6;   // ... and "Glitch typing" (5): typed with a junk letter as the cursor, letters jittering with a blue / cyan split, "_" at the end, scrambling away as it goes (its inFxTime: how rough, 0..1)   // ... and "Decode" (4): scrambled letters locking in from the left
 float inFxProgress(const ScreenItem& it, double t);      // how far its coming in is (0..1; 1: done, or no effect)
 struct CodeBits { std::string tag, top, bottom; };        // the made-up scanner code around a text ("nP_0", "(n2H 94cF)", "1v -90 nus-4cr -2304 / ...")
 CodeBits codeBits(const std::string& text);               // always the same for the same text
@@ -247,7 +250,19 @@ struct Screen {
     float shakeAt = 0, shakeTime = 0, shakeAmount = 0.012f;   // the whole picture shakes from shakeAt for shakeTime seconds (amount: part of the height); 0 long: never
     bool pressStart = false;                              // waits at its end for a key ("press start"); a key before that skips to the end
     bool pointer = false;                                 // a visor pointer (a glowing arrow) instead of the mouse's own
+    // press start with a Space background: the view dives into the planet first (this long; 0: no dive) - toward diveX / diveY (where on the screen, 0..1:
+    // a glowing spot on the planet), diveZoom times closer at the end; its items fade away as it starts. Then the next screen (its "in" transition: static, say)
+    float dive = 0, diveX = 0.5f, diveY = 0.5f, diveZoom = 14;
 };
+// the dive: the background's planet at p (0..1 of the way): bigger, and the dive's spot moving to the middle of the screen
+void diveBg(const Screen& s, float p, ScreenBg& bg);
+// Grid's drawings, in its box (0..1): kind 0 an outline box, 1 a circle, 2 a measuring line (ends ticked), 3 a crosshair, 4 a code label (text)
+struct SchemPart { int kind; float x0, y0, x1, y1; std::string text; };
+std::vector<SchemPart> gridSchematics(const ScreenItem& it);
+// Glitch typing: how a letter shows at t (jitter: pushed sideways, part of the letter's height; split: the blue / cyan copies show)
+struct GlitchLetter { float dx = 0; bool split = false; };
+GlitchLetter glitchLetter(const ScreenItem& it, size_t i, double t);
+char glitchJunk(uint32_t n);                              // a junk letter (the typing cursor, scrambling)
 void shakeOffset(const Screen& s, double t, float out[2]);   // how far the picture is pushed t seconds in (parts of the height; 0 0 when still)
 float screenLength(const Screen& s);                     // its duration, or (staying) a little past its last item's times, at least 10 s
 Screen presetScreen(ScreenRole r);                        // ready-made: main menu, options, death, credits, files, splash (and an empty one)
@@ -264,7 +279,7 @@ Screen presetPhazonIntro();
 Screen presetDsBottom();                                                                    // ready-made: a DS bottom screen - a frame, the minimap, the text pop-ups
 Screen presetEclipseIntro(const std::string& planet = "", const std::string& logo = "", const std::string& logo4 = "", const std::string& logoSub = "");                               // ready-made: the Phazon splash - code typing in over a glow, ink swallowing it, a corrupted planet burning in, the title, "press start"
 // ---- layouts: a whole menu at once, in one look
-enum class ScreenLayout { Visor, Corruption, COUNT };   // Visor: PRIMEngine's own; Corruption: like Metroid Prime 3's menus (a scan seen through a visor frame, choices in [ brackets ], metal plates, turning rings)
+enum class ScreenLayout { Visor, Corruption, Terminal, COUNT };   // Terminal: the glitch-typed intro, a Phazon planet title diving in on start, then terminal menus (grid, mono letters, blue)   // Visor: PRIMEngine's own; Corruption: like Metroid Prime 3's menus (a scan seen through a visor frame, choices in [ brackets ], metal plates, turning rings)
 const char* screenLayoutName(ScreenLayout l);
 Screen presetScreen(ScreenRole r, ScreenLayout l);        // one screen of a layout (roles the layout has no own look for: the Visor one)
 std::vector<Screen> layoutOwnScreens(ScreenLayout l);    // the layout's screens beyond the roles (Corruption: Extras, Concept Gallery)
