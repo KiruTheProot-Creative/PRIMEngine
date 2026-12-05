@@ -953,6 +953,9 @@ void App::BodyTab() {
         ImGui::SeparatorText("Morph Ball (C)");
         sl("Size", &r.ballSize, 0.2f, 3, "%.2f blocks");
         sl("Rolling speed", &r.ballSpeed, 1, 20, "%.1f blocks/s");
+        sl("Boost Ball: between boosts", &r.bbCool, 0, 3, "%.2f s");
+        sl("Boost Ball: speed lasts", &r.bbFade, 0.2f, 4, "about %.1f s");
+        Hint("Boost Ball (an item): rolled up, hold Sprint to charge, let go to boost. Its strength, charge time and damage: Items tab.\nBoosted up a ramp it flies off the top; up a steep wall it rides up and rolls back out (half-pipes).");
         sl("Morph effect", &r.morphFx, 0, 2, r.morphFx <= 0 ? "none" : "%.2f");
         if (r.morphFx > 0) {
             float c[3] = { ((r.morphColor >> 16) & 255) / 255.f, ((r.morphColor >> 8) & 255) / 255.f, (r.morphColor & 255) / 255.f }; Prop("... colour");
@@ -1061,6 +1064,7 @@ void App::UpdateItemRules() {   // what the items you have do: the rules the pla
         playRules.damageTaken = itemFx.damageTaken; playRules.freeInLiquid = itemFx.freeInLiquid; playRules.airJumps = itemFx.airJumps;
         playRules.speedBooster = itemFx.speedBooster; playRules.boostAfter = itemFx.boostAfter; playRules.boostSpeed = itemFx.boostSpeed;
         playRules.springBall = itemFx.springBall; playRules.springJump = itemFx.springJump;
+        playRules.bbOn = itemFx.boostBall; playRules.bbSpeed = itemFx.bbSpeed; playRules.bbCharge = itemFx.bbCharge; playRules.bbDamage = itemFx.bbDamage;
     }
 
 int App::MissileMax() const {   // the base + expansions + what the found-later launchers add

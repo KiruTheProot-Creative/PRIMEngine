@@ -21,7 +21,7 @@ void App::UpdateGame(double dt) {
             if (fg && Playing()) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y'))); }
             if (demoDrive) c = demoCtl;
-            if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
+            if (playMode) { c.sprint = player.ball ? ActDown(Act::Sprint) : c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }   // (rolled up: Sprint charges the Boost Ball - even in a game without sprinting)
             if (lookLocked && !player.flying) {
                 if (weapons.lock.orbit) { c.orbit = true; c.orbitAround = lockC; }
                 // the dash: jump while strafing (A or D alone) hops to the side
@@ -33,6 +33,7 @@ void App::UpdateGame(double dt) {
             UpdateItemRules();
             player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
             UpdateGrapple(std::min(dt, 0.05), c);   // the Grapple Beam: after moving (its rope holds you where it should)
+            if (playMode && player.ball) BoostBallFx(std::min(dt, 0.05));   // the Boost Ball: its charge, its burst, what it smashes
             if (playMode && player.boosting) {   // the Speed Booster: blocks marked for it break as you run into them
                 V3 f = player.forward(); double hw = player.halfW + 0.45;
                 for (int y = (int)std::floor(player.feet.y + 0.05); y <= (int)std::floor(player.feet.y + player.height - 0.05); y++)

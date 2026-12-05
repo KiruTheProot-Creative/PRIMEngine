@@ -85,6 +85,39 @@ int main() {
         int rr = Shapes::placeRot(S.info(RAMP).place, F_PY, F_PZ, false);
         for (int z = 20; z < 23; z++) { w->set(-3, z - 20, z, makeBlock(stone, RAMP, rr)); for (int y = 0; y < z - 20; y++) w->set(-3, y, z, stone); }
         V3 c = walk({ -2.5, 0, 18.5 }, 2.5); CHECK(c.y > 2.9, "walks up a ramp (y = %.2f)", c.y);
+        {   // the Boost Ball: charge, boost, fade; a tap is too little; off a ramp it flies; up a wall and back (a half-pipe)
+            PlayerRules bb; bb.bbOn = true; bb.bbSpeed = 16; bb.bbCharge = 1; bb.bbCool = 0.5f; bb.bbFade = 1.2f;
+            auto ballAt = [&](V3 at) { Player p; p.feet = at; p.flying = false; p.ball = true; p.yaw = 0; p.onGround = true; for (int i = 0; i < 20; i++) p.update(*w, Controls{}, 1.0 / 60, bb); return p; };
+            auto hsp = [](const Player& p) { return std::sqrt(p.vel.x * p.vel.x + p.vel.z * p.vel.z); };
+            Controls hold; hold.sprint = true; Controls fwd; fwd.forward = true;
+            Player p = ballAt({ 40.5, 0, 0.5 });
+            for (int i = 0; i < 60; i++) p.update(*w, hold, 1.0 / 60, bb);
+            bool charged = p.bbCharge > 0.99f; p.update(*w, Controls{}, 1.0 / 60, bb); double s0 = hsp(p); bool just = p.bbJust;
+            for (int i = 0; i < 240; i++) p.update(*w, Controls{}, 1.0 / 60, bb);
+            CHECK(charged && just && s0 > 7 + 15 && hsp(p) < 9, "Boost Ball: a full charge boosts (%.1f blocks/s), the extra fades (%.1f after 4 s)", s0, hsp(p));
+            Player q = ballAt({ 44.5, 0, 0.5 }); for (int i = 0; i < 3; i++) q.update(*w, hold, 1.0 / 60, bb); q.update(*w, Controls{}, 1.0 / 60, bb);
+            Player n = ballAt({ 48.5, 0, 0.5 }); PlayerRules off; for (int i = 0; i < 60; i++) n.update(*w, hold, 1.0 / 60, off); n.update(*w, Controls{}, 1.0 / 60, off);
+            CHECK(!q.bbJust && hsp(q) < 1 && hsp(n) < 1, "a tap is too little, and without the Boost Ball nothing happens");
+            Player tr = ballAt({ 52.5, 0, 0.5 }); for (int i = 0; i < 60; i++) tr.update(*w, hold, 1.0 / 60, bb); tr.update(*w, Controls{}, 1.0 / 60, bb);
+            Controls right; right.right = true; for (int i = 0; i < 18; i++) tr.update(*w, right, 1.0 / 60, bb);
+            CHECK(std::fabs(tr.vel.x) > 3 && hsp(tr) > 7 * 1.6, "steering turns a boost without braking it (%.1f blocks/s, %.1f sideways)", hsp(tr), tr.vel.x);
+            // a ramp three blocks up, open at the top: boosted, the ball flies off it; rolling, it just rolls up
+            for (int z = 30; z < 33; z++) { w->set(-8, z - 30, z, makeBlock(stone, RAMP, rr)); for (int y = 0; y < z - 30; y++) w->set(-8, y, z, stone); }
+            auto run = [&](bool boost) {
+                Player b = ballAt({ -7.5, 0, 22.5 }); double top = 0;
+                if (boost) { for (int i = 0; i < 60; i++) b.update(*w, hold, 1.0 / 60, bb); }
+                for (int i = 0; i < 150; i++) { b.update(*w, fwd, 1.0 / 60, bb); top = std::max(top, b.feet.y); }
+                return top; };
+            double flyTop = run(true), rollTop = run(false);
+            CHECK(flyTop > 3.6 && rollTop < 3.3, "off a ramp: boosted it flies (up to %.2f), rolling it doesn't (%.2f)", flyTop, rollTop);
+            // a half-pipe: a ramp, then a high wall - up the wall, and back out the way it came
+            for (int z = 60; z < 63; z++) { w->set(12, z - 60, z, makeBlock(stone, RAMP, rr)); for (int y = 0; y < z - 60; y++) w->set(12, y, z, stone); }
+            for (int y = 0; y < 14; y++) w->set(12, y, 63, stone);
+            Player hp = ballAt({ 12.5, 0, 52.5 }); for (int i = 0; i < 60; i++) hp.update(*w, hold, 1.0 / 60, bb);
+            double top = 0; bool rode = false, back = false; double backSpeed = 0;
+            for (int i = 0; i < 400; i++) { hp.update(*w, i < 40 ? fwd : Controls{}, 1.0 / 60, bb); top = std::max(top, hp.feet.y); rode |= hp.bbRiding; if (rode && !hp.bbRiding && hp.vel.z < -2) { back = true; backSpeed = std::max(backSpeed, -hp.vel.z); } }
+            CHECK(rode && top > 4 && back, "a half-pipe: it rides up the wall (to %.2f) and rolls back out (%.1f blocks/s)", top, backSpeed);
+        }
         w->set(5, 0, 3, makeBlock(stone, POLE)); w->set(5, 1, 3, makeBlock(stone, POLE));
         V3 d = walk({ 5.5, 0, 0.5 }, 1.0); V3 e = walk({ 5.0, 0, 0.5 }, 1.0);
         CHECK(d.z < 3.4 && e.z > 4, "a 4 px pole blocks the middle (z %.2f) but not its edge (z %.2f)", d.z, e.z);

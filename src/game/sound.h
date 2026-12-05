@@ -51,6 +51,7 @@ struct PlayerSounds {
     SoundSet step, jump, land;
     SoundSet morph, unmorph, bomb, boom, crumble;       // rolling up into the morph ball, standing back up (none: the rolling-up one, a bit quieter), a bomb laid, going off, a breakable block breaking
     SoundSet roll, ballLand;                            // morph ball: the rolling loop (louder and higher the faster it rolls), and its own landing
+    SoundSet boostCharge, boostGo;                      // the Boost Ball: charging (when it starts), the boost
     float rollPitch = 0.35f;                            // how much higher the roll sounds at full speed (0 = always the same)
     void rollMix(float speed, float topSpeed, float& volume, float& pitch) const;   // the roll loop at this speed: volume 0..1, pitch factor
     float stepEvery = 1.7f;                             // blocks walked per step sound

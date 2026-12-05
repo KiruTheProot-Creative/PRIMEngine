@@ -35,6 +35,7 @@ const char* itemValueName(ItemType t, int k) {
     case ItemType::SpaceJump: return k == 0 ? "Jumps in the air" : nullptr;
     case ItemType::SpeedBooster: return k == 0 ? "Run this long first (s)" : k == 1 ? "Then this much faster (x)" : nullptr;
     case ItemType::SpringBall: return k == 0 ? "Jump height (blocks)" : nullptr;
+    case ItemType::BoostBall: return k == 0 ? "Boost speed at full charge (blocks/s)" : k == 1 ? "Full charge after (s)" : "Damage to enemies";
     default: return nullptr;
     }
 }
@@ -50,7 +51,7 @@ ItemSet defaultItems() {
     add(ItemType::PowerBomb, "Power Bomb", true, false, 6, 2, 12);
     add(ItemType::SpringBall, "Spring Ball", true, false, 1.2f);
     add(ItemType::SpiderBall, "Spider Ball", false, false);
-    add(ItemType::BoostBall, "Boost Ball", false, false);
+    add(ItemType::BoostBall, "Boost Ball", true, false, 16, 1.0f, 30);
     add(ItemType::Suit, "Varia Suit", true, false, 0.5f, 0.5f, 0, 0xFF9A30);
     add(ItemType::Suit, "Gravity Suit", true, false, 0.25f, 0.2f, 1, 0x9A60FF);
     add(ItemType::Suit, "Phazon Suit", true, false, 0.15f, 0.1f, 1, 0x404048);
@@ -92,6 +93,7 @@ ItemEffects itemEffects(const ItemSet& s, const PlayerRules& base, const std::fu
         case ItemType::SpaceJump: e.airJumps = std::max(e.airJumps, (int)std::lround(d.v[0])); break;
         case ItemType::SpeedBooster: e.speedBooster = true; e.boostAfter = std::max(0.f, d.v[0]); e.boostSpeed = std::max(1.f, d.v[1]); break;
         case ItemType::SpringBall: e.springBall = true; e.springJump = std::max(0.1f, d.v[0]); break;
+        case ItemType::BoostBall: e.boostBall = true; e.bbSpeed = d.v[0] > 0 ? d.v[0] : 16; e.bbCharge = d.v[1] > 0 ? d.v[1] : 1; e.bbDamage = d.v[2] > 0 ? d.v[2] : 30; break;   // (an older project's Boost Ball had no values: the defaults)
         default: break;
         }
     }

@@ -159,6 +159,10 @@ struct PlayerRules {
     int airJumps = 0;                                 // Space Jump: jumps in the air
     bool speedBooster = false; float boostAfter = 1.5f, boostSpeed = 2;   // run this long, then this much faster
     bool springBall = false; float springJump = 1.2f; // jump while rolled up
+    // the Boost Ball: rolled up, hold Sprint to charge, let go to boost (a full charge adds bbSpeed); steering turns the boost without braking it,
+    // the extra speed fades over about bbFade seconds; a boosted ball climbing a ramp keeps rising, rides up steep walls and rolls back (half-pipes)
+    bool bbOn = false; float bbSpeed = 16, bbCharge = 1.0f, bbDamage = 30;   // (from the item)
+    float bbCool = 0.5f, bbFade = 1.2f;              // between boosts (s); how long the extra speed lasts (s)
     float jumpSpeed() const { return std::sqrt(2 * gravity * std::max(0.1f, jumpHeight)); }
     float bombJumpSpeed() const { return std::sqrt(2 * gravity * std::max(0.f, bombJump)); }
 };
@@ -181,6 +185,8 @@ struct Player {
     int airJumpsUsed = 0; bool jumpPrev = false;       // Space Jump
     bool jumpedOut = false;                           // this update: jumped up out of water / lava (for the jump sound)
     float runTime = 0; bool boosting = false;          // Speed Booster: how long you have been running; at full speed
+    float bbCharge = 0, bbCoolT = 0, bbLevel = 0;      // the Boost Ball: charged so far (0..1); until the next may charge; how strong the last boost was
+    bool bbCharging = false, bbBoosted = false, bbJust = false, bbRiding = false; V3 bbRideDir{ 0, 0, 0 };   // boosted (faster than rolling); a boost this frame; riding up a wall (and which way back)
     V3 feet{ 0.5, 0, 0.5 }, vel{ 0, 0, 0 };
     double yaw = 0, pitch = 0;      // radians; yaw 0 looks toward +Z
     bool flying = true, onGround = false;

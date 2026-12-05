@@ -755,7 +755,7 @@ void App::DrawBreakables(ImDrawList* dl) {
         }
     }
 
-std::vector<std::string> App::Breakers() { std::vector<std::string> v{ "", "Bomb", "Power Bomb", "Speed Booster", "Grapple", "Missile", "Charged shot" }; for (const Beam& b : weapons.beams) v.push_back(b.name); for (const MissileType& m : weapons.missileTypes) if (m.name != "Missile") v.push_back(m.name); return v; }
+std::vector<std::string> App::Breakers() { std::vector<std::string> v{ "", "Bomb", "Power Bomb", "Speed Booster", "Boost Ball", "Grapple", "Missile", "Charged shot" }; for (const Beam& b : weapons.beams) v.push_back(b.name); for (const MissileType& m : weapons.missileTypes) if (m.name != "Missile") v.push_back(m.name); return v; }
 
 std::string App::BreakerLabel(const std::string& b) { return b.empty() ? "Any shot (or bomb, or missile)" : b == "Bomb" ? "Bombs only" : b == "Missile" ? "Missiles only (any kind)" : b == "Charged shot" ? "Charged shots only" : b + " only"; }
 
@@ -1438,4 +1438,43 @@ void App::FolderRoot(FolderKind& k, const char* label, int count) {   // "All ..
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Right-click: a new folder.  Drag things onto a folder to put them in it\n(here: out of their folder). Drag folders into each other too.");
         FolderDrop(k, ""); FolderMenu(k, "");
         ImGui::PopID();
+    }
+
+void App::BoostBallFx(double dt) {   // the Boost Ball while playing: charging (energy drawn in, a sound), the burst, and what a boosted ball smashes into
+        V3 c = BallCentre(); double r = player.height * 0.5;
+        if (player.bbCharging) {
+            if (!bbWasCharging) PlaySoundIn(SND_MOVEMENT, playerSounds.boostCharge);
+            bbChargeFx -= (float)dt;
+            if (bbChargeFx <= 0) {   // (energy drawn into the ball, more the fuller the charge)
+                ParticleSettings p = particlePreset("Charge"); p.rate = 0; p.burst = 3 + (int)(player.bbCharge * 6); p.color0 = 0xFFFFFF; p.color1 = 0x80C8FF;
+                p.areaSize = { r * 2.2, r * 2.2, r * 2.2 }; SpawnFx(p, c, V3{ 0, 1, 0 });
+                bbChargeFx = 0.05f;
+            }
+            if (player.bbCharge > 0.3f) flashes.push_back({ c, 0.f, { 0.5 * player.bbCharge, 0.8 * player.bbCharge, 1.2 * player.bbCharge }, 2.0 + 2.0 * player.bbCharge });
+        }
+        bbWasCharging = player.bbCharging;
+        if (player.bbJust) {   // the burst
+            bbHitIds.clear();
+            PlaySoundIn(SND_MOVEMENT, playerSounds.boostGo);
+            double hs = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z); V3 d = hs > 0.1 ? V3{ player.vel.x / hs, 0, player.vel.z / hs } : V3{ 0, 0, 1 };
+            ParticleSettings p = particlePreset("Sparks"); p.burst = 18 + (int)(player.bbLevel * 22); p.color0 = 0xFFFFFF; p.color1 = 0x60B0FF; p.gravity = 0; p.speed = 3 + 4 * player.bbLevel;
+            SpawnFx(p, c - d * r, d * -1);
+            flashes.push_back({ c, 0.f, { 1.0, 1.4, 2.0 }, 5.0 + 3.0 * player.bbLevel });
+        }
+        double hs = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
+        if (!player.bbBoosted || hs < playRules.ballSpeed * 1.3) return;
+        V3 d{ player.vel.x / hs, 0, player.vel.z / hs }; V3 front = c + d * (r + 0.15);
+        for (int y = (int)std::floor(player.feet.y + 0.05); y <= (int)std::floor(player.feet.y + player.height - 0.05); y++)   // blocks marked "Boost Ball" in front of it
+            for (int x = (int)std::floor(front.x - r * 0.8); x <= (int)std::floor(front.x + r * 0.8); x++)
+                for (int z = (int)std::floor(front.z - r * 0.8); z <= (int)std::floor(front.z + r * 0.8); z++) TryBreak(x, y, z, "Boost Ball", false, false);
+        for (WorldObject& o : objects) {   // breakable objects it rams
+            if (!o.brk.on || Gone(o) || bbHitIds.count(o.id | 0x80000000u)) continue; FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f);
+            V3 q{ std::clamp(c.x, b.lo.x, b.hi.x), std::clamp(c.y, b.lo.y, b.hi.y), std::clamp(c.z, b.lo.z, b.hi.z) }; if (length(q - c) > r + 0.25) continue;
+            bbHitIds.insert(o.id | 0x80000000u); HitBreakable(o, "Boost Ball", false, false, playRules.bbDamage, q, d);
+        }
+        for (auto& kv : enemyRt) {   // enemies it slams into (once each per boost)
+            if (!kv.second.alive() || bbHitIds.count(kv.first)) continue; const EnemyType* et = enemies.find(kv.second.type); if (!et) continue; Box3 b = enemyBox(kv.second, *et);
+            V3 q{ std::clamp(c.x, b.lo.x, b.hi.x), std::clamp(c.y, b.lo.y, b.hi.y), std::clamp(c.z, b.lo.z, b.hi.z) }; if (length(q - c) > r + 0.3) continue;
+            bbHitIds.insert(kv.first); DamageEnemy(kv.first, playRules.bbDamage * (float)std::max(0.5, (double)player.bbLevel), "Boost Ball", false, false, false, c);
+        }
     }

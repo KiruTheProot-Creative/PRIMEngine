@@ -1905,6 +1905,8 @@ struct App {
     V3 ballAx{ 1, 0, 0 }, ballAy{ 0, 1, 0 }, ballAz{ 0, 0, 1 }; V3 ballCamEye{ 0, 0, 0 }; bool ballCamSet = false;
     bool HasMorphBall() const { int m = game.player.morphBall; return m == 1 || (m == 2 && inv.keys.count("Morph Ball")); }
     bool HasBombs() const { int m = game.player.bombs; return HasMorphBall() && (m == 1 || (m == 2 && inv.keys.count("Bombs"))); }
+    void BoostBallFx(double dt);
+    bool bbWasCharging = false; float bbChargeFx = 0; std::unordered_set<uint32_t> bbHitIds;   // (the Boost Ball: charging last frame; the next charge sparkle; what this boost has hit)
     V3 BallCentre() const { return { player.feet.x, player.feet.y + player.height * 0.5, player.feet.z }; }
     // the nearest spot (a little sideways, or up onto a step) where a body this size fits - never through a wall
     bool FreeSpotNear(V3 feet, double halfW, double height, V3& out);

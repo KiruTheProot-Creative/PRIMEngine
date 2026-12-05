@@ -205,8 +205,33 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     } else if (ball) {
         // the morph ball: rolls up to speed and keeps rolling a while when you let go; no jumping (bombs throw it up)
         if (length(mv) > 0) mv = normalize(mv) * (double)r.ballSpeed;
-        double k = std::min(1.0, dt * (length(mv) > 0 ? 5.0 : 1.8));
-        vel.x += (mv.x - vel.x) * k; vel.z += (mv.z - vel.z) * k;
+        double hs = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+        if (bbBoosted && hs <= r.ballSpeed * 1.02 + 0.05) bbBoosted = false;
+        if (bbBoosted && !bbRiding) {   // boosted: steering turns it (it doesn't brake it), the extra fades
+            V3 d{ vel.x / hs, 0, vel.z / hs };
+            if (length(mv) > 0) { V3 want = normalize(mv); V3 nd = d + want * std::min(1.0, dt * 2.5); double nl = std::sqrt(nd.x * nd.x + nd.z * nd.z); if (nl > 1e-6) d = { nd.x / nl, 0, nd.z / nl }; }
+            double base = r.ballSpeed; hs = base + (hs - base) * std::exp(-dt / std::max(0.05, (double)r.bbFade));
+            vel.x = d.x * hs; vel.z = d.z * hs;
+        } else if (!bbRiding) {
+            double k = std::min(1.0, dt * (length(mv) > 0 ? 5.0 : 1.8));
+            vel.x += (mv.x - vel.x) * k; vel.z += (mv.z - vel.z) * k;
+        }
+        bbJust = false;
+        if (r.bbOn) {   // the Boost Ball: hold Sprint to charge, let go to boost
+            if (bbCoolT > 0) bbCoolT -= (float)dt;
+            if (c.sprint && bbCoolT <= 0) { bbCharging = true; bbCharge = std::min(1.f, bbCharge + (float)(dt / std::max(0.05f, r.bbCharge))); }
+            else if (bbCharging) {
+                bbCharging = false;
+                if (bbCharge >= 0.15f) {   // (a tap is too little to boost)
+                    hs = std::sqrt(vel.x * vel.x + vel.z * vel.z);
+                    V3 d = hs > 0.5 ? V3{ vel.x / hs, 0, vel.z / hs } : length(mv) > 0 ? normalize(mv) : V3{ std::sin(yaw), 0, std::cos(yaw) };
+                    double s = std::max(hs, (double)r.ballSpeed) + r.bbSpeed * bbCharge;
+                    vel.x = d.x * s; vel.z = d.z * s; bbBoosted = true; bbJust = true; bbLevel = bbCharge; bbCoolT = r.bbCool;
+                    if (bbRiding) { bbRiding = false; }
+                }
+                bbCharge = 0;
+            }
+        } else { bbCharge = 0; bbCharging = false; }
         vel.y = std::max(vel.y - (double)r.gravity * dt, -78.0);
         if (r.springBall && jumpEdge && onGround) vel.y = std::sqrt(2 * r.gravity * std::max(0.1f, r.springJump));   // the Spring Ball
     } else {
@@ -230,7 +255,22 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
             vel.y = std::sqrt(2 * r.gravity * (std::max(0.1f, r.jumpHeight) + 0.75)) * (wade == 2 ? 0.7 : 1.0); jumpedOut = true;
         } else if (!onGround && jumpEdge && airJumpsUsed < r.airJumps) { vel.y = r.jumpSpeed(); airJumpsUsed++; }   // Space Jump: again in the air
     }
+    V3 bbVel = vel, bbFeet = feet; bool bbWasGround = onGround;
     feet = w.moveBox(feet, vel, halfW, height, dt, onGround, flying ? 0.0 : stepH);   // walking climbs half blocks and stairs by itself
+    if (ball && r.bbOn) {   // the Boost Ball on ramps and half-pipes
+        double hs0 = std::sqrt(bbVel.x * bbVel.x + bbVel.z * bbVel.z);
+        double climbed = feet.y - (bbFeet.y + std::max(0.0, bbVel.y) * dt);
+        if (bbBoosted && climbed > 1e-4 && hs0 > r.ballSpeed * 1.2) vel.y = std::max(vel.y, climbed / dt * 0.95);   // (climbing a ramp fast: it keeps rising off its top)
+        bool hitWall = hs0 > 1.0 && std::sqrt(vel.x * vel.x + vel.z * vel.z) < hs0 * 0.3;
+        if (hitWall && bbBoosted && vel.y > 0.5 && !bbRiding) { bbRiding = true; bbRideDir = { -bbVel.x / hs0, 0, -bbVel.z / hs0 }; }   // up a steep wall: riding it, it will come back
+        if (bbRiding && vel.y > 0) { vel.x = -bbRideDir.x * 0.6; vel.z = -bbRideDir.z * 0.6; }   // (pressed to the wall while it rises)
+        if (bbRiding && onGround && !bbWasGround) {   // down again: rolling back out with what it fell with
+            double back = std::max((double)r.ballSpeed, std::fabs(bbVel.y) * 0.85);
+            vel.x = bbRideDir.x * back; vel.z = bbRideDir.z * back; bbRiding = false; bbBoosted = back > r.ballSpeed * 1.02;
+        }
+        if (bbRiding && onGround && bbWasGround && vel.y <= 0) bbRiding = false;
+    }
+    if (!ball) { bbBoosted = bbRiding = bbCharging = false; bbCharge = 0; }
     if (dashT > 0) { if (!onGround) dashAir = true; else if (dashAir) dashT = 0; }   // the dash ends on landing
     if (flying || ball) dashT = 0;
     if (flying && onGround && c.sneak) flying = false;   // land by flying down onto the ground
@@ -269,7 +309,7 @@ bool GameSettings::save(const std::string& path) const {
       << "\nball_trail " << (p.ballTrail ? 1 : 0) << " " << p.trailPoint.x << " " << p.trailPoint.y << " " << p.trailPoint.z << " " << p.trailColor << " " << p.trailSize << " " << p.trailLife
       << "\nball_ribbon " << p.trailStyle << " " << p.ribbonWidth << " " << p.ribbonTaper << " " << p.ribbonGlow << " " << (p.ribbonStreaks ? 1 : 0) << " " << p.ribbonFacing
       << "\ndeath_fx " << p.deathFx << " " << p.deathHit << " " << p.deathStatic << " " << p.deathShutdown << " " << p.deathOff << " " << p.deathSlowMo << " " << p.deathDrop << " " << p.deathTvOff << " " << p.deathSkip << " " << p.deathStaticAmount << " " << p.deathStaticColor
-      << "\nmorph_ball " << p.morphBall << "\nbombs " << p.bombs << "\nball_speed " << p.ballSpeed << "\nbomb_jump " << p.bombJump << "\nbombs_at_once " << p.bombsAtOnce
+      << "\nboost_ball " << p.bbCool << " " << p.bbFade << "\nmorph_ball " << p.morphBall << "\nbombs " << p.bombs << "\nball_speed " << p.ballSpeed << "\nbomb_jump " << p.bombJump << "\nbombs_at_once " << p.bombsAtOnce
       << "\nbomb_fuse " << p.bombFuse << "\nbomb_reach " << p.bombReach << "\nbomb_sphere " << p.bombSphere << "\nball_model " << (p.ballModel.empty() ? "-" : p.ballModel);
     f << "\nbody " << p.bodyScale << " " << p.bodyBack << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel);
     { std::string h; for (const std::string& n : p.bodyHide) h += (h.empty() ? "" : "|") + n; f << "\nbody_hide " << (h.empty() ? "-" : h); }
@@ -299,6 +339,7 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "morph_fx") { int hf = 1; f >> p.morphColor >> p.morphFx >> hf; p.morphHudFx = hf != 0; }
         else if (k == "death_fx") { int on, sm, dr, tv, sk; f >> on >> p.deathHit >> p.deathStatic >> p.deathShutdown >> p.deathOff >> sm >> dr >> tv >> sk >> p.deathStaticAmount >> p.deathStaticColor;
                                     p.deathFx = on != 0; p.deathSlowMo = sm != 0; p.deathDrop = dr != 0; p.deathTvOff = tv != 0; p.deathSkip = sk != 0; }
+        else if (k == "boost_ball") f >> p.bbCool >> p.bbFade;
         else if (k == "morph_ball") f >> p.morphBall; else if (k == "bombs") f >> p.bombs; else if (k == "ball_speed") f >> p.ballSpeed; else if (k == "bomb_jump") f >> p.bombJump;
         else if (k == "bombs_at_once") f >> p.bombsAtOnce; else if (k == "bomb_fuse") f >> p.bombFuse; else if (k == "bomb_reach") f >> p.bombReach; else if (k == "bomb_sphere") f >> p.bombSphere;
         else if (k == "ball_model") { f >> std::ws; std::getline(f, p.ballModel); if (p.ballModel == "-") p.ballModel.clear(); }

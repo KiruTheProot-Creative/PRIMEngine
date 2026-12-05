@@ -1341,6 +1341,8 @@ void App::SoundsTab() {
             ImGui::SeparatorText("Morph ball rolling (a loop)"); ch |= SoundSetEdit("roll", playerSounds.roll);
             Prop("Higher when fast"); ch |= ImGui::SliderFloat("##rp", &playerSounds.rollPitch, 0, 1, playerSounds.rollPitch <= 0 ? "no" : "%.2f");
             ImGui::SeparatorText("Morph ball landing"); ch |= SoundSetEdit("ball_land", playerSounds.ballLand);
+            ImGui::SeparatorText("Boost Ball charging"); ch |= SoundSetEdit("boost_charge", playerSounds.boostCharge);
+            ImGui::SeparatorText("Boost Ball boost"); ch |= SoundSetEdit("boost", playerSounds.boostGo);
             ImGui::SeparatorText("Bomb laid"); ch |= SoundSetEdit("bomb", playerSounds.bomb);
             ImGui::SeparatorText("Bomb goes off"); ch |= SoundSetEdit("boom", playerSounds.boom);
             ImGui::SeparatorText("A block breaks"); ch |= SoundSetEdit("crumble", playerSounds.crumble);

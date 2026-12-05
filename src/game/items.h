@@ -63,6 +63,7 @@ struct ItemEffects {
     float jumpHeight = 1.25f; int airJumps = 0;
     bool speedBooster = false; float boostAfter = 1.5f, boostSpeed = 2;
     bool springBall = false; float springJump = 1.2f;
+    bool boostBall = false; float bbSpeed = 16, bbCharge = 1, bbDamage = 30;
     bool canCharge = true;                   // the Charge Beam (when it is in the game): no charging until you have it
     bool powerBombs = false; float pbReach = 6, pbFuse = 2, pbSphere = 12;
     int missileBonus = 0, powerBombBonus = 0;
