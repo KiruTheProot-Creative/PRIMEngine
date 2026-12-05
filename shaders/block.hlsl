@@ -3735,11 +3735,12 @@ float4 PS_MotionBlur(SkyOut i) : SV_Target
     float2 v = (uv - (c.xy / c.w * float2(0.5, -0.5) + 0.5)) * gOffset.x;
     float L = length(v); if (L > gOffset.z) v *= gOffset.z / L;
     if (length(v * gDepth.zw) < 0.75) return float4(c0, 1);   // (less than a pixel: nothing to smear)
-    const int N = 12; float j = ign(i.pos.xy + gAA.z * float2(3.1, 1.7));
+    // samples: about one every 3 pixels of the smear (12 to 48) - with too few, a long smear (a fast turn) shows as separate copies of bright edges
+    int N = (int)clamp(length(v * gDepth.zw) / 3.0, 12.0, 48.0); float j = ign(i.pos.xy + gAA.z * float2(3.1, 1.7));
     float3 sum = c0; float w = 1;
     [loop] for (int k = 0; k < N; k++)
     {
-        float2 su = uv + v * ((k + j) / N - 0.5);
+        float2 su = uv + v * ((k + j) / (float)N - 0.5);
         if (any(su < 0) || any(su > 1)) continue;
         int2 sp = min(int2(su * gDepth.zw), int2(gDepth.zw) - 1);
         if (gSceneDepth.Load(int3(sp, 0)) < gOffset.y) continue;   // (the helmet's parts do not smear into the world)
