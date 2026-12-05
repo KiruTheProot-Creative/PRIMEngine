@@ -314,17 +314,21 @@ int main() {
         w->set(8, 9, 8, AIR);
         setSmoothFaceted(false);
 
-        // a square block on smooth ground keeps every corner on the grid; smooth blocks next to it meet it without moving the shared corners
+        // a square block on smooth ground: its corners never move sideways and its top stays put (only its foot may go up or down with the
+        // ground beside it - no gaps); smooth blocks next to it round off
         w->set(4, 0, 4, stone); w->set(5, 0, 4, dirt);
         {
-            ChunkMesh m = meshChunk({ 0, 0, 0 }); bool square = true, smoothMoved = false;
+            ChunkMesh m = meshChunk({ 0, 0, 0 }); bool square = true, smoothMoved = false; int stoneV = 0; const float sl = (float)reg.get(stone).tex[0];
             for (const Vtx& v : m.opaque.v) {
-                bool onStone = v.x >= 3.99 && v.x <= 5.01 && v.z >= 3.99 && v.z <= 5.01 && v.y >= -0.01 && v.y <= 1.01;
                 bool grid = std::fabs(v.x - std::round(v.x)) < 1e-4 && std::fabs(v.y - std::round(v.y)) < 1e-4 && std::fabs(v.z - std::round(v.z)) < 1e-4;
-                if (onStone && (v.x < 4.01 || v.z < 4.01 || v.z > 4.99) && v.x < 5.01 && !grid) square = false;   // (the stone's own faces: x = 4, z = 4 or 5)
+                if (std::fabs(v.layer - sl) < 0.5f) {   // (the stone's own faces)
+                    stoneV++;
+                    bool xz = std::fabs(v.x - std::round(v.x)) < 1e-4 && std::fabs(v.z - std::round(v.z)) < 1e-4;
+                    if (!xz || (v.y > 0.5f && std::fabs(v.y - 1) > 1e-4)) square = false;
+                }
                 if (v.x > 5.3) smoothMoved = smoothMoved || !grid;
             }
-            CHECK(square && smoothMoved, "a square block on smooth ground stays square; the smooth block beside it rounds off");
+            CHECK(stoneV >= 16 && square && smoothMoved, "a square block on smooth ground: corners never pushed sideways, its top stays put (%d corners); the smooth block beside it rounds off", stoneV);
         }
         w->set(4, 0, 4, AIR); w->set(5, 0, 4, AIR);
 

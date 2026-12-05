@@ -1017,6 +1017,11 @@ float3 connectUV(VSOut i)
 float4 withOverlay(float4 t, VSOut i)
 {
     uint L = i.over & 0xFFFF; if (L == 0 || i.uvl.z > 16000) return t;
+    if ((i.over >> 21) & 1)   // smooth ground: its top texture over its plain one by how flat the surface is here (grass on the flats, dirt on the steep)
+    {
+        float4 top = gTex.Sample(gSamp, float3(i.uvl.xy, L));
+        return lerp(t, top, smoothstep(0.42, 0.74, normalize(i.n).y));
+    }
     float2 uv = i.uvl.xy; uint k = (i.over >> 16) & 3;
     [unroll] for (uint q = 0; q < 3; q++) if (q < k) uv = float2(uv.y, 1 - uv.x);   // (back by the quarter turns)
     if ((i.over >> 18) & 1) uv.x = 1 - uv.x;
@@ -3305,7 +3310,9 @@ float3 plPlanetAt(float2 p, float3 col)
                 cor = max(cor * fall * fall, smoothstep(0.32, 0.0, s) * 0.95);   // (the crater: corrupted all through; beyond, patches fading)
                 vein = vein * fall * fall * fall + crack * 1.3 * gPlVein.w;
                 pulse = 0.6 + 0.4 * sin(gPlA.y * gPlCor2.x * 6.2832 - s * 9);   // (waves running outward)
-                core = exp(-s * s / 0.0016) * 2.6 + exp(-s / 0.06) * 0.55;   // (the bright point and its halo)
+                float jag = 0.55 + 0.9 * plNoise(loc * 46 + 3.1) + 0.35 * pow(saturate(rays), 3);   // (a ragged, splintered edge - not a round star)
+                float sj = s / max(0.25, jag), slow = 0.8 + 0.2 * sin(gPlA.y * 1.1);   // (a slow, heavy pulse)
+                core = (exp(-sj * sj / 0.0005) * 1.7 + exp(-sj / 0.03) * 0.3) * slow;   // (small and bright, a faint halo)
             }
             c = lerp(c, gPlCor.rgb * (diff * 0.7 + 0.08), cor * 0.9);
             c += gPlCor.rgb * cor * pulse * 0.35;   // (the corruption itself glows a little)

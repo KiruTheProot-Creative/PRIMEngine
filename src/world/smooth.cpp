@@ -13,12 +13,24 @@ SmoothCls smoothClass(const BlockRegistry& reg, BlockId b) {
     int s = resolveShape(b, d);
     if (s == Shapes::CROSS || s == Shapes::PLANE) return SC_OPEN;   // (plants, vines, ladders: the ground goes on under them)
     if (d.smooth && s == Shapes::FULL && d.render == Render::Opaque) return SC_SMOOTH;
+    if (d.solid && s == Shapes::FULL && d.render == Render::Opaque) return SC_CUBE;
     return SC_FIXED;
 }
 
+// a corner a plain cube shares with smooth ground: it only slides up or down (the ground rising and falling along a wall - never pulling
+// a block's edge sideways), and not even that when the cube's top or bottom there is open to the air (it would bend that face)
+static void cubeLocks(const uint8_t cls[8], bool lock[3]) {
+    lock[0] = lock[1] = lock[2] = false;
+    for (int i = 0; i < 8; i++) {
+        if (cls[i] != SC_CUBE) continue;
+        lock[0] = lock[2] = true;
+        uint8_t other = cls[i ^ 2];   // (across y from it)
+        if (other == SC_OPEN) lock[1] = true;
+    }
+}
 bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]) {
     int smooth = 0, open = 0;
-    for (int i = 0; i < 8; i++) { if (cls[i] == SC_FIXED) return false; if (cls[i] == SC_SMOOTH) smooth++; else open++; }
+    for (int i = 0; i < 8; i++) { if (cls[i] == SC_FIXED) return false; if (cls[i] == SC_SMOOTH) smooth++; else if (cls[i] == SC_OPEN) open++; }
     if (!smooth || !open) return false;
     float sum[3] = { 0, 0, 0 }, g[3] = { 0, 0, 0 }; int k = 0;
     for (int i = 0; i < 8; i++) {
@@ -27,12 +39,13 @@ bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]) {
         for (int c = 0; c < 3; c++) g[c] += s * p[c];
         for (int bit : { 1, 2, 4 }) {   // the 3 edges going up from this centre: where they cross the surface (their middle)
             if (i & bit) continue;
-            int j = i | bit; if (cls[i] == cls[j]) continue;
+            int j = i | bit; if ((cls[i] == SC_OPEN) == (cls[j] == SC_OPEN)) continue;
             for (int c = 0; c < 3; c++) sum[c] += p[c] + (c == (bit == 1 ? 0 : bit == 2 ? 1 : 2) ? 0.5f : 0.f);
             k++;
         }
     }
-    for (int c = 0; c < 3; c++) off[c] = sum[c] / (float)k;
+    bool lock[3]; cubeLocks(cls, lock);
+    for (int c = 0; c < 3; c++) off[c] = lock[c] ? 0.f : sum[c] / (float)k;
     float l = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
     if (l > 1e-5f) for (int c = 0; c < 3; c++) n[c] = g[c] / l; else { n[0] = 0; n[1] = 1; n[2] = 0; }
     return true;
@@ -61,7 +74,7 @@ bool smoothCornerSoft(const uint8_t c64[64], float off[3], float n[3]) {
         for (int a = 0; a < 3; a++) g[a] += (0.5f - d[i]) * p[a];   // (toward the open side)
         for (int bit : { 1, 2, 4 }) {
             if (i & bit) continue;
-            int j = i | bit; if (c8[i] == c8[j]) continue;
+            int j = i | bit; if ((c8[i] == SC_OPEN) == (c8[j] == SC_OPEN)) continue;
             int ax = bit == 1 ? 0 : bit == 2 ? 1 : 2;
             float t = 0.5f;   // where along i -> j the softened ground is half solid (kept inside the box)
             if (std::fabs(d[j] - d[i]) > 1e-4f) t = std::clamp((0.5f - d[i]) / (d[j] - d[i]), 0.08f, 0.92f);
@@ -69,7 +82,8 @@ bool smoothCornerSoft(const uint8_t c64[64], float off[3], float n[3]) {
             k++;
         }
     }
-    for (int a = 0; a < 3; a++) off[a] = sum[a] / (float)k;
+    bool lock[3]; cubeLocks(c8, lock);
+    for (int a = 0; a < 3; a++) off[a] = lock[a] ? 0.f : sum[a] / (float)k;
     float l = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
     if (l > 1e-5f) for (int a = 0; a < 3; a++) n[a] = g[a] / l; else for (int a = 0; a < 3; a++) n[a] = n8[a];
     return true;

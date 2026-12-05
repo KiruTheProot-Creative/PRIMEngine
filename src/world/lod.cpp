@@ -142,7 +142,8 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
         int fd = N[1] >= 0.42f ? F_PY : N[1] <= -0.42f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
         uint32_t base = (uint32_t)out.v.size();
         for (int q = 0; q < 4; q++) { float u, v; faceUV(p[q][0], p[q][1], p[q][2], fd, u, v);
-            out.v.push_back({ p[q][0], p[q][1], p[q][2], u, v, (float)d.tex[fd], lit, packNormal(N[0], N[1], N[2], fd) }); }
+            const bool blendTop = d.tex[F_PY] != d.tex[F_NY];   // (as up close: the top texture faded in on the flats)
+            out.v.push_back({ p[q][0], p[q][1], p[q][2], u, v, (float)(blendTop ? d.tex[F_NY] : d.tex[fd]), lit, packNormal(N[0], N[1], N[2], fd), { 0, 0, 0 }, blendTop ? (uint32_t)d.tex[F_PY] | (1u << 21) : 0u }); }
         uint32_t tt[6] = { 0, 1, 2, 0, 2, 3 };
         for (int tri = 0; tri < 2; tri++) {
             uint32_t i0 = tt[tri * 3], i1 = tt[tri * 3 + 1], i2 = tt[tri * 3 + 2];

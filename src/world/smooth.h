@@ -12,10 +12,12 @@
 
 namespace mc {
 
-enum SmoothCls : uint8_t { SC_OPEN = 0, SC_SMOOTH = 1, SC_FIXED = 2 };
+enum SmoothCls : uint8_t { SC_OPEN = 0, SC_SMOOTH = 1, SC_FIXED = 2, SC_CUBE = 3 };
+// SC_CUBE: a plain opaque cube that isn't smooth (a wall, a floor): it shares its corners with smooth ground - such a corner only slides up or down
+// (the ground follows the wall; the block's faces stay flat, its foot meets the ground, no gaps). SC_FIXED (glass, slabs, shapes, not loaded): corners touching it stay put
 constexpr BlockId SMOOTH_UNKNOWN = 0xFFFFFFFFu;   // (not loaded: like a solid block, nothing moves)
 
-// open: air, liquids, plants, ladders...; smooth: a plain opaque cube ticked Smooth; fixed: anything else solid
+// open: air, liquids, plants, ladders...; smooth: a plain opaque cube ticked Smooth; cube: a plain opaque cube; fixed: anything else solid
 SmoothCls smoothClass(const BlockRegistry& reg, BlockId b);
 
 // one corner from the classes of the 8 blocks around it: index dx + 2 dy + 4 dz (d = 0: the block at corner - 1, 1: at corner).
@@ -26,6 +28,9 @@ bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]);
 // slopes come out as slopes, not flat steps with rounded edges; its direction is the softened ground's too (rounder shading)
 bool smoothCornerSoft(const uint8_t cls[64], float off[3], float n[3]);
 template <class ClassAt> bool smoothCorner(ClassAt cls, int cx, int cy, int cz, float off[3], float n[3]) {
+    int sm = 0, op = 0;   // (quick no from the 8 around it: nothing smooth, nothing open, or something that pins it)
+    for (int i = 0; i < 8; i++) { uint8_t k = (uint8_t)cls(cx - 1 + (i & 1), cy - 1 + ((i >> 1) & 1), cz - 1 + ((i >> 2) & 1)); if (k == SC_FIXED) return false; sm += k == SC_SMOOTH; op += k == SC_OPEN; }
+    if (!sm || !op) return false;
     uint8_t c[64];
     for (int i = 0; i < 64; i++) c[i] = (uint8_t)cls(cx - 2 + (i & 3), cy - 2 + ((i >> 2) & 3), cz - 2 + ((i >> 4) & 3));
     return smoothCornerSoft(c, off, n);

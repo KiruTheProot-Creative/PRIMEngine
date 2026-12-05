@@ -273,6 +273,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
             fillSmooth();
             smoothHere = clsAt(x, y, z) == SC_SMOOTH;
         }
+        const bool cubeShare = !smoothHere && !in.smooth.empty() && clsAt(x, y, z) == SC_CUBE;
         // the layer a plain cube shows on side f (its turn and texture-turning taken into account; not its variations; a picture's tile)
         auto multiLayer = [&](const BlockDef& bd, int f, int px, int py, int pz) {
             auto it = in.multi.find(padIdx(px, py, pz)); int t = it == in.multi.end() ? 0 : it->second[f];
@@ -368,9 +369,10 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 for (int k = 0; k < 4; k++) {
                     float u, v; faceUV(q[k].x - c[0], q[k].y - c[1], q[k].z - c[2], fd, u, v);   // (past 0..1 on purpose: the texture repeats on into the next block)
                     int vk = 0; bool vm = false;
-                    int layer = varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
+                    const bool blendTop = d.tex[F_PY] != d.tex[F_NY];   // (grass over dirt: dirt everywhere, the top faded in on the flats - per pixel, no squares)
+                    int layer = blendTop ? d.tex[F_NY] : varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
                     q[k].u = u; q[k].v = v; q[k].layer = (float)layer + (d.waves ? 16384.f : 0.f);
-                    q[k].over = d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
+                    q[k].over = blendTop ? (uint32_t)d.tex[F_PY] | (1u << 21) : d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
                     q[k].conn[0] = q[k].conn[1] = q[k].conn[2] = 0;
                     const float* nn = moved[k] && !faceted ? sn[k] : N;
                     q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
@@ -398,6 +400,11 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     }
                 }
                 continue;
+            }
+            if (cubeShare) for (int k = 0; k < 4; k++) {   // a plain cube by smooth ground: the corners it shares with it go up or down with the ground
+                int L2[3] = { x, y, z }; L2[a] += sgn > 0 ? 1 : 0; L2[ua] += du[k]; L2[va] += dv[k];
+                float off[3] = { 0, 0, 0 }, nn[3];
+                if (smoothCorner(clsAt, L2[0], L2[1], L2[2], off, nn)) { q[k].x += off[0]; q[k].y += off[1]; q[k].z += off[2]; }
             }
             // split along the brighter diagonal, and wind each triangle clockwise when seen from outside
             uint32_t base = (uint32_t)md.v.size();

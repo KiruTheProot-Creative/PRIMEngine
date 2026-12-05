@@ -646,8 +646,8 @@ static Screen crGallery() {   // "Concept Gallery": the pictures in screens/gall
 }
 // ---- the Terminal layout: a glitch-typed intro over black, the planet with its Phazon glow and the title through a faint CRT, start dives into the glow;
 // then menus on a terminal - a drifting grid with technical drawings, mono letters, blue Phazon accents, panels drawing in line by line as it boots
-static const uint32_t TM_TEXT = 0xE6F2FB, TM_ACC = 0x3A8CFF, TM_PICK = 0xB4E8FF, TM_DIM = 0x93BCDC, TM_FILL = 0x06101C, TM_WHITE = 0xE8ECEF, TM_REQ = 0x8FD4FF;
-static void tmCrt(Screen& s, float scan, float grain, float glitch, float bulge) {   // the faint CRT: glare, colour fringes, scanlines, grain, a little row-glitching, a slight bulge, darker edges
+static const uint32_t TM_TEXT = 0xF2F8FD, TM_ACC = 0x3A8CFF, TM_PICK = 0xC8EEFF, TM_DIM = 0xB4D3EA, TM_FILL = 0x06101C, TM_WHITE = 0xE8ECEF, TM_REQ = 0x8FD4FF;
+static void tmCrt(Screen& s, float scan, float grain, float glitch, float bulge, float vignette = 0.55f) {   // the faint CRT: glare, colour fringes, scanlines, grain, a little row-glitching, a slight bulge, darker edges
     s.comp = Compositor{};
     int bg = s.comp.add(NodeType::Background, 40, 60), ui = s.comp.add(NodeType::UI, 40, 260), over = s.comp.add(NodeType::AlphaOver, 300, 160);
     int gl = s.comp.add(NodeType::Glare, 520, 160), ch = s.comp.add(NodeType::Chromatic, 740, 160), sl = s.comp.add(NodeType::Scanlines, 960, 160), gr = s.comp.add(NodeType::Grain, 1180, 160);
@@ -658,7 +658,7 @@ static void tmCrt(Screen& s, float scan, float grain, float glitch, float bulge)
     { CompNode& n = *s.comp.find(gr); n.p[0] = grain; n.p[1] = 1.5f; n.p[2] = 1; }
     { CompNode& n = *s.comp.find(gt); n.p[0] = glitch; n.p[1] = 0; n.p[2] = 0; n.p[3] = 64; n.p[4] = 10; n.p[5] = 5; n.c[0] = 0x6FB4FF; n.mute = glitch <= 0; }
     s.comp.find(ld)->p[0] = bulge; s.comp.find(ld)->mute = bulge <= 0;
-    { CompNode& n = *s.comp.find(vig); n.p[0] = 0.55f; n.p[1] = 0.8f; n.p[2] = 0.5f; }
+    { CompNode& n = *s.comp.find(vig); n.p[0] = vignette; n.p[1] = 0.8f; n.p[2] = 0.5f; }
     s.comp.connect(bg, over, 0); s.comp.connect(ui, over, 1); s.comp.connect(over, gl, 0); s.comp.connect(gl, ch, 0); s.comp.connect(ch, sl, 0); s.comp.connect(sl, gr, 0);
     s.comp.connect(gr, gt, 0); s.comp.connect(gt, ld, 0); s.comp.connect(ld, vig, 0); s.comp.connect(vig, out, 0);
 }
@@ -671,7 +671,7 @@ static ScreenItem tmPanel(const std::string& name, float x, float y, float w, fl
 }
 static ScreenItem tmButton(const std::string& label, ScreenAct a, float x, float y, float w, float h, float at) {
     ScreenItem b; b.name = label; b.kind = ScreenItemKind::Button; b.text = label; b.act = a; b.x = x; b.y = y; b.w = w; b.h = h;
-    b.textSize = std::min(0.036f, h * 0.48f); b.align = 0; b.font = 3; b.style = 0; b.filled = true; b.frame = false; b.corners = true; b.rounding = 0; b.border = 1.5f;
+    b.textSize = std::min(0.042f, h * 0.52f); b.align = 0; b.font = 3; b.style = 0; b.filled = true; b.frame = false; b.corners = true; b.rounding = 0; b.border = 1.5f;
     b.fillFade = 0.7f; b.pickFill = 1.0f;   // (picked: a solid lit bar with a soft glow, its letters dark on it)
     b.col.text = TM_TEXT; b.col.accent = 0x5AA8FF; b.col.picked = 0x02101E; b.col.fill = TM_FILL; b.col.fillAlpha = 0.5f; b.col.dim = TM_DIM;
     b.showAt = at; b.fade = 0.2f; return b;
@@ -682,9 +682,9 @@ static void tmBase(Screen& s, const std::string& title, bool hints = true) {   /
     g.gridSeed = 1 + (int)(title.size() * 37 % 97); g.showAt = 0; g.fade = 0.6f; s.items.push_back(g);
     s.items.push_back(tmPanel("Title bar", 0.04f, 0.05f, 0.92f, 0.075f, 0.05f));
     ScreenItem h = tmText("Title", title, 0.06f, 0.055f, 0.6f, 0.065f, 0.038f, 0, TM_PICK); h.showAt = 0.25f; h.fade = 0.05f; h.typeSpeed = 40; h.code = true; h.cursor = true; s.items.push_back(h);
-    ScreenItem st = tmText("Status", "SYS ONLINE  //  PHAZON SIGNAL: TRACE", 0.45f, 0.055f, 0.49f, 0.065f, 0.021f, 2, TM_DIM); st.showAt = 0.5f; st.inFx = 4; st.inFxTime = 0.6f; st.fade = 0.05f; s.items.push_back(st);
-    if (hints) { ScreenItem k = tmText("Hints", "{START}: SELECT     ESC: BACK", 0.06f, 0.9f, 0.88f, 0.05f, 0.026f, 0, TM_DIM); k.showAt = 0.6f; k.fade = 0.3f; s.items.push_back(k); }
-    tmCrt(s, 0.1f, 0.04f, 0.0f, 0.03f);
+    ScreenItem st = tmText("Status", "SYS ONLINE  //  PHAZON SIGNAL: TRACE", 0.4f, 0.055f, 0.54f, 0.065f, 0.025f, 2, TM_DIM); st.showAt = 0.5f; st.inFx = 4; st.inFxTime = 0.6f; st.fade = 0.05f; s.items.push_back(st);
+    if (hints) { ScreenItem k = tmText("Hints", "{START}: SELECT     ESC: BACK", 0.06f, 0.895f, 0.88f, 0.055f, 0.031f, 0, TM_DIM); k.showAt = 0.6f; k.fade = 0.3f; s.items.push_back(k); }
+    tmCrt(s, 0.06f, 0.035f, 0.0f, 0.03f, 0.22f);   // (light scanlines, edges barely darkened: the hints and status stay readable, also in VR)
     s.fadeIn = 0.2f; s.in = Transition{}; s.out = Transition{}; s.in.kind = TransKind::Crossfade; s.in.time = 0.25f; s.out.kind = TransKind::Crossfade; s.out.time = 0.25f;
     s.pointer = true;
 }
@@ -710,7 +710,7 @@ static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black
     float title = t + 2.0f;
     ScreenItem m = text("Game", "METROID PRIME 4", 0.1f, 0.1f, 0.8f, 0.07f, 0.06f, 1); m.font = 1; m.weight = 0.35f; m.col.text = 0xE8F2FA; m.showAt = title; m.fade = 1.2f; m.inFx = 1; m.inFxTime = 1.0f; s.items.push_back(m);
     ScreenItem r = tmText("Requiem", "REQUIEM", 0.1f, 0.175f, 0.8f, 0.07f, 0.05f, 1, TM_REQ); r.inFx = 5; r.inFxTime = 0.4f; r.typeSpeed = 12; r.showAt = title + 0.9f; r.fade = 0.02f; s.items.push_back(r);
-    ScreenItem p = tmText("Press start", "PRESS START", 0.25f, 0.875f, 0.5f, 0.06f, 0.03f, 1, 0xBFE6FF); p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.4f; s.items.push_back(p);
+    ScreenItem p = tmText("Press start", "PRESS START", 0.2f, 0.87f, 0.6f, 0.07f, 0.038f, 1, 0xF4FAFF); p.weight = 0.3f; p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.2f; s.items.push_back(p);
     s.duration = title + 2.4f;
     tmCrt(s, 0.12f, 0.05f, 0.12f, 0.f);   // (no bulge: diving in, the picture's edges would smear)
     s.in = Transition{}; s.out = Transition{};
@@ -726,9 +726,9 @@ static Screen presetTerminal(ScreenRole r) {
         s.items.push_back(tmPanel("Menu", L - 0.015f, 0.17f, 0.34f, 0.68f, 0.15f));
         const char* lbl[] = { "PLAY", "OPTIONS", "EXTRAS", "BACK" }; ScreenAct act[] = { ScreenAct::Files, ScreenAct::Options, ScreenAct::GoTo, ScreenAct::Title };
         const float ys[] = { 0.2f, 0.295f, 0.39f, 0.74f };
-        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.075f, 0.45f + i * 0.08f); if (act[i] == ScreenAct::GoTo) b.target = "Extras"; s.items.push_back(b); }
+        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.08f, 0.45f + i * 0.08f); if (act[i] == ScreenAct::GoTo) b.target = "Extras"; s.items.push_back(b); }
         s.items.push_back(tmPanel("Files panel", 0.42f, 0.17f, 0.54f, 0.68f, 0.3f));
-        ScreenItem fh = tmText("Files heading", "FILES", 0.445f, 0.18f, 0.3f, 0.045f, 0.026f, 0, TM_DIM); fh.showAt = 0.55f; fh.fade = 0.05f; fh.typeSpeed = 30; s.items.push_back(fh);
+        ScreenItem fh = tmText("Files heading", "FILES", 0.445f, 0.18f, 0.3f, 0.045f, 0.03f, 0, TM_DIM); fh.showAt = 0.55f; fh.fade = 0.05f; fh.typeSpeed = 30; s.items.push_back(fh);
         ScreenItem f; f.name = "Save files"; f.kind = ScreenItemKind::SaveSlots; f.x = 0.445f; f.y = 0.24f; f.w = 0.49f; f.h = 0.56f; f.slots = 3; f.cards = 0; f.style = 0; f.fillFade = 0.6f; f.pickFill = 0.45f;
         f.textSize = 0.032f; f.font = 3; f.border = 1.5f; f.rounding = 0; f.corners = true; f.showAt = 0.6f; f.fade = 0.3f; f.pickFill = 0.7f;
         f.col.text = TM_TEXT; f.col.accent = TM_ACC; f.col.picked = TM_PICK; f.col.fill = TM_FILL; f.col.fillAlpha = 0.6f; f.col.dim = TM_DIM; s.items.push_back(f);
@@ -747,7 +747,7 @@ static Screen presetTerminal(ScreenRole r) {
         s.items.push_back(tmPanel("Menu", L - 0.015f, 0.17f, 0.34f, 0.68f, 0.15f));
         const char* lbl[] = { "{FILEACTION}", "CODEX", "OPTIONS", "BACK" }; ScreenAct act[] = { ScreenAct::PlayFile, ScreenAct::Codex, ScreenAct::Options, ScreenAct::Back };
         const float ys[] = { 0.2f, 0.295f, 0.39f, 0.74f };
-        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.075f, 0.4f + i * 0.08f); if (i == 0) b.name = "Play"; s.items.push_back(b); }
+        for (int i = 0; i < 4; i++) { ScreenItem b = tmButton(lbl[i], act[i], L, ys[i], 0.3f, 0.08f, 0.4f + i * 0.08f); if (i == 0) b.name = "Play"; s.items.push_back(b); }
         s.items.push_back(tmPanel("File panel", 0.42f, 0.17f, 0.54f, 0.68f, 0.3f));
         ScreenItem it = tmText("File info", "{fileinfo}", 0.445f, 0.2f, 0.49f, 0.6f, 0.03f, 0, TM_TEXT); it.valign = 0; it.typeSpeed = 90; it.showAt = 0.6f; it.fade = 0.05f; s.items.push_back(it);
         return s; }
@@ -778,7 +778,7 @@ static Screen tmExtras() {
     s.items.push_back(tmPanel("Menu", 0.045f, 0.17f, 0.34f, 0.68f, 0.15f));
     const char* lbl[] = { "CONCEPT GALLERY", "CREDITS", "BACK" }; ScreenAct act[] = { ScreenAct::GoTo, ScreenAct::Credits, ScreenAct::Back };
     const float ys[] = { 0.2f, 0.295f, 0.74f };
-    for (int i = 0; i < 3; i++) { ScreenItem b = tmButton(lbl[i], act[i], 0.06f, ys[i], 0.3f, 0.075f, 0.4f + i * 0.08f); if (i == 0) b.target = "Concept Gallery"; s.items.push_back(b); }
+    for (int i = 0; i < 3; i++) { ScreenItem b = tmButton(lbl[i], act[i], 0.06f, ys[i], 0.3f, 0.08f, 0.4f + i * 0.08f); if (i == 0) b.target = "Concept Gallery"; s.items.push_back(b); }
     return s;
 }
 static Screen tmGallery() {
