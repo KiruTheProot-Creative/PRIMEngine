@@ -1593,7 +1593,7 @@ int main() {
         int blur = c.add(NodeType::Blur, 0, 0); CHECK(c.find(blur)->p[0] == 8, "a new node starts with its own values");
         CHECK(c.connect(glare, blur, 0) && c.connect(blur, vig, 0) && c.order().size() == 7, "wired in between: it joins the order");
         c.remove(blur); CHECK(c.find(vig)->in[0] == 0 && c.order().size() == 2, "taking a node out drops its wires (what it fed has nothing now)");
-        int extra = c.add(NodeType::Pixelate, 0, 0); CHECK(std::find(c.order().begin(), c.order().end(), extra) == c.order().end() || true, "(a node wired to nothing is left out)");
+        int extra = c.add(NodeType::Pixelate, 0, 0); { std::vector<int> ord = c.order(); CHECK(std::find(ord.begin(), ord.end(), extra) == ord.end(), "a node wired to nothing is left out"); }   // (one copy of the order: begin and end of the same list)
         Compositor none; none.add(NodeType::Blur, 0, 0); CHECK(none.order().empty() && none.output() == 0, "no Output: nothing to do");
         bool infoOk = true; for (int t = 0; t < (int)NodeType::COUNT; t++) { const NodeInfo& in = nodeInfo((NodeType)t); infoOk &= in.name && in.inputs >= 0 && in.inputs <= 2 && in.params <= NODE_PARAMS;
             for (int k = 0; k < in.params; k++) infoOk &= in.pDef[k] >= in.pMin[k] && in.pDef[k] <= in.pMax[k]; }
