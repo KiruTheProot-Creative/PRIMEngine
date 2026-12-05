@@ -1851,6 +1851,7 @@ void App::CollectMeshes() {
             ChunkMesh m = std::move(meshWait.front()); meshWait.pop_front();
             auto it = latestSeq.find(m.pos);
             if (it == latestSeq.end() || it->second != m.seq || !world->chunk(m.pos)) continue;   // outdated or unloaded meanwhile
+            meshUpFrame++;
             if (m.see == SEE_ALL) chunkSee.erase(m.pos); else chunkSee[m.pos] = m.see;   // cave culling: its sides joined by air
             if (chunkMeshed.insert(m.pos).second) lodSelGen++;
             if (lodK) if (const Chunk* ch = world->chunk(m.pos)) LodSetSummary(m.pos, lodSummarize(reg, *ch));   // (changed blocks: the far copies again)

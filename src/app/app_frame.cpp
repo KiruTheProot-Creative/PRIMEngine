@@ -54,6 +54,22 @@ int App::RunQuickLook() {
         };
         std::vector<DemoShot> ds = demoShots(); auto find = [&](const char* nm) { for (auto& d : ds) if (d.name == nm) return d; return ds[0]; };
         take(find("house_noon"), "day_classic", LightStyle::Classic, false);
+        {   // timing: the graphics card's time per step, standing still and then moving (the log: a step suddenly costing far more shows here)
+            bool keepFps = settings.showFps; settings.showFps = true;
+            for (int moving = 0; moving < 2; moving++) {
+                gpuT.ms.clear(); double casc = 0, ups = 0; V3 f0 = player.feet;
+                for (int f = 0; f < 60; f++) {
+                    if (moving) { player.feet.x = f0.x + f * 0.15; player.feet.z = f0.z + f * 0.05; player.yaw += 0.01; }
+                    meshUpFrame = 0; GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear();
+                    CollectMeshes(); casc += cascDrawnShown; ups += meshUpFrame;
+                }
+                std::vector<std::pair<double, std::string>> v; for (auto& kv : gpuT.ms) v.push_back({ kv.second, kv.first }); std::sort(v.rbegin(), v.rend());
+                std::string s = std::string("timing, ") + (moving ? "moving" : "standing") + ": graphics card " + std::to_string(gpuT.total) + " ms; sun shadow maps drawn " + std::to_string(casc / 60) + " a frame, meshes taken in " + std::to_string(ups / 60) + " a frame";
+                Log(s); for (size_t i = 0; i < v.size() && i < 14; i++) Log("    " + std::to_string(v[i].first) + " ms  " + v[i].second);
+                player.feet = f0;
+            }
+            settings.showFps = keepFps;
+        }
         take(find("rain"), "rain", LightStyle::Classic, false);
         take(find("night_lamps"), "night_lamps", LightStyle::Classic, true);
         take(find("colored_lamps"), "colored_lamps", LightStyle::Classic, true);
@@ -1271,7 +1287,8 @@ void App::BenchNote() {   // after each frame: its time, and where it went
         double ms = 0; std::vector<std::pair<const std::string*, float>> fr; fr.reserve(cpuT.acc.size());
         for (auto& kv : cpuT.acc) { ms += kv.second; auto it = bench.cpuSum.try_emplace(kv.first, 0.0).first; it->second += kv.second; fr.push_back({ &it->first, (float)kv.second }); }
         if (bench.cost) { if (bench.measuring) { bench.cAcc += ms; bench.cN++; } return; }
-        if (bench.t > 0.5) { bench.ms.push_back((float)ms); bench.frames.push_back(std::move(fr)); }   // (the first half second: settling)
+        if (bench.t > 0.5) { bench.ms.push_back((float)ms); bench.frames.push_back(std::move(fr)); bench.cascSum += cascDrawnShown; bench.upSum += meshUpFrame; bench.noteN++; }   // (the first half second: settling)
+        meshUpFrame = 0;
     }
 
 void App::FinishBench() {
@@ -1309,6 +1326,7 @@ void App::FinishBench() {
             if (worst < bench.frames.size()) { std::map<std::string, double> w; for (auto& st : bench.frames[worst]) w[*st.first] += st.second; res += "the slowest frame:\n" + top(w, 6, 1.0); }
         }
         if (!bench.gpuSum.empty()) res += "graphics card, per frame:\n" + top(bench.gpuSum, 8, (double)std::max<size_t>(1, bench.gms.size()));
+        if (bench.noteN > 0) { snprintf(b, sizeof b, "sun shadow maps drawn: %.2f a frame (of 4), chunk meshes taken in: %.2f a frame\n", bench.cascSum / bench.noteN, bench.upSum / bench.noteN); res += b; }
         if (!bench.vr) { snprintf(b, sizeof b, "drawn at %d x %d\n", BENCH_RES[benchRes][0], BENCH_RES[benchRes][1]); res += b; }
         { SYSTEM_POWER_STATUS ps{}; if (GetSystemPowerStatus(&ps) && ps.ACLineStatus == 0) res += "POWER: ON BATTERY - laptops slow down a lot unplugged (these numbers are not comparable)\n";
           else if (ps.ACLineStatus == 1) res += "power: plugged in\n"; }

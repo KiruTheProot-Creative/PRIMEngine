@@ -826,7 +826,7 @@ struct App {
     // ---- the timers (with the FPS counter on): how long each step takes, on the graphics card (timestamp queries, read a few
     // frames later so it never waits) and on the processor (a clock); shown under the counter, the slowest first
     struct GpuTimer {
-        static constexpr int F = 4, N = 96;   // (N: the VR benchmark marks every step twice)
+        static constexpr int F = 4, N = 192;   // (N: the VR benchmark marks every step twice; the sun's shadows mark their parts)
         ComPtr<ID3D11Query> dis[F], ts[F][N]; const char* name[F][N] = {}; int n[F] = {}; bool live[F] = {}; int age[F] = {}; int cur = 0; bool made = false, rec = false;
         std::map<std::string, double> ms; double total = 0;
     } gpuT;
@@ -840,6 +840,7 @@ struct App {
     void CpuEnd();
     void GpuBegin();
     void GpuMark(const char* step);
+    bool sunMarks = false;   // (drawing the sun's shadows: the timers split it into blocks, models, the moving extras, copying)
     void GpuEnd();
     float DrawTimeList(ImDrawList* dl, ImVec2 topRight, const char* title, const std::map<std::string, double>& ms, double total);
     void DrawGpuTimes(ImDrawList* dl, ImVec2 topRight);
@@ -2352,7 +2353,9 @@ struct App {
                    std::vector<std::vector<std::pair<const std::string*, float>>> frames;
                    // the cost check: standing still at the start, each effect turned off in turn - what the graphics card and the processor save
                    bool cost = false, measuring = false; int item = -1, frame = 0; Settings keepS; double gAcc = 0, cAcc = 0; int gN = 0, cN = 0;
-                   std::vector<std::pair<std::string, std::pair<double, double>>> costRes; } bench;   // frames: each frame's steps (to see what the spikes were made of)
+                   std::vector<std::pair<std::string, std::pair<double, double>>> costRes;
+                   double cascSum = 0, upSum = 0; int noteN = 0; } bench;   // (the sun's shadow maps drawn, chunk meshes taken in: summed over the measured frames)
+    int meshUpFrame = 0;   // (chunk meshes taken in this frame)   // frames: each frame's steps (to see what the spikes were made of)
     static constexpr double BENCH_LEN = 30;
     // VR: the same flight drawn as a headset needs it - both eyes (each its own full frame, a little apart), at a headset's size. Not a VR mode: no headset needed
     struct VrHeadset { const char* name; int w, h; float fov; };

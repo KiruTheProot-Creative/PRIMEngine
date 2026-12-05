@@ -511,6 +511,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         UploadChunkOrigins();
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
+            if (sunMarks) GpuMark("shadows: sun - blocks");
             UnbindModelMat();   // (the world's blocks: no model's material left over)
             {   // the world's chunks: their origins from one list (slot 1), so a chunk is one draw - no constant buffer to fill each time
                 ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0);   // (w 1: the world's blocks - their lamp light is baked in)
@@ -543,6 +544,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 }
             { ID3D11Buffer* nb = nullptr; UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, &nb, &st, &of); }   // (objects next: their own ChunkCB)
             { XMFLOAT4X4 mm; XMStoreFloat4x4(&mm, m); std::memcpy(cullVP, &mm, sizeof cullVP); cullOn = true; cullCount = counting; cullCave = cave && caveOn; }
+            if (sunMarks) GpuMark("shadows: sun - models");
             for (size_t oi = 0; oi < objects.size(); oi++) {   // objects: same shaders, turned and sized; platforms where they are on their path
                 if ((int)oi == movingObj) continue;
                 const WorldObject& o = objects[oi];
@@ -563,6 +565,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
+            if (sunMarks && shadowPart != 1) GpuMark("shadows: sun - ball, body, cables, chips, cut models");
             if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); DrawCables(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
@@ -570,6 +573,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->PSSetShaderResources(0, 5, none);
         GpuMark("shadows: sun");
         if (shadows) {   // each cascade from the sun (only what is inside it gets drawn)
+            sunMarks = true;
             D3D11_VIEWPORT sv{ 0, 0, (float)shadowSize, (float)shadowSize, 0, 1 }; ctx->RSSetViewports(1, &sv);
             ctx->RSSetState(rsShadow.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsShadow.Get(), nullptr, 0);
             ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
@@ -589,6 +593,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                         cascStaticOk[c] = true; cascDrawn++;
                     }
                     ctx->OMSetRenderTargets(0, nullptr, nullptr);
+                    GpuMark("shadows: sun - copying kept maps");
                     ctx->CopySubresourceRegion(shadowTex.Get(), (UINT)c, 0, 0, 0, cascStatic.Get(), (UINT)(c - 1), nullptr);
                     ctx->OMSetRenderTargets(0, nullptr, cascDSV[c].Get());
                     shadowPart = 2; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
@@ -600,6 +605,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 cascDrawn++;
             }
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+            sunMarks = false;
         }
         {   // shadows of the few lights that cast them (a cube each, spotlights one view)
             ID3D11ShaderResourceView* n1[1] = {}; ctx->PSSetShaderResources(22, 1, n1);
