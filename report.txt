@@ -1,0 +1,22 @@
+day_classic      brightness   98.3   colour 0.332   black pixels   0.0%
+rain             brightness   82.3   colour 0.184   black pixels   0.0%
+night_lamps      brightness   47.7   colour 0.540   black pixels   0.0%
+colored_lamps    brightness   39.9   colour 0.476   black pixels   0.0%
+reflections      brightness  139.5   colour 0.258   black pixels   0.0%
+day_ue           brightness   96.0   colour 0.325   black pixels   0.0%
+day_prime        brightness  100.6   colour 0.320   black pixels   0.0%
+day_hunters      brightness  113.2   colour 0.369   black pixels   0.0%
+smooth_faceted   brightness  122.0   colour 0.313   black pixels   0.0%
+smooth_rounded   brightness  121.5   colour 0.314   black pixels   0.0%
+smooth_rain_puddles brightness   95.7   colour 0.082   black pixels   0.0%
+connected_textures brightness  155.8   colour 0.373   black pixels   0.0%
+connected_textures_smooth brightness  154.4   colour 0.379   black pixels   0.0%
+forest_tool      brightness  107.5   colour 0.341   black pixels   0.0%
+menu_intro_typing brightness    1.3   colour 0.001   black pixels  89.5%
+menu_title       brightness    7.3   colour 0.087   black pixels  51.5%
+menu_dive        brightness   23.7   colour 0.340   black pixels  28.8%
+menu_terminal    brightness   25.4   colour 0.758   black pixels   0.0%
+day_ue           differs from CLASSIC by 2.74
+day_prime        differs from CLASSIC by 4.91
+day_hunters      differs from CLASSIC by 18.26
+ALL FINE (86 s)

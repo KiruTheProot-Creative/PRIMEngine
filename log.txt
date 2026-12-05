@@ -1,0 +1,93 @@
+sound: no sound device
+PRIMEngine quick look, drawing with: graphics card, 640x360
+shadow cascades: 13 / 32 / 72 / 160 blocks, near pixel 0.012 blocks
+  average brightness 100.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/01_day_classic.png
+timing, standing: graphics card 359.892307 ms; sun shadow maps drawn 1.000000 a frame, meshes taken in 0.000000 a frame
+    197.683559 ms  clouds, fog
+    73.414904 ms  blocks and models
+    15.849547 ms  bounce light
+    15.241526 ms  final picture, anti-aliasing
+    11.918333 ms  shadows: sun - blocks
+    11.530064 ms  ambient occlusion
+    9.581861 ms  mirror view
+    8.759206 ms  bloom
+    8.027874 ms  reflections
+    2.684248 ms  roofs map
+    2.093385 ms  sky
+    1.452227 ms  shadows: sun - copying kept maps
+    0.809823 ms  eye adaptation
+    0.740262 ms  shadows: sun
+timing, moving: graphics card 360.248022 ms; sun shadow maps drawn 1.016667 a frame, meshes taken in 0.000000 a frame
+    200.280629 ms  clouds, fog
+    73.273834 ms  blocks and models
+    15.251547 ms  final picture, anti-aliasing
+    14.362993 ms  bounce light
+    10.942374 ms  shadows: sun - blocks
+    10.875707 ms  ambient occlusion
+    9.471548 ms  reflections
+    8.826375 ms  bloom
+    6.325197 ms  mirror view
+    2.957193 ms  roofs map
+    2.105971 ms  sky
+    1.597647 ms  shadows: sun - copying kept maps
+    0.814535 ms  eye adaptation
+    0.728590 ms  shadows: sun
+  average brightness 82.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/02_rain.png
+  average brightness 45.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/03_night_lamps.png
+  average brightness 41.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/04_colored_lamps.png
+  average brightness 132.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/05_reflections.png
+  average brightness 98.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/06_day_ue.png
+  average brightness 102.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/07_day_prime.png
+  average brightness 117.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/08_day_hunters.png
+  average brightness 113.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/09_smooth_faceted.png
+  average brightness 113.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/10_smooth_rounded.png
+smooth ground: faceted and rounded differ by 0.640181
+  average brightness 95.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/11_smooth_rain_puddles.png
+  average brightness 134.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/12_connected_textures.png
+  average brightness 133.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/13_connected_textures_smooth.png
+forest tool: 482 blocks of Mixed woods, 1544 of Tallon jungle
+  average brightness 97.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/14_forest_tool.png
+  average brightness 1.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/15_menu_intro_typing.png
+  average brightness 7.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/16_menu_title.png
+  average brightness 24.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/17_menu_dive.png
+  average brightness 28.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/18_menu_terminal.png
+day_classic      brightness   98.3   colour 0.332   black pixels   0.0%
+rain             brightness   82.3   colour 0.184   black pixels   0.0%
+night_lamps      brightness   47.7   colour 0.540   black pixels   0.0%
+colored_lamps    brightness   39.9   colour 0.476   black pixels   0.0%
+reflections      brightness  139.5   colour 0.258   black pixels   0.0%
+day_ue           brightness   96.0   colour 0.325   black pixels   0.0%
+day_prime        brightness  100.6   colour 0.320   black pixels   0.0%
+day_hunters      brightness  113.2   colour 0.369   black pixels   0.0%
+smooth_faceted   brightness  122.0   colour 0.313   black pixels   0.0%
+smooth_rounded   brightness  121.5   colour 0.314   black pixels   0.0%
+smooth_rain_puddles brightness   95.7   colour 0.082   black pixels   0.0%
+connected_textures brightness  155.8   colour 0.373   black pixels   0.0%
+connected_textures_smooth brightness  154.4   colour 0.379   black pixels   0.0%
+forest_tool      brightness  107.5   colour 0.341   black pixels   0.0%
+menu_intro_typing brightness    1.3   colour 0.001   black pixels  89.5%
+menu_title       brightness    7.3   colour 0.087   black pixels  51.5%
+menu_dive        brightness   23.7   colour 0.340   black pixels  28.8%
+menu_terminal    brightness   25.4   colour 0.758   black pixels   0.0%
+day_ue           differs from CLASSIC by 2.74
+day_prime        differs from CLASSIC by 4.91
+day_hunters      differs from CLASSIC by 18.26
+ALL FINE in 86 s
