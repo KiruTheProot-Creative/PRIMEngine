@@ -288,8 +288,11 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
             int a = f / 2, sgn = (f % 2 == 0) ? 1 : -1, n[3] = { 0, 0, 0 }; n[a] = sgn;
             if (hidden(id, d, at(x + n[0], y + n[1], z + n[2]), f, ALL)) continue;
             int ua = (a + 1) % 3, va = (a + 2) % 3, L[3] = { x + n[0], y + n[1], z + n[2] };
-            uint32_t conn[3] = { 0, 0, 0 };
-            if (d.render == Render::Opaque) {   // connected textures: which neighbours on this surface creep over it
+            // connected textures: which neighbours on the surface facing f creep over it (also for smooth ground: f is the way it really faces)
+            auto connFor = [&](int f, uint32_t conn[3]) {
+                conn[0] = conn[1] = conn[2] = 0;
+                if (d.render != Render::Opaque) return;
+                int a = f / 2, n[3] = { 0, 0, 0 }; n[a] = (f % 2 == 0) ? 1 : -1; int ua = (a + 1) % 3, va = (a + 2) % 3;
                 int own = faceLayer(id, d, f, x, y, z);
                 for (int e = 0; e < 4; e++) {
                     int N[3] = { x, y, z }; N[e < 2 ? ua : va] += (e & 1) ? 1 : -1;
@@ -301,7 +304,8 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     conn[e < 2 ? 0 : 1] |= (uint32_t)nl << ((e & 1) * 16);
                     conn[2] |= (uint32_t)mode << (e * 2) | (uint32_t)(w - 1) << (8 + e * 3);
                 }
-            }
+            };
+            uint32_t conn[3]; connFor(f, conn);
             if (f == F_PY && d.grass && d.grassDensity > 0) {   // grass blades on its top (drawn by the app, near you)
                 GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.layer = (uint16_t)faceLayer(id, d, F_PY, x, y, z);
                 gt.height = (uint8_t)std::lround(std::min(1.5f, std::max(0.f, d.grassHeight)) / 1.5f * 255); gt.density = (uint8_t)std::lround(std::min(1.f, d.grassDensity) * 255);
@@ -366,6 +370,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 if (N[0] * n[0] + N[1] * n[1] + N[2] * n[2] < 0) for (float& v : N) v = -v;
                 // which of the block's textures: its top up to about 65 degrees steep (grass stays grass on a hillside), its side only on cliffs
                 int fd = N[1] >= 0.42f ? F_PY : N[1] <= -0.42f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
+                uint32_t fconn[3]; connFor(fd, fconn);   // (connected textures: its neighbours on the surface it really faces creep over it)
                 for (int k = 0; k < 4; k++) {
                     float u, v; faceUV(q[k].x - c[0], q[k].y - c[1], q[k].z - c[2], fd, u, v);   // (past 0..1 on purpose: the texture repeats on into the next block)
                     int vk = 0; bool vm = false;
@@ -373,7 +378,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     int layer = blendTop ? d.tex[F_NY] : varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
                     q[k].u = u; q[k].v = v; q[k].layer = (float)layer + (d.waves ? 16384.f : 0.f);
                     q[k].over = blendTop ? (uint32_t)d.tex[F_PY] | (1u << 21) : d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
-                    q[k].conn[0] = q[k].conn[1] = q[k].conn[2] = 0;
+                    q[k].conn[0] = fconn[0]; q[k].conn[1] = fconn[1]; q[k].conn[2] = fconn[2];
                     const float* nn = moved[k] && !faceted ? sn[k] : N;
                     q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
                 }

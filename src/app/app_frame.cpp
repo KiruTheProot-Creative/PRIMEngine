@@ -117,6 +117,10 @@ int App::RunQuickLook() {
                 float keepG = settings.grassDistance; settings.grassDistance = 0;
                 DemoShot ct{ "connected", { px - 0.5, gy + 4.2, pz - 4.5 }, { px + 0.5, (double)gy, (double)pz }, 13.0f };
                 take(ct, "connected_textures", LightStyle::Classic, false);
+                { BlockDef g = reg.get(G); BlockDef s = reg.get(S); BlockDef g0 = g, s0 = s; g.smooth = s.smooth = true; reg.put(G, g); reg.put(S, s);   // (the same, both ticked Smooth)
+                  latestSeq.clear(); for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) world->dirty.insert(chunkOf(px + x * 16, gy + y * 16, pz + z * 16));
+                  take(ct, "connected_textures_smooth", LightStyle::Classic, false);
+                  reg.put(G, g0); reg.put(S, s0); latestSeq.clear(); for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) world->dirty.insert(chunkOf(px + x * 16, gy + y * 16, pz + z * 16)); }
                 settings.grassDistance = keepG;
             }
         }

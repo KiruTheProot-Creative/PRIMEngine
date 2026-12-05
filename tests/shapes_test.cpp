@@ -365,6 +365,17 @@ int main() {
             setEnemyBoxTest(nullptr);
             CHECK(etop > 3 && efloat < 0.35, "a walking enemy chases you up the smooth slope (to y = %.2f), on its surface (at most %.2f above it)", etop, efloat);
         }
+        {   // connected textures on smooth ground: a connecting smooth grass creeps over a smooth stone patch, as on cubes
+            BlockId stn = reg.find("stone"), grs = reg.find("grass");
+            BlockDef g = reg.get(grs), s = reg.get(stn); BlockDef g0 = g, s0 = s; g.connects = true; g.connectWidth = 3; g.smooth = true; s.smooth = true; reg.put(grs, g); reg.put(stn, s);
+            for (int x = 50; x < 60; x++) for (int z = 0; z < 10; z++) w->set(x, -1, z, (x >= 53 && x < 57 && z >= 3 && z < 7) ? stn : grs);   // (4 x 4 stone: 12 edge blocks, 4 inside)
+            MeshInput in; gatherInput(*w, { 3, -1, 0 }, in); ChunkMesh m; buildMesh(reg, in, m);
+            int top = 0, creep = 0; const float sl = (float)reg.get(stn).tex[2];
+            for (const Vtx& v : m.opaque.v) if (std::fabs(v.layer - sl) < 0.5f && v.y > -0.6f) { top++; if (v.conn[2] & 255) creep++; }
+            reg.put(grs, g0); reg.put(stn, s0);
+            for (int x = 50; x < 60; x++) for (int z = 0; z < 10; z++) w->set(x, -1, z, dirt);
+            CHECK(top >= 64 && creep > top / 2 && creep < top, "connected textures on smooth ground: the grass creeps over the smooth stone's edges (%d of %d corners)", creep, top);
+        }
         {   // a gentle slope (one block up every three): a real slope, not flat steps with rounded edges
             for (int x = 40; x < 58; x++) for (int z = 40; z < 46; z++) for (int y = 0; y < (x - 40) / 3 + 1; y++) w->set(x, y, z, dirt);
             double lastY = -9, run = 0, longest = 0; bool rising = true; int n = 0;
