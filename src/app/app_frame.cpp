@@ -1327,6 +1327,17 @@ void App::FinishBench() {
         }
         if (!bench.gpuSum.empty()) res += "graphics card, per frame:\n" + top(bench.gpuSum, 8, (double)std::max<size_t>(1, bench.gms.size()));
         if (bench.noteN > 0) { snprintf(b, sizeof b, "sun shadow maps drawn: %.2f a frame (of 4), chunk meshes taken in: %.2f a frame\n", bench.cascSum / bench.noteN, bench.upSum / bench.noteN); res += b; }
+        {   // the graphics card's own memory: when what the game needs passes what Windows gives it, its biggest pictures (shadow maps) go to slow system memory
+            ComPtr<IDXGIDevice> dd; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIAdapter3> ad3;
+            if (SUCCEEDED(dev.As(&dd)) && SUCCEEDED(dd->GetAdapter(&ad)) && SUCCEEDED(ad.As(&ad3))) {
+                DXGI_QUERY_VIDEO_MEMORY_INFO lo{}, nl{};
+                ad3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &lo); ad3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nl);
+                DXGI_ADAPTER_DESC dsc{}; ad->GetDesc(&dsc);
+                snprintf(b, sizeof b, "graphics memory: this game uses %.0f MB of the %.0f MB Windows lets it have (card: %.0f MB)%s; in system memory: %.0f MB\n",
+                         lo.CurrentUsage / 1048576.0, lo.Budget / 1048576.0, dsc.DedicatedVideoMemory / 1048576.0, lo.CurrentUsage > lo.Budget ? " - OVER: the card swaps to system memory (slow)" : "", nl.CurrentUsage / 1048576.0);
+                res += b;
+            }
+        }
         if (!bench.vr) { snprintf(b, sizeof b, "drawn at %d x %d\n", BENCH_RES[benchRes][0], BENCH_RES[benchRes][1]); res += b; }
         { SYSTEM_POWER_STATUS ps{}; if (GetSystemPowerStatus(&ps) && ps.ACLineStatus == 0) res += "POWER: ON BATTERY - laptops slow down a lot unplugged (these numbers are not comparable)\n";
           else if (ps.ACLineStatus == 1) res += "power: plugged in\n"; }
