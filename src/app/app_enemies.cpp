@@ -635,6 +635,8 @@ void App::UpdateEnemies(double dt) {   // every frame in play
         if (!playMode || !world) return;
         playerInvuln = std::max(0.f, playerInvuln - (float)dt);
         SolidFn solid = [this](int x, int y, int z) { return EnemySolid(x, y, z); };
+        if (reg.smoothUsed) setEnemyBoxTest([this](V3 lo, V3 hi) { return !world->boxFreeWith({ (lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5 }, (hi.x - lo.x) * 0.5, hi.y - lo.y, nullptr, false); });   // (smooth ground: enemies walk its real slopes)
+        else setEnemyBoxTest(nullptr);
         V3 you = PlayerMiddle(); Box3 youBox = PlayerBox();
         for (const WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || Hid(o.id) || enemyGone.count(GoneKey(o.id))) continue;

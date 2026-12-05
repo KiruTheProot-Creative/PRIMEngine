@@ -648,6 +648,15 @@ void App::EnvBody() {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", lightStyleHint(info.lightStyle));
+        Prop("Smooth ground");
+        if (ImGui::BeginCombo("##smlook", info.smoothFaceted ? "Faceted" : "Rounded")) {
+            if (ImGui::Selectable("Faceted", info.smoothFaceted)) info.smoothFaceted = true;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Flat triangles with sharp edges: the angular, low-poly look of Prime Hunters.");
+            if (ImGui::Selectable("Rounded", !info.smoothFaceted)) info.smoothFaceted = false;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Softly shaded, rolling hills: the look of 7 Days to Die.");
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How blocks ticked Smooth (Blocks > edit a block) look in this world.");
         Prop("Air"); EnvCombo("##air", info.environment);
         Hint("The air of this whole world. Zones (in the Outliner) can have their own.");
         Hint("You are in: %s", envState.inZone ? ("the zone \"" + envState.zoneName + "\"").c_str() : "the world's own air");
@@ -853,6 +862,8 @@ void App::BlockEditorBody() {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("What it is made of: Samus's steps, jumps, landings and rolling on it sound like it (Player > Surfaces).");
         Prop("Sways in the wind"); ImGui::Checkbox("##waves", &draft.waves);
+        Prop("Smooth"); ImGui::Checkbox("##smooth", &draft.smooth);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Smooth terrain: next to each other these melt into slopes and hills (like 7 Days to Die), and you walk and roll on the real slopes.\nOther blocks next to them stay square, so buildings still look built. For ground: dirt, grass, rock, sand, snow...\nThe look (faceted or rounded) is per world: in its Air (environment) settings, under the lighting style.");
         Prop("Connects to neighbours"); ImGui::Checkbox("##conn", &draft.connects);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its texture creeps over the blocks beside it (any block, on the same surface) with a jagged border in its own pixels.\nTwo connecting blocks creep into each other; two that don't keep a straight seam. (Graphics: Connected textures)");
         if (draft.connects) { Prop("Connect width"); ImGui::SliderInt("##connw", &draft.connectWidth, 1, 8, "%d pixels"); }

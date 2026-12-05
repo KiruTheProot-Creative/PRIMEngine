@@ -143,6 +143,10 @@ void App::UpdateLampProxies(double dt) {
             int want = LampBlocks() > 0 ? (int)std::lround((1 - std::clamp(settings.lampFill, 0.f, 1.f)) * 12) : 0;
             if (want != lampDropNow) { bool first = lampDropNow < 0; lampDropNow = want; setLampFillDrop(want); if (world && !first) { latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first); } }
         }
+        if (info.smoothFaceted != smoothFaceted()) {   // smooth ground's look changed (or another world): every chunk built again
+            setSmoothFaceted(info.smoothFaceted);
+            if (world && reg.smoothUsed) { latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first); }
+        }
         lampScanAge += dt; if (!world) { lampProxies.clear(); realLamps.clear(); return; }
         V3 d = camPos - lampScanAt; if (lampScanAge < 0.5 && d.x * d.x + d.y * d.y + d.z * d.z < 2.0) return;
         lampScanAge = 0; lampScanAt = camPos; lampProxies.clear(); realLamps.clear();

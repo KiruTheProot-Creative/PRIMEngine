@@ -237,6 +237,7 @@ struct WorldInfo {
     std::string environment = "temperate";
     std::string look = "Natural";                   // the colour look (Looks: tone curve, exposure, bloom, grading ...)
     LightStyle lightStyle = LightStyle::Classic;    // how light is worked out here
+    bool smoothFaceted = true;                      // smooth ground (blocks ticked Smooth): flat-shaded triangles (the Prime Hunters look) or rounded
     bool trueDark = true;                           // no sky light under roofs and in caves: only lights, lamps and glowing things light them
     float nightDark = 0.85f;                        // how dark nights are: 0 bright (the old nights) .. 1 pitch dark (only the moon, faintly, and your lights)
     float minLight = 0; uint32_t minLightColor = 0x8C9AB0;   // true darkness: the least light in closed spaces (0 none .. 1 bright), in this colour

@@ -3726,7 +3726,7 @@ float4 PS_MotionBlur(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- grass blades: on grass tops near you (the mesher lists them), a 16 x 16
 // patch of pixel-wide blades each - most pixels of the top grow one, coloured like that pixel of the top texture, of its own height;
 // turned to face you, swaying in the wind, the ones at an open edge leaning out over it. Drawn without vertex buffers (vertex / instance id)
-struct GrassInst { float4 pos; uint4 info; };   // pos.xyz the block's corner (camera-relative); info.x the top texture's layer, y height | density << 8 | open sides << 16, z its lamp light (lit)
+struct GrassInst { float4 pos; uint4 info; };   // pos.xyz the block's corner (camera-relative); info.x the top texture's layer, y height | density << 8 | open sides << 16, z its lamp light (lit), w smooth ground's top corner heights (0: flat)
 StructuredBuffer<GrassInst> gGrass : register(t56);
 struct GOut { float4 pos : SV_Position; float3 rel : TEXCOORD0; nointerpolation float3 uvl : TEXCOORD1; float h : TEXCOORD2; nointerpolation uint lit : TEXCOORD3; };   // uvl: the top texture's pixel this blade is coloured by
 GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -3743,6 +3743,11 @@ GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     float bh = hmax * (0.35 + 0.65 * hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 23))) * lerp(0.3, 1, fade);
     float2 jit = float2(hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 31)), hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 37))) - 0.5;
     float3 base = g.pos.xyz + float3((bx + 0.5 + jit.x * 0.5) / 16, 1, (bz + 0.5 + jit.y * 0.5) / 16);
+    if (g.info.w != 0) {   // on smooth ground: standing on its slope (its 4 top corners' heights, x0z0 x1z0 x1z1 x0z1)
+        float4 hc = (float4(g.info.w & 255, (g.info.w >> 8) & 255, (g.info.w >> 16) & 255, (g.info.w >> 24) & 255) - 1) / 253.0 - 0.5;
+        float fx = saturate((bx + 0.5) / 16), fz = saturate((bz + 0.5) / 16);
+        base.y += lerp(lerp(hc.x, hc.y, fx), lerp(hc.w, hc.z, fx), fz);
+    }
     uint edges = (g.info.y >> 16) & 15; float3 lean = 0;                                      // at an open edge: leaning out over it
     if (bx <= 1 && (edges & 1)) lean.x -= 1; if (bx >= 14 && (edges & 2)) lean.x += 1;
     if (bz <= 1 && (edges & 4)) lean.z -= 1; if (bz >= 14 && (edges & 8)) lean.z += 1;

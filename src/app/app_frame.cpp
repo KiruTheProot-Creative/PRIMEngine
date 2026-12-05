@@ -62,6 +62,29 @@ int App::RunQuickLook() {
         take(find("house_noon"), "day_prime", LightStyle::Prime, false);
         take(find("house_noon"), "day_hunters", LightStyle::Hunters, false);
         SetLightStyle(LightStyle::Classic);
+        {   // smooth ground: a grassy hill with a rocky top, off to the side - faceted, then rounded
+            auto smoothCopy = [&](const char* from, const char* name, bool blades) {
+                BlockId b = reg.find(from); if (!b) return (BlockId)AIR; BlockDef d = reg.get(b); d.name = name; d.smooth = true; if (blades) { d.grass = true; d.grassDensity = 0.6f; d.grassHeight = 0.3f; }
+                BlockId have = reg.find(name); return have ? have : reg.add(d);
+            };
+            BlockId sg = smoothCopy("grass", "smooth grass", true), sr = smoothCopy("stone", "smooth rock", false);
+            const int cx = -34, cz = 24;
+            if (sg && sr) for (int z = cz - 12; z <= cz + 12; z++) for (int x = cx - 12; x <= cx + 12; x++) {
+                double dx = x - cx, dz = z - cz, r = std::sqrt(dx * dx + dz * dz * 1.4);
+                int h = (int)std::lround(std::max(0.0, 6.5 - r * 0.75 + std::sin(x * 0.7) * 0.6 + std::cos(z * 0.9) * 0.6));
+                world->set(x, -1, z, sg);
+                for (int y = 0; y < h; y++) world->set(x, y, z, y >= 4 && y == h - 1 ? sr : sg);
+            }
+            DemoShot hill{ "smooth_hill", { cx + 2.0, 6.5, cz - 17.0 }, { (double)cx, 2.5, (double)cz }, 15.0f };
+            for (bool fac : { true, false }) {
+                info.smoothFaceted = fac; setSmoothFaceted(fac); latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
+                take(hill, fac ? "smooth_faceted" : "smooth_rounded", LightStyle::Classic, false);
+            }
+            double d = 0; { const std::vector<uint8_t>* a = nullptr; const std::vector<uint8_t>* b = nullptr; for (auto& p : pics) { if (p.name == "smooth_faceted") a = &p.px; if (p.name == "smooth_rounded") b = &p.px; }
+                if (a && b && a->size() == b->size()) { for (size_t i = 0; i < a->size(); i++) if ((i & 3) != 3) d += std::abs((int)(*a)[i] - (int)(*b)[i]); d /= (double)a->size() * 0.75; } }
+            Log("smooth ground: faceted and rounded differ by " + std::to_string(d));
+            info.smoothFaceted = true; setSmoothFaceted(true);
+        }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
         auto stats = [](const std::vector<uint8_t>& px, double& lum, double& sat, double& dark) {

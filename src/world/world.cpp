@@ -1,5 +1,7 @@
 #include "world.h"
 #include "shapes.h"
+#include "smooth.h"
+#include <climits>
 #include <algorithm>
 
 namespace mc {
@@ -287,6 +289,33 @@ void World::saveAll() {
 }
 
 // ------------------------------------------------------------------ queries
+namespace {
+// blocks for the smooth-ground checks: remembers the last chunk (they look at a lot of blocks close together); not loaded: SMOOTH_UNKNOWN
+struct SmoothLook {
+    const World& w; mutable I3 cc{ INT_MIN, INT_MIN, INT_MIN }; mutable const Chunk* c = nullptr;
+    explicit SmoothLook(const World& ww) : w(ww) {}
+    BlockId get(int x, int y, int z) const {
+        I3 k = chunkOf(x, y, z); if (k != cc) { cc = k; c = w.chunk(k); }
+        return c ? c->get(floorMod(x, CS), floorMod(y, CS), floorMod(z, CS)) : SMOOTH_UNKNOWN;
+    }
+    SmoothCls cls(int x, int y, int z) const { return smoothClass(w.reg, get(x, y, z)); }
+};
+}
+
+bool World::groundNormal(V3 f, double reach, V3& n) const {
+    if (!reg.smoothUsed) return false;
+    SmoothLook L(*this); auto cls = [&](int x, int y, int z) { return L.cls(x, y, z); };
+    int x = ifloor(f.x), y = ifloor(f.y), z = ifloor(f.z);
+    std::vector<SmoothTri> tris; smoothSurface(cls, x - 1, y - 1 - (int)std::ceil(reach), z - 1, x + 1, y + 1, z + 1, tris);
+    V3 o{ f.x, f.y + 0.3, f.z }, d{ 0, -1, 0 }; double best = 0.3 + reach; bool any = false;
+    for (const SmoothTri& t : tris) {
+        double tt; if (!rayTri(o, d, t.a, t.b, t.c, tt) || tt > best) continue;
+        V3 nn = normalize(cross(t.b - t.a, t.c - t.a)); if (nn.y < 0) nn = nn * -1.0;
+        best = tt; n = nn; any = true;
+    }
+    return any;
+}
+
 bool World::solidAt(int x, int y, int z) const {
     const Chunk* c = chunk(chunkOf(x, y, z));
     if (!c) return true;
@@ -320,10 +349,36 @@ bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
     auto first = [](double oo, double dd, int cell) { if (std::fabs(dd) < 1e-12) return 1e30; double b = dd > 0 ? cell + 1.0 : (double)cell; return (b - oo) / dd; };
     double tdx = delta(d.x), tdy = delta(d.y), tdz = delta(d.z), tmx = first(o.x, d.x, x), tmy = first(o.y, d.y, y), tmz = first(o.z, d.z, z), t = 0;
     int nx = 0, ny = 0, nz = 0;
+    // smooth ground (smooth.h): its real surface counts, not the block's box. Every cell the ray passes: the surface pieces of the
+    // smooth blocks around it (a piece reaches at most half a block out of its own block); the nearest hit so far waits in `sm`
+    const bool smoothOn = reg.smoothUsed; SmoothLook L(*this); auto cls = [&](int cx, int cy, int cz) { return L.cls(cx, cy, cz); };
+    bool smHit = false; Hit sm{}; std::vector<SmoothTri> tris;
     for (int i = 0; i < 1024 && t <= maxT; i++) {
+        if (smHit && sm.t <= t) { hit = sm; return true; }
         if (!loaded(x, y, z)) return false;
         BlockId v = get(x, y, z);
+        SmoothCls here = smoothOn ? smoothClass(reg, v) : SC_FIXED;
+        if (smoothOn && here != SC_FIXED) {
+            bool close = here == SC_SMOOTH;
+            for (int k = 0; k < 27 && !close; k++) close = cls(x + k % 3 - 1, y + (k / 3) % 3 - 1, z + k / 9 - 1) == SC_SMOOTH;
+            if (close) {
+                tris.clear(); std::vector<I3> buried;
+                smoothSurface(cls, x - 1, y - 1, z - 1, x + 1, y + 1, z + 1, tris, &buried);
+                for (const SmoothTri& tr : tris) {
+                    double tt; if (!rayTri(o, d, tr.a, tr.b, tr.c, tt) || tt > maxT || (smHit && tt >= sm.t)) continue;
+                    static const int N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+                    sm = { tr.bx, tr.by, tr.bz, N[tr.face][0], N[tr.face][1], N[tr.face][2], tt, o.x + d.x * tt, o.y + d.y * tt, o.z + d.z * tt }; smHit = true;
+                }
+                if (here == SC_SMOOTH) {
+                    bool solidAll = false; for (const I3& b : buried) if (b.x == x && b.y == y && b.z == z) solidAll = true;
+                    if (solidAll && (!smHit || t < sm.t)) { hit = { x, y, z, nx, ny, nz, t, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t }; return true; }
+                }
+                if (smHit && sm.t <= t) { hit = sm; return true; }
+            }
+            if (here == SC_SMOOTH) v = AIR;   // (an open smooth block: only its surface counts, done above)
+        }
         if (v != AIR && !reg.get(v).liquid) {   // you aim through water and lava
+            if (smHit && sm.t <= t) { hit = sm; return true; }
             int s = resolveShape(v, reg.get(v));
             if (s == Shapes::FULL) { hit = { x, y, z, nx, ny, nz, t, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t }; return true; }
             // other shapes: only their solid parts count, so you can aim past a pole or through a window frame
@@ -334,6 +389,7 @@ bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
         else if (tmy < tmz) { y += sy; t = tmy; tmy += tdy; nx = 0; ny = -sy; nz = 0; }
         else { z += sz; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -sz; }
     }
+    if (smHit) { hit = sm; return true; }
     return false;
 }
 
@@ -352,10 +408,19 @@ double World::sightBlocked(V3 o, V3 d, double maxT, const V3* ignore) const {
     }
     return best;
 }
-bool World::boxFree(V3 f, double h, double H) const {
+void World::smoothNear(const double lo[3], const double hi[3], SmoothNear& out) const {
+    out.any = false; out.tris.clear(); out.buried.clear();
+    if (!reg.smoothUsed) return;
+    SmoothLook L(*this); auto cls = [&](int x, int y, int z) { return L.cls(x, y, z); };
+    int x0 = ifloor(lo[0]) - 1, y0 = ifloor(lo[1]) - 1, z0 = ifloor(lo[2]) - 1, x1 = ifloor(hi[0]) + 1, y1 = ifloor(hi[1]) + 1, z1 = ifloor(hi[2]) + 1;
+    for (int y = y0; y <= y1 && !out.any; y++) for (int z = z0; z <= z1 && !out.any; z++) for (int x = x0; x <= x1 && !out.any; x++) out.any = cls(x, y, z) == SC_SMOOTH;
+    if (out.any) smoothSurface(cls, x0, y0, z0, x1, y1, z1, out.tris, &out.buried);
+}
+bool World::boxFree(V3 f, double h, double H) const { return boxFreeWith(f, h, H, nullptr); }
+bool World::boxFreeWith(V3 f, double h, double H, const SmoothNear* sn, bool objects) const {
     const double e = 1e-5;
     double lo[3] = { f.x - h + e, f.y + e, f.z - h + e }, hi[3] = { f.x + h - e, f.y + H - e, f.z + h - e };
-    for (const Box3& b : objectSolids)
+    if (objects) for (const Box3& b : objectSolids)
         if (lo[0] < b.hi.x && hi[0] > b.lo.x && lo[1] < b.hi.y && hi[1] > b.lo.y && lo[2] < b.hi.z && hi[2] > b.lo.z) return false;
     for (int y = ifloor(lo[1]); y <= ifloor(hi[1]); y++)
         for (int z = ifloor(lo[2]); z <= ifloor(hi[2]); z++)
@@ -365,17 +430,34 @@ bool World::boxFree(V3 f, double h, double H) const {
                 BlockId v = c->get(floorMod(x, CS), floorMod(y, CS), floorMod(z, CS));
                 if (v == AIR) continue;
                 const BlockDef& d = reg.get(v); if (!d.solid) continue;
+                if (d.smooth && smoothClass(reg, v) == SC_SMOOTH) continue;   // (smooth ground: its surface, below)
                 int s = resolveShape(v, d);
                 if (s == Shapes::FULL) return false;
                 for (const SBox& b : Shapes::get().variant(s, rotOf(v)).boxes)
                     if (lo[0] < x + b.hi[0] && hi[0] > x + b.lo[0] && lo[1] < y + b.hi[1] && hi[1] > y + b.lo[1] && lo[2] < z + b.hi[2] && hi[2] > z + b.lo[2]) return false;
             }
+    if (reg.smoothUsed) {   // smooth ground: the box may not cut its surface (it can't get under it without cutting it); smooth blocks with no open side are solid through
+        SmoothNear own; if (!sn) { smoothNear(lo, hi, own); sn = &own; }
+        if (sn->any) {
+            for (const I3& b : sn->buried)
+                if (lo[0] < b.x + 1 && hi[0] > b.x && lo[1] < b.y + 1 && hi[1] > b.y && lo[2] < b.z + 1 && hi[2] > b.z) return false;
+            for (const SmoothTri& t : sn->tris) if (triTouchesBox(t.a, t.b, t.c, lo, hi)) return false;
+        }
+    }
     return true;
 }
 
 V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGround, double stepUp) const {
     bool wasOnGround = onGround; onGround = false;
     V3 total = vel * dt;
+    SmoothNear sn;   // smooth ground around the whole move, gathered once
+    if (reg.smoothUsed) {
+        double reachUp = std::max(stepUp, 0.0) + 0.05;
+        double lo[3] = { std::min(feet.x, feet.x + total.x) - h, std::min(feet.y, feet.y + total.y) - reachUp - 0.05, std::min(feet.z, feet.z + total.z) - h };
+        double hi[3] = { std::max(feet.x, feet.x + total.x) + h, std::max(feet.y, feet.y + total.y) + H + reachUp, std::max(feet.z, feet.z + total.z) + h };
+        smoothNear(lo, hi, sn);
+    }
+    auto fits = [&](V3 p, double hw, double hh) { return boxFreeWith(p, hw, hh, &sn); };
     int steps = std::max(1, (int)std::ceil(std::max(std::fabs(total.x), std::max(std::fabs(total.y), std::fabs(total.z))) / 0.25));
     V3 step = total * (1.0 / steps);
     for (int s = 0; s < steps; s++) {
@@ -383,25 +465,33 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
             double d = axis == 0 ? step.x : axis == 1 ? step.y : step.z;
             if (d == 0) continue;
             V3 np = feet; (axis == 0 ? np.x : axis == 1 ? np.y : np.z) += d;
-            if (boxFree(np, h, H)) { feet = np; continue; }
+            if (fits(np, h, H)) { feet = np; continue; }
             if (axis != 1 && stepUp > 0 && (wasOnGround || onGround)) {
                 // walking into something low (a half block, a stair step, a ramp): climb onto it, as low as it fits
                 V3 up = np; up.y += stepUp; V3 raised = feet; raised.y += stepUp;
-                if (boxFree(raised, h, H) && boxFree(up, h, H)) {
+                if (fits(raised, h, H) && fits(up, h, H)) {
                     double lo = 0, hi = stepUp;
-                    for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = np; t.y += m; if (boxFree(t, h, H)) hi = m; else lo = m; }
+                    for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = np; t.y += m; if (fits(t, h, H)) hi = m; else lo = m; }
                     feet = np; feet.y += hi; onGround = true; continue;
                 }
             }
             // blocked: move as far as possible (binary search), then stop on that axis
             double lo = 0, hi = std::fabs(d); V3 best = feet;
-            for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = feet; (axis == 0 ? t.x : axis == 1 ? t.y : t.z) += d > 0 ? m : -m; if (boxFree(t, h, H)) { lo = m; best = t; } else hi = m; }
+            for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = feet; (axis == 0 ? t.x : axis == 1 ? t.y : t.z) += d > 0 ? m : -m; if (fits(t, h, H)) { lo = m; best = t; } else hi = m; }
             feet = best;
             if (axis == 1) { if (d < 0) onGround = true; vel.y = 0; step.y = 0; }
             else if (axis == 0) { vel.x = 0; step.x = 0; } else { vel.z = 0; step.z = 0; }
         }
     }
-    if (!onGround) { V3 below = feet; below.y -= 0.02; onGround = !boxFree(below, h, H); }
+    if (!onGround) { V3 below = feet; below.y -= 0.02; onGround = !fits(below, h, H); }
+    if (!onGround && wasOnGround && stepUp > 0 && vel.y <= 0) {   // walking down a slope or a step no higher than it climbs: stays on the ground (no hopping)
+        V3 down = feet; down.y -= stepUp;
+        if (!fits(down, h, H)) {
+            double lo = 0, hi = stepUp;
+            for (int k = 0; k < 12; k++) { double m = (lo + hi) * 0.5; V3 t = feet; t.y -= m; if (fits(t, h, H)) lo = m; else hi = m; }
+            feet.y -= lo; onGround = true; vel.y = 0;
+        }
+    }
     return feet;
 }
 

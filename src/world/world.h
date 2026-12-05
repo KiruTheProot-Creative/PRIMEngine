@@ -4,6 +4,7 @@
 #include "chunk.h"
 #include "storage.h"
 #include "terrain.h"
+#include "smooth.h"
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -65,11 +66,17 @@ public:
     bool raycast(V3 origin, V3 dir, double maxT, Hit& hit) const;
     bool solidAt(int x, int y, int z) const;          // unloaded chunks count as solid so you never fall through
     bool boxFree(V3 feet, double halfW, double height) const;   // also checks objectSolids
+    // smooth ground's surface around a region, gathered once (a move checks many boxes close together)
+    struct SmoothNear { bool any = false; std::vector<SmoothTri> tris; std::vector<I3> buried; };
+    void smoothNear(const double lo[3], const double hi[3], SmoothNear& out) const;
+    bool boxFreeWith(V3 feet, double halfW, double height, const SmoothNear* sn, bool objects = true) const;   // sn: from smoothNear over a region holding the box (null: gathered here)
     std::vector<Box3> objectSolids;                   // collision boxes of the objects in the world (doors, props ...)
     std::vector<Box3> sightBlockers;                  // what you can't see (or light can't get) through besides blocks: shut doors
     double sightBlocked(V3 o, V3 d, double maxT, const V3* ignoreInside = nullptr) const;   // the nearest blocker along the ray (maxT: none); ignoreInside: not the box with this point in it
     // moves a box (feet position) with collision; stepUp > 0 lets a walker climb steps that low while on the ground
     V3 moveBox(V3 feet, V3& vel, double halfW, double height, double dt, bool& onGround, double stepUp = 0) const;
+    // smooth ground (smooth.h) right under a point (within `reach` below it): which way it faces
+    bool groundNormal(V3 feet, double reach, V3& n) const;
 
     std::unordered_map<I3, std::unique_ptr<Chunk>, I3Hash> chunks;
     void recountEmitters();                           // after blocks were edited (a block may glow or mirror now)

@@ -1,0 +1,83 @@
+#include "smooth.h"
+#include "shapes.h"
+#include <atomic>
+#include <cmath>
+
+namespace mc {
+
+SmoothCls smoothClass(const BlockRegistry& reg, BlockId b) {
+    if (b == SMOOTH_UNKNOWN) return SC_FIXED;
+    if (b == AIR) return SC_OPEN;
+    const BlockDef& d = reg.get(b);
+    if (d.render == Render::Air || d.liquid) return SC_OPEN;
+    int s = resolveShape(b, d);
+    if (s == Shapes::CROSS || s == Shapes::PLANE) return SC_OPEN;   // (plants, vines, ladders: the ground goes on under them)
+    if (d.smooth && s == Shapes::FULL && d.render == Render::Opaque) return SC_SMOOTH;
+    return SC_FIXED;
+}
+
+bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]) {
+    int smooth = 0, open = 0;
+    for (int i = 0; i < 8; i++) { if (cls[i] == SC_FIXED) return false; if (cls[i] == SC_SMOOTH) smooth++; else open++; }
+    if (!smooth || !open) return false;
+    float sum[3] = { 0, 0, 0 }, g[3] = { 0, 0, 0 }; int k = 0;
+    for (int i = 0; i < 8; i++) {
+        float p[3] = { (i & 1) - 0.5f, ((i >> 1) & 1) - 0.5f, ((i >> 2) & 1) - 0.5f };
+        float s = cls[i] == SC_OPEN ? 1.f : -1.f;   // (towards the open side: outward)
+        for (int c = 0; c < 3; c++) g[c] += s * p[c];
+        for (int bit : { 1, 2, 4 }) {   // the 3 edges going up from this centre: where they cross the surface (their middle)
+            if (i & bit) continue;
+            int j = i | bit; if (cls[i] == cls[j]) continue;
+            for (int c = 0; c < 3; c++) sum[c] += p[c] + (c == (bit == 1 ? 0 : bit == 2 ? 1 : 2) ? 0.5f : 0.f);
+            k++;
+        }
+    }
+    for (int c = 0; c < 3; c++) off[c] = sum[c] / (float)k;
+    float l = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+    if (l > 1e-5f) for (int c = 0; c < 3; c++) n[c] = g[c] / l; else { n[0] = 0; n[1] = 1; n[2] = 0; }
+    return true;
+}
+
+static std::atomic<bool> gFaceted{ true };
+void setSmoothFaceted(bool on) { gFaceted = on; }
+bool smoothFaceted() { return gFaceted; }
+
+bool triTouchesBox(const V3& a, const V3& b, const V3& c, const double lo[3], const double hi[3]) {
+    // quick no: the triangle's own box misses
+    if (std::max({ a.x, b.x, c.x }) < lo[0] || std::min({ a.x, b.x, c.x }) > hi[0]) return false;
+    if (std::max({ a.y, b.y, c.y }) < lo[1] || std::min({ a.y, b.y, c.y }) > hi[1]) return false;
+    if (std::max({ a.z, b.z, c.z }) < lo[2] || std::min({ a.z, b.z, c.z }) > hi[2]) return false;
+    // cut it to the box's x and z range: what's left is one flat piece, so its heights run without gaps from lowest to highest
+    V3 poly[12], tmp[12]; int n = 3; poly[0] = a; poly[1] = b; poly[2] = c;
+    auto clip = [&](int axis, double v, bool keepAbove) {
+        auto val = [&](const V3& p) { return axis == 0 ? p.x : p.z; };
+        auto in = [&](const V3& p) { return keepAbove ? val(p) >= v : val(p) <= v; };
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            const V3& P = poly[i]; const V3& Q = poly[(i + 1) % n];
+            bool pi = in(P), qi = in(Q);
+            if (pi) tmp[m++] = P;
+            if (pi != qi) { double t = (v - val(P)) / (val(Q) - val(P)); tmp[m++] = P + (Q - P) * t; }
+        }
+        n = m; for (int i = 0; i < n; i++) poly[i] = tmp[i];
+    };
+    clip(0, lo[0], true); if (n == 0) return false;
+    clip(0, hi[0], false); if (n == 0) return false;
+    clip(2, lo[2], true); if (n == 0) return false;
+    clip(2, hi[2], false); if (n == 0) return false;
+    double ylo = poly[0].y, yhi = poly[0].y;
+    for (int i = 1; i < n; i++) { ylo = std::min(ylo, poly[i].y); yhi = std::max(yhi, poly[i].y); }
+    return yhi >= lo[1] && ylo <= hi[1];
+}
+
+bool rayTri(const V3& o, const V3& d, const V3& a, const V3& b, const V3& c, double& t) {   // Moller-Trumbore, both sides
+    V3 e1 = b - a, e2 = c - a, p = cross(d, e2);
+    double det = dot(e1, p); if (std::fabs(det) < 1e-12) return false;
+    double inv = 1.0 / det; V3 s = o - a;
+    double u = dot(s, p) * inv; if (u < -1e-7 || u > 1 + 1e-7) return false;
+    V3 q = cross(s, e1);
+    double v = dot(d, q) * inv; if (v < -1e-7 || u + v > 1 + 1e-7) return false;
+    t = dot(e2, q) * inv; return t >= 0;
+}
+
+} // namespace mc

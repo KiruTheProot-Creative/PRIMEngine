@@ -216,6 +216,9 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
             double k = std::min(1.0, dt * (length(mv) > 0 ? 5.0 : 1.8));
             vel.x += (mv.x - vel.x) * k; vel.z += (mv.z - vel.z) * k;
         }
+        if (V3 gn; onGround && !bbRiding && w.groundNormal(feet, 0.3 + halfW * 1.5, gn) && gn.y < 0.995) {   // smooth ground: on a slope it rolls downhill by itself
+            double a = r.gravity * 0.8 * gn.y * dt; vel.x += gn.x * a; vel.z += gn.z * a;
+        }
         bbJust = false;
         if (r.bbOn) {   // the Boost Ball: hold Sprint to charge, let go to boost
             if (bbCoolT > 0) bbCoolT -= (float)dt;
@@ -407,6 +410,7 @@ bool WorldInfo::save(const std::string& dir) const {
     for (auto& h : hotbar) { std::string e = h; for (size_t p; (p = e.find(' ')) != std::string::npos;) e.replace(p, 1, "%20"); f << " " << (e.empty() ? "-" : e); }   // names may have spaces
     f << "\nweather " << weather << " " << (autoWeather ? 1 : 0) << "\nenvironment " << environment << "\ntrue_dark " << (trueDark ? 1 : 0) << "\nnight_dark " << nightDark << "\n";
     if (lightStyle != LightStyle::Classic) f << "light_style " << (int)lightStyle << "\n";
+    if (!smoothFaceted) f << "smooth_look rounded\n";
     f << "min_light " << minLight << " " << minLightColor << "\nstart_hour " << startHour << " " << (keepClock ? 1 : 0) << "\n";
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
@@ -427,6 +431,7 @@ bool WorldInfo::load(const std::string& dir) {
         else if (k == "weather") { int a = 0; f >> weather >> a; autoWeather = a != 0; }
         else if (k == "environment") f >> environment;
         else if (k == "true_dark") { int v; f >> v; trueDark = v != 0; }
+        else if (k == "smooth_look") { std::string v; f >> v; smoothFaceted = v != "rounded"; }
         else if (k == "light_style") { int v = 0; f >> v; lightStyle = v > 0 && v < (int)LightStyle::COUNT ? (LightStyle)v : LightStyle::Classic; }
         else if (k == "night_dark") { f >> nightDark; nightDark = std::clamp(nightDark, 0.f, 1.f); }
         else if (k == "min_light") { f >> minLight >> minLightColor; minLight = std::clamp(minLight, 0.f, 1.f); }

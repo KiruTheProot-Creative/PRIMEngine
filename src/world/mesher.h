@@ -22,7 +22,13 @@ inline int connMode(const Vtx& v, int e) { return (int)(v.conn[2] >> (e * 2)) & 
 inline int connWidth(const Vtx& v, int e) { return (int)((v.conn[2] >> (8 + e * 3)) & 7) + 1; }
 inline int connLayer(const Vtx& v, int e) { return (int)((e < 2 ? v.conn[0] : v.conn[1]) >> ((e & 1) * 16)) & 0xFFFF; }
 // grass blades: where they grow (the mesher lists the chunk's grass tops; the app draws blades on the ones near you)
-struct GrassTop { uint8_t x, y, z, edges; uint16_t layer; uint8_t height, density; uint32_t lit; };   // edges: bit per side (-x +x -z +z) with no grass beside it (the blades lean out); height: 0..255 = 0..1.5 blocks
+struct GrassTop { uint8_t x, y, z, edges; uint16_t layer; uint8_t height, density; uint32_t lit; uint32_t corners = 0; };   // corners: smooth ground's top corner heights (smoothTopPack), 0 = flat
+// smooth ground: its 4 top corners' heights (corners x0z0, x1z0, x1z1, x0z1; each -0.5..0.5 from the block top) in 4 bytes (never 0)
+inline uint32_t smoothTopPack(const float dy[4]) {
+    uint32_t r = 0;
+    for (int k = 0; k < 4; k++) { int b = 1 + (int)std::lround((std::max(-0.5f, std::min(0.5f, dy[k])) + 0.5f) * 253.f); r |= (uint32_t)b << (k * 8); }
+    return r;
+}   // edges: bit per side (-x +x -z +z) with no grass beside it (the blades lean out); height: 0..255 = 0..1.5 blocks
 inline uint32_t packNormal(float nx, float ny, float nz, int face) {
     auto b = [](float v) { int q = (int)((v * 0.5f + 0.5f) * 255.f + 0.5f); return (uint32_t)(q < 0 ? 0 : q > 255 ? 255 : q); };
     return b(nx) | (b(ny) << 8) | (b(nz) << 16) | ((uint32_t)(face & 7) << 24);

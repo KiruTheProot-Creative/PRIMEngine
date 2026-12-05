@@ -2,7 +2,12 @@
 // walking up stairs and ramps, aiming past thin shapes, automatic placement rotation, loading old saves.
 #include "../src/world/mesher.h"
 #include "../src/world/shapes.h"
+#include "../src/world/smooth.h"
+#include "../src/world/lod.h"
+#include <map>
+#include <tuple>
 #include "../src/game/game.h"
+#include "../src/game/enemies.h"
 #include "../src/game/demo.h"
 #include "../src/core/noise.h"
 #include <chrono>
@@ -275,6 +280,108 @@ int main() {
       buildDemo(*w, reg); int shaped = 0, n = 0;
       for (auto& kv : w->chunks) for (BlockId v : kv.second->b) { if (v != AIR && kv.second->modified) n++; if (shapeOf(v)) shaped++; }
       CHECK(shaped > 100 && demoShots().size() >= 5, "demo scene: %d shaped blocks, %zu camera shots", shaped, demoShots().size()); delete w; }
+
+    // smooth terrain (smooth.h): rounded corners, square blocks stay square, closed surfaces, real slopes to walk and roll on
+    {
+        uint8_t flatC[8] = { 1, 1, 0, 0, 1, 1, 0, 0 }, oneC[8] = { 1, 0, 0, 0, 0, 0, 0, 0 }, fixC[8] = { 1, 2, 0, 0, 0, 0, 0, 0 }, allC[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+        float off[3], n[3];
+        bool flatOk = smoothCornerFrom(flatC, off, n) && std::fabs(off[0]) + std::fabs(off[1]) + std::fabs(off[2]) < 1e-6 && n[1] > 0.999f;
+        bool oneOk = smoothCornerFrom(oneC, off, n) && std::fabs(off[0] + 1 / 3.f) < 1e-5 && std::fabs(off[1] + 1 / 3.f) < 1e-5 && n[0] > 0.5f && n[1] > 0.5f;
+        CHECK(flatOk && oneOk && !smoothCornerFrom(fixC, off, n) && !smoothCornerFrom(allC, off, n), "smooth corners: flat ground stays flat, a lone corner rounds off, next to a square block or buried it stays put");
+
+        BlockRegistry reg; registerBuiltinBlocks(reg); BlockId dirt = reg.find("dirt"), stone = reg.find("stone");
+        { BlockDef d = reg.get(dirt); d.smooth = true; reg.put(dirt, d); }
+        World* w = new World(reg); w->gen.kind = Generator::Flat; w->gen.layers = { { dirt, 4 } }; w->stream({ 0, 0, 0 }, 3, 2, 100000);
+        auto key = [](const Vtx& v) { return std::make_tuple(std::lround(v.x * 1024), std::lround(v.y * 1024), std::lround(v.z * 1024)); };
+        auto meshChunk = [&](I3 c) { MeshInput in; gatherInput(*w, c, in); ChunkMesh m; buildMesh(reg, in, m); return m; };
+
+        // a lone smooth block in the air: one closed, rounded lump (every edge shared by exactly two triangles), in both looks
+        w->set(8, 9, 8, dirt);
+        for (bool fac : { false, true }) {
+            setSmoothFaceted(fac);
+            ChunkMesh m = meshChunk({ 0, 0, 0 });
+            std::map<std::pair<std::tuple<long, long, long>, std::tuple<long, long, long>>, int> edges; bool round = false;
+            for (size_t i = 0; i < m.opaque.i.size(); i += 3)
+                for (int e = 0; e < 3; e++) {
+                    auto A = key(m.opaque.v[m.opaque.i[i + e]]), Bk = key(m.opaque.v[m.opaque.i[i + (e + 1) % 3]]);
+                    edges[{ std::min(A, Bk), std::max(A, Bk) }]++;
+                }
+            bool closed = !edges.empty(); for (auto& kv : edges) if (kv.second != 2) closed = false;
+            for (const Vtx& v : m.opaque.v) if (std::fabs(v.x - std::round(v.x)) > 0.1) round = true;
+            CHECK(closed && round && m.opaque.i.size() == 36 && (fac ? m.opaque.v.size() == 36 : m.opaque.v.size() == 24),
+                  "a lone smooth block is a closed, rounded lump (%s: %zu corners, %zu edges)", fac ? "faceted" : "smooth", m.opaque.v.size(), edges.size());
+        }
+        w->set(8, 9, 8, AIR);
+        setSmoothFaceted(false);
+
+        // a square block on smooth ground keeps every corner on the grid; smooth blocks next to it meet it without moving the shared corners
+        w->set(4, 0, 4, stone); w->set(5, 0, 4, dirt);
+        {
+            ChunkMesh m = meshChunk({ 0, 0, 0 }); bool square = true, smoothMoved = false;
+            for (const Vtx& v : m.opaque.v) {
+                bool onStone = v.x >= 3.99 && v.x <= 5.01 && v.z >= 3.99 && v.z <= 5.01 && v.y >= -0.01 && v.y <= 1.01;
+                bool grid = std::fabs(v.x - std::round(v.x)) < 1e-4 && std::fabs(v.y - std::round(v.y)) < 1e-4 && std::fabs(v.z - std::round(v.z)) < 1e-4;
+                if (onStone && (v.x < 4.01 || v.z < 4.01 || v.z > 4.99) && v.x < 5.01 && !grid) square = false;   // (the stone's own faces: x = 4, z = 4 or 5)
+                if (v.x > 5.3) smoothMoved = smoothMoved || !grid;
+            }
+            CHECK(square && smoothMoved, "a square block on smooth ground stays square; the smooth block beside it rounds off");
+        }
+        w->set(4, 0, 4, AIR); w->set(5, 0, 4, AIR);
+
+        // a slope: one block higher every block along +z (a staircase of smooth blocks: a ramp to walk on)
+        for (int z = 10; z < 16; z++) for (int x = -3; x <= 3; x++) for (int y = 0; y <= z - 10; y++) w->set(x, y, z, dirt);
+        Hit h; bool hit = w->raycast({ 0.5, 5, 10.1 }, { 0, -1, 0 }, 10, h);
+        CHECK(hit && h.py < 0.9 && h.py > 0.1, "aiming hits the smooth surface, not the block's box (y = %.2f at the foot of the slope)", hit ? h.py : -1);
+        {
+            Player p; p.feet = { 0.5, 0, 7.5 }; p.flying = false; p.yaw = 0; p.onGround = true; Controls c; c.forward = true;
+            double maxJump = 0, top = 0; int air = 0;
+            for (int i = 0; i < 100; i++) { double y0 = p.feet.y; p.update(*w, c, 1.0 / 60); maxJump = std::max(maxJump, p.feet.y - y0); top = std::max(top, p.feet.y); if (!p.onGround) { air++; if (getenv("SMDBG")) printf("  off ground: frame %d at z %.2f y %.2f vy %.2f\n", i, p.feet.z, p.feet.y, p.vel.y); } }
+            CHECK(top > 4.4 && maxJump < 0.25 && air < 4, "walks up a smooth slope (to y = %.2f, at most %.2f up in one frame, %d frames off the ground)", top, maxJump, air);
+            Player q; q.feet = p.feet; q.flying = false; q.yaw = 3.14159265; q.onGround = true; int airDown = 0; double low = q.feet.y;
+            for (int i = 0; i < 180; i++) { q.update(*w, c, 1.0 / 60); if (!q.onGround) airDown++; low = std::min(low, q.feet.y); }
+            CHECK(low < 0.5 && airDown < 4, "walks back down it on the ground, no hopping (%d frames off the ground)", airDown);
+            Player b; b.feet = { 0.5, 5.5, 13.5 }; b.flying = false; b.ball = true; b.onGround = false;
+            for (int i = 0; i < 20; i++) b.update(*w, Controls{}, 1.0 / 60);
+            double z0 = b.feet.z; for (int i = 0; i < 90; i++) b.update(*w, Controls{}, 1.0 / 60);
+            CHECK(b.feet.z < z0 - 1.0, "the morph ball rolls down the slope by itself (%.2f blocks)", z0 - b.feet.z);
+            Player r; r.feet = { 0.5, 2.5, 12.5 }; r.flying = false; r.onGround = false; Controls run; run.forward = true; run.sprint = true;
+            auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 600; i++) { r.yaw = i * 0.05; r.update(*w, run, 1.0 / 60); }
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 600;
+            CHECK(ms < 0.5, "moving on smooth ground stays cheap (%.3f ms a frame)", ms);
+            EnemyType et; et.move = EnemyMove::Walk; et.size = 0.8f; et.speed = 2; et.chaseSpeed = 3;
+            SolidFn sf = [&](int x, int y, int z) { return w->solidAt(x, y, z); };
+            setEnemyBoxTest([&](V3 lo, V3 hi) { return !w->boxFreeWith({ (lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5 }, (hi.x - lo.x) * 0.5, hi.y - lo.y, nullptr, false); });
+            EnemyState es; enemyStart(es, et, { 0.5, 0.2, 8.5 }, 0, sf);
+            double etop = 0, efloat = 0;
+            for (int i = 0; i < 60 * 5; i++) {
+                enemyUpdate(es, et, sf, { 0.5, 6, 15.5 }, true, 1 / 60.0); etop = std::max(etop, es.pos.y); if (getenv("SMDBG") && i % 20 == 0) printf("  enemy %d: %.2f %.2f %.2f ground %d mode %d vel %.2f %.2f\n", i, es.pos.x, es.pos.y, es.pos.z, es.onGround, (int)es.mode, es.vel.x, es.vel.z);
+                V3 gn; Hit g; if (es.onGround && w->raycast({ es.pos.x, es.pos.y + 0.5, es.pos.z }, { 0, -1, 0 }, 3, g)) efloat = std::max(efloat, es.pos.y - g.py);
+            }
+            setEnemyBoxTest(nullptr);
+            CHECK(etop > 3 && efloat < 0.35, "a walking enemy chases you up the smooth slope (to y = %.2f), on its surface (at most %.2f above it)", etop, efloat);
+        }
+        {   // grass blades and plants stand on smooth ground; far copies are smooth too
+            BlockId grass = reg.find("grass"); { BlockDef g = reg.get(grass); g.smooth = true; g.grass = true; g.grassDensity = 0.6f; reg.put(grass, g); }
+            BlockDef tuft; tuft.name = "tuft"; tuft.shape = Shape::Cross; tuft.render = Render::Cutout; tuft.solid = false; for (auto& f : tuft.faces) f = "leaves"; BlockId tu = reg.add(tuft); reg.resolve();
+            for (int x = 20; x <= 22; x++) for (int z = 20; z <= 22; z++) w->set(x, 0, z, grass);
+            w->set(20, 1, 20, tu);
+            ChunkMesh m = meshChunk({ 1, 0, 1 });
+            int sloped = 0; bool flatMid = false;
+            for (const GrassTop& g : m.grass) {
+                if (g.corners) sloped++;
+                if (g.x == 21 - 16 && g.z == 21 - 16 && g.y == 0) { float h = (float)((g.corners & 255) - 1) / 253.f - 0.5f; flatMid = g.corners == 0 || std::fabs(h) < 0.01f; }
+            }
+            float plantLow = 9; for (const Vtx& v : m.cutout.v) if (v.x < 4.9f && v.z < 4.9f) plantLow = std::min(plantLow, v.y);
+            CHECK(sloped >= 8 && flatMid && plantLow < 0.95f, "grass blades get their slope (%d tops), the flat middle stays flat, a plant sinks with the rounded edge (to y = %.2f)", sloped, plantLow);
+            std::vector<uint16_t> cells(18 * 18 * 18, 0);
+            for (int y = -1; y <= 16; y++) for (int z = -1; z <= 16; z++) for (int x = -1; x <= 16; x++) if (y < 4 || (y < 6 && x > 8)) cells[lodCellIdx(x, y, z)] = (uint16_t)dirt;
+            MeshData lm; lodMesh(reg, 1, cells, lm); int offGrid = 0;
+            for (const Vtx& v : lm.v) if (std::fabs(v.y / 2 - std::round(v.y / 2)) > 0.05 || std::fabs(v.x / 2 - std::round(v.x / 2)) > 0.05) offGrid++;
+            CHECK(offGrid > 8, "far copies round smooth ground off too (%d moved corners)", offGrid);
+        }
+        delete w;
+    }
 
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

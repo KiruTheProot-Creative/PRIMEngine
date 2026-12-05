@@ -1,6 +1,7 @@
 #include <atomic>
 #include "mesher.h"
 #include "shapes.h"
+#include "smooth.h"
 #include "visibility.h"
 
 namespace mc {
@@ -129,6 +130,18 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
         if (!coverType || nd.render == Render::Air) return false;
         return (need & ~coverOf(reg, nb, f ^ 1)).none();   // f^1 = the opposite side
     };
+    // smooth terrain (smooth.h): each padded block's class, filled at the first smooth block
+    std::vector<uint8_t> smoothCls;
+    auto clsAt = [&](int x, int y, int z) -> uint8_t {
+        if (x < -1 || y < -1 || z < -1 || x > CS || y > CS || z > CS) return SC_FIXED;
+        return smoothCls[padIdx(x, y, z)];
+    };
+    const bool faceted = smoothFaceted();
+    auto fillSmooth = [&]() { if (smoothCls.empty()) { smoothCls.resize((size_t)PAD * PAD * PAD); for (size_t k = 0; k < smoothCls.size(); k++) smoothCls[k] = (uint8_t)smoothClass(reg, B[k] == UNKNOWN ? SMOOTH_UNKNOWN : B[k]); } };
+    auto topHeights = [&](int bx, int by, int bz, float dy[4]) {   // a smooth block's top corners: how far each moved up or down (x0z0, x1z0, x1z1, x0z1)
+        const int cxz[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+        for (int k = 0; k < 4; k++) { float off[3] = { 0, 0, 0 }, nn[3]; smoothCorner(clsAt, bx + cxz[k][0], by + 1, bz + cxz[k][1], off, nn); dy[k] = off[1]; }
+    };
     const BlockDef* waterDef = reg.liquidBlock(1) ? &reg.get(reg.liquidBlock(1)) : nullptr;   // (blocks standing in water)
     const BlockDef* lavaDef = reg.liquidBlock(2) ? &reg.get(reg.liquidBlock(2)) : nullptr;    // (... and in lava)
     for (int y = 0; y < CS; y++) for (int z = 0; z < CS; z++) for (int x = 0; x < CS; x++) {
@@ -139,7 +152,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
         // water / lava: a surface at the liquid's height, smooth between neighbours (d: the liquid; a block standing in water draws the water around it too)
         auto meshLiquid = [&](const BlockDef& d) {
             auto same = [&](BlockId b) { return b != UNKNOWN && b != AIR && (reg.get(b).liquid == d.liquid || soakOf(b) == d.liquid); };
-            auto solidCube = [&](BlockId b) { return b == UNKNOWN || (isPlainCube(reg, b) && reg.get(b).render == Render::Opaque); };
+            auto solidCube = [&](BlockId b) { return b == UNKNOWN || (isPlainCube(reg, b) && reg.get(b).render == Render::Opaque && !reg.get(b).smooth); };   // (smooth ground may pull back from the water: its side is drawn)
             auto height = [&](int cx, int cy, int cz) -> float {   // -1 = no liquid there
                 BlockId b = at(cx, cy, cz); if (!same(b)) return -1;
                 if (same(at(cx, cy + 1, cz))) return 1;
@@ -217,6 +230,9 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
             int own[3]; if (d.lightOf()) d.lightLevels(own); else for (int c = 0; c < 3; c++) own[c] = lightAt(c, x, y, z);
             uint32_t litv = packLit(1.f, own, d.light > 0, d.mirror ? 1.f : d.shine, d.mirror, d.roughness);
             float wave = d.waves ? (shape == Shapes::CROSS || shape == Shapes::PLANE ? 2.f : 1.f) : 0.f;
+            float ground[4] = { 0, 0, 0, 0 }; bool onSmooth = false;   // a plant on smooth ground: stands on its surface (moved with it)
+            if (shape == Shapes::CROSS) { BlockId below = at(x, y - 1, z); if (below != UNKNOWN && below != AIR && reg.get(below).smooth) { fillSmooth(); if (clsAt(x, y - 1, z) == SC_SMOOTH) { topHeights(x, y - 1, z, ground); onSmooth = true; } } }
+            auto groundAt = [&](float lx, float lz) { lx = std::clamp(lx, 0.f, 1.f); lz = std::clamp(lz, 0.f, 1.f); return (ground[0] * (1 - lx) + ground[1] * lx) * (1 - lz) + (ground[3] * (1 - lx) + ground[2] * lx) * lz; };
             for (int g = 0; g < 7; g++) {
                 if (sv.tris[g].empty()) continue;
                 if (g < 6) { int n[3] = { 0, 0, 0 }; n[g / 2] = (g % 2 == 0) ? 1 : -1; if (hidden(id, d, at(x + n[0], y + n[1], z + n[2]), g, sv.mask[g])) continue; }
@@ -228,7 +244,8 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                         int vk = 0; bool vm = false;
                         int layer = varies ? varyFace(d, tf, wx, wy, wz, d.tex[tf], u, v, &vk, &vm) : d.tex[tf];
                         uint32_t over = d.overlayTex[tf] > 0 ? (uint32_t)d.overlayTex[tf] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
-                        md.v.push_back({ x + t.p[k][0], y + t.p[k][1], z + t.p[k][2], u, v, (float)layer + 16384.f * wave, litv, packNormal(t.n[k][0], t.n[k][1], t.n[k][2], f), { 0, 0, 0 }, over });
+                        float gy = onSmooth ? groundAt(t.p[k][0], t.p[k][2]) : 0.f;
+                        md.v.push_back({ x + t.p[k][0], y + t.p[k][1] + gy, z + t.p[k][2], u, v, (float)layer + 16384.f * wave, litv, packNormal(t.n[k][0], t.n[k][1], t.n[k][2], f), { 0, 0, 0 }, over });
                     }
                     md.i.insert(md.i.end(), { base, base + 1, base + 2 });
                     if (two) md.i.insert(md.i.end(), { base, base + 2, base + 1 });
@@ -237,6 +254,11 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
             continue;
         }
         int c[3] = { x, y, z }; const int cubeRot = rotOf(id);
+        bool smoothHere = false;
+        if (d.smooth) {
+            fillSmooth();
+            smoothHere = clsAt(x, y, z) == SC_SMOOTH;
+        }
         // the layer a plain cube shows on side f (its turn and texture-turning taken into account; not its variations; a picture's tile)
         auto multiLayer = [&](const BlockDef& bd, int f, int px, int py, int pz) {
             auto it = in.multi.find(padIdx(px, py, pz)); int t = it == in.multi.end() ? 0 : it->second[f];
@@ -273,7 +295,13 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     if (!grassy) gt.edges |= (uint8_t)(1 << k); }
                 int bl[3] = { 0, 0, 0 }; if (lit) for (int cc = 0; cc < 3; cc++) bl[cc] = lightAt(cc, x, y + 1, z);
                 gt.lit = packLit(1.f, bl, false);
-                out.grass.push_back(gt);
+                bool keep = true;
+                if (smoothHere) {   // (on smooth ground: the blades stand on its slope; none on a steep one)
+                    float dy[4]; topHeights(x, y, z, dy);
+                    float lo = std::min(std::min(dy[0], dy[1]), std::min(dy[2], dy[3])), hi = std::max(std::max(dy[0], dy[1]), std::max(dy[2], dy[3]));
+                    if (hi - lo > 0.75f) keep = false; else gt.corners = smoothTopPack(dy);
+                }
+                if (keep) out.grass.push_back(gt);
             }
             const int du[4] = { 0, 1, 1, 0 }, dv[4] = { 0, 0, 1, 1 };
             Vtx q[4]; int ao[4];
@@ -306,6 +334,55 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 }
                 if (d.lightOf()) d.lightLevels(bl);
                 q[k] = { p[0], p[1], p[2], u, v, (float)layer + (d.waves ? 16384.f : 0.f), packLit(shade, bl, d.light > 0, d.mirror ? 1.f : d.shine, d.mirror, d.roughness), packNormal((float)n[0], (float)n[1], (float)n[2], f), { conn[0], conn[1], conn[2] }, over };
+            }
+            if (smoothHere) {   // smooth ground: corners moved (smooth.h); textures picked and laid on by which way it really faces
+                float sn[4][3]; bool moved[4];
+                for (int k = 0; k < 4; k++) {
+                    int L2[3] = { x, y, z }; L2[a] += sgn > 0 ? 1 : 0; L2[ua] += du[k]; L2[va] += dv[k];
+                    float off[3] = { 0, 0, 0 };
+                    moved[k] = smoothCorner(clsAt, L2[0], L2[1], L2[2], off, sn[k]);
+                    q[k].x += off[0]; q[k].y += off[1]; q[k].z += off[2];
+                }
+                float d1[3] = { q[2].x - q[0].x, q[2].y - q[0].y, q[2].z - q[0].z }, d2[3] = { q[3].x - q[1].x, q[3].y - q[1].y, q[3].z - q[1].z };
+                float N[3] = { d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0] };
+                float nl = std::sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]);
+                if (nl < 1e-6f) continue;   // (squashed to nothing)
+                for (float& v : N) v /= nl;
+                if (N[0] * n[0] + N[1] * n[1] + N[2] * n[2] < 0) for (float& v : N) v = -v;
+                int fd = N[1] >= 0.55f ? F_PY : N[1] <= -0.55f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
+                for (int k = 0; k < 4; k++) {
+                    float u, v; faceUV(q[k].x - c[0], q[k].y - c[1], q[k].z - c[2], fd, u, v);   // (past 0..1 on purpose: the texture repeats on into the next block)
+                    int vk = 0; bool vm = false;
+                    int layer = varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
+                    q[k].u = u; q[k].v = v; q[k].layer = (float)layer + (d.waves ? 16384.f : 0.f);
+                    q[k].over = d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
+                    q[k].conn[0] = q[k].conn[1] = q[k].conn[2] = 0;
+                    const float* nn = moved[k] && !faceted ? sn[k] : N;
+                    q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
+                }
+                uint32_t t[6];
+                if (ao[0] + ao[2] > ao[1] + ao[3]) { uint32_t s[6] = { 0, 1, 2, 0, 2, 3 }; std::copy(s, s + 6, t); }
+                else { uint32_t s[6] = { 0, 1, 3, 1, 2, 3 }; std::copy(s, s + 6, t); }
+                for (int tri = 0; tri < 2; tri++) {
+                    uint32_t i0 = t[tri * 3], i1 = t[tri * 3 + 1], i2 = t[tri * 3 + 2];
+                    const Vtx &A = q[i0], &Bv = q[i1], &C = q[i2];
+                    float e1[3] = { Bv.x - A.x, Bv.y - A.y, Bv.z - A.z }, e2[3] = { C.x - A.x, C.y - A.y, C.z - A.z };
+                    float cr[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+                    if (cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2] < 0) std::swap(i1, i2);
+                    uint32_t base = (uint32_t)md.v.size();
+                    if (faceted) {   // its own three corners with its own flat direction: sharp-edged triangles
+                        float cl = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+                        uint32_t tn = q[i0].normal;
+                        if (cl > 1e-6f) { float s = (cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2]) < 0 ? -1.f : 1.f; tn = packNormal(s * cr[0] / cl, s * cr[1] / cl, s * cr[2] / cl, fd); }
+                        for (uint32_t ii : { i0, i1, i2 }) { Vtx vv = q[ii]; vv.normal = tn; md.v.push_back(vv); }
+                        md.i.insert(md.i.end(), { base, base + 1, base + 2 });
+                    } else {
+                        if (tri == 0) for (auto& vv : q) md.v.push_back(vv);
+                        uint32_t b0 = tri == 0 ? base : base - 4;
+                        md.i.insert(md.i.end(), { b0 + i0, b0 + i1, b0 + i2 });
+                    }
+                }
+                continue;
             }
             // split along the brighter diagonal, and wind each triangle clockwise when seen from outside
             uint32_t base = (uint32_t)md.v.size();

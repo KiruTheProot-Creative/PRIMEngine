@@ -94,6 +94,7 @@ struct BlockDef {
     int tex[6] = { 0, 0, 0, 0, 0, 0 };   // texture layer per face (filled by resolve())
     bool solid = true;                   // you bump into it
     bool cullSame = false;               // hide faces between two blocks of this kind (glass)
+    bool smooth = false;                 // smooth terrain: next to each other these melt into slopes and hills instead of steps (smooth.h)
     int light = 0;                       // glows: 0 = no, 1..15 = how far its light reaches (lamp = 15)
     uint32_t lightColor = 0xFFB873;      // colour of that light, 0xRRGGBB (warm lamp orange)
     // light levels (0..15) per colour channel a glowing block starts with: its brightest channel = light
@@ -171,6 +172,7 @@ public:
     void resolveVary(BlockDef& d) const;                   // a varying face's other textures: names -> layers
     std::string uniqueName(const std::string& want, BlockId except = AIR) const;
     int nextId = 1;                                         // ids below this were given out once (saved in blocks.txt)
+    bool smoothUsed = false;                                // some block type is (or was) ticked Smooth: collision looks for smooth ground
 
 private:
     std::vector<BlockDef> defs;

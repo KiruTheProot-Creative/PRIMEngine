@@ -1,5 +1,6 @@
 #include "lod.h"
 #include "shapes.h"
+#include "smooth.h"
 #include <unordered_map>
 
 namespace mc {
@@ -111,6 +112,46 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
     };
     const int D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
     const int none[3] = { 0, 0, 0 };
+    // smooth ground (smooth.h) far away too: the same rounding on the cells; corners on the group's edge stay put (no cracks to the next group)
+    std::vector<uint8_t> scls; bool anySmooth = false;
+    if (reg.smoothUsed) {
+        scls.resize(18 * 18 * 18);
+        for (int y = -1; y <= 16; y++) for (int z = -1; z <= 16; z++) for (int x = -1; x <= 16; x++) {
+            uint16_t c = at(x, y, z); uint8_t kd = kind(c);
+            uint8_t s = kd == 3 ? SC_FIXED : kd == 0 || kd == 2 ? SC_OPEN : (reg.get((BlockId)c).smooth && reg.get((BlockId)c).render == Render::Opaque) ? SC_SMOOTH : SC_FIXED;
+            scls[lodCellIdx(x, y, z)] = s; anySmooth = anySmooth || s == SC_SMOOTH;
+        }
+    }
+    auto sclsAt = [&](int x, int y, int z) -> uint8_t { return x < -1 || y < -1 || z < -1 || x > 16 || y > 16 || z > 16 ? (uint8_t)SC_FIXED : scls[lodCellIdx(x, y, z)]; };
+    auto smoothFace = [&](int x, int y, int z, int fc, const BlockDef& d, uint32_t lit) {
+        int a = fc / 2, ua = (a + 1) % 3, va = (a + 2) % 3, sg = (fc % 2 == 0) ? 1 : -1;
+        const int du[4] = { 0, 1, 1, 0 }, dv[4] = { 0, 0, 1, 1 };
+        float p[4][3];
+        for (int k = 0; k < 4; k++) {
+            int c[3] = { x, y, z }; c[a] += sg > 0 ? 1 : 0; c[ua] += du[k]; c[va] += dv[k];
+            float off[3] = { 0, 0, 0 }, nn[3];
+            bool edge = c[0] <= 0 || c[1] <= 0 || c[2] <= 0 || c[0] >= 16 || c[1] >= 16 || c[2] >= 16;
+            if (!edge) smoothCorner(sclsAt, c[0], c[1], c[2], off, nn);
+            for (int q = 0; q < 3; q++) p[k][q] = (c[q] + off[q]) * f;
+        }
+        float d1[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] }, d2[3] = { p[3][0] - p[1][0], p[3][1] - p[1][1], p[3][2] - p[1][2] };
+        float N[3] = { d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0] };
+        float nl = std::sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]); if (nl < 1e-6f) return;
+        for (float& v : N) v /= nl;
+        if (N[a] * sg < 0) for (float& v : N) v = -v;
+        int fd = N[1] >= 0.55f ? F_PY : N[1] <= -0.55f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
+        uint32_t base = (uint32_t)out.v.size();
+        for (int q = 0; q < 4; q++) { float u, v; faceUV(p[q][0], p[q][1], p[q][2], fd, u, v);
+            out.v.push_back({ p[q][0], p[q][1], p[q][2], u, v, (float)d.tex[fd], lit, packNormal(N[0], N[1], N[2], fd) }); }
+        uint32_t tt[6] = { 0, 1, 2, 0, 2, 3 };
+        for (int tri = 0; tri < 2; tri++) {
+            uint32_t i0 = tt[tri * 3], i1 = tt[tri * 3 + 1], i2 = tt[tri * 3 + 2];
+            float e1[3], e2[3]; for (int c = 0; c < 3; c++) { e1[c] = p[i1][c] - p[i0][c]; e2[c] = p[i2][c] - p[i0][c]; }
+            float cr[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+            if (cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2] < 0) std::swap(i1, i2);
+            out.i.insert(out.i.end(), { base + i0, base + i1, base + i2 });
+        }
+    };
     for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
         uint16_t t = at(x, y, z); uint8_t kd = kind(t); if (kd == 0 || kd == 3) continue;
         const BlockDef& d = reg.get((BlockId)t);
@@ -127,7 +168,8 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
             uint8_t nk = kind(at(nx, ny, nz));
             bool border = nx < 0 || ny < 0 || nz < 0 || nx > 15 || ny > 15 || nz > 15;
             bool show = nk != 1 || (border && fc != F_PY && fc != F_NY && above != 1);   // (at the group's edge, its outer sides hang down: no gaps next to a finer or coarser group)
-            if (show) face(x, y, z, fc, 1.f, d.tex[fc], lit);
+            if (show && anySmooth && sclsAt(x, y, z) == SC_SMOOTH && nk != 1) smoothFace(x, y, z, fc, d, lit);
+            else if (show) face(x, y, z, fc, 1.f, d.tex[fc], lit);
         }
     }
     return !out.i.empty();

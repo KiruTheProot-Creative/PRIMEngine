@@ -88,6 +88,10 @@ struct EnemyState {
 };
 struct EnemyTick { bool fire = false; V3 shotFrom, shotDir; bool burst = false; bool noticed = false; };
 using SolidFn = std::function<bool(int, int, int)>;
+// optional finer collision for walking enemies: does this box (lo, hi) touch anything solid? Set by the game while the world has
+// smooth ground (smooth.h), so enemies walk its real slopes; empty (tests, worlds without it): the block grid as always
+using BoxHitFn = std::function<bool(V3 lo, V3 hi)>;
+void setEnemyBoxTest(BoxHitFn f);
 float enemyHalfWidth(const EnemyType& t);
 float enemyHeight(const EnemyType& t);
 Box3 enemyBox(const EnemyState& s, const EnemyType& t);  // where it can be hit (and touches you)

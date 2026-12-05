@@ -123,7 +123,42 @@ static bool boxSolid(const SolidFn& solid, V3 lo, V3 hi) {
     return false;
 }
 struct Moved { bool x = false, y = false, z = false, ground = false; };
+static BoxHitFn gBoxHit;
+void setEnemyBoxTest(BoxHitFn f) { gBoxHit = std::move(f); }
+static Moved moveBodyFine(V3& p, V3 delta, float hw, float h) {   // with the finer collision: slopes climbed and walked down, no snapping to block tops
+    Moved m;
+    auto freeAt = [&](V3 q) { return !gBoxHit({ q.x - hw, q.y, q.z - hw }, { q.x + hw, q.y + h, q.z + hw }); };
+    auto slide = [&](int axis, double d) -> bool {   // false: blocked (moved as far as it fits)
+        V3 q = p; (axis == 0 ? q.x : axis == 1 ? q.y : q.z) += d;
+        if (freeAt(q)) { p = q; return true; }
+        double lo = 0, hi = std::fabs(d);
+        for (int k = 0; k < 10; k++) { double mm = (lo + hi) * 0.5; V3 t = p; (axis == 0 ? t.x : axis == 1 ? t.y : t.z) += d > 0 ? mm : -mm; if (freeAt(t)) lo = mm; else hi = mm; }
+        (axis == 0 ? p.x : axis == 1 ? p.y : p.z) += d > 0 ? lo : -lo; return false;
+    };
+    if (!slide(1, delta.y)) { m.y = true; if (delta.y < 0) m.ground = true; }
+    bool grounded = m.ground || !freeAt({ p.x, p.y - 0.03, p.z });
+    for (int axis : { 0, 2 }) {
+        double d = axis == 0 ? delta.x : delta.z; if (d == 0) continue;
+        V3 q = p; (axis == 0 ? q.x : q.z) += d;
+        if (freeAt(q)) { p = q; continue; }
+        if (grounded) {   // up a slope (or a low step): the lowest height it fits at
+            const double up = std::min(0.6, (double)h * 0.6); V3 r = q; r.y += up; V3 raised = p; raised.y += up;
+            if (freeAt(raised) && freeAt(r)) {
+                double lo = 0, hi = up;
+                for (int k = 0; k < 10; k++) { double mm = (lo + hi) * 0.5; V3 t = q; t.y += mm; if (freeAt(t)) hi = mm; else lo = mm; }
+                p = q; p.y += hi; continue;
+            }
+        }
+        slide(axis, d); (axis == 0 ? m.x : m.z) = true;
+    }
+    if (grounded && delta.y <= 0 && freeAt({ p.x, p.y - 0.03, p.z })) {   // walking down a slope: stays on it
+        V3 dn = p; dn.y -= 0.6;
+        if (!freeAt(dn)) { double lo = 0, hi = 0.6; for (int k = 0; k < 10; k++) { double mm = (lo + hi) * 0.5; V3 t = p; t.y -= mm; if (freeAt(t)) lo = mm; else hi = mm; } p.y -= lo; m.y = m.ground = true; }
+    }
+    return m;
+}
 static Moved moveBody(V3& p, V3 delta, float hw, float h, const SolidFn& solid) {   // one axis at a time, stopping at blocks
+    if (gBoxHit) return moveBodyFine(p, delta, hw, h);
     Moved m;
     auto lo = [&](V3 q) { return V3{ q.x - hw, q.y, q.z - hw }; }; auto hi = [&](V3 q) { return V3{ q.x + hw, q.y + h, q.z + hw }; };
     V3 q = p; q.y += delta.y;
@@ -139,6 +174,7 @@ static Moved moveBody(V3& p, V3 delta, float hw, float h, const SolidFn& solid) 
 }
 static bool groundAhead(const EnemyState& s, const EnemyType& t, V3 dir, const SolidFn& solid) {
     V3 probe = s.pos + dir * (enemyHalfWidth(t) + 0.3);
+    if (gBoxHit) return gBoxHit({ probe.x - 0.05, s.pos.y - 0.7, probe.z - 0.05 }, { probe.x + 0.05, s.pos.y + 0.45, probe.z + 0.05 });   // (a slope down - or up - is ground too; tall enough to always cross the surface)
     return solid((int)std::floor(probe.x), (int)std::floor(s.pos.y - 0.5), (int)std::floor(probe.z));
 }
 

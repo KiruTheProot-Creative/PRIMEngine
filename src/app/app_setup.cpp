@@ -11,7 +11,7 @@ void App::DrawGrass() {
             for (const GrassTop& t : kv.second.grass) {
                 float px = (float)(ox + t.x), py = (float)(oy + t.y), pz = (float)(oz + t.z);
                 float dx = px + 0.5f, dy = py + 1, dz = pz + 0.5f; if (dx * dx + dy * dy + dz * dz > maxDist * maxDist) continue;
-                GrassInstGpu g{ { px, py, pz, 0 }, { t.layer, (uint32_t)t.height | ((uint32_t)t.density << 8) | ((uint32_t)t.edges << 16), t.lit, 0 } };
+                GrassInstGpu g{ { px, py, pz, 0 }, { t.layer, (uint32_t)t.height | ((uint32_t)t.density << 8) | ((uint32_t)t.edges << 16), t.lit, t.corners } };
                 inst.push_back(g);
             }
         }

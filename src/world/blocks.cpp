@@ -63,7 +63,7 @@ BlockId BlockRegistry::add(const BlockDef& d) {
 void BlockRegistry::put(BlockId id, const BlockDef& d) {
     id = typeOf(id); if (id == AIR) return;
     if (defs.size() <= id) { BlockDef gap; gap.exists = false; defs.resize(id + 1, gap); }
-    defs[id] = d; defs[id].exists = true; nextId = std::max<int>(nextId, id + 1);
+    defs[id] = d; defs[id].exists = true; nextId = std::max<int>(nextId, id + 1); if (d.smooth) smoothUsed = true;
     resolveVary(defs[id]);
     for (int f = 0; f < 6; f++) {
         int t = textureIndex(d.faces[f]); defs[id].tex[f] = t < 0 ? 0 : t; defs[id].multiTex[f] = 0;
