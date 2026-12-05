@@ -194,7 +194,7 @@ void App::MapScreen() {   // the map, full screen: drag turns it, right-drag mov
         char line[200]; snprintf(line, sizeof line, "%s  -  %zu blocks charted (%zu seen yourself), %zu door(s)", CurrentWorld().c_str(), m.total, m.mineTotal, m.doors.size());
         float ly = p.y + 20 * ui + ImGui::GetFontSize() * 1.8f; dl->AddText(ImVec2(p.x + 28 * ui, ly), IM_COL32(150, 200, 230, 220), line);
         {   // the legend
-            auto key = [&](float y, uint32_t c, const char* t) { float s = ImGui::GetFontSize() * 0.7f; ImVec2 a(p.x + 30 * ui, y + 3 * ui); dl->AddRect(a, ImVec2(a.x + s, a.y + s), IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, 255), 0, 0, 1.5f);
+            auto key = [&](float y, uint32_t c, const char* t) { float s = ImGui::GetFontSize() * 0.7f; ImVec2 a(p.x + 30 * ui, y + 3 * ui); dl->AddRect(a, ImVec2(a.x + s, a.y + s), IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, 255), 0, 1.5f, 0);
                 dl->AddText(ImVec2(a.x + s + 8 * ui, y), IM_COL32(150, 200, 230, 200), t); };
             float lh = ImGui::GetFontSize() * 1.35f; ly += lh * 1.2f;
             key(ly, MAP_TINT, "Seen"); key(ly + lh, MAP_DOWN, "From a Map Station, not visited yet"); key(ly + lh * 2, MAP_YOU, "You");
@@ -244,7 +244,7 @@ void App::DrawRadarElement(ImDrawList* dl, const HudElement& e, ImVec2 p0, ImVec
         if (e.radarShape == 2) {   // a bar: left to right all around you (straight ahead in the middle), nearer: bigger
             float cy = (p0.y + p1.y) * 0.5f, wdt = p1.x - p0.x, cx = (p0.x + p1.x) * 0.5f, hh = p1.y - p0.y;
             if (e.filled) dl->AddRectFilled(p0, p1, rgba(e.color, 0.12f));
-            dl->AddRect(p0, p1, rgba(e.color, 0.7f), 0, 0, lw);
+            dl->AddRect(p0, p1, rgba(e.color, 0.7f), 0, lw, 0);
             dl->AddLine(ImVec2(cx, p0.y), ImVec2(cx, p0.y + hh * 0.25f), rgba(e.color, 0.8f), lw); dl->AddLine(ImVec2(cx, p1.y), ImVec2(cx, p1.y - hh * 0.25f), rgba(e.color, 0.8f), lw);
             if (e.radarSweep) { float sx = p0.x + (float)(0.5 - 0.5 * std::cos(ph * 2 * PI)) * wdt; dl->AddLine(ImVec2(sx, p0.y), ImVec2(sx, p1.y), rgba(e.color, 0.35f), lw); }
             for (const Blip& b : blips) {

@@ -214,7 +214,7 @@ bool App::CutOverlay(ImDrawList* dl, float x0, float y0, float W, float H) {
                 float fs = 24 * ui, bw = W * 0.42f, pad = 14 * ui; ImVec2 ts = font->CalcTextSizeA(fs, bw - pad * 2, bw - pad * 2, x.text.c_str());
                 float bh = ts.y + pad * 2 + (x.speaker.empty() ? 0 : fs * 1.2f);
                 ImVec2 a0(x0 + W * 0.05f, y0 + H * 0.84f - bh), a1(a0.x + bw, a0.y + bh);
-                dl->AddRectFilled(a0, a1, IM_COL32(4, 22, 30, A * 200 / 255), 6 * ui); dl->AddRect(a0, a1, IM_COL32(90, 230, 255, A), 6 * ui, 0, 2 * ui);
+                dl->AddRectFilled(a0, a1, IM_COL32(4, 22, 30, A * 200 / 255), 6 * ui); dl->AddRect(a0, a1, IM_COL32(90, 230, 255, A), 6 * ui, 2 * ui, 0);
                 float ty = a0.y + pad;
                 if (!x.speaker.empty()) { dl->AddText(font, fs, ImVec2(a0.x + pad, ty), IM_COL32(120, 240, 255, A), x.speaker.c_str()); ty += fs * 1.2f; }
                 dl->AddText(font, fs, ImVec2(a0.x + pad, ty), IM_COL32(225, 245, 250, A), s.c_str(), nullptr, bw - pad * 2);
@@ -505,7 +505,7 @@ void App::CutTimeline(Cutscene& c, bool& ch, float height) {
             auto barDraw = [&](float a, float len, const std::string& lab, bool sel) {
                 float xa = X(a), xb = X(a + len);
                 dl->AddRectFilled(ImVec2(xa, top), ImVec2(xb, bot), rowColor(R.kind, sel ? 230 : 150), 3.f);
-                if (sel) dl->AddRect(ImVec2(xa, top), ImVec2(xb, bot), IM_COL32(255, 230, 120, 255), 3.f, 0, 2.f);
+                if (sel) dl->AddRect(ImVec2(xa, top), ImVec2(xb, bot), IM_COL32(255, 230, 120, 255), 3.f, 2.f, 0);
                 dl->PushClipRect(ImVec2(std::max(xa, x0) + 4, top), ImVec2(xb - 2, bot), true);
                 dl->AddText(ImVec2(std::max(xa, x0) + 5, y + (rowH - ImGui::GetTextLineHeight()) * 0.5f), IM_COL32(255, 255, 255, 235), lab.c_str());
                 dl->PopClipRect();

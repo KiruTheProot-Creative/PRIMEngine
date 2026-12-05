@@ -92,7 +92,7 @@ void App::DsShow(ImDrawList* dl) {   // black around, the top screen (the world)
     }
 
 void App::ScrPlaceholder(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al, const std::string& label) {   // (the editor: where a live part will be)
-        dl->AddRect(a, b, ScrCol(it.col.accent, 0.5f * al), 4.f, ImDrawFlags_None, 1.5f);
+        dl->AddRect(a, b, ScrCol(it.col.accent, 0.5f * al), 4.f, 1.5f, ImDrawFlags_None);
         ImVec2 ts = ImGui::CalcTextSize(label.c_str()); dl->AddText(ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), ScrCol(it.col.accent, 0.8f * al), label.c_str());
     }
 
@@ -116,7 +116,7 @@ void App::DrawScreenMessages(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImV
         if (k <= 0.001f) return;
         float A = al * k, rnd = std::min(8.f, (b.y - a.y) * 0.1f);
         if (it.filled) dl->AddRectFilled(a, b, ScrCol(it.col.fill, it.col.fillAlpha * A), rnd);
-        if (it.frame) dl->AddRect(a, b, ScrCol(it.col.accent, 0.8f * A), rnd, ImDrawFlags_None, 1.5f);
+        if (it.frame) dl->AddRect(a, b, ScrCol(it.col.accent, 0.8f * A), rnd, 1.5f, ImDrawFlags_None);
         float pad = std::max(4.f, ts * 0.5f), tts = ts * 1.2f, width = b.x - a.x - 2 * pad;
         auto measureAt = [&](float size) { return [font, size](const char* p0, const char* p1) { return font->CalcTextSizeA(size, FLT_MAX, 0, p0, p1).x; }; };
         std::vector<TextLine> tl = title.empty() ? std::vector<TextLine>{} : wrapText(title, width, measureAt(tts)), bl = text.empty() ? std::vector<TextLine>{} : wrapText(text, width, measureAt(ts));
@@ -608,7 +608,7 @@ void App::ScreenStack(mc::Screen& sc, bool& ch, float height) {
             }
             ImVec2 b(p.x + w - 3 * ImGui::GetFrameHeight() - 20 * ui, p.y + rowH);
             dl->AddRectFilled(p, b, picked ? IM_COL32(60, 85, 135, 230) : hov ? IM_COL32(52, 56, 66, 255) : IM_COL32(40, 43, 50, 255), 5.f);
-            if (i == playing && scrPlaying) dl->AddRect(p, b, IM_COL32(255, 210, 70, 220), 5.f, 0, 2.f);
+            if (i == playing && scrPlaying) dl->AddRect(p, b, IM_COL32(255, 210, 70, 220), 5.f, 2.f, 0);
             dl->AddRectFilled(p, ImVec2(p.x + 5 * ui, b.y), StepColor(st.kind), 5.f, ImDrawFlags_RoundCornersLeft);
             float th = rowH - 8; ImVec2 tp(p.x + 12 * ui, p.y + 4);   // a little picture of the step
             dl->AddRectFilled(tp, ImVec2(tp.x + th * 1.5f, tp.y + th), IM_COL32(18, 20, 26, 255), 3.f);
@@ -714,7 +714,7 @@ void App::ScreenLayoutTab(mc::Screen& sc, bool& ch) {
                 if (!there(i)) continue;
                 const ScreenItem& it = sc.items[i]; ImVec2 ra, rb; rectOf(it, ra, rb); ImVec2 a(o.x + ra.x * w, o.y + ra.y * h), b(o.x + rb.x * w, o.y + rb.y * h);
                 bool picked = i == scrItem, gone = itemShown(it, t) <= 0.002f;
-                dl->AddRect(a, b, picked ? IM_COL32(255, 200, 60, gone ? 110 : 255) : IM_COL32(255, 255, 255, 50), 0.f, ImDrawFlags_None, picked ? 2.f : 1.f);
+                dl->AddRect(a, b, picked ? IM_COL32(255, 200, 60, gone ? 110 : 255) : IM_COL32(255, 255, 255, 50), 0.f, picked ? 2.f : 1.f, ImDrawFlags_None);
                 if (picked) dl->AddRectFilled(ImVec2(b.x - 7, b.y - 7), ImVec2(b.x + 1, b.y + 1), IM_COL32(255, 200, 60, 255));
                 if (picked && !it.keys.empty()) dl->AddText(ImVec2(a.x + 3, a.y + 2), IM_COL32(255, 200, 60, 230), "keyframes");
             }
@@ -1302,7 +1302,7 @@ void App::NodeEditor(mc::Screen& sc, bool& ch) {
             bool picked = scrNode == n.id;
             dl->AddRectFilled(p, q, IM_COL32(48, 50, 56, 240), 6 * z);
             dl->AddRectFilled(p, ImVec2(q.x, p.y + head), colOf(in.group), 6 * z, ImDrawFlags_RoundCornersTop);
-            dl->AddRect(p, q, picked ? IM_COL32(255, 200, 60, 255) : IM_COL32(0, 0, 0, 160), 6 * z, ImDrawFlags_None, picked ? 2.f : 1.f);
+            dl->AddRect(p, q, picked ? IM_COL32(255, 200, 60, 255) : IM_COL32(0, 0, 0, 160), 6 * z, picked ? 2.f : 1.f, ImDrawFlags_None);
             for (int k = 0; k < in.inputs; k++) { ImVec2 s = inPos[{ n.id, k }]; dl->AddCircleFilled(s, 5 * z, n.in[k] ? IM_COL32(230, 200, 80, 255) : IM_COL32(140, 140, 150, 255)); }
             if (n.type != NodeType::Output) dl->AddCircleFilled(outPos[n.id], 5 * z, IM_COL32(230, 200, 80, 255));
             ImGui::PopID();
@@ -1449,7 +1449,7 @@ void App::MenuCanvas(ImVec2 avail, bool& ch) {   // the picked pane laid out fla
         ImGuiIO& io = ImGui::GetIO(); float mx = (io.MousePos.x - o.x) / sz.x, my = (io.MousePos.y - o.y) / sz.y;
         for (int i = 0; i < (int)p->items.size(); i++) {
             const MenuItem& it = p->items[i]; ImVec2 a(o.x + it.x * sz.x, o.y + it.y * sz.y), b(o.x + (it.x + it.w) * sz.x, o.y + (it.y + it.h) * sz.y);
-            bool sel = i == menuEdItem; dl->AddRect(a, b, sel ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 60), 0, ImDrawFlags_None, sel ? 2.f : 1.f);
+            bool sel = i == menuEdItem; dl->AddRect(a, b, sel ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 60), 0, sel ? 2.f : 1.f, ImDrawFlags_None);
             if (sel) dl->AddRectFilled(ImVec2(b.x - 8, b.y - 8), b, IM_COL32(255, 210, 80, 255));
         }
         if (ImGui::IsItemActivated()) {

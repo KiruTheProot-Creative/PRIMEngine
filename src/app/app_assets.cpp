@@ -157,7 +157,7 @@ void App::AssetThumb(ImDrawList* dl, const AssetEntry& e, ImVec2 p, float s) {
             dl->AddRect(a, b, IM_COL32(220, 230, 240, 200)); break; }
         case AssetType::Prefab: {
             const Prefab* pf = PrefabNamed(k); if (pf && !pf->objects.empty()) ModelIcon(dl, pf->objects[0].model, c, s * 0.7f);
-            dl->AddRect(ImVec2(p.x + s * 0.1f, p.y + s * 0.1f), ImVec2(p.x + s * 0.9f, p.y + s * 0.9f), IM_COL32(90, 170, 255, 200), 4.f, 0, 2.f);
+            dl->AddRect(ImVec2(p.x + s * 0.1f, p.y + s * 0.1f), ImVec2(p.x + s * 0.9f, p.y + s * 0.9f), IM_COL32(90, 170, 255, 200), 4.f, 2.f, 0);
             if (pf && pf->objects.size() > 1) { char b[16]; snprintf(b, sizeof b, "x%d", (int)pf->objects.size()); dl->AddText(ImVec2(p.x + s * 0.14f, p.y + s * 0.12f), IM_COL32(150, 200, 255, 255), b); }
             break; }
         default: break;

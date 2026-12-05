@@ -31,7 +31,7 @@ void App::DrawXhLayer(ImDrawList* dl, const XhLayer& L, const XhNow& n, float tu
                 if (ID3D11ShaderResourceView* im = HudImage(L.picture)) {
                     float h = R + grow, cs = std::cos(rot), sn = std::sin(rot); auto P = [&](float x, float y) { return ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs); };
                     dl->AddImageQuad((ImTextureID)(intptr_t)im, P(-h, -h), P(h, -h), P(h, h), P(-h, h), ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), k);
-                } else dl->AddRect(ImVec2(c.x - R, c.y - R), ImVec2(c.x + R, c.y + R), k, 0.f, 0, 1.f);
+                } else dl->AddRect(ImVec2(c.x - R, c.y - R), ImVec2(c.x + R, c.y + R), k, 0.f, 1.f, 0);
                 break;
             default: break;
             }

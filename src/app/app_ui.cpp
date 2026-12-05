@@ -43,9 +43,9 @@ void App::DrawLiftPrompt(ImDrawList* dl, const WorldObject& o, float cw, float c
             std::string t = "E   " + way(c[0]) + levelName(P, c[0]);
             ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 m(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
             ImVec2 a(m.x - ts.x * 0.5f - pad.x, m.y - pad.y), b(m.x + ts.x * 0.5f + pad.x, m.y + ts.y + pad.y);
-            dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 0, 1.5f * ui);
+            dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 1.5f * ui, 0);
             ImVec2 kp(a.x + pad.x - 5 * ui, m.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
-            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), key, 3 * ui, 0, 1.5f * ui);
+            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), key, 3 * ui, 1.5f * ui, 0);
             dl->AddText(ImVec2(m.x - ts.x * 0.5f, m.y), txt, t.c_str());
             return;
         }
@@ -61,7 +61,7 @@ void App::DrawLiftPrompt(ImDrawList* dl, const WorldObject& o, float cw, float c
         float pad = 12 * ui, rh = lh + 6 * ui, h = pad * 2 + lh + 8 * ui + rows.size() * rh + 6 * ui + lh; w += pad * 2;
         ImVec2 a(vx + cw * 0.5f - w * 0.5f, vy + ch * 0.6f), b(a.x + w, a.y + h);
         if (b.y > vy + ch - 8 * ui) { a.y -= b.y - (vy + ch - 8 * ui); b.y = a.y + h; }
-        dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 0, 1.5f * ui);
+        dl->AddRectFilled(a, b, back, 6 * ui); dl->AddRect(a, b, edge, 6 * ui, 1.5f * ui, 0);
         float y = a.y + pad; dl->AddText(ImVec2(a.x + pad, y), key, head.c_str()); y += lh + 8 * ui;
         for (int k : rows) {
             bool at = k == here, picked = k == liftPick; std::string n = levelName(P, k) + (at ? "   (here)" : "");
@@ -80,9 +80,9 @@ void App::DrawHud(ImDrawList* dl) {
             std::string t = "E   Board the gunship"; float ui = settings.uiScale; (void)sh;
             ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 c(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
             ImVec2 a(c.x - ts.x * 0.5f - pad.x, c.y - pad.y), b(c.x + ts.x * 0.5f + pad.x, c.y + ts.y + pad.y);
-            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 216, 255, 200), 6 * ui, 0, 1.5f * ui);
+            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 216, 255, 200), 6 * ui, 1.5f * ui, 0);
             ImVec2 kp(a.x + pad.x - 5 * ui, c.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
-            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 216, 255, 255), 3 * ui, 0, 1.5f * ui);
+            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 216, 255, 255), 3 * ui, 1.5f * ui, 0);
             dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(210, 240, 255, 255), t.c_str());
         }
         if (playMode && !paused && !mapOpen && !hideHud && !ShipInReach()) if (WorldObject* st = StationInReach()) {   // "E: Map Station"
@@ -90,9 +90,9 @@ void App::DrawHud(ImDrawList* dl) {
             std::string t = st->kind == ObjKind::SaveStation ? "E   Save Station" : "E   Use Map Station" + used; float ui = settings.uiScale;
             ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 c(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
             ImVec2 a(c.x - ts.x * 0.5f - pad.x, c.y - pad.y), b(c.x + ts.x * 0.5f + pad.x, c.y + ts.y + pad.y);
-            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 255, 160, 200), 6 * ui, 0, 1.5f * ui);
+            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 255, 160, 200), 6 * ui, 1.5f * ui, 0);
             ImVec2 kp(a.x + pad.x - 5 * ui, c.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
-            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 255, 160, 255), 3 * ui, 0, 1.5f * ui);
+            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 255, 160, 255), 3 * ui, 1.5f * ui, 0);
             dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(200, 255, 220, 255), t.c_str());
         }
         if (playMode && !paused && !mapOpen && !hideHud && !ShipInReach() && !StationInReach()) if (WorldObject* lf = LiftUnderYou()) DrawLiftPrompt(dl, *lf, cw, ch);   // "E: Up to Level 2"
@@ -164,12 +164,12 @@ void App::DrawHud(ImDrawList* dl) {
         dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + W + 3, o.y + s + 3), toolMode ? IM_COL32(30, 20, 50, 170) : IM_COL32(0, 0, 0, 140), 3);
         for (int i = 0; i < 9; i++) {
             ImVec2 a(o.x + i * s, o.y), b(a.x + s, a.y + s);
-            dl->AddRect(a, b, toolMode ? IM_COL32(150, 120, 200, 200) : IM_COL32(120, 120, 120, 200), 0.f, 0, 2.f);
+            dl->AddRect(a, b, toolMode ? IM_COL32(150, 120, 200, 200) : IM_COL32(120, 120, 120, 200), 0.f, 2.f, 0);
             if (toolMode) ToolIcon(dl, i, ImVec2(a.x + s * 0.5f, a.y + s * 0.5f), s * 0.7f);
             else BlockIcon(dl, hotbar[i], ImVec2(a.x + s * 0.5f, a.y + s * 0.5f), s * 0.62f);
         }
         int hs = toolMode ? toolSel : hotSel;
-        dl->AddRect(ImVec2(o.x + hs * s - 2, o.y - 2), ImVec2(o.x + hs * s + s + 2, o.y + s + 2), IM_COL32(255, 255, 255, 255), 0.f, 0, 3.f);
+        dl->AddRect(ImVec2(o.x + hs * s - 2, o.y - 2), ImVec2(o.x + hs * s + s + 2, o.y + s + 2), IM_COL32(255, 255, 255, 255), 0.f, 3.f, 0);
         DrawBuildHud(dl, m, o, s);   // build modes: the mode, the shape's size, the radial menu (Tab)
         if (toolMode) {
             std::string label = ToolLabel();
@@ -499,7 +499,7 @@ bool App::Tile(const char* id, ImVec2& p, float s, bool selected) {   // a squar
         bool hov = ImGui::IsItemHovered();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(p, ImVec2(p.x + s, p.y + s), hov ? IM_COL32(80, 90, 120, 255) : IM_COL32(45, 45, 50, 255), 3.f);
-        if (selected) dl->AddRect(p, ImVec2(p.x + s, p.y + s), IM_COL32(255, 255, 255, 255), 3.f, 0, 2.f);
+        if (selected) dl->AddRect(p, ImVec2(p.x + s, p.y + s), IM_COL32(255, 255, 255, 255), 3.f, 2.f, 0);
         return clicked;
     }
 

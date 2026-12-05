@@ -1308,7 +1308,7 @@ void App::EventsPanel() {
             ImGui::EndGroup();
             if (ImGui::IsItemClicked()) evSel = i;
             if (lit > 0) { ImVec2 p1(rightX, ImGui::GetItemRectMax().y);
-                ImGui::GetWindowDrawList()->AddRect(ImVec2(p0.x - 3, p0.y - 2), ImVec2(p1.x, p1.y + 2), IM_COL32(255, 200, 80, (int)(255 * lit)), 4.0f, 0, 2.0f); }
+                ImGui::GetWindowDrawList()->AddRect(ImVec2(p0.x - 3, p0.y - 2), ImVec2(p1.x, p1.y + 2), IM_COL32(255, 200, 80, (int)(255 * lit)), 4.0f, 2.0f, 0); }
             ImGui::Spacing();
             ImGui::PopID();
         }

@@ -967,7 +967,7 @@ void App::DrawBossBar(ImDrawList* dl) {
         dl->AddRectFilled(ImVec2(p.x - 3, p.y - 3), ImVec2(p.x + bw + 3, p.y + bh + 3), IM_COL32(0, 0, 0, (int)(170 * a)), 3.f);
         if (lag > f) dl->AddRectFilled(ImVec2(p.x + bw * f, p.y), ImVec2(p.x + bw * lag, p.y + bh), IM_COL32(255, 255, 255, (int)(190 * a)), 2.f);
         if (f > 0) dl->AddRectFilled(p, ImVec2(p.x + bw * f, p.y + bh), fill, 2.f);
-        if (bi->second.shieldT > 0) dl->AddRect(ImVec2(p.x - 2, p.y - 2), ImVec2(p.x + bw + 2, p.y + bh + 2), IM_COL32(140, 220, 255, (int)(220 * a)), 3.f, 0, 2.f);
+        if (bi->second.shieldT > 0) dl->AddRect(ImVec2(p.x - 2, p.y - 2), ImVec2(p.x + bw + 2, p.y + bh + 2), IM_COL32(140, 220, 255, (int)(220 * a)), 3.f, 2.f, 0);
     }
 
 void App::DrawCountdown(ImDrawList* dl) {

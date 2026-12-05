@@ -174,7 +174,7 @@ void App::DrawMenuPane(ImDrawList* dl, const MenuPane& pn, int paneIdx) {
             ImVec2 a(it.x * W, it.y * H), b((it.x + it.w) * W, (it.y + it.h) * H); uint32_t c = it.color; float al = it.alpha;
             switch (it.kind) {
             case MenuKind::Panel:
-                if (it.filled) dl->AddRectFilled(a, b, C(c, al), it.rounding); else dl->AddRect(a, b, C(c, al), it.rounding, ImDrawFlags_None, it.thickness);
+                if (it.filled) dl->AddRectFilled(a, b, C(c, al), it.rounding); else dl->AddRect(a, b, C(c, al), it.rounding, it.thickness, ImDrawFlags_None);
                 break;
             case MenuKind::Text: {
                 std::string s = menuFill(it.text, [&](const std::string& n) { return MenuValue(n); });
@@ -183,7 +183,7 @@ void App::DrawMenuPane(ImDrawList* dl, const MenuPane& pn, int paneIdx) {
                 break; }
             case MenuKind::Image:
                 if (ID3D11ShaderResourceView* im = HudImage(it.image)) dl->AddImage((ImTextureID)(intptr_t)im, a, b, ImVec2(0, 0), ImVec2(1, 1), C(0xFFFFFF, al));
-                else dl->AddRect(a, b, C(c, 0.4f * al), 8, ImDrawFlags_None, 2.f);
+                else dl->AddRect(a, b, C(c, 0.4f * al), 8, 2.f, ImDrawFlags_None);
                 break;
             case MenuKind::Button: {
                 ImVec4 r(a.x, a.y, b.x, b.y); bool sel = hit(r, 0, 0, it.act, it.target);
@@ -508,7 +508,7 @@ void App::DrawOptionsColumns(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const
                         big.r = ImVec4(x0, my - hh, x0 + hw * 2, my + hh); big.vx0 = x0; big.vx1 = x0 + hw * 2;
                         for (int s2 = 0; s2 < 2; s2++) {
                             bool here = (s2 == 1) == on; ImVec2 q0(x0 + s2 * hw, my - hh), q1(x0 + (s2 + 1) * hw - (s2 == 0 ? 3 : 0), my + hh); uint32_t fc2 = s2 == 0 ? oc.dim : c;
-                            dl->AddRectFilled(q0, q1, C(fc2, (here ? (s2 == 0 ? 0.55f : 0.85f) : 0.06f) * al)); dl->AddRect(q0, q1, C(fc2, (here ? 0.95f : 0.3f) * al), 0, ImDrawFlags_None, 1.5f);
+                            dl->AddRectFilled(q0, q1, C(fc2, (here ? (s2 == 0 ? 0.55f : 0.85f) : 0.06f) * al)); dl->AddRect(q0, q1, C(fc2, (here ? 0.95f : 0.3f) * al), 0, 1.5f, ImDrawFlags_None);
                             TextIn(dl, font, s2 == 0 ? "OFF" : "ON", ts * 0.95f, q0, q1, 1, here ? C(s2 == 0 ? oc.text : 0x041018, al) : C(oc.dim, 0.6f * al));
                         }
                         break; }
@@ -564,7 +564,7 @@ void App::DrawOptionsColumns(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const
             for (auto& kk : keys) {
                 float kw = font->CalcTextSizeA(ks, FLT_MAX, 0, kk.first.c_str()).x + ks;
                 ImVec2 k0(x, my - ks * 0.75f), k1(x + kw, my + ks * 0.75f);
-                dl->AddRect(k0, k1, C(c, 0.7f * al), 0, ImDrawFlags_None, 1.f); TextIn(dl, font, kk.first, ks, k0, k1, 1, C(oc.picked, 0.9f * al));
+                dl->AddRect(k0, k1, C(c, 0.7f * al), 0, 1.f, ImDrawFlags_None); TextIn(dl, font, kk.first, ks, k0, k1, 1, C(oc.picked, 0.9f * al));
                 x += kw + ks * 0.4f; dl->AddText(font, ks, ImVec2(x, my - ks * 0.5f), C(c, 0.6f * al), kk.second.c_str());
                 x += font->CalcTextSizeA(ks, FLT_MAX, 0, kk.second.c_str()).x + ks * 1.8f;
             }
@@ -678,7 +678,7 @@ void App::DrawOptionsBlock(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const O
                         bool here = (s2 == 1) == on; ImVec2 p0(x0 + s2 * hw, my - hh), p1(x0 + (s2 + 1) * hw - (s2 == 0 ? 2 : 0), my + hh);
                         uint32_t fc2 = s2 == 0 ? oc.dim : c;
                         dl->AddRectFilled(p0, p1, C(fc2, (here ? (s2 == 0 ? 0.55f : 0.85f) : 0.06f) * al));
-                        dl->AddRect(p0, p1, C(fc2, (here ? 0.9f : 0.3f) * al), 0, ImDrawFlags_None, 1.f);
+                        dl->AddRect(p0, p1, C(fc2, (here ? 0.9f : 0.3f) * al), 0, 1.f, ImDrawFlags_None);
                         TextIn(dl, font, s2 == 0 ? "OFF" : "ON", ts * 0.78f, p0, p1, 1, here ? C(s2 == 0 ? oc.text : 0x041018, al) : dim);
                     }
                     break; }
@@ -750,7 +750,7 @@ void App::DrawOptionsBlock(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const O
                 float lw = font->CalcTextSizeA(ks, FLT_MAX, 0, keys[k].second.c_str()).x, kw = font->CalcTextSizeA(ks, FLT_MAX, 0, keys[k].first.c_str()).x + ks;
                 x -= lw; dl->AddText(font, ks, ImVec2(x, my - ks * 0.5f), C(c, 0.6f * al), keys[k].second.c_str());
                 x -= kw + ks * 0.4f; ImVec2 k0(x, my - ks * 0.75f), k1(x + kw, my + ks * 0.75f);
-                dl->AddRect(k0, k1, C(c, 0.7f * al), 0, ImDrawFlags_None, 1.f); TextIn(dl, font, keys[k].first, ks, k0, k1, 1, C(oc.picked, 0.9f * al));
+                dl->AddRect(k0, k1, C(c, 0.7f * al), 0, 1.f, ImDrawFlags_None); TextIn(dl, font, keys[k].first, ks, k0, k1, 1, C(oc.picked, 0.9f * al));
                 x -= ks * 1.4f;
             }
         }
@@ -1866,7 +1866,7 @@ void App::DrawLoading(ImDrawList* dl, float vx, float vy, float cw, float ch) { 
         dl->AddText(f, ts, ImVec2(c.x - tz.x * 0.5f, c.y - 70 * ui), IM_COL32(110, 220, 255, (int)(230 * pulse)), title);
         float bw = std::min(520 * ui, cw * 0.6f), bh = 6 * ui; ImVec2 b0(c.x - bw * 0.5f, c.y - 10 * ui), b1(c.x + bw * 0.5f, b0.y + bh);
         float fr = std::clamp(loadShown, 0.f, 1.f);
-        dl->AddRect(ImVec2(b0.x - 3, b0.y - 3), ImVec2(b1.x + 3, b1.y + 3), IM_COL32(60, 150, 200, 160), 2, 0, 1.2f * ui);
+        dl->AddRect(ImVec2(b0.x - 3, b0.y - 3), ImVec2(b1.x + 3, b1.y + 3), IM_COL32(60, 150, 200, 160), 2, 1.2f * ui, 0);
         dl->AddRectFilled(ImVec2(b0.x, b0.y - 2 * ui), ImVec2(b0.x + bw * fr, b1.y + 2 * ui), IM_COL32(110, 220, 255, 40), 2);
         dl->AddRectFilled(b0, ImVec2(b0.x + bw * fr, b1.y), IM_COL32(110, 220, 255, 230), 1);
         ImVec2 wz = ImGui::CalcTextSize(loadWhat.c_str()); dl->AddText(ImVec2(c.x - wz.x * 0.5f, b1.y + 14 * ui), IM_COL32(170, 215, 240, 220), loadWhat.c_str());

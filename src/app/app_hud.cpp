@@ -128,7 +128,7 @@ void App::DrawHudBody(ImDrawList* dl, const HudElement& e, float W, float H, con
         auto col = [&](float k) { return IM_COL32((e.color >> 16) & 255, (e.color >> 8) & 255, e.color & 255, (int)std::clamp(a * k * 255, 0.f, 255.f)); };
         ImVec2 p0(e.x * W, e.y * H), p1((e.x + e.w) * W, (e.y + e.h) * H);
         switch (e.kind) {
-        case HudKind::Panel: if (e.filled) dl->AddRectFilled(p0, p1, col(1)); else dl->AddRect(p0, p1, col(1), 0.0f, 0, e.thickness * hudPx); break;
+        case HudKind::Panel: if (e.filled) dl->AddRectFilled(p0, p1, col(1)); else dl->AddRect(p0, p1, col(1), 0.0f, e.thickness * hudPx, 0); break;
         case HudKind::Bar: {
             float f = std::clamp(hudValue(e, v) / std::max(1e-3f, hudMax(e, v)), 0.f, 1.f); int n = std::max(1, e.segments); float gap = n > 1 ? 3.f * hudPx : 0.f;
             float sw = ((p1.x - p0.x) - gap * (n - 1)) / n;
@@ -163,7 +163,7 @@ void App::DrawHudBody(ImDrawList* dl, const HudElement& e, float W, float H, con
                 if (e.tankShape == 2) {
                     ImVec2 c((a0.x + a1.x) * 0.5f, (a0.y + a1.y) * 0.5f); float r = std::min(a1.x - a0.x, a1.y - a0.y) * 0.5f;
                     dl->AddCircleFilled(c, r, col(lit ? 1.f : 0.18f), 24); dl->AddCircle(c, r, col(0.7f), 24, 1.5f * hudPx);
-                } else { dl->AddRectFilled(a0, a1, col(lit ? 1.f : 0.18f), rr); dl->AddRect(a0, a1, col(0.7f), rr, 0, 1.5f * hudPx); }
+                } else { dl->AddRectFilled(a0, a1, col(lit ? 1.f : 0.18f), rr); dl->AddRect(a0, a1, col(0.7f), rr, 1.5f * hudPx, 0); }
             }
             break;
         }
@@ -806,7 +806,7 @@ void App::HudLayoutCanvas(ImVec2 size) {
         ImGui::SetCursorScreenPos(o); ImGui::InvisibleButton("layout", cs);
         ImGuiIO& io = ImGui::GetIO(); ImVec2 m((io.MousePos.x - o.x) / cs.x, (io.MousePos.y - o.y) / cs.y);
         auto rectOf = [&](const HudElement& e) { return std::make_pair(ImVec2(o.x + e.x * cs.x, o.y + e.y * cs.y), ImVec2(o.x + (e.x + e.w) * cs.x, o.y + (e.y + e.h) * cs.y)); };
-        for (int k = 0; k < (int)p.elements.size(); k++) { auto r = rectOf(p.elements[k]); bool s = hudSel == 2 && hudEl == k; dl->AddRect(r.first, r.second, s ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 50), 0, 0, s ? 2.f : 1.f);
+        for (int k = 0; k < (int)p.elements.size(); k++) { auto r = rectOf(p.elements[k]); bool s = hudSel == 2 && hudEl == k; dl->AddRect(r.first, r.second, s ? IM_COL32(255, 210, 80, 255) : IM_COL32(255, 255, 255, 50), 0, s ? 2.f : 1.f, 0);
             if (s) dl->AddRectFilled(ImVec2(r.second.x - 5, r.second.y - 5), ImVec2(r.second.x + 5, r.second.y + 5), IM_COL32(255, 210, 80, 255)); }
         if (ImGui::IsItemClicked()) {
             hudDrag = 0;
@@ -1127,7 +1127,7 @@ void App::DrawItemBanner(ImDrawList* dl) {   // small finds: a strip at the top 
         float w = std::max(ts.x * 1.25f, xs.x) + 48 * ui, h = (itemBanner.text.empty() ? 34 : 56) * ui;
         ImVec2 a(vx + (rw - w) * 0.5f, vy + 18 * ui - (1 - k) * (h + 20 * ui)), b(a.x + w, a.y + h);
         int al = (int)(255 * k);
-        dl->AddRectFilled(a, b, IM_COL32(4, 16, 26, (int)(200 * k)), 6 * ui); dl->AddRect(a, b, IM_COL32(108, 240, 255, (int)(200 * k)), 6 * ui, 0, 2 * ui);
+        dl->AddRectFilled(a, b, IM_COL32(4, 16, 26, (int)(200 * k)), 6 * ui); dl->AddRect(a, b, IM_COL32(108, 240, 255, (int)(200 * k)), 6 * ui, 2 * ui, 0);
         dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * 1.25f, ImVec2(a.x + (w - ts.x * 1.25f) * 0.5f, a.y + 7 * ui), IM_COL32(108, 240, 255, al), itemBanner.title.c_str());
         if (!itemBanner.text.empty()) dl->AddText(ImVec2(a.x + (w - xs.x) * 0.5f, a.y + 32 * ui), IM_COL32(216, 238, 248, al), itemBanner.text.c_str());
     }

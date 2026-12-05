@@ -195,9 +195,9 @@ void App::CookWindow() {
         {   // chunk grid (faint), the camera, the selection
             for (int k = 0; k <= COOKMAP; k += CS) { float o = k * bpx; dl->AddLine(ImVec2(p0.x + o, p0.y), ImVec2(p0.x + o, p0.y + side), IM_COL32(255, 255, 255, 14)); dl->AddLine(ImVec2(p0.x, p0.y + o), ImVec2(p0.x + side, p0.y + o), IM_COL32(255, 255, 255, 14)); }
             ImVec2 c = toScr(camPos.x, camPos.z); dl->AddCircleFilled(c, 4 * ui, IM_COL32(255, 220, 80, 255));
-            if (cookSel[2] >= cookSel[0]) dl->AddRect(toScr(cookSel[0] * CS, cookSel[1] * CS), toScr((cookSel[2] + 1) * CS, (cookSel[3] + 1) * CS), IM_COL32(108, 240, 255, 255), 0, 0, 2 * ui);
+            if (cookSel[2] >= cookSel[0]) dl->AddRect(toScr(cookSel[0] * CS, cookSel[1] * CS), toScr((cookSel[2] + 1) * CS, (cookSel[3] + 1) * CS), IM_COL32(108, 240, 255, 255), 0, 2 * ui, 0);
             if (cookHave) for (const CookRoom& r : cookRes.rooms) if (!r.outside && !r.pocket()) {   // each room's outline
-                uint32_t rc = RoomColor(r.id, false); dl->AddRect(toScr(r.lo.x, r.lo.z), toScr(r.hi.x + 1, r.hi.z + 1), IM_COL32((rc >> 16) & 255, (rc >> 8) & 255, rc & 255, 200), 0, 0, 1.5f * ui);
+                uint32_t rc = RoomColor(r.id, false); dl->AddRect(toScr(r.lo.x, r.lo.z), toScr(r.hi.x + 1, r.hi.z + 1), IM_COL32((rc >> 16) & 255, (rc >> 8) & 255, rc & 255, 200), 0, 1.5f * ui, 0);
             }
         }
         if (mapHover || mapHeld) {   // drag: pick chunk columns
@@ -490,7 +490,7 @@ void App::DrawFrame(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, fl
             dl->AddRectFilledMultiColor(P(X0, B), P(X1, Y1), CorCol(m, fa), CorCol(m, fa), CorCol(lo, fa), CorCol(lo, fa));
             dl->AddRectFilledMultiColor(P(X0, T), P(L, B), CorCol(hi, fa), CorCol(lo, fa), CorCol(lo, fa), CorCol(hi, fa));
             dl->AddRectFilledMultiColor(P(R, T), P(X1, B), CorCol(lo, fa), CorCol(hi, fa), CorCol(hi, fa), CorCol(lo, fa));
-            dl->AddRect(P(X0, Y0), P(X1, Y1), CorCol(col.accent, 0.45f * al), H * 0.012f, ImDrawFlags_None, th * 0.8f);
+            dl->AddRect(P(X0, Y0), P(X1, Y1), CorCol(col.accent, 0.45f * al), H * 0.012f, th * 0.8f, ImDrawFlags_None);
             float c = 0.012f, cy = c * W / H;
             ImVec2 in[8] = { P(L, T + cy), P(L + c, T), P(R - c, T), P(R, T + cy), P(R, B - cy), P(R - c, B), P(L + c, B), P(L, B - cy) };
             const ImVec2 corners[4] = { P(L, T), P(R, T), P(R, B), P(L, B) };
@@ -526,8 +526,8 @@ void App::DrawFrame(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, fl
         dl->AddRectFilledMultiColor(P(X0, T0), P(L, B1), bzHi, bz, bz, bzHi); dl->AddRectFilledMultiColor(P(R, T0), P(X1, B1), bz, bzHi, bzHi, bz);   // (the sides lit a little from outside)
         quad(P(L, T0), P(0.15f, T0), P(0.135f, T1), P(L, T1), bz); quad(P(0.65f, T0), P(R, T0), P(R, T1), P(0.665f, T1), bz);
         quad(P(0.345f, B1), P(0.36f, B0), P(0.65f, B0), P(0.665f, B1), bz);
-        dl->AddRect(P(X0, Y0), P(X1, Y1), CorCol(col.accent, 0.3f * al), H * 0.018f, ImDrawFlags_None, th * 0.8f);
-        dl->AddRect(P(0.0625f, 0.053f), P(0.9375f, 0.9375f), CorCol(col.accent, 0.7f * al), H * 0.008f, ImDrawFlags_None, th * 0.7f);
+        dl->AddRect(P(X0, Y0), P(X1, Y1), CorCol(col.accent, 0.3f * al), H * 0.018f, th * 0.8f, ImDrawFlags_None);
+        dl->AddRect(P(0.0625f, 0.053f), P(0.9375f, 0.9375f), CorCol(col.accent, 0.7f * al), H * 0.008f, th * 0.7f, ImDrawFlags_None);
         float c = 0.012f, cy = c * W / H;
         float px[16] = { L, L + c, 0.135f, 0.15f, 0.65f, 0.665f, R - c, R, R, R - c, 0.665f, 0.65f, 0.36f, 0.345f, L + c, L };
         float py[16] = { T1 + cy, T1, T1, T0, T0, T1, T1, T1 + cy, B1 - cy, B1, B1, B0, B0, B1, B1, B1 - cy };
@@ -540,12 +540,12 @@ void App::DrawFrame(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, fl
         for (float y : { 0.29f, 0.405f, 0.52f, 0.635f, 0.75f }) { dl->AddLine(P(L, y), P(L + 0.017f, y), line, th); dl->AddLine(P(R - 0.017f, y), P(R, y), line, th); }   // ticks along the sides
         for (int s = 0; s < 2; s++) {   // hatched bars in the sides
             ImVec2 h0 = P(s ? 0.9125f : 0.0765f, 0.236f), h1 = P(s ? 0.9235f : 0.0875f, 0.806f);
-            CorHatch(dl, h0, h1, CorCol(col.accent, 0.5f * al), H * 0.011f, th * 0.7f); dl->AddRect(h0, h1, CorCol(col.accent, 0.7f * al), 0, ImDrawFlags_None, th * 0.7f);
+            CorHatch(dl, h0, h1, CorCol(col.accent, 0.5f * al), H * 0.011f, th * 0.7f); dl->AddRect(h0, h1, CorCol(col.accent, 0.7f * al), 0, th * 0.7f, ImDrawFlags_None);
         }
         for (int i = 0; i < 4; i++) {   // little arrows in the corners: up at the top, down at the bottom
             ImVec2 cpt = P(i % 2 ? 0.9235f : 0.0765f, i < 2 ? 0.079f : 0.91f); float s = H * 0.009f, d = i < 2 ? -1.f : 1.f;
             dl->AddTriangleFilled(ImVec2(cpt.x, cpt.y + d * s), ImVec2(cpt.x - s, cpt.y - d * s * 0.7f), ImVec2(cpt.x + s, cpt.y - d * s * 0.7f), CorCol(col.accent, 0.75f * al));
-            dl->AddRect(ImVec2(cpt.x - s * 1.7f, cpt.y - s * 1.6f), ImVec2(cpt.x + s * 1.7f, cpt.y + s * 1.6f), CorCol(col.accent, 0.4f * al), 0, ImDrawFlags_None, th * 0.6f);
+            dl->AddRect(ImVec2(cpt.x - s * 1.7f, cpt.y - s * 1.6f), ImVec2(cpt.x + s * 1.7f, cpt.y + s * 1.6f), CorCol(col.accent, 0.4f * al), 0, th * 0.6f, ImDrawFlags_None);
         }
         for (int i = 0; 0.148f + i * 0.117f < 0.9f; i++) for (float y : { 0.282f, 0.5f, 0.718f }) {   // faint crosshairs over the scan
             ImVec2 q = P(0.148f + i * 0.117f, y); float s = H * 0.008f; ImU32 cc = CorCol(col.accent, 0.3f * al);
@@ -727,13 +727,13 @@ void App::DrawGallery(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, 
         const ScreenColors& col = it.col; ImFont* font = FontOf(it.font); std::string folder = it.image.empty() ? std::string("gallery") : it.image;
         const std::vector<std::string>& files = GalleryFiles(folder);
         float aw = (b.x - a.x) * 0.06f, capH = ts * 2.0f, th = std::max(1.f, it.border * (b.y - a.y) / 700.f);
-        dl->AddRectFilled(a, b, CorCol(col.fill, col.fillAlpha * al)); dl->AddRect(a, b, CorCol(col.accent, 0.7f * al), 0, ImDrawFlags_None, th);
+        dl->AddRectFilled(a, b, CorCol(col.fill, col.fillAlpha * al)); dl->AddRect(a, b, CorCol(col.accent, 0.7f * al), 0, th, ImDrawFlags_None);
         if (files.empty()) { TextIn(dl, font, live ? "Nothing here yet." : "Put pictures (PNG, JPG, GIF) in screens/" + folder, ts, a, b, 1, CorCol(col.dim, al)); return; }
         int n = (int)files.size(), k = ((galleryPick % n) + n) % n;
         ImVec2 pa(a.x + aw, a.y + ts * 0.5f), pb(b.x - aw, b.y - capH);
         int iw = 0, ih = 0; ID3D11ShaderResourceView* im = PictureAt(folder + "/" + files[k], screenT, true, &iw, &ih);
         if (im) { float r[4]; FitRect(iw, ih, (int)(pb.x - pa.x), (int)(pb.y - pa.y), 1, r); ImVec2 q0(pa.x + r[0] * (pb.x - pa.x), pa.y + r[1] * (pb.y - pa.y)), q1(pa.x + r[2] * (pb.x - pa.x), pa.y + r[3] * (pb.y - pa.y));
-                  dl->AddImage((ImTextureID)(intptr_t)im, q0, q1, ImVec2(0, 0), ImVec2(1, 1), CorCol(0xFFFFFF, al)); dl->AddRect(q0, q1, CorCol(col.accent, 0.5f * al), 0, ImDrawFlags_None, th * 0.8f); }
+                  dl->AddImage((ImTextureID)(intptr_t)im, q0, q1, ImVec2(0, 0), ImVec2(1, 1), CorCol(0xFFFFFF, al)); dl->AddRect(q0, q1, CorCol(col.accent, 0.5f * al), 0, th * 0.8f, ImDrawFlags_None); }
         std::string name = files[k].substr(0, files[k].find_last_of('.')); for (char& ch : name) if (ch == '_' || ch == '-') ch = ' ';
         dl->AddLine(ImVec2(a.x + aw, b.y - capH), ImVec2(b.x - aw, b.y - capH), CorCol(col.accent, 0.4f * al), th * 0.8f);
         TextIn(dl, font, name, ts, ImVec2(a.x + aw, b.y - capH), ImVec2(b.x - aw, b.y), 0, CorCol(col.text, al));
@@ -809,7 +809,7 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
             bool sel = live && (int)screenHits.size() - 1 == screenSel; auto info = slotInfo.find(k); bool used = info != slotInfo.end();
             if (sel) { p0.y -= H * 0.02f; p1.y -= H * 0.02f; }   // (the picked card lifts a little)
             dl->AddRectFilled(p0, p1, sel ? C(col.accent, std::min(it.pickFill, 0.35f) * al) : C(col.fill, col.fillAlpha * al));
-            dl->AddRect(p0, p1, C(col.accent, (sel ? 1.f : 0.35f) * al), 0.f, ImDrawFlags_None, sel ? it.border + 1 : it.border);
+            dl->AddRect(p0, p1, C(col.accent, (sel ? 1.f : 0.35f) * al), 0.f, sel ? it.border + 1 : it.border, ImDrawFlags_None);
             if (sel && it.corners) {
                 float L = cw * 0.1f, th = it.border + 1.5f; ImU32 c = C(col.picked, al);
                 dl->AddLine(ImVec2(p0.x - 3, p0.y - 3), ImVec2(p0.x - 3 + L, p0.y - 3), c, th); dl->AddLine(ImVec2(p0.x - 3, p0.y - 3), ImVec2(p0.x - 3, p0.y - 3 + L), c, th);
@@ -839,7 +839,7 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
                 int tanks = std::max(0, (int)std::lround((g.maxHealth - 99) / 100.0)), full = std::max(0, (int)std::floor((g.health - 99) / 100.0 + 1e-3));
                 float sq = ts * 0.75f, gp = sq * 0.35f, x = x0;
                 for (int t = 0; t < tanks && x + sq <= x1; t++, x += sq + gp) {
-                    if (t < full) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + sq, y + sq), acc); else dl->AddRect(ImVec2(x, y), ImVec2(x + sq, y + sq), C(col.accent, 0.5f * al), 0.f, ImDrawFlags_None, 2.f);
+                    if (t < full) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + sq, y + sq), acc); else dl->AddRect(ImVec2(x, y), ImVec2(x + sq, y + sq), C(col.accent, 0.5f * al), 0.f, 2.f, ImDrawFlags_None);
                 }
                 char e[32]; std::snprintf(e, sizeof e, "%d", (int)std::lround(std::max(0.f, g.health)));
                 TextIn(dl, fb, std::string(e), ts * 0.9f, ImVec2(x + gp, y - ts * 0.15f), ImVec2(x1, y + sq + ts * 0.15f), 0, C(col.text, al));
@@ -856,7 +856,6 @@ void App::SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a
 void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
         if (!screenList) screenList = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
         ImDrawList* dl = screenList.get(); dl->_ResetForNewFrame(); screenHits.clear(); if (live) screenTrans.clear();
-        dl->Flags &= ~ImDrawListFlags_AntiAliasedLinesUseTex;   // (lines as plain shapes: this list is drawn on its own, so not through the font texture's baked lines - those came out missing)
         dl->PushClipRect(ImVec2(0, 0), ImVec2((float)W, (float)H)); dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
         auto C = [&](uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); };
         auto brackets = [&](ImVec2 a, ImVec2 b, ImU32 c, float th) {   // a visor frame's corners: short L shapes just outside the box
@@ -892,7 +891,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
             case ScreenItemKind::Panel:
                 if (it.filled && it.fillFade > 0.001f) { ImU32 l = C(col.fill, col.fillAlpha * al), r = C(col.fill, col.fillAlpha * al * (1 - it.fillFade)); dl->AddRectFilledMultiColor(a, b, l, r, r, l); }   // (fading toward the right: square)
                 else if (it.filled) dl->AddRectFilled(a, b, C(col.fill, col.fillAlpha * al), rnd);
-                if (it.frame) dl->AddRect(a, b, C(col.accent, 0.8f * al), rnd, ImDrawFlags_None, it.border);
+                if (it.frame) dl->AddRect(a, b, C(col.accent, 0.8f * al), rnd, it.border, ImDrawFlags_None);
                 if (it.corners) brackets(a, b, C(col.picked, 0.9f * al), it.border + 1.5f);
                 break;
             case ScreenItemKind::Text: {
@@ -965,13 +964,13 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                 std::string mdl = !itemGetNow.model.empty() ? itemGetNow.model : std::string("@morph-ball");
                 imModel = mdl; imWantW = std::max(8, (int)(b.x - a.x)); imWantH = std::max(8, (int)(b.y - a.y));
                 if (itemModelView.srv && imDW == imWantW && imDH == imWantH) dl->AddImage((ImTextureID)(intptr_t)itemModelView.srv.Get(), a, b, ImVec2(0, 0), ImVec2(1, 1), C(0xFFFFFF, al));
-                else if (!live) dl->AddRect(a, b, C(col.accent, 0.35f * al), 6.f, ImDrawFlags_None, 2.f);
+                else if (!live) dl->AddRect(a, b, C(col.accent, 0.35f * al), 6.f, 2.f, ImDrawFlags_None);
                 break; }
             case ScreenItemKind::Image: {
                 int iw = 0, ih = 0; ID3D11ShaderResourceView* im = it.image.empty() ? nullptr : PictureAt(it.image, screenT, true, &iw, &ih);
                 if (!im) {   // not there (yet): its text stands in (a logo before its picture is made); else, in the editor, an outline
                     if (!it.text.empty()) TextInStyled(dl, font, it.text, ts, a, b, 1, C(col.text, al), TextLook{ it.weight, it.outline, it.outlineColor });
-                    else if (!live) dl->AddRect(a, b, C(col.accent, 0.35f * al), 6.f, ImDrawFlags_None, 2.f);
+                    else if (!live) dl->AddRect(a, b, C(col.accent, 0.35f * al), 6.f, 2.f, ImDrawFlags_None);
                     break;
                 }
                 float r[4]; FitRect(iw, ih, (int)(b.x - a.x), (int)(b.y - a.y), 1, r);
@@ -989,7 +988,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     float ff = std::clamp(it.fillFade, 0.f, 1.f), bw = b.x - a.x;
                     auto grad = [&](uint32_t c, float aL) { ImU32 l = C(c, aL), r = C(c, aL * (1 - ff)); dl->AddRectFilledMultiColor(a, b, l, r, r, l); };
                     if (sel) {
-                        for (int g = 2; g >= 1; g--) dl->AddRect(ImVec2(a.x - g * 3.f, a.y - g * 3.f), ImVec2(b.x + g * 3.f, b.y + g * 3.f), C(col.picked, 0.16f * al / g), 0, ImDrawFlags_None, 2.f);
+                        for (int g = 2; g >= 1; g--) dl->AddRect(ImVec2(a.x - g * 3.f, a.y - g * 3.f), ImVec2(b.x + g * 3.f, b.y + g * 3.f), C(col.picked, 0.16f * al / g), 0, 2.f, ImDrawFlags_None);
                         grad(col.picked, it.pickFill * al);
                         float sx = a.x + ((float)std::fmod(uiClock * 0.45, 1.6) - 0.3f) * bw, hw = bw * 0.07f; ImU32 z = C(0xFFFFFF, 0), w = C(0xFFFFFF, 0.2f * al);
                         dl->PushClipRect(a, b, true);
@@ -998,7 +997,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     }
                     else if (it.filled) grad(col.fill, col.fillAlpha * al);
                     if (it.corners && sel) brackets(a, b, C(col.picked, al), it.border + 1);
-                    if (it.frame || sel) dl->AddRect(a, b, sel ? C(col.picked, al) : C(col.accent, 0.85f * al), 0, ImDrawFlags_None, sel ? it.border + 0.5f : it.border);
+                    if (it.frame || sel) dl->AddRect(a, b, sel ? C(col.picked, al) : C(col.accent, 0.85f * al), 0, sel ? it.border + 0.5f : it.border, ImDrawFlags_None);
                     float pad = (b.y - a.y) * 0.3f;
                     TextInStyled(dl, font, menuFill(it.text, [&](const std::string& n) { return MenuValue(n); }), ts, ImVec2(a.x + pad, a.y), ImVec2(b.x - pad, b.y), it.align,
                                  off ? C(col.dim, 0.6f * al) : C(col.text, al), TextLook{ it.weight, it.outline, it.outlineColor });
@@ -1008,7 +1007,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                 if (solid) for (int g = 3; g >= 1; g--) dl->AddRectFilled(ImVec2(a.x - g * 4, a.y - g * 4), ImVec2(b.x + g * 4, b.y + g * 4), C(col.accent, 0.06f * al), rnd + g * 4);   // (a soft glow around a solid bar)
                 if (it.filled || sel) dl->AddRectFilled(a, b, sel ? C(col.accent, it.pickFill * al) : C(col.fill, col.fillAlpha * al), rnd);
                 if (sel && it.corners) brackets(a, b, C(col.accent, al), it.border + 1);
-                if (it.frame || sel) dl->AddRect(a, b, C(col.accent, (sel ? 0.95f : 0.45f) * al), rnd, ImDrawFlags_None, sel ? it.border + 1 : it.border);
+                if (it.frame || sel) dl->AddRect(a, b, C(col.accent, (sel ? 0.95f : 0.45f) * al), rnd, sel ? it.border + 1 : it.border, ImDrawFlags_None);
                 float pad = (b.y - a.y) * 0.45f;
                 if (sel) { float mid = (a.y + b.y) * 0.5f, s2 = (b.y - a.y) * 0.18f; dl->AddTriangleFilled(ImVec2(a.x + pad * 0.5f, mid - s2), ImVec2(a.x + pad * 0.5f, mid + s2), ImVec2(a.x + pad * 0.5f + s2 * 1.4f, mid), solid ? C(col.picked, al) : C(col.accent, al)); }
                 TextInStyled(dl, font, menuFill(it.text, [&](const std::string& n) { return MenuValue(n); }), ts, ImVec2(a.x + pad * (it.align == 0 ? 1.6f : 1), a.y), ImVec2(b.x - pad, b.y), it.align,
@@ -1028,8 +1027,8 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     if (it.style == 1) {   // Corruption: a box like its buttons - "[ File 1 ]", then where it was saved and how far along (or "New Game")
                         float ff = std::clamp(it.fillFade, 0.f, 1.f); uint32_t fc = sel ? col.picked : col.fill; float fa = sel ? it.pickFill : col.fillAlpha;
                         ImU32 l = C(fc, fa * al), r = C(fc, fa * al * (1 - ff)); dl->AddRectFilledMultiColor(p0, p1, l, r, r, l);
-                        if (sel) for (int g = 2; g >= 1; g--) dl->AddRect(ImVec2(p0.x - g * 3.f, p0.y - g * 3.f), ImVec2(p1.x + g * 3.f, p1.y + g * 3.f), C(col.picked, 0.16f * al / g), 0, ImDrawFlags_None, 2.f);
-                        dl->AddRect(p0, p1, sel ? C(col.picked, al) : C(col.accent, 0.85f * al), 0, ImDrawFlags_None, sel ? it.border + 0.5f : it.border);
+                        if (sel) for (int g = 2; g >= 1; g--) dl->AddRect(ImVec2(p0.x - g * 3.f, p0.y - g * 3.f), ImVec2(p1.x + g * 3.f, p1.y + g * 3.f), C(col.picked, 0.16f * al / g), 0, 2.f, ImDrawFlags_None);
+                        dl->AddRect(p0, p1, sel ? C(col.picked, al) : C(col.accent, 0.85f * al), 0, sel ? it.border + 0.5f : it.border, ImDrawFlags_None);
                         float pad = cardH * 0.16f, colW = (p1.x - p0.x) * 0.3f; TextLook lk{ it.weight, it.outline, it.outlineColor };
                         TextInStyled(dl, font, "[ File " + std::to_string(k) + " ]", ts * 1.15f, ImVec2(p0.x + pad, p0.y), ImVec2(p0.x + colW, p1.y), 0, C(col.text, al), lk);
                         if (!used) { TextInStyled(dl, font, "New Game", ts, ImVec2(p0.x + colW, p0.y), ImVec2(p1.x - pad, p1.y), 0, C(col.dim, al), lk); }
@@ -1045,7 +1044,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     }
                     float rr = cardH * 0.18f;
                     dl->AddRectFilled(p0, p1, sel ? C(col.accent, 0.22f * al) : C(col.fill, col.fillAlpha * al), rr);
-                    dl->AddRect(p0, p1, C(col.accent, (sel ? 0.95f : 0.4f) * al), rr, ImDrawFlags_None, sel ? it.border + 1 : it.border);
+                    dl->AddRect(p0, p1, C(col.accent, (sel ? 0.95f : 0.4f) * al), rr, sel ? it.border + 1 : it.border, ImDrawFlags_None);
                     float pad = cardH * 0.18f, colW = (p1.x - p0.x) * 0.28f;
                     TextIn(dl, font, "FILE " + std::to_string(k), ts * 1.25f, ImVec2(p0.x + pad, p0.y), ImVec2(p0.x + colW, p1.y), 0, sel ? C(col.picked, al) : C(col.accent, al));
                     if (!used) { TextIn(dl, font, "Empty  -  a new game", ts, ImVec2(p0.x + colW, p0.y), ImVec2(p1.x - pad, p1.y), 0, C(col.dim, al)); continue; }
@@ -1060,9 +1059,9 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                 const std::vector<ScanEntry>* list = nullptr;
                 auto fi = slotInfo.find(fileMenuSlot); if (fileMenuSlot > 0 && fi != slotInfo.end()) list = &fi->second.scans; else list = &ShownScans().entries;   // (in the editor: every entry, as an example)
                 float lw = (b.x - a.x) * 0.36f, rowH = ts * 1.65f, gap = (b.x - a.x) * 0.02f;
-                dl->AddRectFilled(a, ImVec2(a.x + lw, b.y), C(col.fill, col.fillAlpha * al)); dl->AddRect(a, ImVec2(a.x + lw, b.y), C(col.accent, 0.5f * al), 0, ImDrawFlags_None, 1.f);
+                dl->AddRectFilled(a, ImVec2(a.x + lw, b.y), C(col.fill, col.fillAlpha * al)); dl->AddRect(a, ImVec2(a.x + lw, b.y), C(col.accent, 0.5f * al), 0, 1.f, ImDrawFlags_None);
                 ImVec2 ra(a.x + lw + gap, a.y), rb = b;
-                dl->AddRectFilled(ra, rb, C(col.fill, col.fillAlpha * al)); dl->AddRect(ra, rb, C(col.accent, 0.5f * al), 0, ImDrawFlags_None, 1.f);
+                dl->AddRectFilled(ra, rb, C(col.fill, col.fillAlpha * al)); dl->AddRect(ra, rb, C(col.accent, 0.5f * al), 0, 1.f, ImDrawFlags_None);
                 if (list->empty()) { TextIn(dl, font, "Nothing scanned yet.", ts, ImVec2(a.x + ts, a.y + ts * 0.5f), ImVec2(a.x + lw - ts, a.y + rowH), 0, C(col.dim, al)); break; }
                 std::vector<std::string> cats; for (const ScanEntry& e : *list) if (std::find(cats.begin(), cats.end(), e.category) == cats.end()) cats.push_back(e.category);
                 struct Row { int entry; std::string head; }; std::vector<Row> rows;
@@ -1130,7 +1129,7 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                 for (const SchemPart& p : gridSchematics(it)) {
                     ImVec2 p0(a.x + p.x0 * bw, a.y + p.y0 * bh), p1(a.x + p.x1 * bw, a.y + p.y1 * bh);
                     switch (p.kind) {
-                    case 0: dl->AddRect(p0, p1, pc, 0, 0, th); dl->AddLine(ImVec2(p0.x, p0.y + (p1.y - p0.y) * 0.3f), ImVec2(p1.x, p0.y + (p1.y - p0.y) * 0.3f), pc, th); break;
+                    case 0: dl->AddRect(p0, p1, pc, 0, th, 0); dl->AddLine(ImVec2(p0.x, p0.y + (p1.y - p0.y) * 0.3f), ImVec2(p1.x, p0.y + (p1.y - p0.y) * 0.3f), pc, th); break;
                     case 1: { float r = std::max(3.f, (p.x1 - p.x0) * bw); dl->AddCircle(p0, r, pc, 40, th); dl->AddCircle(p0, r * 0.55f, pc, 32, th);
                               dl->AddLine(ImVec2(p0.x - r * 1.2f, p0.y), ImVec2(p0.x + r * 1.2f, p0.y), pc, th); dl->AddLine(ImVec2(p0.x, p0.y - r * 1.2f), ImVec2(p0.x, p0.y + r * 1.2f), pc, th); break; }
                     case 2: { float tk = bh * 0.008f; dl->AddLine(ImVec2(p0.x, p0.y), ImVec2(p1.x, p0.y), pc, th); dl->AddLine(ImVec2(p0.x, p0.y - tk), ImVec2(p0.x, p0.y + tk), pc, th);
@@ -1461,7 +1460,7 @@ void App::DrawSavedBanner(ImDrawList* dl) {
         ImVec2 t1 = f->CalcTextSizeA(fsBig, FLT_MAX, 0, savedBannerTitle.c_str()), t2 = savedBannerText.empty() ? ImVec2(0, 0) : f->CalcTextSizeA(fsSmall, FLT_MAX, 0, savedBannerText.c_str());
         float w = std::max(t1.x, t2.x) + 48 * ui, h = t1.y + (t2.y > 0 ? t2.y + 8 * ui : 0) + 28 * ui, cx = (float)cw * 0.5f, y0 = (float)ch * 0.18f;
         ImVec2 a0(cx - w * 0.5f, y0), a1(cx + w * 0.5f, y0 + h);
-        dl->AddRectFilled(a0, a1, IM_COL32(6, 20, 30, (int)(200 * a)), 6 * ui); dl->AddRect(a0, a1, IM_COL32(110, 220, 255, (int)(220 * a)), 6 * ui, 0, 1.5f * ui);
+        dl->AddRectFilled(a0, a1, IM_COL32(6, 20, 30, (int)(200 * a)), 6 * ui); dl->AddRect(a0, a1, IM_COL32(110, 220, 255, (int)(220 * a)), 6 * ui, 1.5f * ui, 0);
         dl->AddText(f, fsBig, ImVec2(cx - t1.x * 0.5f, y0 + 14 * ui), IM_COL32(150, 235, 255, (int)(255 * a)), savedBannerTitle.c_str());
         if (t2.y > 0) dl->AddText(f, fsSmall, ImVec2(cx - t2.x * 0.5f, y0 + 14 * ui + t1.y + 8 * ui), IM_COL32(220, 240, 250, (int)(235 * a)), savedBannerText.c_str());
     }

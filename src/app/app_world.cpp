@@ -1403,7 +1403,7 @@ void App::ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
         }
         if (tool == 4) {   // breakable blocks: a cracked block
             float h = s * 0.4f; ImU32 col = IM_COL32(255, 170, 60, 255);
-            dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), col, 2.0f, 0, 2.0f);
+            dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), col, 2.0f, 2.0f, 0);
             dl->AddLine(ImVec2(c.x - h * 0.2f, c.y - h), ImVec2(c.x + h * 0.1f, c.y - h * 0.2f), col, 2); dl->AddLine(ImVec2(c.x + h * 0.1f, c.y - h * 0.2f), ImVec2(c.x - h * 0.3f, c.y + h * 0.3f), col, 2);
             dl->AddLine(ImVec2(c.x - h * 0.3f, c.y + h * 0.3f), ImVec2(c.x + h * 0.2f, c.y + h), col, 2); dl->AddLine(ImVec2(c.x + h * 0.1f, c.y - h * 0.2f), ImVec2(c.x + h, c.y + h * 0.1f), col, 2);
             return;
@@ -1417,7 +1417,7 @@ void App::ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
         }
         if (tool == 2) {   // objects: a little crate
             float h = s * 0.36f; ImVec2 a(c.x - h, c.y - h * 0.6f), b(c.x + h * 0.6f, c.y + h);
-            dl->AddRectFilled(a, b, IM_COL32(170, 120, 70, 255), 2.f); dl->AddRect(a, b, IM_COL32(90, 60, 30, 255), 2.f, 0, 2.f);
+            dl->AddRectFilled(a, b, IM_COL32(170, 120, 70, 255), 2.f); dl->AddRect(a, b, IM_COL32(90, 60, 30, 255), 2.f, 2.f, 0);
             dl->AddLine(a, b, IM_COL32(90, 60, 30, 255), 2); dl->AddLine(ImVec2(a.x, b.y), ImVec2(b.x, a.y), IM_COL32(90, 60, 30, 255), 2);
             dl->AddQuadFilled(a, ImVec2(a.x + h * 0.4f, a.y - h * 0.4f), ImVec2(b.x + h * 0.4f, a.y - h * 0.4f), ImVec2(b.x, a.y), IM_COL32(200, 150, 95, 255));
             dl->AddQuadFilled(ImVec2(b.x, a.y), ImVec2(b.x + h * 0.4f, a.y - h * 0.4f), ImVec2(b.x + h * 0.4f, b.y - h * 0.4f), b, IM_COL32(130, 90, 50, 255));
@@ -1683,12 +1683,12 @@ void App::DrawModeIcon(ImDrawList* dl, BuildMode m, ImVec2 c, float s, ImU32 col
         float h = s * 0.5f, t = std::max(1.5f, s * 0.07f);
         auto P = [&](float x, float y) { return ImVec2(c.x + x * h, c.y + y * h); };
         switch (m) {
-        case BuildMode::Normal: dl->AddRect(P(-0.4f, -0.4f), P(0.4f, 0.4f), col, 0, 0, t); break;
+        case BuildMode::Normal: dl->AddRect(P(-0.4f, -0.4f), P(0.4f, 0.4f), col, 0, t, 0); break;
         case BuildMode::Line: for (int i = 0; i < 4; i++) dl->AddRectFilled(P(-0.95f + i * 0.5f, -0.2f), P(-0.6f + i * 0.5f, 0.2f), col); break;
         case BuildMode::DiagLine: for (int i = 0; i < 4; i++) dl->AddRectFilled(P(-0.95f + i * 0.5f, 0.6f - i * 0.45f), P(-0.6f + i * 0.5f, 0.95f - i * 0.45f), col); break;
-        case BuildMode::Wall: dl->AddRect(P(-0.9f, -0.7f), P(0.9f, 0.7f), col, 0, 0, t); dl->AddLine(P(-0.9f, 0), P(0.9f, 0), col, t * 0.6f); dl->AddLine(P(-0.3f, -0.7f), P(-0.3f, 0), col, t * 0.6f); dl->AddLine(P(0.3f, 0), P(0.3f, 0.7f), col, t * 0.6f); break;
+        case BuildMode::Wall: dl->AddRect(P(-0.9f, -0.7f), P(0.9f, 0.7f), col, 0, t, 0); dl->AddLine(P(-0.9f, 0), P(0.9f, 0), col, t * 0.6f); dl->AddLine(P(-0.3f, -0.7f), P(-0.3f, 0), col, t * 0.6f); dl->AddLine(P(0.3f, 0), P(0.3f, 0.7f), col, t * 0.6f); break;
         case BuildMode::Floor: dl->AddQuad(P(-0.5f, -0.45f), P(0.95f, -0.45f), P(0.5f, 0.45f), P(-0.95f, 0.45f), col, t); break;
-        case BuildMode::Cube: dl->AddRect(P(-0.8f, -0.4f), P(0.4f, 0.8f), col, 0, 0, t); dl->AddLine(P(-0.8f, -0.4f), P(-0.4f, -0.8f), col, t); dl->AddLine(P(0.4f, -0.4f), P(0.8f, -0.8f), col, t); dl->AddLine(P(0.4f, 0.8f), P(0.8f, 0.4f), col, t); dl->AddLine(P(-0.4f, -0.8f), P(0.8f, -0.8f), col, t); dl->AddLine(P(0.8f, -0.8f), P(0.8f, 0.4f), col, t); break;
+        case BuildMode::Cube: dl->AddRect(P(-0.8f, -0.4f), P(0.4f, 0.8f), col, 0, t, 0); dl->AddLine(P(-0.8f, -0.4f), P(-0.4f, -0.8f), col, t); dl->AddLine(P(0.4f, -0.4f), P(0.8f, -0.8f), col, t); dl->AddLine(P(0.4f, 0.8f), P(0.8f, 0.4f), col, t); dl->AddLine(P(-0.4f, -0.8f), P(0.8f, -0.8f), col, t); dl->AddLine(P(0.8f, -0.8f), P(0.8f, 0.4f), col, t); break;
         case BuildMode::DiagWall: dl->AddQuad(P(-0.9f, -0.2f), P(0.9f, -0.85f), P(0.9f, 0.3f), P(-0.9f, 0.9f), col, t); break;
         case BuildMode::Slope: dl->AddTriangle(P(-0.9f, 0.7f), P(0.9f, 0.7f), P(0.9f, -0.7f), col, t); break;
         case BuildMode::Circle: dl->AddCircle(c, h * 0.8f, col, 0, t); break;
