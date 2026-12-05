@@ -139,7 +139,7 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
         float nl = std::sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]); if (nl < 1e-6f) return;
         for (float& v : N) v /= nl;
         if (N[a] * sg < 0) for (float& v : N) v = -v;
-        int fd = N[1] >= 0.55f ? F_PY : N[1] <= -0.55f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
+        int fd = N[1] >= 0.42f ? F_PY : N[1] <= -0.42f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
         uint32_t base = (uint32_t)out.v.size();
         for (int q = 0; q < 4; q++) { float u, v; faceUV(p[q][0], p[q][1], p[q][2], fd, u, v);
             out.v.push_back({ p[q][0], p[q][1], p[q][2], u, v, (float)d.tex[fd], lit, packNormal(N[0], N[1], N[2], fd) }); }

@@ -349,7 +349,8 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 if (nl < 1e-6f) continue;   // (squashed to nothing)
                 for (float& v : N) v /= nl;
                 if (N[0] * n[0] + N[1] * n[1] + N[2] * n[2] < 0) for (float& v : N) v = -v;
-                int fd = N[1] >= 0.55f ? F_PY : N[1] <= -0.55f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
+                // which of the block's textures: its top up to about 65 degrees steep (grass stays grass on a hillside), its side only on cliffs
+                int fd = N[1] >= 0.42f ? F_PY : N[1] <= -0.42f ? F_NY : std::fabs(N[0]) >= std::fabs(N[2]) ? (N[0] > 0 ? F_PX : F_NX) : (N[2] > 0 ? F_PZ : F_NZ);
                 for (int k = 0; k < 4; k++) {
                     float u, v; faceUV(q[k].x - c[0], q[k].y - c[1], q[k].z - c[2], fd, u, v);   // (past 0..1 on purpose: the texture repeats on into the next block)
                     int vk = 0; bool vm = false;
