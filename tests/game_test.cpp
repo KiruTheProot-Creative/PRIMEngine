@@ -1630,11 +1630,11 @@ int main() {
             int it2 = tl.byRole(ScreenRole::Intro), mm2 = tl.byRole(ScreenRole::MainMenu); bool kept = it2 >= 0 && mm2 >= 0;
             if (kept) {
                 const mc::Screen& a = tl.screens[it2]; kept = std::fabs(a.dive - ds.dive) < 1e-4f && std::fabs(a.diveX - ds.diveX) < 1e-4f && std::fabs(a.diveZoom - ds.diveZoom) < 1e-3f;
-                int t5 = 0, mono = 0; for (const ScreenItem& i : a.items) { if (i.inFx == 5) t5++; if (i.font == 3) mono++; }
+                int t5 = 0, mono = 0, logos = 0; for (const ScreenItem& i : a.items) { if (i.inFx == 5) t5++; if (i.font == 3) mono++; if (i.kind == ScreenItemKind::Image && (i.image == "logo_top.png" || i.image == "logo_bottom.png") && !i.text.empty()) logos++; }
                 const ScreenItem* gr = nullptr; for (const ScreenItem& i : tl.screens[mm2].items) if (i.kind == ScreenItemKind::Grid) gr = &i;
-                kept = kept && t5 == 5 && mono >= 5 && gr && gr->gridCells == 22 && std::fabs(gr->gridSchem - 0.6f) < 1e-4f;
+                kept = kept && t5 == 4 && logos == 2 && mono >= 5 && gr && gr->gridCells == 22 && std::fabs(gr->gridSchem - 0.6f) < 1e-4f;
             }
-            CHECK(kept, "Terminal screens save and load: the dive, the grid, glitch typing, mono letters");
+            CHECK(kept, "Terminal screens save and load: the dive, the grid, glitch typing, mono letters, the two logo pictures (with their words standing in)");
             // a finished file: its ending
             SaveGame fin; fin.flags = { "got:Missile", "ending:Veyra lives" }; SaveGame open; open.flags = { "got:Missile" };
             CHECK(endingOf(fin) == "Veyra lives" && endingOf(open).empty(), "a finished file knows its ending");

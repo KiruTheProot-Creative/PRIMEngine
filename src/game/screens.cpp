@@ -690,7 +690,7 @@ static void tmBase(Screen& s, const std::string& title, bool hints = true) {   /
 }
 static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black, then the planet, the title, press start (and the dive on start)
     s.name = "Title"; s.role = ScreenRole::Intro; s.fadeIn = 0.01f; s.skippable = true; s.pressStart = true; s.useStack = false; s.stack.clear(); s.items.clear();
-    s.bg = ScreenBg{}; s.bg.kind = BgKind::Space; s.bg.planet = "Veyra"; s.bg.planetSize = 0.27f; s.bg.planetX = 0.5f; s.bg.planetY = 0.575f; s.bg.spin = 0.5f; s.bg.axisTilt = 18;
+    s.bg = ScreenBg{}; s.bg.kind = BgKind::Space; s.bg.planet = "Veyra"; s.bg.planetSize = 0.24f; s.bg.planetX = 0.5f; s.bg.planetY = 0.645f; s.bg.spin = 0.5f; s.bg.axisTilt = 18;
     s.bg.sunYaw = -70; s.bg.sunPitch = 18; s.bg.stars = 0.55f; s.bg.nebula = 0.35f; s.bg.nebulaColor = 0x0E2050;
     // the typed lines: ~95 ms a letter, held 1.6 s, scrambling away over 0.35 s, 0.5 s of black between; rougher each line
     struct L { const char* t; float size; uint32_t col; float rough; };
@@ -708,9 +708,14 @@ static void tmTitleIntro(Screen& s) {   // the intro: the typed lines over black
     ScreenItem k; k.name = "Black"; k.kind = ScreenItemKind::Panel; k.x = -0.05f; k.y = -0.05f; k.w = 1.1f; k.h = 1.1f; k.frame = false; k.rounding = 0; k.col.fill = 0x000000; k.col.fillAlpha = 1;
     k.showAt = 0; k.fade = 0.01f; k.hideAt = t + 2.2f; k.fadeOut = 2.2f; s.items.insert(s.items.begin(), k);
     float title = t + 2.0f;
-    ScreenItem m = text("Game", "METROID PRIME 4", 0.1f, 0.1f, 0.8f, 0.07f, 0.06f, 1); m.font = 1; m.weight = 0.35f; m.col.text = 0xE8F2FA; m.showAt = title; m.fade = 1.2f; m.inFx = 1; m.inFxTime = 1.0f; s.items.push_back(m);
-    ScreenItem r = tmText("Requiem", "REQUIEM", 0.1f, 0.175f, 0.8f, 0.07f, 0.05f, 1, TM_REQ); r.inFx = 5; r.inFxTime = 0.4f; r.typeSpeed = 12; r.showAt = title + 0.9f; r.fade = 0.02f; s.items.push_back(r);
-    ScreenItem p = tmText("Press start", "PRESS START", 0.2f, 0.87f, 0.6f, 0.07f, 0.038f, 1, 0xF4FAFF); p.weight = 0.3f; p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.2f; s.items.push_back(p);
+    // the logo: two pictures in the screens folder (logo_top.png: METROID PRIME 4, logo_bottom.png: REQUIEM; a soft glow behind them is part of the
+    // picture); not there: their words stand in
+    const float A = 16.f / 9;
+    ScreenItem m; m.name = "Logo"; m.kind = ScreenItemKind::Image; m.image = "logo_top.png"; m.text = "METROID PRIME 4"; m.font = 1; m.weight = 0.35f; m.textSize = 0.06f; m.col.text = 0xE8F2FA;
+    m.x = 0.28f; m.w = 0.44f; m.h = m.w * A / 3.114f; m.y = 0.03f; m.showAt = title; m.fade = 1.2f; m.inFx = 1; m.inFxTime = 1.0f; s.items.push_back(m);
+    ScreenItem r; r.name = "Logo subtitle"; r.kind = ScreenItemKind::Image; r.image = "logo_bottom.png"; r.text = "REQUIEM"; r.font = 3; r.textSize = 0.05f; r.col.text = TM_REQ;
+    r.x = 0.3f; r.w = 0.4f; r.h = r.w * A / 7.149f; r.y = m.y + m.h - 0.005f; r.showAt = title + 0.9f; r.fade = 0.3f; r.inFx = 2; r.inFxTime = 0.8f; s.items.push_back(r);
+    ScreenItem p = tmText("Press start", "PRESS START", 0.2f, 0.895f, 0.6f, 0.065f, 0.036f, 1, 0xF4FAFF); p.weight = 0.3f; p.showAt = title + 2.2f; p.fade = 0.8f; p.pulse = 2.2f; s.items.push_back(p);
     s.duration = title + 2.4f;
     tmCrt(s, 0.12f, 0.05f, 0.12f, 0.f);   // (no bulge: diving in, the picture's edges would smear)
     s.in = Transition{}; s.out = Transition{};
