@@ -364,6 +364,9 @@ void App::PlanetsEditor() {
                 Prop("Veins"); ch |= ImGui::SliderFloat("##plvn", &pl.veins, 0, 1, "%.2f");
                 Prop("Pulses a second"); ch |= ImGui::SliderFloat("##plvp", &pl.veinPulse, 0, 3, "%.2f");
                 Hint("Dark patches streaked across the land and sea, glowing veins running through them (they pulse, and shine on the dark side too).");
+                Prop("Impact point"); ch |= ImGui::SliderFloat("##plim", &pl.impact, 0, 1, pl.impact <= 0.001f ? "none (spread evenly)" : "reaches %.2f round");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Phazon came down in one place: a bright core, cracks radiating out and thinning as they spread,\nthe corruption fading away from it, pulses running outward. How far it reaches: part of the way round the globe.\nA title's dive can aim straight at it.");
+                if (pl.impact > 0.001f) { Prop("Where (latitude, longitude)"); float ll[2] = { pl.impactLat, pl.impactLon }; if (ImGui::SliderFloat2("##plil", ll, -180, 180, "%.0f deg")) { pl.impactLat = std::clamp(ll[0], -89.f, 89.f); pl.impactLon = ll[1]; ch = true; } }
             }
             Prop("Tendrils"); ch |= ImGui::SliderFloat("##pltb", &pl.tendrils, 0, 1.5f, pl.tendrils <= 0 ? "none" : "%.2f bright");
             if (pl.tendrils > 0) {
@@ -403,8 +406,8 @@ void App::RenderScreenPicture(const mc::Screen& sc, ID3D11RenderTargetView* out,
         else if (bg.kind == BgKind::Space) {
             ScreenBg d = bg;   // (its rise and moving light: seconds into this screen)
             d.planetY = bg.planetYAt(screenT); d.riseTime = 0; float sy, sp; bg.sunAt(screenT, sy, sp); d.sunYaw = sy; d.sunPitch = sp; d.sunTime = 0;
-            if (diveOn && &sc == CurScreen() && sc.dive > 0) diveBg(sc, (float)(diveT / sc.dive), d);   // (diving into the planet)
-            DrawPlanet(compBg.rtv.Get(), W, H, PlanetFor(bg.planet), d, uiClock);
+            if (diveOn && &sc == CurScreen() && sc.dive > 0) diveBg(sc, (float)(diveT / sc.dive), d, diveAimX, diveAimY);   // (diving into the planet: toward its impact point if it has one)
+            DrawPlanet(compBg.rtv.Get(), W, H, PlanetFor(bg.planet), d, screenT);   // (it turns from when the screen came: the impact point where it should be)
         }
         else { CompColor(cb.c0, bg.color); CompColor(cb.c1, bg.kind == BgKind::Color ? bg.color2 : bg.color); CompPass(compBg.rtv.Get(), W, H, 1, nullptr, nullptr, cb); }
         CompRT* bgOut = &compBg;
@@ -912,10 +915,10 @@ void App::BuildScreenList(const mc::Screen& sc, int W, int H, bool live) {
                     auto measure = [&](const char* p0, const char* p1) { return font->CalcTextSizeA(ts, FLT_MAX, 0, p0, p1).x + gap * letters(p0, p1); };
                     std::vector<TextLine> lines = wrapText(s, b.x - a.x, measure);
                     TextLook look{ it.weight, it.outline, it.outlineColor };
-                    float lh = ts * 1.2f, total = lines.empty() ? 0 : lh * (lines.size() - 1) + ts, px = std::max(1.f, H / 1080.f) * 2;
+                    float lh = ts * 1.2f, total = lines.empty() ? 0 : lh * (lines.size() - 1) + ts, px = std::max(1.f, H / 1080.f);
                     float y = it.valign == 0 ? a.y : it.valign == 2 ? b.y - total : (a.y + b.y - total) * 0.5f;
                     uint32_t fr = (uint32_t)(screenT * 16) + (uint32_t)(it.showAt * 977);
-                    ImU32 cMain = C(col.text, al), cBlue = C(0x2A5BFF, al * 0.8f), cCyan = C(0x3AF0FF, al * 0.7f);
+                    ImU32 cMain = C(col.text, al), cBlue = C(0x2A5BFF, al * 0.55f), cCyan = C(0x3AF0FF, al * 0.45f);
                     ImVec2 endAt(-1, -1);
                     for (const TextLine& ln : lines) {
                         float lw = measure(s.data() + ln.start, s.data() + ln.end) - gap;   // (no gap after the last letter)
@@ -1316,7 +1319,10 @@ void App::ScreenInput() {   // keys and the mouse on the shown screen
         if (timed && (sc->skippable || (sc->pressStart && screenT >= sc->duration)) && screenT > 0.35 && bindCapture < 0) {   // a splash / intro: any key or click goes on (press start: at its end, always)
             for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; k++) if (k != ImGuiKey_F5 && ImGui::IsKeyPressed((ImGuiKey)k, false)) {
                 if (sc->pressStart && screenT < sc->duration) { screenT = screenPrevT = sc->duration; return; }   // (press start: a key before the end skips to it - the title, waiting)
-                if (sc->pressStart && sc->dive > 0 && sc->bg.kind == BgKind::Space) { diveOn = true; diveT = 0; PlayUi(1); return; }   // (first the dive into the planet)
+                if (sc->pressStart && sc->dive > 0 && sc->bg.kind == BgKind::Space) {   // (first the dive into the planet - toward its impact point, if it shows one)
+                    diveOn = true; diveT = 0; diveAimX = diveAimY = -1; float ax, ay; if (ImpactOnScreen(*sc, screenT, (float)cw / std::max(1, ch), ax, ay)) { diveAimX = ax; diveAimY = ay; }
+                    PlayUi(1); return;
+                }
                 ScreenNext(); return;
             }
         }

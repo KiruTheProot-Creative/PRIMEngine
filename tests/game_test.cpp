@@ -2249,11 +2249,11 @@ int main() {
         {   // planets: designed in layers, saved and loaded; a Space background picks one
             PlanetSet ps; for (const std::string& k : planetPresetNames()) ps.planets.push_back(planetPreset(k));
             bool sorted = true; for (const Planet& q : ps.planets) for (size_t b = 1; b < q.bands.size(); b++) sorted &= q.bands[b - 1].from <= q.bands[b].from;
-            CHECK(ps.planets.size() == 7 && sorted && ps.planets[0].bands.size() == 5 && ps.find("Gas giant") >= 0 && ps.planets[ps.find("Gas giant")].rings && ps.planets[ps.find("Corrupted world")].corrupt, "planet presets: seven worlds, their layers low to high (the gas giant has rings)");
+            CHECK(ps.planets.size() == 8 && sorted && ps.planets[0].bands.size() == 5 && ps.find("Gas giant") >= 0 && ps.planets[ps.find("Gas giant")].rings && ps.planets[ps.find("Corrupted world")].corrupt, "planet presets: eight worlds, their layers low to high (the gas giant has rings)");
             Planet& q = ps.planets[0]; q.name = "Home World 2"; q.seed = 4242; q.pixels = 128; q.night = true; q.nightColor = 0x123456; q.bands.push_back({ 0xABCDEF, 0.95f }); q.ringInner = 1.6f;
             savePlanets("/tmp/prim_planets.txt", ps); PlanetSet pl; CHECK(loadPlanets("/tmp/prim_planets.txt", pl), "planets load");
             const Planet& r = pl.planets[0];
-            CHECK(pl.planets.size() == 7 && pl.planets[6].corrupt && pl.planets[6].veins == ps.planets[6].veins && pl.planets[6].veinColor == ps.planets[6].veinColor && !pl.planets[0].corrupt && r.name == "Home World 2" && r.seed == 4242 && r.pixels == 128 && r.night && r.nightColor == 0x123456 && r.bands.size() == 6 && r.bands.back().color == 0xABCDEF && r.ringInner == 1.6f
+            CHECK(pl.planets.size() == 8 && pl.planets[7].impact == ps.planets[7].impact && pl.planets[7].impactLon == ps.planets[7].impactLon && pl.planets[7].impact > 0 && pl.planets[6].impact == 0 && pl.planets[6].corrupt && pl.planets[6].veins == ps.planets[6].veins && pl.planets[6].veinColor == ps.planets[6].veinColor && !pl.planets[0].corrupt && r.name == "Home World 2" && r.seed == 4242 && r.pixels == 128 && r.night && r.nightColor == 0x123456 && r.bands.size() == 6 && r.bands.back().color == 0xABCDEF && r.ringInner == 1.6f
                   && pl.planets[2].iceCaps == ps.planets[2].iceCaps && !pl.planets[4].ocean, "a planet's layers save and load (name, seed, pixels, night side, terrain layers, rings)");
             ScreenSet sp = defaultScreens(); Screen& mm2 = sp.screens[sp.byRole(ScreenRole::MainMenu)];
             CHECK(mm2.bg.kind == BgKind::Space, "the ready-made main menu: a planet turning in space");

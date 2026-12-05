@@ -183,10 +183,7 @@ void App::ApplyLayoutNow(ScreenLayout l) {   // a whole layout in: the screens f
             fs::create_directories(fs::u8path(ScreensDir() + "/gallery"), ec);   // (the Concept Gallery's pictures go here)
         }
         if (l == ScreenLayout::Terminal) {   // the title's planet: green under a blue sky, streaked with glowing Phazon (edit it in the Planets editor: "Veyra")
-            if (planets.find("Veyra") < 0) {
-                Planet p = planetPreset("Corrupted world"); p.name = "Veyra"; p.seed = 11; p.corruptAmount = 0.38f; p.veins = 0.95f; p.veinPulse = 0.45f; p.veinColor = 0x4AA8FF;
-                p.tendrils = 0.25f; p.tendrilLength = 0.6f; p.tendrilCount = 7; p.atmoGlow = 1.4f; planets.planets.push_back(p); planetsDirty = true;
-            }
+            if (planets.find("Veyra") < 0) { planets.planets.push_back(planetPreset("Veyra")); planetsDirty = true; }
             fs::create_directories(fs::u8path(ScreensDir() + "/gallery"), ec);
         }
         SaveScreens(); scrItem = -1;

@@ -21,11 +21,16 @@ SmoothCls smoothClass(const BlockRegistry& reg, BlockId b);
 // one corner from the classes of the 8 blocks around it: index dx + 2 dy + 4 dz (d = 0: the block at corner - 1, 1: at corner).
 // false: it stays put. off: where it moves to (from the corner, each axis -0.5..0.5); n: the surface's direction there (outward)
 bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]);
+// the same, softer: from the 4 x 4 x 4 blocks around it (index x + 4 y + 16 z, the corner between 1 and 2 on each axis). The ground is
+// softened (blurred) first and the corner slides along each crossing edge to where the softened ground is half solid - so gentle
+// slopes come out as slopes, not flat steps with rounded edges; its direction is the softened ground's too (rounder shading)
+bool smoothCornerSoft(const uint8_t cls[64], float off[3], float n[3]);
 template <class ClassAt> bool smoothCorner(ClassAt cls, int cx, int cy, int cz, float off[3], float n[3]) {
-    uint8_t c[8];
-    for (int i = 0; i < 8; i++) c[i] = (uint8_t)cls(cx - 1 + (i & 1), cy - 1 + ((i >> 1) & 1), cz - 1 + ((i >> 2) & 1));
-    return smoothCornerFrom(c, off, n);
+    uint8_t c[64];
+    for (int i = 0; i < 64; i++) c[i] = (uint8_t)cls(cx - 2 + (i & 3), cy - 2 + ((i >> 2) & 3), cz - 2 + ((i >> 4) & 3));
+    return smoothCornerSoft(c, off, n);
 }
+// (blocks it reads: 2 on each side of a corner - so 2 around a block's own corners as well)
 
 // how smooth ground is shaded: faceted (flat triangles, the Prime Hunters look) or smooth (rounded, the 7 Days to Die look)
 void setSmoothFaceted(bool on);
@@ -34,8 +39,16 @@ bool smoothFaceted();
 // the surface of the smooth blocks in a region as triangles (collision, aiming): every face between a smooth block and an open one,
 // its corners moved. Blocks come from cls(x, y, z). Also reports smooth blocks with no open side ("buried": solid all through).
 struct SmoothTri { V3 a, b, c; int bx, by, bz, face; };   // the block it belongs to and which of its sides
-template <class ClassAt> void smoothSurface(ClassAt cls, int x0, int y0, int z0, int x1, int y1, int z1, std::vector<SmoothTri>& out, std::vector<I3>* buried = nullptr) {
+template <class ClassAt> void smoothSurface(ClassAt clsWorld, int x0, int y0, int z0, int x1, int y1, int z1, std::vector<SmoothTri>& out, std::vector<I3>* buried = nullptr) {
     static const int N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    // the blocks it reads (up to 3 past the region: a face's corners read 2 around them), fetched once into a little grid
+    const int M = 3, gx = x0 - M, gy = y0 - M, gz = z0 - M, sx = x1 - x0 + 1 + 2 * M, sy = y1 - y0 + 1 + 2 * M, sz = z1 - z0 + 1 + 2 * M;
+    std::vector<uint8_t> grid((size_t)sx * sy * sz);
+    for (int y = 0; y < sy; y++) for (int z = 0; z < sz; z++) for (int x = 0; x < sx; x++) grid[((size_t)y * sz + z) * sx + x] = (uint8_t)clsWorld(gx + x, gy + y, gz + z);
+    auto cls = [&](int x, int y, int z) -> uint8_t {
+        x -= gx; y -= gy; z -= gz; if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return (uint8_t)clsWorld(x + gx, y + gy, z + gz);
+        return grid[((size_t)y * sz + z) * sx + x];
+    };
     for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
         if (cls(x, y, z) != SC_SMOOTH) continue;
         bool open = false;

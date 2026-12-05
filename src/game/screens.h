@@ -255,7 +255,7 @@ struct Screen {
     float dive = 0, diveX = 0.5f, diveY = 0.5f, diveZoom = 14;
 };
 // the dive: the background's planet at p (0..1 of the way): bigger, and the dive's spot moving to the middle of the screen
-void diveBg(const Screen& s, float p, ScreenBg& bg);
+void diveBg(const Screen& s, float p, ScreenBg& bg, float aimX = -1, float aimY = -1);   // aim: the spot on the screen instead of diveX / diveY (the planet's impact point)
 // Grid's drawings, in its box (0..1): kind 0 an outline box, 1 a circle, 2 a measuring line (ends ticked), 3 a crosshair, 4 a code label (text)
 struct SchemPart { int kind; float x0, y0, x1, y1; std::string text; };
 std::vector<SchemPart> gridSchematics(const ScreenItem& it);

@@ -3146,7 +3146,7 @@ cbuffer PlanetCB : register(b3)
     float4 gPlRing3;    // x inner, y outer radius (the planet is 1), zw -
     float4 gPlCor;      // rgb the corruption's colour, w how much (0: none)
     float4 gPlVein;     // rgb the veins' glow, w how many / bright
-    float4 gPlCor2;     // x pulses a second, yzw -
+    float4 gPlCor2;     // x pulses a second, y the impact point's reach (0: none), z w where (latitude, longitude; radians)
     float4 gPlTend;     // x how many tendrils, y how long (planet radii), z how fast they wave, w how bright (0: none)
     float4 gPlSp0;      // (space in a cutscene) xyz toward the planet's middle (the world), w the sine of its size
     float4 gPlSp1;      // xyz right across it (the world), w brightness
@@ -3290,9 +3290,27 @@ float3 plPlanetAt(float2 p, float3 col)
             vein *= smoothstep(1 - gPlCor.w - 0.25, 1 - gPlCor.w + 0.05, patch) * gPlVein.w;   // (in and around the corrupted parts)
             float pulse = 0.55 + 0.45 * sin(gPlA.y * gPlCor2.x * 6.2832 + plNoise(loc * 3) * 6.2832);
             float r3 = 1 - abs(plNoise(loc * 45 + 1.9) * 2 - 1); vein += pow(saturate(r3), 30) * 0.5 * cor * gPlVein.w;   // (fine veins inside the corruption)
+            float core = 0;
+            if (gPlCor2.y > 0)   // an impact point: a bright core, cracks radiating out and thinning as they spread, the rest fading with the distance, pulses running outward
+            {
+                float3 I = float3(cos(gPlCor2.z) * sin(gPlCor2.w), sin(gPlCor2.z), cos(gPlCor2.z) * cos(gPlCor2.w));
+                float a = acos(clamp(dot(loc, I), -1, 1)), s = a / (gPlCor2.y * 3.14159);
+                float fall = saturate(1 - s);
+                float3 t1 = normalize(cross(I, abs(I.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), t2 = cross(I, t1);
+                float phi = atan2(dot(loc, t2), dot(loc, t1)) / 6.2832;
+                float warp = plNoise(loc * 4 + 2.7) * 1.6 + plNoise(loc * 13 + 5.1) * 0.35;   // (the cracks wander)
+                float rays = 1 - abs(frac(phi * 9 + warp) * 2 - 1), rays2 = 1 - abs(frac(phi * 23 + warp * 1.7 + 0.37) * 2 - 1);
+                float thin = lerp(6, 70, saturate(s)), thin2 = lerp(14, 90, saturate(s * 1.4));
+                float crack = (pow(saturate(rays), thin) + pow(saturate(rays2), thin2) * 0.6 * saturate(1 - s * 1.4)) * fall * fall;
+                cor = max(cor * fall * fall, smoothstep(0.32, 0.0, s) * 0.95);   // (the crater: corrupted all through; beyond, patches fading)
+                vein = vein * fall * fall * fall + crack * 1.3 * gPlVein.w;
+                pulse = 0.6 + 0.4 * sin(gPlA.y * gPlCor2.x * 6.2832 - s * 9);   // (waves running outward)
+                core = exp(-s * s / 0.0016) * 2.6 + exp(-s / 0.06) * 0.55;   // (the bright point and its halo)
+            }
             c = lerp(c, gPlCor.rgb * (diff * 0.7 + 0.08), cor * 0.9);
             c += gPlCor.rgb * cor * pulse * 0.35;   // (the corruption itself glows a little)
             c += gPlVein.rgb * vein * pulse * (0.7 + 0.9 * (1 - day)) * 1.8;
+            c += (gPlVein.rgb * 0.7 + 0.3) * core * (0.85 + 0.15 * pulse);
         }
         c = lerp(c, gPlCloud.rgb * (diff * 0.95 + 0.05), cl * 0.92);
         if (gPlAtmo.w > 0)   // the air thickens toward the edge (lit side)

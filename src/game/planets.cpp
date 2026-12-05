@@ -10,7 +10,7 @@ namespace mc {
 Planet defaultPlanet() { return planetPreset("Earth-like"); }
 
 const std::vector<std::string>& planetPresetNames() {
-    static const std::vector<std::string> n = { "Earth-like", "Desert", "Ice", "Lava", "Gas giant", "Alien jungle", "Corrupted world" };
+    static const std::vector<std::string> n = { "Earth-like", "Desert", "Ice", "Lava", "Gas giant", "Alien jungle", "Corrupted world", "Veyra" };
     return n;
 }
 Planet planetPreset(const std::string& kind) {
@@ -32,6 +32,15 @@ Planet planetPreset(const std::string& kind) {
         p.seaLevel = 0.48f; p.oceanColor = 0x6A2A8A; p.deepColor = 0x2A0E40; p.iceCaps = 0.08f; p.iceColor = 0xC8FFE8; p.cloudColor = 0xE0FFD8; p.atmoColor = 0x7CFF9A;
         p.night = true; p.nightColor = 0x60FFC0; p.nightAmount = 0.5f;
         p.bands = { { 0x2E8A5A, 0 }, { 0x1E6A48, 0.3f }, { 0x5AC878, 0.55f }, { 0x8A5AC8, 0.82f } };
+    } else if (kind == "Veyra") {   // MP4R's planet: not Earth - small ragged land in odd, muted colours (pale ochre shores, dull olive, mauve-brown highlands, ash-grey peaks)
+        // under teal-grey seas and a thin pale-teal sky; the Phazon came down in one place: a bright core, cracks thinning out across the globe
+        p.seed = 23; p.landScale = 2.9f; p.roughness = 0.85f; p.seaLevel = 0.5f; p.oceanColor = 0x2E5C66; p.deepColor = 0x0F2A33; p.oceanShine = 0.35f;
+        p.bands = { { 0x9C9272, 0 }, { 0x6E7652, 0.06f }, { 0x56604A, 0.25f }, { 0x7A6670, 0.5f }, { 0x8E8A84, 0.72f }, { 0xD4DADA, 0.9f } };
+        p.iceCaps = 0.06f; p.iceColor = 0xDCE6E8; p.cloudColor = 0xDDE6EA; p.cloudCover = 0.32f; p.cloudPuff = 0.35f; p.cloudShadows = 0.45f;
+        p.atmoColor = 0x7FC0C8; p.atmoThick = 0.07f; p.atmoGlow = 1.0f;
+        p.corrupt = true; p.corruptColor = 0x0A1C6E; p.veinColor = 0x4AA8FF; p.corruptAmount = 0.3f; p.veins = 0.9f; p.veinPulse = 0.4f;
+        p.impact = 0.55f; p.impactLat = 18; p.impactLon = -28;
+        p.tendrils = 0.18f; p.tendrilLength = 0.55f; p.tendrilSpeed = 0.4f; p.tendrilCount = 7;
     } else if (kind == "Corrupted world") {   // lush and green under a blue sky - streaked with Phazon, veins glowing
         p.seed = 7; p.landScale = 1.7f; p.roughness = 0.6f; p.seaLevel = 0.47f; p.oceanColor = 0x1E62A8; p.deepColor = 0x08244E; p.iceCaps = 0.1f;
         p.cloudCover = 0.4f; p.cloudShadows = 0.6f; p.atmoColor = 0x4A9CFF; p.atmoThick = 0.1f; p.atmoGlow = 1.3f;
@@ -59,6 +68,7 @@ bool savePlanets(const std::string& path, const PlanetSet& set) {
         f << "atmo " << (p.atmo ? 1 : 0) << " " << p.atmoColor << " " << p.atmoThick << " " << p.atmoGlow << "\n";
         f << "night " << (p.night ? 1 : 0) << " " << p.nightColor << " " << p.nightAmount << "\n";
         if (p.corrupt) f << "corrupt 1 " << p.corruptColor << " " << p.veinColor << " " << p.corruptAmount << " " << p.veins << " " << p.veinPulse << "\n";
+        if (p.impact > 0) f << "impact " << p.impact << " " << p.impactLat << " " << p.impactLon << "\n";
         if (p.tendrils > 0) f << "tendrils " << p.tendrils << " " << p.tendrilLength << " " << p.tendrilSpeed << " " << p.tendrilCount << "\n";
         f << "rings " << (p.rings ? 1 : 0) << " " << p.ringColor << " " << p.ringColor2 << " " << p.ringInner << " " << p.ringOuter << " " << p.ringTilt << "\n";
     }
@@ -78,6 +88,7 @@ bool loadPlanets(const std::string& path, PlanetSet& set) {
         else if (k == "clouds") { l >> on >> p.cloudColor >> p.cloudCover >> p.cloudPuff >> p.cloudSpeed >> p.cloudShadows; p.clouds = on != 0; }
         else if (k == "atmo") { l >> on >> p.atmoColor >> p.atmoThick >> p.atmoGlow; p.atmo = on != 0; }
         else if (k == "night") { l >> on >> p.nightColor >> p.nightAmount; p.night = on != 0; }
+        else if (k == "impact") { l >> p.impact >> p.impactLat >> p.impactLon; p.impact = std::clamp(p.impact, 0.f, 1.f); }
         else if (k == "tendrils") { l >> p.tendrils >> p.tendrilLength >> p.tendrilSpeed >> p.tendrilCount; p.tendrilCount = std::clamp(p.tendrilCount, 1, 16); }
         else if (k == "corrupt") { l >> on >> p.corruptColor >> p.veinColor >> p.corruptAmount >> p.veins >> p.veinPulse; p.corrupt = on != 0; }
         else if (k == "rings") { l >> on >> p.ringColor >> p.ringColor2 >> p.ringInner >> p.ringOuter >> p.ringTilt; p.rings = on != 0; }

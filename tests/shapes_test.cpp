@@ -361,16 +361,27 @@ int main() {
             setEnemyBoxTest(nullptr);
             CHECK(etop > 3 && efloat < 0.35, "a walking enemy chases you up the smooth slope (to y = %.2f), on its surface (at most %.2f above it)", etop, efloat);
         }
+        {   // a gentle slope (one block up every three): a real slope, not flat steps with rounded edges
+            for (int x = 40; x < 58; x++) for (int z = 40; z < 46; z++) for (int y = 0; y < (x - 40) / 3 + 1; y++) w->set(x, y, z, dirt);
+            double lastY = -9, run = 0, longest = 0; bool rising = true; int n = 0;
+            for (double x = 43.0; x < 55.0; x += 0.05, n++) {
+                Hit g; if (!w->raycast({ x, 12, 43.5 }, { 0, -1, 0 }, 20, g)) { rising = false; break; }
+                if (g.py < lastY - 0.02) rising = false;
+                if (std::fabs(g.py - lastY) < 0.004) { run += 0.05; longest = std::max(longest, run); } else run = 0;
+                lastY = g.py;
+            }
+            CHECK(rising && longest < 0.9, "a gentle slope (1 up every 3) comes out as a slope: always rising, longest flat bit %.2f blocks (the plain method: 1 block flat on every step)", longest);
+        }
         {   // grass blades and plants stand on smooth ground; far copies are smooth too
             BlockId grass = reg.find("grass"); { BlockDef g = reg.get(grass); g.smooth = true; g.grass = true; g.grassDensity = 0.6f; reg.put(grass, g); }
             BlockDef tuft; tuft.name = "tuft"; tuft.shape = Shape::Cross; tuft.render = Render::Cutout; tuft.solid = false; for (auto& f : tuft.faces) f = "leaves"; BlockId tu = reg.add(tuft); reg.resolve();
-            for (int x = 20; x <= 22; x++) for (int z = 20; z <= 22; z++) w->set(x, 0, z, grass);
+            for (int x = 20; x <= 24; x++) for (int z = 20; z <= 24; z++) w->set(x, 0, z, grass);   // (5 x 5: the middle is flat, the edges rounded)
             w->set(20, 1, 20, tu);
             ChunkMesh m = meshChunk({ 1, 0, 1 });
             int sloped = 0; bool flatMid = false;
             for (const GrassTop& g : m.grass) {
                 if (g.corners) sloped++;
-                if (g.x == 21 - 16 && g.z == 21 - 16 && g.y == 0) { float h = (float)((g.corners & 255) - 1) / 253.f - 0.5f; flatMid = g.corners == 0 || std::fabs(h) < 0.01f; }
+                if (g.x == 22 - 16 && g.z == 22 - 16 && g.y == 0) { float h = (float)((g.corners & 255) - 1) / 253.f - 0.5f; flatMid = g.corners == 0 || std::fabs(h) < 0.01f; }
             }
             float plantLow = 9; for (const Vtx& v : m.cutout.v) if (v.x < 4.9f && v.z < 4.9f) plantLow = std::min(plantLow, v.y);
             CHECK(sloped >= 8 && flatMid && plantLow < 0.95f, "grass blades get their slope (%d tops), the flat middle stays flat, a plant sinks with the rounded edge (to y = %.2f)", sloped, plantLow);

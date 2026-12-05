@@ -1090,6 +1090,23 @@ void App::SetSpaceSky(const CutSpace& s, const FrameCB& fc) {
         ctx->PSSetConstantBuffers(3, 1, cbPlanet.GetAddressOf());
     }
 
+bool App::ImpactOnScreen(const mc::Screen& sc, double t, float aspect, float& x, float& y) {   // the shader's own turning, backwards: the globe's point -> the view -> the screen
+        const ScreenBg& v = sc.bg; if (v.kind != BgKind::Space) return false;
+        Planet pl = PlanetFor(v.planet); if (!pl.corrupt || pl.impact <= 0.001f) return false;
+        const double D = 3.14159265358979 / 180, lat = pl.impactLat * D, lon = pl.impactLon * D;
+        auto rot = [](V3 a, V3 ax, double ang) { double c = std::cos(ang), s = std::sin(ang); return a * c + cross(ax, a) * s + ax * (dot(ax, a) * (1 - c)); };
+        V3 I{ std::cos(lat) * std::sin(lon), std::sin(lat), std::cos(lat) * std::cos(lon) }, up{ 0, 1, 0 };
+        double spin = std::fmod(t * v.spin * D, 6.283185307 * 1000);
+        V3 w = rot(I, up, spin);
+        double at = v.axisTilt * D, lean = pl.ringTilt * D; V3 ax{ -std::sin(at) * std::cos(lean), std::cos(at) * std::cos(lean), std::sin(lean) };
+        V3 k = cross(ax, up); double sn = length(k), c = dot(ax, up);
+        V3 n = sn > 1e-4 ? rot(w, k / sn, -std::atan2(sn, c)) : w;
+        if (n.z < 0.25) return false;   // (round the back, or right at the edge)
+        float R = std::max(0.01f, v.planetSize);
+        x = v.planetX + (float)n.x * R / aspect; y = v.planetYAt(t) - (float)n.y * R;
+        return true;
+    }
+
 App::PlanetCB App::MakePlanetCB(const Planet& pl, const ScreenBg& v, double t, float aspectWH) {
         if (!cbPlanet) { D3D11_BUFFER_DESC d{}; d.ByteWidth = sizeof(PlanetCB); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &cbPlanet)); }
         auto col = [](float* o, uint32_t c, float w) { o[0] = ((c >> 16) & 255) / 255.f; o[1] = ((c >> 8) & 255) / 255.f; o[2] = (c & 255) / 255.f; o[3] = w; };   // (screens are put together in display colours)
@@ -1109,6 +1126,7 @@ App::PlanetCB App::MakePlanetCB(const Planet& pl, const ScreenBg& v, double t, f
         col(c.night, pl.nightColor, pl.night ? pl.nightAmount : 0.f);
         col(c.ring, pl.ringColor, pl.rings ? 1.f : 0.f); col(c.ring2, pl.ringColor2, 0); c.ring3[0] = pl.ringInner; c.ring3[1] = std::max(pl.ringInner + 0.05f, pl.ringOuter);
         col(c.cor, pl.corruptColor, pl.corrupt ? std::clamp(pl.corruptAmount, 0.f, 1.f) : 0.f); col(c.vein, pl.veinColor, pl.corrupt ? std::clamp(pl.veins, 0.f, 1.f) : 0.f); c.cor2[0] = pl.veinPulse;
+        if (pl.corrupt && pl.impact > 0.001f) { c.cor2[1] = std::clamp(pl.impact, 0.02f, 1.f); c.cor2[2] = pl.impactLat * D; c.cor2[3] = pl.impactLon * D; }   // (the impact point: its reach, where)
         c.tend[0] = (float)pl.tendrilCount; c.tend[1] = pl.tendrilLength; c.tend[2] = pl.tendrilSpeed; c.tend[3] = pl.tendrils;
         c.sp1[3] = 1;
         return c;

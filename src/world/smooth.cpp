@@ -38,6 +38,43 @@ bool smoothCornerFrom(const uint8_t cls[8], float off[3], float n[3]) {
     return true;
 }
 
+bool smoothCornerSoft(const uint8_t c64[64], float off[3], float n[3]) {
+    auto at = [&](int x, int y, int z) { return c64[x + 4 * y + 16 * z]; };
+    uint8_t c8[8];
+    for (int i = 0; i < 8; i++) c8[i] = at(1 + (i & 1), 1 + ((i >> 1) & 1), 1 + ((i >> 2) & 1));
+    float o8[3], n8[3];
+    if (!smoothCornerFrom(c8, o8, n8)) return false;   // (stays put: as before)
+    // the softened ground at the 8 block centres: 1 2 1 on each axis over the 3 x 3 x 3 around each (open 0, anything else 1)
+    float d[8];
+    for (int i = 0; i < 8; i++) {
+        int bx = 1 + (i & 1), by = 1 + ((i >> 1) & 1), bz = 1 + ((i >> 2) & 1); float s = 0;
+        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            int x = bx + dx, y = by + dy, z = bz + dz; if (x < 0 || y < 0 || z < 0 || x > 3 || y > 3 || z > 3) continue;
+            float w = (dx ? 1.f : 2.f) * (dy ? 1.f : 2.f) * (dz ? 1.f : 2.f);
+            s += w * (at(x, y, z) == SC_OPEN ? 0.f : 1.f);
+        }
+        d[i] = s / 64.f;
+    }
+    float sum[3] = { 0, 0, 0 }, g[3] = { 0, 0, 0 }; int k = 0;
+    for (int i = 0; i < 8; i++) {
+        float p[3] = { (i & 1) - 0.5f, ((i >> 1) & 1) - 0.5f, ((i >> 2) & 1) - 0.5f };
+        for (int a = 0; a < 3; a++) g[a] += (0.5f - d[i]) * p[a];   // (toward the open side)
+        for (int bit : { 1, 2, 4 }) {
+            if (i & bit) continue;
+            int j = i | bit; if (c8[i] == c8[j]) continue;
+            int ax = bit == 1 ? 0 : bit == 2 ? 1 : 2;
+            float t = 0.5f;   // where along i -> j the softened ground is half solid (kept inside the box)
+            if (std::fabs(d[j] - d[i]) > 1e-4f) t = std::clamp((0.5f - d[i]) / (d[j] - d[i]), 0.08f, 0.92f);
+            for (int a = 0; a < 3; a++) sum[a] += p[a] + (a == ax ? t : 0.f);
+            k++;
+        }
+    }
+    for (int a = 0; a < 3; a++) off[a] = sum[a] / (float)k;
+    float l = std::sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+    if (l > 1e-5f) for (int a = 0; a < 3; a++) n[a] = g[a] / l; else for (int a = 0; a < 3; a++) n[a] = n8[a];
+    return true;
+}
+
 static std::atomic<bool> gFaceted{ true };
 void setSmoothFaceted(bool on) { gFaceted = on; }
 bool smoothFaceted() { return gFaceted; }

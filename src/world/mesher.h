@@ -61,10 +61,13 @@ struct MeshInput {
     std::vector<uint8_t> lightSrc; std::vector<std::array<uint8_t, 3>> lightColors;   // empty = no lamp nearby
     std::unordered_map<int, uint16_t> extra;                          // (padded index) blocks' overlay turns (Chunk::extra)
     std::unordered_map<int, std::array<uint16_t, 6>> multi;           // (padded index) a multi-block picture's tile per face: column | row << 8
+    std::vector<uint8_t> smooth;                                      // smooth ground (smooth.h): each block's class two blocks out (20^3, smooth2Idx); empty: none near
 };
 // which tile of its picture a multi face shows at a block (column, row), lined up with the world grid or its group's corner
 void multiTileAt(const World& w, int x, int y, int z, BlockId b, const BlockDef& d, int face, int& col, int& row);
 static inline int padIdx(int x, int y, int z) { return ((y + 1) * PAD + (z + 1)) * PAD + (x + 1); }   // x,y,z in -1..16
+constexpr int SPAD = CS + 4;
+static inline int smooth2Idx(int x, int y, int z) { return ((y + 2) * SPAD + (z + 2)) * SPAD + (x + 2); }   // x,y,z in -2..17
 
 bool gatherInput(const World& w, I3 pos, MeshInput& out);   // false if the chunk is not loaded
 void setLampFillDrop(int levels);   // real lamp blocks: their spreading light this many levels lower (a soft fill; their real light does the rest)

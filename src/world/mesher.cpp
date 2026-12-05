@@ -1,4 +1,5 @@
 #include <atomic>
+#include <climits>
 #include "mesher.h"
 #include "shapes.h"
 #include "smooth.h"
@@ -35,6 +36,18 @@ bool gatherInput(const World& w, I3 pos, MeshInput& out) {
             if (lx < x0 || lx > x1 || ly < y0 || ly > y1 || lz < z0 || lz > z1) continue;
             out.extra[padIdx(lx + cx * CS, ly + cy * CS, lz + cz * CS)] = e.second;
         }
+    }
+    out.smooth.clear();
+    if (w.reg.smoothUsed) {   // smooth ground: its classes two blocks out (its corners read that far); none near: left empty
+        bool any = false; std::vector<uint8_t> s((size_t)SPAD * SPAD * SPAD, SC_FIXED);
+        I3 cc{ INT_MIN, INT_MIN, INT_MIN }; const Chunk* ch = nullptr;
+        for (int y = -2; y <= CS + 1; y++) for (int z = -2; z <= CS + 1; z++) for (int x = -2; x <= CS + 1; x++) {
+            int wx = pos.x * CS + x, wy = pos.y * CS + y, wz = pos.z * CS + z; I3 k = chunkOf(wx, wy, wz);
+            if (k != cc) { cc = k; ch = w.chunk(k); }
+            uint8_t c = (uint8_t)smoothClass(w.reg, ch ? ch->get(floorMod(wx, CS), floorMod(wy, CS), floorMod(wz, CS)) : SMOOTH_UNKNOWN);
+            s[smooth2Idx(x, y, z)] = c; any = any || c == SC_SMOOTH;
+        }
+        if (any) out.smooth.swap(s);
     }
     for (int y = -1; y <= CS; y++) for (int z = -1; z <= CS; z++) for (int x = -1; x <= CS; x++) {   // pictures over several blocks: each face's tile
         BlockId b = out.blocks[padIdx(x, y, z)]; if (b == AIR || b == UNKNOWN) continue;
@@ -131,8 +144,9 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
         return (need & ~coverOf(reg, nb, f ^ 1)).none();   // f^1 = the opposite side
     };
     // smooth terrain (smooth.h): each padded block's class, filled at the first smooth block
-    std::vector<uint8_t> smoothCls;
+    std::vector<uint8_t> smoothCls;   // (from the input's two-block ring when there is one; else from the padded blocks)
     auto clsAt = [&](int x, int y, int z) -> uint8_t {
+        if (!in.smooth.empty()) return x < -2 || y < -2 || z < -2 || x > CS + 1 || y > CS + 1 || z > CS + 1 ? (uint8_t)SC_FIXED : in.smooth[smooth2Idx(x, y, z)];
         if (x < -1 || y < -1 || z < -1 || x > CS || y > CS || z > CS) return SC_FIXED;
         return smoothCls[padIdx(x, y, z)];
     };

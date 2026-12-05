@@ -67,15 +67,18 @@ int App::RunQuickLook() {
                 BlockId b = reg.find(from); if (!b) return (BlockId)AIR; BlockDef d = reg.get(b); d.name = name; d.smooth = true; if (blades) { d.grass = true; d.grassDensity = 0.6f; d.grassHeight = 0.3f; }
                 BlockId have = reg.find(name); return have ? have : reg.add(d);
             };
-            BlockId sg = smoothCopy("grass", "smooth grass", true), sr = smoothCopy("stone", "smooth rock", false);
+            BlockId sg = smoothCopy("grass", "smooth grass", false), sr = smoothCopy("stone", "smooth rock", false), wall = reg.find("bricks");   // (no grass blades: the surface itself shows)
             const int cx = -34, cz = 24;
+            auto height = [&](int x, int z) { double dx = x - cx, dz = z - cz, r = std::sqrt(dx * dx + dz * dz * 1.4);
+                return (int)std::lround(std::max(0.0, 6.5 - r * 0.75 + std::sin(x * 0.7) * 0.6 + std::cos(z * 0.9) * 0.6)); };
             if (sg && sr) for (int z = cz - 12; z <= cz + 12; z++) for (int x = cx - 12; x <= cx + 12; x++) {
-                double dx = x - cx, dz = z - cz, r = std::sqrt(dx * dx + dz * dz * 1.4);
-                int h = (int)std::lround(std::max(0.0, 6.5 - r * 0.75 + std::sin(x * 0.7) * 0.6 + std::cos(z * 0.9) * 0.6));
+                int h = height(x, z);
                 world->set(x, -1, z, sg);
                 for (int y = 0; y < h; y++) world->set(x, y, z, y >= 4 && y == h - 1 ? sr : sg);
             }
-            DemoShot hill{ "smooth_hill", { cx + 2.0, 6.5, cz - 17.0 }, { (double)cx, 2.5, (double)cz }, 15.0f };
+            if (sg) for (int z = cz - 12; z <= cz - 1; z++) for (int x = cx - 2; x <= cx; x++) for (int y = 0; y <= 2; y++) if (y < 2 || x == cx - 1) world->set(x, y, z, AIR);   // a cave mouth into its south side
+            if (wall) for (int x = cx + 3; x <= cx + 8; x++) { int z = cz - 6, h = height(x, z); for (int y = std::max(0, h - 1); y <= h + 2; y++) world->set(x, y, z, wall); }   // a built wall standing on the slope
+            DemoShot hill{ "smooth_hill", { cx + 1.0, 5.5, cz - 19.0 }, { cx + 1.0, 2.0, (double)cz - 3 }, 15.0f };
             for (bool fac : { true, false }) {
                 info.smoothFaceted = fac; setSmoothFaceted(fac); latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
                 take(hill, fac ? "smooth_faceted" : "smooth_rounded", LightStyle::Classic, false);
@@ -88,14 +91,15 @@ int App::RunQuickLook() {
         {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
             ApplyLayoutNow(ScreenLayout::Terminal);
             int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);
-            auto takeScreen = [&](int idx, double t, double diveP, const std::string& name) {
+            auto takeScreen = [&](int idx, double t, double diveP, const std::string& name, bool live = false) {   // (live: as it shows in the game - the first button picked)
                 if (idx < 0) return;
-                ShowScreen(idx, false); mc::Screen& sc = screens.screens[idx];
+                ShowScreen(idx, false); mc::Screen& sc = screens.screens[idx]; screenSel = -2;
                 diveOn = diveP >= 0; diveT = diveOn ? diveP * sc.dive : 0;
+                if (diveOn) { diveAimX = diveAimY = -1; float ax, ay; if (ImpactOnScreen(sc, t, (float)cw / std::max(1, ch), ax, ay)) { diveAimX = ax; diveAimY = ay; } }
                 for (int f = 0; f < 3; f++) {
                     screenT = screenPrevT = t + f * 0.02;
                     ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
-                    BuildScreenList(sc, cw, ch, false);
+                    BuildScreenList(sc, cw, ch, live);
                     ImGui::Render(); ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());   // (the letters' pictures go up first)
                     RenderScreenPicture(sc, backRTV.Get(), cw, ch, screenList.get(), 1.f, false);
                     if (f < 2) { swap->Present(0, 0); retired.clear(); }
@@ -111,7 +115,7 @@ int App::RunQuickLook() {
                 takeScreen(ti, s.duration + 0.5, -1, "menu_title");
                 takeScreen(ti, s.duration + 0.5, 0.7, "menu_dive");
             }
-            takeScreen(mi, 2.5, -1, "menu_terminal");
+            takeScreen(mi, 2.5, -1, "menu_terminal", true);
             CloseScreens();
         }
         // ---- the checks
