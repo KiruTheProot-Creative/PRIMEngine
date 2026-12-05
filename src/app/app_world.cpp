@@ -1328,7 +1328,8 @@ void App::EndStroke() {
 void App::ToolInteract(double dt) {
         hoverValid = false;
         bool L = Down(VK_LBUTTON), R = Down(VK_RBUTTON);
-        if (!L && !R) { EndStroke(); lPrev = rPrev = false; return; }
+        if (!L && !R) { if (stroking && toolSel == 9) forestSeed = forestSeed * 1664525u + 1013904223u; EndStroke(); lPrev = rPrev = false; return; }   // (the forest: the next stroke plants differently)
+        if (toolSel == 9) { ForestToolClick(dt, L, R); return; }
         if (toolSel == 1) {   // selection box: first click one corner, then the other; right click clears
             if (L && !lPrev && toolValid) {
                 I3 h{ toolHit.x, toolHit.y, toolHit.z };
@@ -1359,7 +1360,7 @@ void App::ToolInteract(double dt) {
         stroke.apply(*world, brushEdits(*world, b, c, BrushMaterial(), strokeY, strokeSeed));
     }
 
-std::string App::ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : toolSel == 8 ? std::string("Loose cables") : "(empty tool slot)"; }
+std::string App::ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : toolSel == 8 ? std::string("Loose cables") : toolSel == 9 ? "Forest: " + forest.name : "(empty tool slot)"; }
 
 std::string App::ToolLabel() const {
         switch (toolSel) {
@@ -1371,6 +1372,7 @@ std::string App::ToolLabel() const {
         case 3: return "Platform path: click an object to pick it, then click where it should go.   Right click: remove the last point";
         case 8: return "Loose cables: click where it hangs from (click a cable to change it, right click one to take it down)   Ctrl: snap";
         case 7: return cableDraft.empty() ? "Cables: click a wall where it starts (click a cable to change it, right click one to take it down)" : "Click where it goes next (more nodes: more clicks)   Right click: hang it   Ctrl: snap";
+        case 9: return "Forest (" + forest.name + ", size " + std::to_string(forest.radius) + "): click or hold to plant, right click / Shift: take trees away   Q: options";
         default: return "(more tools are coming here)   T: back to blocks";
         }
     }
@@ -1380,6 +1382,14 @@ std::string App::BrushLabel() const {
     }
 
 void App::ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
+        if (tool == 9) {   // the forest: two little trees, a round one and a pine
+            float h = s * 0.42f;
+            dl->AddRectFilled(ImVec2(c.x - h * 0.55f, c.y + h * 0.05f), ImVec2(c.x - h * 0.35f, c.y + h * 0.9f), IM_COL32(140, 95, 55, 255));
+            dl->AddCircleFilled(ImVec2(c.x - h * 0.45f, c.y - h * 0.15f), h * 0.5f, IM_COL32(80, 175, 80, 255), 14);
+            dl->AddRectFilled(ImVec2(c.x + h * 0.4f, c.y + h * 0.5f), ImVec2(c.x + h * 0.58f, c.y + h * 0.9f), IM_COL32(140, 95, 55, 255));
+            dl->AddTriangleFilled(ImVec2(c.x + h * 0.49f, c.y - h * 0.9f), ImVec2(c.x + h * 0.05f, c.y + h * 0.55f), ImVec2(c.x + h * 0.93f, c.y + h * 0.55f), IM_COL32(50, 135, 75, 255));
+            return;
+        }
         if (tool == 8) {   // loose cables: one hanging from a pin, sparking at its end
             float h = s * 0.42f, sw = 0.25f * std::sin((float)animTime * 2.6f); ImU32 col = IM_COL32(200, 205, 215, 255);
             ImVec2 a(c.x - h * 0.2f, c.y - h * 0.85f), prev = a, tip = a;
@@ -1534,8 +1544,8 @@ void App::BrushBody() {   // the terrain brush's options (Q menu and Inspector)
 
 void App::BrushMenu() {
         float W = 440 * settings.uiScale; Center(ImVec2(W, 0)); ImGui::SetNextWindowSizeConstraints(ImVec2(W, 0), ImVec2(W, FLT_MAX));
-        ImGui::Begin("Terrain brush###brushmenu", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-        BrushBody();
+        ImGui::Begin(toolSel == 9 ? "Forest###brushmenu" : "Terrain brush###brushmenu", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
+        if (toolSel == 9) ForestBody(); else BrushBody();
         if (ImGui::Button("Done (Q)", ImVec2(-1, 0))) { brushMenu = false; Capture(true); }
         ImGui::End();
     }

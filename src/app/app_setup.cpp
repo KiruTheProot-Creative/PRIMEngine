@@ -1061,10 +1061,11 @@ void App::OnKey(WPARAM k, bool repeat) {
             else { shapeMenu = !shapeMenu; shapeSearch.clear(); Capture(!shapeMenu); }
             return;
         }
-        if (toolMode && (k == VK_OEM_PLUS || k == VK_ADD)) { brush.radius = std::min(32, brush.radius + 1); return; }
-        if (toolMode && (k == VK_OEM_MINUS || k == VK_SUBTRACT)) { brush.radius = std::max(0, brush.radius - 1); return; }
+        if (toolMode && (k == VK_OEM_PLUS || k == VK_ADD)) { int& rad = toolSel == 9 ? forest.radius : brush.radius; rad = std::min(32, rad + 1); return; }
+        if (toolMode && (k == VK_OEM_MINUS || k == VK_SUBTRACT)) { int& rad = toolSel == 9 ? forest.radius : brush.radius; rad = std::max(0, rad - 1); return; }
         if (!Playing() || repeat) return;
         if (k >= '1' && k <= '9') { if (toolMode) toolSel = (int)(k - '1'); else hotSel = (int)(k - '1'); }
+        if (k == '0' && toolMode) toolSel = 9;   // (the forest)
         if (toolMode && toolSel == 1) {   // selection box
             if (k == VK_DELETE) SelFill(AIR);
             if (k == 'F') SelFill(reg.has(typeOf(hotbar[hotSel])) ? hotbar[hotSel] : reg.find("stone"));
@@ -1107,8 +1108,9 @@ void App::OnWheel(int delta) {
             return;
         }
         if (Playing() && !playMode && toolMode) {
-            if (Down(VK_SHIFT)) brush.radius = std::clamp(brush.radius + (delta > 0 ? 1 : -1), 0, 32);
-            else toolSel = (toolSel + (delta > 0 ? 8 : 1)) % 9;
+            int& rad = toolSel == 9 ? forest.radius : brush.radius;
+            if (Down(VK_SHIFT)) rad = std::clamp(rad + (delta > 0 ? 1 : -1), 0, 32);
+            else toolSel = (toolSel + (delta > 0 ? 9 : 1)) % 10;
             return;
         }
         if (Playing() && !playMode) hotSel = (hotSel + (delta > 0 ? 8 : 1)) % 9; }

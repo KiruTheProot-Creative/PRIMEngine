@@ -44,6 +44,7 @@
 #include "../game/physics.h"
 #include "../game/bodyanim.h"
 #include "../game/flicker.h"
+#include "../game/forest.h"
 #include "../game/cable.h"
 #include "../game/shadowplan.h"
 #include "../core/vfs.h"
@@ -1897,6 +1898,15 @@ struct App {
     int tlKind = 0, tlSel = -1, tlDrag = 0; float tlZoom = 220; float tlDragFrom[3] = {}; ImVec2 tlDragMouse;
     void TimelineEditor(Beam& b, ImVec2 size, bool& ch);
     // ================================================================== the morph ball, bombs, breakable blocks
+    // the forest tool (slot 10, key 0): paints trees; its presets live in the project (forests.txt)
+    ForestSettings forest; std::vector<ForestSettings> forestPresets; std::string forestFor = "\x01"; std::string forestNewName;
+    uint32_t forestSeed = 0x2545F491u; bool forestRemoving = false;
+    std::vector<TreeSpot> forestPlan; I3 forestPlanAt{ 0, -9999, 0 }; uint32_t forestPlanSeed = 0; double forestPlanAge = 99;   // (the preview: what a click here plants)
+    std::string ForestsPath() const { return projectDir + "/forests.txt"; }
+    void LoadForestPresets(); void SaveForestPresets();
+    void ForestToolClick(double dt, bool L, bool R);
+    void ForestBody();
+    void DrawForestPreview(ImDrawList* dl);
     FlickerMarks flickers; FlickerMark flickTool;            // flickering lamp blocks (the Flicker tool, slot 7); what it marks with
     ComPtr<ID3D11Buffer> flickBuf; ComPtr<ID3D11ShaderResourceView> flickSRV;
     Breakables breakables; std::string breakTool;            // breakTool: what the "Breakable blocks" tool marks with ("" any shot)

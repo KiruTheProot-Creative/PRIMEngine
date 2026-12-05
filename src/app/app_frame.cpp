@@ -125,6 +125,18 @@ int App::RunQuickLook() {
                 settings.grassDistance = keepG;
             }
         }
+        {   // the forest tool: "Mixed woods" painted on the left, "Tallon jungle" on the right, each one dab of a 9-block brush (as a click plants them)
+            BlockId G = reg.find("grass");
+            const int px = 80, pz = -64; int gy = 0; player.feet = { px + 0.5, 40, pz - 24.0 }; waitLoaded();
+            for (int y = 60; y > -60; y--) { BlockId v = world->get(px, y, pz); if (v != AIR && !reg.get(v).liquid) { gy = y; break; } }
+            if (G) for (int x = -22; x <= 22; x++) for (int z = -14; z <= 14; z++) { world->set(px + x, gy, pz + z, G); for (int y = gy + 1; y < gy + 32; y++) world->set(px + x, y, pz + z, AIR); }
+            auto pre = builtinForests(); ForestSettings fl = pre[0], fr = pre[3]; fl.radius = fr.radius = 9;
+            auto el = forestEdits(*world, fl, planForest(*world, fl, { px - 10, gy, pz }, 11)); for (auto& e : el) world->set(e.x, e.y, e.z, e.after);
+            auto er = forestEdits(*world, fr, planForest(*world, fr, { px + 10, gy, pz }, 12)); for (auto& e : er) world->set(e.x, e.y, e.z, e.after);
+            Log("forest tool: " + std::to_string(el.size()) + " blocks of " + fl.name + ", " + std::to_string(er.size()) + " of " + fr.name);
+            DemoShot fo{ "forest", { px + 0.5, gy + 9.0, pz - 25.0 }, { px + 0.5, gy + 4.0, (double)pz }, 14.0f };
+            take(fo, "forest_tool", LightStyle::Classic, false);
+        }
         {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
             ApplyLayoutNow(ScreenLayout::Terminal);
             int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);

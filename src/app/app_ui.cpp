@@ -126,7 +126,7 @@ void App::DrawHud(ImDrawList* dl) {
             for (auto& k : e) Line3D(dl, q[k[0]], q[k[1]], IM_COL32(255, 255, 255, 160));
         }
         DrawObjectGuides(dl);
-        DrawPaths(dl); DrawBreakables(dl); DrawFlickers(dl); DrawCablesEditor(dl);
+        DrawPaths(dl); DrawBreakables(dl); DrawFlickers(dl); DrawCablesEditor(dl); DrawForestPreview(dl);
         HelperGuides(dl);
         if (!playMode && info.hasSpawn) {   // the spawn point: a green player-sized box with an arrow where it looks
             V3 f = info.spawn; double hw = player.halfW, H = player.height;
@@ -160,9 +160,10 @@ void App::DrawHud(ImDrawList* dl) {
             dl->AddRectFilled(ImVec2(m.x - 1, m.y - 9), ImVec2(m.x + 1, m.y + 9), IM_COL32(240, 240, 240, 220));
         }
         if (playMode) { PlayHud(dl); return; }
-        float s = 44 * settings.uiScale, W = 9 * s; ImVec2 o(vx + (cw - W) * 0.5f, vy + ch - s - 10);   // hotbar
+        int slots = toolMode ? 10 : 9;   // (tools: ten - the forest is on 0)
+        float s = 44 * settings.uiScale, W = slots * s; ImVec2 o(vx + (cw - W) * 0.5f, vy + ch - s - 10);   // hotbar
         dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + W + 3, o.y + s + 3), toolMode ? IM_COL32(30, 20, 50, 170) : IM_COL32(0, 0, 0, 140), 3);
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < slots; i++) {
             ImVec2 a(o.x + i * s, o.y), b(a.x + s, a.y + s);
             dl->AddRect(a, b, toolMode ? IM_COL32(150, 120, 200, 200) : IM_COL32(120, 120, 120, 200), 0.f, 2.f, 0);
             if (toolMode) ToolIcon(dl, i, ImVec2(a.x + s * 0.5f, a.y + s * 0.5f), s * 0.7f);
@@ -1390,11 +1391,12 @@ void App::Inspector() {
             break;
         case Sel::Tool:
             if (!toolMode) { Hint("Press T in the viewport for the tools."); break; }
-            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : toolSel == 8 ? "Loose cables" : "Tools");
+            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : toolSel == 8 ? "Loose cables" : toolSel == 9 ? "Forest" : "Tools");
             if (toolSel == 4) BreakToolInspector();
             if (toolSel == 5) FillToolInspector();
             if (toolSel == 6) FlickToolInspector();
             if (toolSel == 7 || toolSel == 8) CableToolInspector();
+            if (toolSel == 9) ForestBody();
             if (toolSel == 0) BrushBody();
             else if (toolSel == 1) SelectionInspector();
             else if (toolSel == 3) {

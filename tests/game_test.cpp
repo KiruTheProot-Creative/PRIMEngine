@@ -2,6 +2,7 @@
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
+#include "../src/game/forest.h"
 #include "../src/game/objects.h"
 #include "../src/game/meshmodel.h"
 #include "../src/core/json.h"
@@ -2696,6 +2697,64 @@ int main() {
         WeaponSet ws = defaultWeapons(); ws.beams[0].glow = wg; ws.beams[0].glow.idle = pu;
         saveWeapons("/tmp/prim_weap.txt", ws); WeaponSet wb; loadWeapons("/tmp/prim_weap.txt", wb);
         CHECK(!wb.beams.empty() && wb.beams[0].glow == ws.beams[0].glow && wb.beams.size() == ws.beams.size(), "the cannon's glow (idle, flash, charge) saved with its beam");
+    }
+    {   // the forest tool: tree kinds, planting a patch (spacing, ground rules, slopes, water, nothing built overwritten), removing, presets
+        World fw(reg); WorldInfo fi; fi.applyGenerator(fw.gen, reg); fw.stream({ 0, 0, 0 }, 4, 2, 100000);
+        BlockId logB = reg.find("log"), leafB = reg.find("leaves"), stoneB = reg.find("stone"), waterB = reg.find("water"), grassB = reg.find("grass");
+        int gy = -64; for (int y = 30; y > -30; y--) if (fw.get(0, y, 0) != AIR) { gy = y; break; }
+        CHECK(typeOf(fw.get(0, gy, 0)) == grassB, "(forest: the test land is grass, its top at y = %d)", gy);
+        bool kindsOk = true; std::string bad;
+        for (int k = 0; k < (int)TreeKind::COUNT; k++) {
+            std::vector<TreeBlock> a, b; growTree((TreeKind)k, 10, 0.85f, 77, a); growTree((TreeKind)k, 10, 0.85f, 77, b);
+            int logs = 0, leaves = 0, top = 0; for (auto& t : a) { (t.leaf ? leaves : logs)++; top = std::max(top, t.dy); }
+            bool same = a.size() == b.size(); for (size_t i = 0; same && i < a.size(); i++) same = a[i].dx == b[i].dx && a[i].dy == b[i].dy && a[i].dz == b[i].dz && a[i].leaf == b[i].leaf;
+            bool shape = (TreeKind)k == TreeKind::Dead ? (leaves == 0 && logs > 10) : (TreeKind)k == TreeKind::Bush ? (leaves > 6 && top <= 4) : (logs >= 10 && leaves > 15 && top >= 10);
+            bool ground = true; for (auto& t : a) if (t.dy < 0) ground = false;
+            if (!same || !shape || !ground) { kindsOk = false; bad += std::string(" ") + treeKindInfo((TreeKind)k).name + "(" + std::to_string(logs) + " logs, " + std::to_string(leaves) + " leaves, top " + std::to_string(top) + ")"; }
+        }
+        CHECK(kindsOk, "every tree kind grows its own shape, the same every time from the same seed, nothing under the ground%s", bad.c_str());
+        { std::vector<TreeBlock> g; growTree(TreeKind::Giant, 12, 0.85f, 5, g); int base = 0; for (auto& t : g) if (!t.leaf && t.dy == 3) base++;
+          CHECK(base >= 4, "a tall old giant has a 2 x 2 trunk (%d logs at one height)", base); }
+
+        ForestSettings fs; fs.radius = 12; fs.density = 1; fs.spacing = 3; fs.minHeight = 5; fs.maxHeight = 8;
+        fs.kinds = (1u << (int)TreeKind::Round) | (1u << (int)TreeKind::Pine) | (1u << (int)TreeKind::Twisted);
+        for (int x = -3; x <= 3; x++) for (int y = gy + 1; y <= gy + 6; y++) fw.set(x, y, 5, stoneB);   // a stone wall in the patch: never overwritten
+        I3 c{ 0, gy, 0 };
+        auto plan = planForest(fw, fs, c, 1234), again = planForest(fw, fs, c, 1234);
+        bool spaced = true, onGround = true; for (size_t i = 0; i < plan.size(); i++) {
+            if (plan[i].base.y != gy + 1) onGround = false;
+            for (size_t j = i + 1; j < plan.size(); j++) { int dx = plan[i].base.x - plan[j].base.x, dz = plan[i].base.z - plan[j].base.z; if (dx * dx + dz * dz < 9) spaced = false; }
+        }
+        bool stable = plan.size() == again.size(); for (size_t i = 0; stable && i < plan.size(); i++) stable = plan[i].base.x == again[i].base.x && plan[i].base.z == again[i].base.z && plan[i].kind == again[i].kind && plan[i].height == again[i].height;
+        CHECK(plan.size() >= 12 && spaced && onGround && stable, "a forest patch: %zu trees on the ground, at least 3 apart, the same plan for the same stroke (the preview is what you get)", plan.size());
+        auto ed = forestEdits(fw, fs, plan); bool safe = true; int logs = 0;
+        for (auto& e : ed) { if (e.before != AIR && typeOf(e.before) != leafB) safe = false; if (typeOf(e.after) == logB) logs++; }
+        CHECK(!ed.empty() && safe && logs > 30, "planting sets %zu blocks (%d logs), only into air - the stone wall is untouched", ed.size(), logs);
+        for (auto& e : ed) fw.set(e.x, e.y, e.z, e.after);
+        auto more = planForest(fw, fs, c, 1234);
+        CHECK(more.empty(), "the same dab again (holding the button still) plants nothing more (%zu)", more.size());
+        ForestSettings half = fs; half.density = 0.3f; auto fewer = planForest(fw, half, { 60, gy, 60 }, 99); auto full = planForest(fw, fs, { 60, gy, 60 }, 99);
+        CHECK(fewer.size() < full.size() && !fewer.empty(), "density: fewer trees at 30%% (%zu) than at 100%% (%zu)", fewer.size(), full.size());
+        ForestSettings sandOnly = fs; sandOnly.ground = { "sand" };
+        CHECK(planForest(fw, sandOnly, { 60, gy, 60 }, 99).empty(), "ground rule: 'only on sand' plants nothing on grass");
+        ForestSettings anyG = fs; anyG.ground.clear(); CHECK(!planForest(fw, anyG, { 60, gy, 60 }, 99).empty(), "no ground rule: grows on anything solid");
+        for (int x = -50; x <= -40; x++) for (int z = -5; z <= 5; z++) fw.set(x, gy, z, waterB);
+        ForestSettings wet = fs; wet.radius = 4; CHECK(planForest(fw, wet, { -45, gy, 0 }, 7).empty(), "no trees in water");
+        for (int z = 40; z <= 50; z++) for (int x = -60; x <= -40; x++) for (int y = gy + 1; y <= gy + (z - 40) * 2; y++) fw.set(x, y, z, grassB);   // a slope 2 up every block
+        ForestSettings steep = fs; steep.radius = 4; I3 sc{ -50, gy + 10, 45 };
+        auto flatOnly = planForest(fw, steep, sc, 3); steep.maxSlope = 75; auto anySlope = planForest(fw, steep, sc, 3);
+        CHECK(flatOnly.empty() && !anySlope.empty(), "steepest ground: none on a 63-degree slope at 40 (%zu), some at 75 (%zu)", flatOnly.size(), anySlope.size());
+        ForestSettings one = fs; one.radius = 0; auto single = planForest(fw, one, { 30, gy, -30 }, 5);
+        CHECK(single.size() == 1 && single[0].base.x == 30 && single[0].base.z == -30, "size 0: one tree, right where you click");
+        auto cl = clearTreesEdits(fw, fs, c); bool onlyTrees = true; for (auto& e : cl) if (typeOf(e.before) != logB && typeOf(e.before) != leafB) onlyTrees = false;
+        for (auto& e : cl) fw.set(e.x, e.y, e.z, AIR);
+        int left = 0; for (int y = gy; y < gy + 30; y++) for (int z = -12; z <= 12; z++) for (int x = -12; x <= 12; x++) if (x * x + z * z <= 144) { BlockId t = typeOf(fw.get(x, y, z)); if (t == logB || t == leafB) left++; }
+        CHECK(cl.size() > 30 && onlyTrees && left == 0 && typeOf(fw.get(0, gy + 3, 5)) == stoneB, "removing: %zu tree blocks gone, the wall and the ground stay", cl.size());
+        auto pre = builtinForests(); pre[0].ground = { "smooth grass", "dirt" }; pre[0].logBlock = "dark log"; pre[3].fullness = 0.5f;
+        saveForests("/tmp/prim_forests.txt", pre); std::vector<ForestSettings> back; loadForests("/tmp/prim_forests.txt", back);
+        bool same = back.size() == pre.size(); for (size_t i = 0; same && i < pre.size(); i++) same = back[i].name == pre[i].name && back[i].kinds == pre[i].kinds && back[i].ground == pre[i].ground && back[i].logBlock == pre[i].logBlock
+            && back[i].minHeight == pre[i].minHeight && back[i].maxHeight == pre[i].maxHeight && std::fabs(back[i].fullness - pre[i].fullness) < 1e-4 && std::fabs(back[i].density - pre[i].density) < 1e-4;
+        CHECK(pre.size() >= 6 && same, "forest presets: %zu ready-made, saved and read back (names and blocks with spaces too)", pre.size());
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
