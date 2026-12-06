@@ -1316,7 +1316,8 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         if (!lodTmp) lodTmp = std::make_unique<Chunk>();
         auto t0 = std::chrono::steady_clock::now();
         auto ms = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); };
-        I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z)); int R = LodReach(), V = LodVert();
+        CamPose cutPose; const V3 eye = CutCamera(cutPose) ? cutPose.pos : player.eye();   // (where the camera is now - as RenderWorld will put it: camPos is only the last drawn frame's,
+        I3 cc = chunkOf(ifloor(eye.x), ifloor(eye.y), ifloor(eye.z)); int R = LodReach(), V = LodVert();   //  stale on the loading screen after a jump)
         if (lodQueueR != R) {   // the offsets around you, nearest first: made once (not again every time you move a chunk - that was a long stutter)
             lodQueue.clear(); lodQueueR = R; lodQueuePos = 0;
             for (int dz = -R - 1; dz <= R + 1; dz++) for (int dx = -R - 1; dx <= R + 1; dx++) {
