@@ -389,6 +389,24 @@ int main() {
             for (int x = 50; x < 60; x++) for (int z = 0; z < 10; z++) w->set(x, -1, z, dirt);
             CHECK(top >= 64 && creep > top / 2 && creep < top, "connected textures on smooth ground: the grass creeps over the smooth stone's edges (%d of %d corners)", creep, top);
         }
+        {   // texture varying (Vary) on smooth ground: turned and swapped from block to block as on cubes - also grass over dirt (top faded in)
+            BlockId stn = reg.find("stone"), grs = reg.find("grass");
+            for (BlockId b : { grs, stn }) {
+                BlockDef d = reg.get(b), d0 = d; d.smooth = true; d.vary[F_PY].turns = 2; d.vary[F_PY].others = { "sand" }; d.vary[F_PY].weights = { 1 }; reg.resolveVary(d); reg.put(b, d);
+                for (int x = 50; x < 60; x++) for (int z = 0; z < 10; z++) w->set(x, -1, z, b);
+                MeshInput in; gatherInput(*w, { 3, -1, 0 }, in); ChunkMesh m; buildMesh(reg, in, m);
+                std::set<std::pair<int, int>> turns; std::set<int> looks; int faces = 0; const auto& V = m.opaque.v; const bool blend = d.tex[F_PY] != d.tex[F_NY];
+                for (size_t i = 0; i + 3 < V.size(); i += 4) {   // each top: the texture corner at its block's (x0, z0) corner, and which texture shows on top
+                    if (faceOf(V[i]) != F_PY || V[i].y < -0.6f) continue;
+                    float cx = 1e9, cz = 1e9; for (int k = 0; k < 4; k++) { cx = std::min(cx, V[i + k].x); cz = std::min(cz, V[i + k].z); }
+                    if (cx < 1.5f || cx > 7.5f || cz < 1.5f || cz > 7.5f) continue;   // (the inside of the patch: flat)
+                    for (int k = 0; k < 4; k++) if (std::fabs(V[i + k].x - cx) < 0.3f && std::fabs(V[i + k].z - cz) < 0.3f) { turns.insert({ (int)std::lround(V[i + k].u), (int)std::lround(V[i + k].v) }); break; }
+                    looks.insert(blend ? (int)(V[i].over & 0xFFFF) : (int)V[i].layer); faces++;
+                }
+                reg.put(b, d0); for (int x = 50; x < 60; x++) for (int z = 0; z < 10; z++) w->set(x, -1, z, dirt);
+                CHECK(faces >= 16 && turns.size() >= 3 && looks.size() == 2, "texture varying on smooth %s: turned (%zu ways) and swapped for sand now and then (%zu textures) across %d blocks", reg.get(b).name.c_str(), turns.size(), looks.size(), faces);
+            }
+        }
         {   // a gentle slope (one block up every three): a real slope, not flat steps with rounded edges
             for (int x = 40; x < 58; x++) for (int z = 40; z < 46; z++) for (int y = 0; y < (x - 40) / 3 + 1; y++) w->set(x, y, z, dirt);
             double lastY = -9, run = 0, longest = 0; bool rising = true; int n = 0;

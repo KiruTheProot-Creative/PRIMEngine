@@ -375,9 +375,20 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     float u, v; faceUV(q[k].x - c[0], q[k].y - c[1], q[k].z - c[2], fd, u, v);   // (past 0..1 on purpose: the texture repeats on into the next block)
                     int vk = 0; bool vm = false;
                     const bool blendTop = d.tex[F_PY] != d.tex[F_NY];   // (grass over dirt: dirt everywhere, the top faded in on the flats - per pixel, no squares)
-                    int layer = blendTop ? d.tex[F_NY] : varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
+                    int layer, topLayer = d.tex[F_PY];
+                    if (blendTop) {   // varying (Vary): both share one turn - the top's if it turns, else the bottom's; each picks its own other textures
+                        layer = d.tex[F_NY];
+                        if (varies) {
+                            const FaceVary &vt = d.vary[F_PY], &vb = d.vary[F_NY];
+                            bool topTurns = vt.turns > 0 || vt.mirror;
+                            float tu = u, tv = v, bu = u, bv = v;
+                            if (vt.on()) topLayer = varyFace(d, F_PY, wx, wy, wz, d.tex[F_PY], tu, tv);
+                            if (vb.on()) layer = varyFace(d, F_NY, wx, wy, wz, d.tex[F_NY], bu, bv);
+                            if (topTurns) { u = tu; v = tv; } else if (vb.on()) { u = bu; v = bv; }
+                        }
+                    } else layer = varies ? varyFace(d, fd, wx, wy, wz, d.tex[fd], u, v, &vk, &vm) : d.tex[fd];
                     q[k].u = u; q[k].v = v; q[k].layer = (float)layer + (d.waves ? 16384.f : 0.f);
-                    q[k].over = blendTop ? (uint32_t)d.tex[F_PY] | (1u << 21) : d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
+                    q[k].over = blendTop ? (uint32_t)topLayer | (1u << 21) : d.overlayTex[fd] > 0 ? (uint32_t)d.overlayTex[fd] | (uint32_t)vk << 16 | (vm ? 1u << 18 : 0u) : 0u;
                     q[k].conn[0] = fconn[0]; q[k].conn[1] = fconn[1]; q[k].conn[2] = fconn[2];
                     const float* nn = moved[k] && !faceted ? sn[k] : N;
                     q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
