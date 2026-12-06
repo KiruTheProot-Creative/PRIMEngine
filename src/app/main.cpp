@@ -84,7 +84,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     RECT cr; GetClientRect(app.hwnd, &cr); app.cw = std::max<int>(2, cr.right); app.ch = std::max<int>(2, cr.bottom);
     app.Init();
     g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
-    if (!app.shotDir.empty()) { int code = 0; if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
+    if (!app.shotDir.empty()) { int code = 0; if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
         MSG msg; while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) run = false; TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -94,6 +94,6 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     }
     if (app.world) app.SaveWorld();
     app.workers.reset();
-    ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
+    app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
     return 0;
 }

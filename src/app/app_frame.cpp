@@ -158,6 +158,15 @@ int App::RunQuickLook() {
             settleLod();
             take(farShot, "forest_far_copies", LightStyle::Classic, false);
             Log("forest seen from afar: " + std::to_string(ej.size()) + " blocks painted; far groups drawn " + std::to_string(lodDrawnShown) + ", chunks drawn " + std::to_string(drawnChunks));
+            {   // (far copies, level by level: built, with triangles, still waiting to be built, chosen this frame - and the summaries)
+                std::string st = "far copies: level K " + std::to_string(lodK) + ", reach " + std::to_string(LodReach()) + " chunks, up/down " + std::to_string(LodVert()) + "; summaries " + std::to_string(lodSum.size()) + ", queue " + std::to_string(lodQueuePos) + "/" + std::to_string(lodQueue.size());
+                for (int k = 1; k <= 3; k++) {
+                    int built = 0, withTris = 0, chosen = 0; for (auto& kv : lodGroups[k]) { built += kv.second.built; withTris += kv.second.n > 0; }
+                    for (const LodDraw& d : lodDraw) chosen += d.k == k;
+                    st += "; L" + std::to_string(k) + ": " + std::to_string(built) + " built, " + std::to_string(withTris) + " with triangles, " + std::to_string(lodDirty[k].size()) + " waiting, " + std::to_string(chosen) + " chosen";
+                }
+                Log(st);
+            }
             int keepRD = settings.renderDistance; settings.renderDistance = 12;
             settleLod();
             take(farShot, "forest_far_real", LightStyle::Classic, false);

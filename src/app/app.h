@@ -1516,6 +1516,9 @@ struct App {
     std::string ImportScreenFile(bool video);
     bool FileCombo(const char* id, std::string& file, bool video);
     // ---- the DS render mode's bottom screen: a screen (role "DS bottom screen", else a ready-made one), drawn under the game in its own picture
+    // the private draw lists (HUD, menus, screens, DS) belong to ImGui's context: let go of them before ImGui::DestroyContext - each one
+    // takes itself off the context's list when destroyed, and after the context is gone that read freed memory (a crash on closing)
+    void FreeDrawLists() { hudLists.clear(); hudListsReady = false; menuLists.clear(); screenList.reset(); dsList.reset(); }
     std::unique_ptr<ImDrawList> dsList; CompRT dsBotRT; double dsT = 0, dsPrevT = -1; std::map<int, size_t> dsTyped; std::set<int> dsAppeared;
     mc::Screen dsDefault; bool dsDefaultMade = false, dsBotReady = false;
     float ScrAspect(const mc::Screen* sc);   // (the editor's canvas: the DS bottom screen is 4:3)
