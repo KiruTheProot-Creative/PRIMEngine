@@ -3002,9 +3002,12 @@ struct MapIn { float3 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; fl
 struct MapOut { float4 pos : SV_Position; float3 w : TEXCOORD0; float3 n : NORMAL; float2 uv : TEXCOORD1; float2 size : TEXCOORD2; float born : TEXCOORD3; float4 col : COLOR; };
 MapOut VS_Map(MapIn i)
 {
-    MapOut o; o.pos = mul(float4(i.p, 1), gMapVP); o.w = i.p; o.n = i.n; o.uv = i.uv; o.size = i.size; o.born = i.born; o.col = i.col; return o;
+    float3 p = i.p;
+    if (i.col.a > 2.9) { float3 toEye = gMapEye.xyz - p; p += normalize(toEye) * (0.05 + length(toEye) * 0.002); }   // a line: a touch nearer than the surfaces it lies on (else they hide half of it)
+    MapOut o; o.pos = mul(float4(p, 1), gMapVP); o.w = i.p; o.n = i.n; o.uv = i.uv; o.size = i.size; o.born = i.born; o.col = i.col; return o;
 }
-// col.a: 0 a panel you have seen yourself, 0.25 a panel only downloaded at a Map Station (rgb its tint), 1 a door (rgb its colour), 2 you
+// col.a: 0 a surface you have seen yourself, 0.25 one only downloaded at a Map Station (rgb its tint), 1 a door (rgb its colour), 2 you, 3 / 3.25 a line
+// where the surface bends (yours / downloaded). Surfaces with a size (the Rooms window's panels) get their outline and grid; the map's don't
 float4 PS_Map(MapOut i, bool front : SV_IsFrontFace) : SV_Target
 {
     float t = gMapEye.w; bool mini = gMapMode.z > 0.5;
@@ -3012,9 +3015,10 @@ float4 PS_Map(MapOut i, bool front : SV_IsFrontFace) : SV_Target
     float facing = saturate(abs(dot(n, v)));
     float2 e2 = min(i.uv, i.size - i.uv); float edge = min(e2.x, e2.y);                 // blocks to the panel's border
     float px = max(fwidth(edge), 1e-4);
-    float outline = 1 - smoothstep(px * 0.7, px * 2.4, edge);                            // a crisp line around every panel
+    bool panel = i.size.x > 0.01;                                                         // (the Rooms window's panels, doors: outlined; the map's surfaces: not - its lines are its own)
+    float outline = panel ? 1 - smoothstep(px * 0.7, px * 2.4, edge) : 0;                // a crisp line around every panel
     float2 gd = abs(frac(i.uv + 0.5) - 0.5) / max(fwidth(i.uv), 1e-4);
-    float grid = (1 - saturate(min(gd.x, gd.y) - 0.25)) * saturate(1.5 - max(fwidth(i.uv.x), fwidth(i.uv.y)) * 3);   // one line per block (fades out far away)
+    float grid = panel ? (1 - saturate(min(gd.x, gd.y) - 0.25)) * saturate(1.5 - max(fwidth(i.uv.x), fwidth(i.uv.y)) * 3) : 0;   // one line per block (fades out far away)
     float3 d = i.w - gMapCenter.xyz;
     float sweep = (t - gMapCenter.w) * 60 - length(d) * 0.8;                              // the map builds up outward from you when it opens
     float appear = saturate(sweep / 6) * saturate((t - i.born) / 0.7);                    // ... and newly seen parts fade in
@@ -3027,6 +3031,13 @@ float4 PS_Map(MapOut i, bool front : SV_IsFrontFace) : SV_Target
         return float4(base * (0.55 + 0.7 * facing) * pulse, 1);
     }
     float3 c;
+    if (kind > 2.9) {                                                                     // a line where the surface bends (a floor meeting a wall, a ledge, a cliff's edge)
+        bool dl = kind > 3.1;
+        c = base * (dl ? 0.6 : 1.5) * appear + float3(0.7, 1, 1) * front_ * 0.5;
+        if (gMapMode.x > 0.5) c *= 0.22;                                                  // (through the walls: faint)
+        if (mini) { c *= fade * 1.25; return float4(c, saturate(max(c.r, max(c.g, c.b)) * 1.4)); }
+        return float4(c, 1);
+    }
     if (kind > 0.5) {                                                                     // a door: filled with its colour, the size of the door
         float scan = 0.8 + 0.2 * sin(i.w.y * 7 - t * 3);
         c = base * (0.75 * scan + 1.6 * outline) * appear;
@@ -3034,16 +3045,18 @@ float4 PS_Map(MapOut i, bool front : SV_IsFrontFace) : SV_Target
     } else if (gMapMode.x > 0.5) c = base * outline * 0.16 * appear;                      // through the walls: only the edges, faint
     else {
         bool down = kind > 0.1;                                                           // downloaded, not visited: see-through, no fill, slowly breathing
-        float shade = n.y > 0.5 ? 1.0 : (n.y < -0.5 ? 0.42 : 0.68);                      // floors brightest, ceilings dimmest
+        float shade = panel ? (n.y > 0.5 ? 1.0 : (n.y < -0.5 ? 0.42 : 0.68))              // floors brightest, ceilings dimmest
+                            : 0.3 + 0.7 * pow(saturate(dot(n, normalize(float3(0.35, 1, 0.25)))), 1.2);   // the map: a soft light from above - hills, slopes and caves read by their shading
         float rim = pow(1 - facing, 2);
         float lines = 0.93 + 0.07 * sin(i.w.y * 6.2832 - t * 2.5);                        // slow scan lines
-        c = down ? base * shade * (0.05 + 0.12 * rim + 0.1 * grid + 0.75 * outline) * (0.8 + 0.2 * sin(t * 1.7)) * appear
-                 : base * shade * (0.15 + 0.25 * rim + 0.12 * grid + 1.0 * outline) * lines * appear;
+        float fillY = panel ? 0.15 : 0.42, fillD = panel ? 0.05 : 0.12;                   // (the map's surfaces: filled more - they carry the shape now, not lines on every panel)
+        c = down ? base * shade * (fillD + 0.15 * rim + 0.1 * grid + 0.75 * outline) * (0.8 + 0.2 * sin(t * 1.7)) * appear
+                 : base * shade * (fillY + 0.3 * rim + 0.12 * grid + 1.0 * outline) * lines * appear;
         c += base * front_ * (down ? 0.3 : 0.6) + float3(0.7, 1, 1) * front_ * outline * 0.4;
         if (t >= gMapPulse.w && t < gMapPulse2.x) {                                       // a room being found: its camera's pulse - a bright ring travelling out over its walls and floors
             float pd = length(i.w - gMapPulse.xyz), pf = (t - gMapPulse.w) * gMapPulse2.y;
             float ring = saturate(1 - abs(pd - pf) / 1.8) * saturate((gMapPulse2.x - t) / 0.5);
-            c += (base * 0.8 + float3(0.5, 0.9, 1)) * ring * (0.45 + 0.9 * outline);
+            c += (base * 0.8 + float3(0.5, 0.9, 1)) * ring * (0.45 + 0.9 * (panel ? outline : 0.5));
         }
     }
     if (mini) { c *= fade * 1.25; return float4(c, saturate(max(c.r, max(c.g, c.b)) * 1.4)); }   // the HUD: premultiplied, see-through where it is dark

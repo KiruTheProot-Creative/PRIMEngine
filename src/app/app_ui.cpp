@@ -865,6 +865,9 @@ void App::BlockEditorBody() {
         Prop("Sways in the wind"); ImGui::Checkbox("##waves", &draft.waves);
         Prop("Smooth"); ImGui::Checkbox("##smooth", &draft.smooth);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Smooth terrain: next to each other these melt into slopes and hills (like 7 Days to Die), and you walk and roll on the real slopes.\nOther blocks next to them stay square, so buildings still look built. For ground: dirt, grass, rock, sand, snow...\nThe look (faceted or rounded) is per world: in its Air (environment) settings, under the lighting style.");
+        { Prop("Show on map"); bool on = shownOnMap(draft); if (ImGui::Checkbox("##onmap", &on)) draft.onMap = on ? 1 : 0;
+          if (draft.onMap >= 0) { ImGui::SameLine(); if (ImGui::SmallButton("auto##onmap")) draft.onMap = -1; }
+          if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) ImGui::SetTooltip("Whether it shows on the map. Left alone, trees and leaves don't (swaying see-through blocks, and blocks named log, leaves, trunk, bark, branch); everything else does.\nThe ground under a hidden block still shows, and looking around goes through it."); }
         Prop("Connects to neighbours"); ImGui::Checkbox("##conn", &draft.connects);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its texture creeps over the blocks beside it (any block, on the same surface) with a jagged border in its own pixels.\nTwo connecting blocks creep into each other; two that don't keep a straight seam. (Graphics: Connected textures)");
         if (draft.connects) { Prop("Connect width"); ImGui::SliderInt("##connw", &draft.connectWidth, 1, 8, "%d pixels"); }
@@ -1012,6 +1015,7 @@ void App::BlockEditorBody() {
         if (ImGui::Button(draftId ? "Save" : "Create", ImVec2(bw, 0))) {
             draft.name = reg.uniqueName(draft.name, draftId); bool isNew = draftId == AIR;
             ChangeBlocks([&] { if (draftId) reg.put(draftId, draft); else draftId = reg.add(draft); });
+            for (auto& sm : seenMaps) for (auto& kv : sm.second.chunks) sm.second.dirty.insert(kv.first);   // (the map again: "Show on map" may have changed)
             library.saveBlocks(reg);
             if (isNew && draftId && screen == Screen::Game) hotbar[hotSel] = draftId;
             Toast(isNew ? "Made the block \"" + draft.name + "\"" : "Saved \"" + draft.name + "\"");

@@ -1360,6 +1360,38 @@ int main() {
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;
             CHECK(ms < 0.5, "looking costs little (%.3f ms a frame for 160 rays)", ms);
         }
+        {   // the hologram: seen faces as surfaces, lines only where the surface bends; trees left out; smooth ground as smooth slopes
+            BlockRegistry rh; registerBuiltinBlocks(rh); BlockId st = rh.find("stone"), lg = rh.find("log"), lv = rh.find("leaves"), dt = rh.find("dirt");
+            { BlockDef d = rh.get(dt); d.smooth = true; rh.put(dt, d); }
+            World wh(rh); wh.gen.kind = Generator::Void; wh.stream({ 0, 0, 0 }, 2, 1, 100000);
+            for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) wh.set(x, 0, z, st);              // a floor
+            for (int y = 1; y <= 3; y++) for (int z = -8; z <= 8; z++) wh.set(4, y, z, st);                // a wall on it
+            wh.set(0, 1, 0, lg); wh.set(0, 2, 0, lg); wh.set(0, 3, 0, lv); wh.set(1, 3, 0, lv);          // a little tree
+            SeenMap sm; for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = 0; y <= 3; y++) if (wh.get(x, y, z) != AIR) sm.mark(x, y, z, 1.0);
+            MapSurface ms = mapSurface(wh, sm, { 0, 0, 0 });
+            int floorInside = 0, treeTris = 0, underTree = 0;
+            for (const MapLine& l : ms.lines) if (std::fabs(l.a[1] - 1) < 1e-3 && std::fabs(l.b[1] - 1) < 1e-3) {   // a line lying on the floor
+                bool onEdge = false; for (float v : { l.a[0], l.b[0] }) onEdge |= std::fabs(v - 4) < 1e-3 || std::fabs(v - 5) < 1e-3 || std::fabs(v - 9) < 1e-3;
+                if (std::fabs(l.a[0] - l.b[0]) < 1e-3 && !onEdge) floorInside++;
+                if (std::fabs(l.a[2] - l.b[2]) < 1e-3 && !(std::fabs(l.a[2] - 9) < 1e-3)) { bool along = std::fabs(l.a[0] - l.b[0]) > 0.5; if (along) floorInside++; } }
+            for (const MapTri& t : ms.tris) { bool inTree = true, onFloorUnder = true;
+                for (int k = 0; k < 3; k++) { inTree &= t.p[k][0] >= -0.01f && t.p[k][0] <= 2.01f && t.p[k][1] >= 1.01f && t.p[k][2] >= -0.01f && t.p[k][2] <= 1.01f;
+                    onFloorUnder &= std::fabs(t.p[k][1] - 1) < 1e-3 && t.p[k][0] >= -0.01f && t.p[k][0] <= 1.01f && t.p[k][2] >= -0.01f && t.p[k][2] <= 1.01f; }
+                treeTris += inTree; underTree += onFloorUnder; }
+            CHECK(!ms.tris.empty() && !ms.lines.empty() && floorInside == 0, "hologram: lines where the floor meets the wall and at edges, none across the flat floor (%zu lines, %d inside the floor)", ms.lines.size(), floorInside);
+            CHECK(treeTris == 0 && underTree == 2 && !shownOnMap(rh.get(lg)) && !shownOnMap(rh.get(lv)) && shownOnMap(rh.get(st)),
+                  "trees stay off the map (logs and leaves by themselves), the ground under them shows (%d tree triangles, %d under it)", treeTris, underTree);
+            { BlockDef d = rh.get(lg); d.onMap = 1; rh.put(lg, d); MapSurface m2 = mapSurface(wh, sm, { 0, 0, 0 }); int t2 = 0; for (const MapTri& t : m2.tris) t2 += t.p[0][1] > 1.5f && t.p[0][0] < 1.01f && t.p[0][2] < 1.01f && t.p[0][0] > -0.01f && t.p[0][2] > -0.01f;
+              CHECK(t2 > 0, "ticking \"Show on map\" puts a log back on it"); d.onMap = -1; rh.put(lg, d); }
+            // a gentle smooth ramp (one block up every three): smooth surfaces, no lines across it
+            for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = 0; y <= 4; y++) wh.set(x, y + 16, z + 20, AIR);
+            for (int x = -8; x <= 8; x++) for (int z = -6; z <= 6; z++) { int h = 16 + (x + 9) / 3; for (int y = 16; y <= h; y++) wh.set(x, y, z + 24, dt); }
+            SeenMap rm; for (int x = -8; x <= 8; x++) for (int z = -6; z <= 6; z++) for (int y = 16; y <= 24; y++) if (wh.get(x, y, z + 24) != AIR) rm.mark(x, y, z + 24, 1.0);
+            MapSurface ramp = mapSurface(wh, rm, chunkOf(0, 16, 24)); int across = 0; bool moved = false;
+            for (const MapLine& l : ramp.lines) { double cx = (l.a[0] + l.b[0]) * 0.5, cz = (l.a[2] + l.b[2]) * 0.5; if (cx > -6 && cx < 6 && cz > 20 && cz < 28 && (l.a[1] + l.b[1]) * 0.5 > 16.5) across++; }
+            for (const MapTri& t : ramp.tris) for (int k = 0; k < 3; k++) moved |= std::fabs(t.p[k][1] - std::round(t.p[k][1])) > 0.05f;
+            CHECK(!ramp.tris.empty() && moved && across == 0, "smooth ground on the map is a slope (corners moved as the game draws them), with no lines across it (%d)", across);
+        }
         cam.doors.insert(42); cam.mark(10, 4, 0, 7.0);
         saveSeenMap("/tmp/prim_map.bin", cam); SeenMap back; loadSeenMap("/tmp/prim_map.bin", back);
         CHECK(back.total == cam.total && back.seen(10, 4, 0) && back.dirty.size() == back.chunks.size() && back.doors.count(42) && back.mineTotal == 1 && back.mine(10, 4, 0) && !back.mine(10, 5, 0), "the map saves and loads (seen doors too, yours and downloaded apart)");

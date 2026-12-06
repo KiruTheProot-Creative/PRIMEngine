@@ -41,6 +41,13 @@ int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double 
 // nothing solid between the eye and that point (within range): it can be seen (doors are checked this way)
 bool canSee(const World& w, V3 eye, V3 target, double range);
 
+// the hologram (since 6 Dec): one chunk's seen faces as triangles - smooth ground's corners moved as the game draws them - and lines only
+// where the surface bends more than ~60 degrees (a floor meeting a wall, a cliff's edge, a ledge); blocks not "Show on map" (trees) left out
+struct MapTri { float p[3][3]; float n[3]; bool mine; };
+struct MapLine { float a[3], b[3]; bool mine; };
+struct MapSurface { std::vector<MapTri> tris; std::vector<MapLine> lines; float born = 0; };
+MapSurface mapSurface(const World& w, const SeenMap& m, I3 chunk);
+
 // the panels of one chunk's seen blocks: their faces that open into air, merged into rectangles (yours and downloaded apart)
 std::vector<MapQuad> mapPanels(const World& w, const SeenMap& m, I3 chunk);
 

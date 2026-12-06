@@ -77,22 +77,25 @@ void App::OpenMap() {
         mapCenter = player.feet + V3{ 0, 1, 0 }; mapYaw = (float)(player.yaw + 3.14159265358979); mapPitch = 0.75f; mapDist = 34; mapOpenT = MapClock();
     }
 
-void App::BuildMapChunk(I3 cp, const SeenMap& m) {
-        std::vector<MapQuad> qs = mapPanels(*world, m, cp);
-        MapGpuChunk& g = mapGpu[cp]; g.vb.Reset(); g.count = g.mine = 0;
-        if (qs.empty()) return;
-        std::stable_partition(qs.begin(), qs.end(), [](const MapQuad& q) { return q.mine; });
-        std::vector<MapVert> v; v.reserve(qs.size() * 6);
-        static const int idx[6] = { 0, 1, 2, 0, 2, 3 };
-        for (const MapQuad& q : qs) {
-            uint32_t tc = q.mine ? MAP_TINT : MAP_DOWN; float tint[3] = { ((tc >> 16) & 255) / 255.f, ((tc >> 8) & 255) / 255.f, (tc & 255) / 255.f };
-            const float uv[4][2] = { { 0, 0 }, { q.w, 0 }, { q.w, q.h }, { 0, q.h } };
-            for (int k : idx) { MapVert x{}; for (int j = 0; j < 3; j++) { x.p[j] = q.p[k][j] + q.n[j] * 0.002f; x.n[j] = q.n[j]; } x.uv[0] = uv[k][0]; x.uv[1] = uv[k][1]; x.size[0] = q.w; x.size[1] = q.h; x.born = q.born;
-                x.col[0] = tint[0]; x.col[1] = tint[1]; x.col[2] = tint[2]; x.col[3] = q.mine ? 0.f : 0.25f; v.push_back(x); }
-            if (q.mine) g.mine += 6;
-        }
+void App::BuildMapChunk(I3 cp, const SeenMap& m) {   // the hologram of one chunk: its seen surfaces (yours, then downloaded), then the lines where they bend
+        MapSurface ms = mapSurface(*world, m, cp);
+        MapGpuChunk& g = mapGpu[cp]; g.vb.Reset(); g.count = g.mine = g.lineFirst = g.lineCount = g.lineMine = 0;
+        if (ms.tris.empty() && ms.lines.empty()) return;
+        std::stable_partition(ms.tris.begin(), ms.tris.end(), [](const MapTri& t) { return t.mine; });
+        std::stable_partition(ms.lines.begin(), ms.lines.end(), [](const MapLine& l) { return l.mine; });
+        std::vector<MapVert> v; v.reserve(ms.tris.size() * 3 + ms.lines.size() * 2);
+        auto put = [&](const float p[3], const float n[3], bool mine, float kind) {
+            uint32_t tc = mine ? MAP_TINT : MAP_DOWN; MapVert x{};
+            for (int j = 0; j < 3; j++) { x.p[j] = p[j]; x.n[j] = n[j]; }
+            x.born = ms.born; x.col[0] = ((tc >> 16) & 255) / 255.f; x.col[1] = ((tc >> 8) & 255) / 255.f; x.col[2] = (tc & 255) / 255.f; x.col[3] = kind + (mine ? 0.f : 0.25f); v.push_back(x);
+        };
+        for (const MapTri& t : ms.tris) { for (int k = 0; k < 3; k++) put(t.p[k], t.n, t.mine, 0); if (t.mine) g.mine += 3; }
+        g.count = (UINT)v.size(); g.lineFirst = g.count;
+        static const float none[3] = { 0, 0, 0 };
+        for (const MapLine& l : ms.lines) { put(l.a, none, l.mine, 3); put(l.b, none, l.mine, 3); if (l.mine) g.lineMine += 2; }
+        g.lineCount = (UINT)v.size() - g.lineFirst;
         D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)(v.size() * sizeof(MapVert)); d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-        D3D11_SUBRESOURCE_DATA sd{ v.data(), 0, 0 }; HR(dev->CreateBuffer(&d, &sd, &g.vb)); g.count = (UINT)v.size();
+        D3D11_SUBRESOURCE_DATA sd{ v.data(), 0, 0 }; HR(dev->CreateBuffer(&d, &sd, &g.vb));
     }
 
 void App::MapMarkQuad(std::vector<MapVert>& v, V3 c, V3 u, V3 w, double hu, double hw, uint32_t rgb, float kind) {   // a rectangle: middle, two directions, half sizes
@@ -167,11 +170,18 @@ void App::RenderMap() {
             for (auto& kv : mapGpu) { const MapGpuChunk& g = kv.second; UINT a = which == 1 ? g.mine : 0, b = which == 0 ? g.mine : g.count; if (b <= a) continue;
                 ctx->IASetVertexBuffers(0, 1, g.vb.GetAddressOf(), &stride, &off); ctx->Draw(b - a, a); }
         };
+        auto drawLines = [&](int which) {   // 0 yours, 1 downloaded, 2 all (lines: only where the surface bends)
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+            for (auto& kv : mapGpu) { const MapGpuChunk& g = kv.second; UINT a = which == 1 ? g.lineMine : 0, b = which == 0 ? g.lineMine : g.lineCount; if (b <= a) continue;
+                ctx->IASetVertexBuffers(0, 1, g.vb.GetAddressOf(), &stride, &off); ctx->Draw(b - a, g.lineFirst + a); }
+            ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        };
         auto drawDoors = [&]() { if (doorVerts) { ctx->IASetVertexBuffers(0, 1, mapMarks.GetAddressOf(), &stride, &off); ctx->Draw(doorVerts, 0); } };
         auto state = [&](float mode, ID3D11BlendState* bs, ID3D11DepthStencilState* ds) { mc.mode[0] = mode; ctx->UpdateSubresource(cbMap.Get(), 0, nullptr, &mc, 0, 0); ctx->OMSetBlendState(bs, nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(ds, 0); };
         state(0, bsOff.Get(), dsOn.Get()); drawPanels(0); drawDoors();          // yours: solid (the nearest surface wins)
-        state(0, bsAdd.Get(), dsTestOnly.Get()); drawPanels(1);                 // downloaded, not visited: see-through glow
-        state(1, bsAdd.Get(), dsOff.Get()); drawPanels(2); drawDoors();         // every edge again, faintly: you see through the walls a little
+        state(0, bsAdd.Get(), dsTestOnly.Get()); drawLines(0);                  // ... their bends
+        drawPanels(1); drawLines(1);                                            // downloaded, not visited: see-through glow
+        state(1, bsAdd.Get(), dsOff.Get()); drawLines(2); drawDoors();          // every bend again, faintly: you see through the walls a little
         mc.mode[0] = 0; ctx->UpdateSubresource(cbMap.Get(), 0, nullptr, &mc, 0, 0);   // you: always on top
         ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOff.Get(), 0);
         ctx->IASetVertexBuffers(0, 1, mapMarks.GetAddressOf(), &stride, &off); ctx->Draw(markVerts - doorVerts, doorVerts);
@@ -339,6 +349,9 @@ void App::RenderMinimap() {
         auto state = [&](ID3D11BlendState* bs, ID3D11DepthStencilState* ds) { ctx->UpdateSubresource(cbMap.Get(), 0, nullptr, &mc, 0, 0); ctx->OMSetBlendState(bs, nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(ds, 0); };
         state(bsNoColor.Get(), dsOn.Get()); drawPanels(true);                         // where your panels are (depth only)
         state(bsAdd.Get(), dsTestOnly.Get()); drawPanels(true); drawPanels(false);    // then all of it as see-through light, nearest surfaces only
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);                 // ... and where they bend
+        for (auto& kv : mapGpu) { if (!nearMini(kv.first)) continue; const MapGpuChunk& g = kv.second; if (!g.lineCount) continue; ctx->IASetVertexBuffers(0, 1, g.vb.GetAddressOf(), &stride, &off); ctx->Draw(g.lineCount, g.lineFirst); }
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         if (doorVerts) { ctx->IASetVertexBuffers(0, 1, mapMarks.GetAddressOf(), &stride, &off); ctx->Draw(doorVerts, 0); }
         state(bsOff.Get(), dsOff.Get()); ctx->IASetVertexBuffers(0, 1, mapMarks.GetAddressOf(), &stride, &off); ctx->Draw(markVerts - doorVerts, doorVerts);   // you, on top
         ctx->RSSetState(rsCull.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);

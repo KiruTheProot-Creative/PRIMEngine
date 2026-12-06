@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cctype>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,7 @@ struct BlockDef {
     bool solid = true;                   // you bump into it
     bool cullSame = false;               // hide faces between two blocks of this kind (glass)
     bool smooth = false;                 // smooth terrain: next to each other these melt into slopes and hills instead of steps (smooth.h)
+    int8_t onMap = -1;                   // shows on the map: 1 yes, 0 no, -1 by itself (trees and leaves not, everything else yes) - see shownOnMap
     int light = 0;                       // glows: 0 = no, 1..15 = how far its light reaches (lamp = 15)
     uint32_t lightColor = 0xFFB873;      // colour of that light, 0xRRGGBB (warm lamp orange)
     // light levels (0..15) per colour channel a glowing block starts with: its brightest channel = light
@@ -134,6 +136,16 @@ struct BlockDef {
     bool varies() const { for (const FaceVary& v : vary) if (v.on()) return true; return false; }
     bool exists = true;                  // false = a deleted id (kept so old worlds stay readable)
 };
+
+// on the map? Ticked or not in the block editor; left alone: trees and leaves stay off it (swaying see-through blocks, and blocks
+// named log / leaves / trunk / bark / branch), everything else is on it
+inline bool shownOnMap(const BlockDef& d) {
+    if (d.onMap >= 0) return d.onMap != 0;
+    if (d.render == Render::Cutout && d.waves) return false;
+    std::string n; for (char c : d.name) n += (char)std::tolower((unsigned char)c);
+    for (const char* k : { "log", "leaves", "leaf", "trunk", "bark", "branch" }) if (n.find(k) != std::string::npos) return false;
+    return true;
+}
 
 struct TexImage {
     std::string name; int w = 0, h = 0; std::vector<uint8_t> rgba; bool transparent = false;

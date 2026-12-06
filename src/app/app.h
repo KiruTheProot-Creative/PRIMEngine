@@ -1730,7 +1730,7 @@ struct App {
     // wakes every map camera with the same ID, and each looks all around from where it is. Seen doors show in their own
     // colour and size. The seen blocks are kept per world for this play session.
     struct MapVert { float p[3], n[3], uv[2], size[2], born, col[4]; };
-    struct MapGpuChunk { ComPtr<ID3D11Buffer> vb; UINT count = 0, mine = 0; };   // yours first, then the downloaded ones
+    struct MapGpuChunk { ComPtr<ID3D11Buffer> vb; UINT count = 0, mine = 0, lineFirst = 0, lineCount = 0, lineMine = 0; };   // surfaces (yours first, then downloaded: count), then lines from lineFirst (yours first)
     std::unordered_map<std::string, SeenMap> seenMaps;
     std::set<std::string> stationsUsed;
     std::unordered_map<I3, MapGpuChunk, I3Hash> mapGpu; std::string mapGpuWorld;

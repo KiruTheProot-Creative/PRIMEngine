@@ -1,4 +1,8 @@
 #include "map.h"
+#include "../world/smooth.h"
+#include <climits>
+#include <tuple>
+#include <unordered_map>
 #include "../core/vfs.h"
 #include <algorithm>
 #include <cmath>
@@ -25,12 +29,12 @@ bool SeenMap::mark(int x, int y, int z, double now, bool own) {
     return changed;
 }
 
-static bool mappable(const World& w, int x, int y, int z) {   // a block that shows on the map
-    BlockId v = w.get(x, y, z); return v != AIR && w.reg.get(v).solid;
+static bool mappable(const World& w, int x, int y, int z) {   // a block that shows on the map (solid, and "Show on map": trees and leaves aren't - looking goes through them)
+    BlockId v = w.get(x, y, z); if (v == AIR) return false; const BlockDef& d = w.reg.get(v); return d.solid && shownOnMap(d);
 }
-static bool openAt(const World& w, int x, int y, int z) {      // air (or water...) next to a block: its face shows
+static bool openAt(const World& w, int x, int y, int z) {      // air (or water, or a block not on the map - the ground under a tree) next to a block: its face shows
     if (!w.loaded(x, y, z)) return false;
-    BlockId v = w.get(x, y, z); return v == AIR || !w.reg.get(v).solid;
+    return !mappable(w, x, y, z);
 }
 
 // walks block by block along a ray (Amanatides & Woo) to the first block that shows on the map; false if none in range
@@ -82,6 +86,88 @@ bool canSee(const World& w, V3 eye, V3 target, double range) {
     return false;
 }
 
+
+
+// ---- the hologram's surfaces: every seen face, smooth ground with its corners moved as the game draws it; lines only where the surface bends
+MapSurface mapSurface(const World& w, const SeenMap& m, I3 cp) {
+    MapSurface out;
+    auto it = m.chunks.find(cp); if (it == m.chunks.end() || it->second.count == 0) return out;
+    const SeenMap::ChunkBits& cb = it->second; out.born = (float)cb.changed;
+    const int P = 3, N = CS + 2 * P;   // the chunk and 3 blocks around it, read once (the corners look 2 blocks out, a neighbour's corners 3)
+    const int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS;
+    std::vector<uint8_t> cls((size_t)N * N * N), shown((size_t)N * N * N), loaded((size_t)N * N * N);
+    {
+        I3 lastC{ INT_MIN, 0, 0 }; const Chunk* ch = nullptr;
+        for (int y = 0; y < N; y++) for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
+            int wx = bx + x - P, wy = by + y - P, wz = bz + z - P; I3 c = chunkOf(wx, wy, wz);
+            if (!(c == lastC)) { lastC = c; ch = w.chunk(c); }
+            size_t i = ((size_t)y * N + z) * N + x;
+            if (!ch) { cls[i] = (uint8_t)SC_FIXED; shown[i] = 0; loaded[i] = 0; continue; }
+            BlockId v = ch->get(floorMod(wx, CS), floorMod(wy, CS), floorMod(wz, CS));
+            cls[i] = (uint8_t)smoothClass(w.reg, v); loaded[i] = 1;
+            shown[i] = v != AIR && w.reg.get(v).solid && shownOnMap(w.reg.get(v));
+        }
+    }
+    auto idx = [&](int x, int y, int z) -> int { int lx = x - bx + P, ly = y - by + P, lz = z - bz + P; if (lx < 0 || ly < 0 || lz < 0 || lx >= N || ly >= N || lz >= N) return -1; return (ly * N + lz) * N + lx; };
+    auto isShown = [&](int x, int y, int z) { int i = idx(x, y, z); return i >= 0 ? shown[i] != 0 : mappable(w, x, y, z); };
+    auto isOpen = [&](int x, int y, int z) { int i = idx(x, y, z); return i >= 0 ? (loaded[i] && !shown[i]) : openAt(w, x, y, z); };
+    auto clsAt = [&](int x, int y, int z) -> uint8_t { int i = idx(x, y, z); return i >= 0 ? cls[i] : (uint8_t)SC_FIXED; };
+    const bool smoothOn = w.reg.smoothUsed;
+    std::unordered_map<int64_t, V3> cornerCache;
+    auto corner = [&](int x, int y, int z) -> V3 {   // a lattice corner, moved like the game's smooth ground moves it
+        V3 p{ (double)x, (double)y, (double)z }; if (!smoothOn) return p;
+        int64_t key = ((int64_t)(x - bx + 8) << 40) | ((int64_t)(y - by + 8) << 20) | (int64_t)(z - bz + 8);
+        auto c = cornerCache.find(key); if (c != cornerCache.end()) return c->second;
+        float off[3], n[3]; if (smoothCorner(clsAt, x, y, z, off, n)) p = p + V3{ off[0], off[1], off[2] };
+        cornerCache.emplace(key, p); return p;
+    };
+    static const int D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    auto faceCorners = [&](int x, int y, int z, int f, V3 c[4]) {   // (0,0) (1,0) (1,1) (0,1) over the face's two other axes
+        int ax = f / 2, ua = ax == 0 ? 2 : 0, va = ax == 1 ? 2 : 1;
+        for (int k = 0; k < 4; k++) {
+            int u = (k == 1 || k == 2), v = (k >= 2); int l[3] = { x, y, z };
+            l[ax] += D[f][ax] > 0 ? 1 : 0; l[ua] += u; l[va] += v;
+            c[k] = corner(l[0], l[1], l[2]);
+        }
+    };
+    auto faceNormal = [&](const V3 c[4], int f) { V3 n = cross(c[2] - c[0], c[3] - c[1]); double l = std::sqrt(dot(n, n)); n = l > 1e-9 ? n * (1.0 / l) : V3{ (double)D[f][0], (double)D[f][1], (double)D[f][2] };
+        if (n.x * D[f][0] + n.y * D[f][1] + n.z * D[f][2] < 0) n = n * -1.0; return n; };
+    auto dirFace = [](int a, int s) { return a * 2 + (s > 0 ? 0 : 1); };
+    for (int ly = 0; ly < CS; ly++) for (int lz = 0; lz < CS; lz++) for (int lx = 0; lx < CS; lx++) {
+        int li = (ly * CS + lz) * CS + lx; if (!((cb.bits[li >> 6] >> (li & 63)) & 1)) continue;
+        const bool mine = (cb.mine[li >> 6] >> (li & 63)) & 1;
+        int x = bx + lx, y = by + ly, z = bz + lz;
+        if (!isShown(x, y, z)) continue;
+        for (int f = 0; f < 6; f++) {
+            if (!isOpen(x + D[f][0], y + D[f][1], z + D[f][2])) continue;
+            V3 c[4]; faceCorners(x, y, z, f, c); V3 n = faceNormal(c, f);
+            for (int t = 0; t < 2; t++) {
+                MapTri tr; const V3* q[3] = { &c[0], t ? &c[2] : &c[1], t ? &c[3] : &c[2] };
+                V3 tn = cross(*q[1] - *q[0], *q[2] - *q[0]); bool flip = dot(tn, n) < 0;
+                for (int k = 0; k < 3; k++) { const V3& p = *q[flip ? (k == 1 ? 2 : k == 2 ? 1 : 0) : k]; tr.p[k][0] = (float)p.x; tr.p[k][1] = (float)p.y; tr.p[k][2] = (float)p.z; }
+                tr.n[0] = (float)n.x; tr.n[1] = (float)n.y; tr.n[2] = (float)n.z; tr.mine = mine; out.tris.push_back(tr);
+            }
+            // its 4 edges: the face on the other side of each - flat on (no line), or bending away (a line when it bends more than ~60 degrees)
+            int ax = f / 2, ua = ax == 0 ? 2 : 0, va = ax == 1 ? 2 : 1;
+            const int edges[4][3] = { { 0, 3, -1 }, { 1, 2, 1 }, { 0, 1, -1 }, { 3, 2, 1 } };   // corner a, corner b, which way it leaves (u, u, v, v)
+            for (int e = 0; e < 4; e++) {
+                int ea = e < 2 ? ua : va, es = edges[e][2]; int E[3] = { 0, 0, 0 }; E[ea] = es;
+                int nx = x, ny = y, nz = z, nf;
+                if (isShown(x + D[f][0] + E[0], y + D[f][1] + E[1], z + D[f][2] + E[2])) { nx += D[f][0] + E[0]; ny += D[f][1] + E[1]; nz += D[f][2] + E[2]; nf = dirFace(ea, -es); }   // a wall rising beside it
+                else if (isShown(x + E[0], y + E[1], z + E[2])) { nx += E[0]; ny += E[1]; nz += E[2]; nf = f; }                                                          // the same floor going on
+                else nf = dirFace(ea, es);                                                                                                                                 // over its own edge, down its side
+                if (!m.seen(nx, ny, nz)) continue;   // (what lies beyond hasn't been seen: no line - the map just ends there)
+                if (std::make_tuple(nx, ny, nz, nf) < std::make_tuple(x, y, z, f)) continue;   // (each edge once: from the face that comes first)
+                V3 c2[4]; faceCorners(nx, ny, nz, nf, c2); V3 n2 = faceNormal(c2, nf);
+                if (dot(n, n2) > 0.5) continue;   // (flat, or a gentle bend: no line)
+                MapLine ln; const V3& A = c[edges[e][0]]; const V3& B = c[edges[e][1]];
+                ln.a[0] = (float)A.x; ln.a[1] = (float)A.y; ln.a[2] = (float)A.z; ln.b[0] = (float)B.x; ln.b[1] = (float)B.y; ln.b[2] = (float)B.z;
+                ln.mine = mine || m.mine(nx, ny, nz); out.lines.push_back(ln);
+            }
+        }
+    }
+    return out;
+}
 
 std::vector<MapQuad> mapPanels(const World& w, const SeenMap& m, I3 cp) {
     std::vector<MapQuad> out;
