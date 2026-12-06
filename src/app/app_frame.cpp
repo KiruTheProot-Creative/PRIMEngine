@@ -138,6 +138,31 @@ int App::RunQuickLook() {
             DemoShot fo{ "forest", { px + 0.5, gy + 9.0, pz - 25.0 }, { px + 0.5, gy + 4.0, (double)pz }, 14.0f };
             take(fo, "forest_tool", LightStyle::Classic, false);
         }
+        {   // a big forest from far away: drawn by the far copies (render distance 4, distant detail 3), then the same view with real chunks to compare
+            BlockId G = reg.find("grass");
+            const int px = 0, pz = 420; int gy = 0;
+            player.feet = { px + 0.5, 40, pz + 0.5 }; waitLoaded();
+            for (int y = 60; y > -60; y--) { BlockId v = world->get(px, y, pz); if (v != AIR && !reg.get(v).liquid) { gy = y; break; } }
+            if (G) for (int x = -40; x <= 40; x++) for (int z = -40; z <= 40; z++) { world->set(px + x, gy, pz + z, G); for (int y = gy + 1; y < gy + 40; y++) world->set(px + x, y, pz + z, AIR); }
+            ForestSettings fj = builtinForests()[3]; fj.radius = 32;
+            auto ej = forestEdits(*world, fj, planForest(*world, fj, { px, gy, pz }, 21)); for (auto& e : ej) world->set(e.x, e.y, e.z, e.after);
+            waitLoaded();
+            int keepDD = settings.distantDetail; settings.distantDetail = 3;
+            DemoShot far{ "forest_far", { px + 0.5, gy + 45.0, pz - 130.0 }, { px + 0.5, gy + 4.0, (double)pz }, 13.0f };
+            auto settleLod = [&]() {   // (far copies build over many frames: here all of them, as the loading screen does)
+                player.feet = { far.eye.x, far.eye.y - player.eyeH, far.eye.z }; waitLoaded();
+                bool keepLoad = loadingOn; loadingOn = true;
+                for (int i = 0; i < 400; i++) { UpdateLod(); if (lodQueuePos >= lodQueue.size() && lodPending.empty() && !lodMore && i > 3) break; }
+                loadingOn = keepLoad; lodSelForce = true;
+            };
+            settleLod();
+            take(far, "forest_far_copies", LightStyle::Classic, false);
+            Log("forest far away: " + std::to_string(ej.size()) + " blocks painted; far groups drawn " + std::to_string(lodDrawnShown) + ", chunks drawn " + std::to_string(drawnChunks));
+            int keepRD = settings.renderDistance; settings.renderDistance = 12;
+            settleLod();
+            take(far, "forest_far_real", LightStyle::Classic, false);
+            settings.renderDistance = keepRD; settings.distantDetail = keepDD; lodSelForce = true;
+        }
         {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
             ApplyLayoutNow(ScreenLayout::Terminal);
             int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);
@@ -1374,6 +1399,7 @@ void App::FinishBench() {
             }
         }
         if (!bench.vr) { snprintf(b, sizeof b, "drawn at %d x %d\n", BENCH_RES[benchRes][0], BENCH_RES[benchRes][1]); res += b; }
+        res += std::string("build ") + PRIM_BUILD + "\n";
         { SYSTEM_POWER_STATUS ps{}; if (GetSystemPowerStatus(&ps) && ps.ACLineStatus == 0) res += "POWER: ON BATTERY - laptops slow down a lot unplugged (these numbers are not comparable)\n";
           else if (ps.ACLineStatus == 1) res += "power: plugged in\n"; }
         snprintf(b, sizeof b, "settings: render distance %d, distant detail %d, render scale %.2f, shadows %d (%d), lamp shadows %d at %d, reflections %d, frame cap %d, vsync %d",

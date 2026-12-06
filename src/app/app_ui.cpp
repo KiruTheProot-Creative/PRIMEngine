@@ -191,7 +191,7 @@ void App::DrawF3() {
         V3 p = player.feet; I3 b{ ifloor(p.x), ifloor(p.y), ifloor(p.z) }; I3 c = chunkOf(b.x, b.y, b.z);
         const char* dirs[4] = { "south (+Z)", "west (-X)", "north (-Z)", "east (+X)" };
         double yd = std::fmod(-player.yaw * 57.29578 + 360 * 1000 + 45, 360.0);
-        ImGui::Text("PRIMEngine  %.0f fps", fps);
+        ImGui::Text("PRIMEngine  build %s   %.0f fps", PRIM_BUILD, fps);
         ImGui::Text("XYZ: %.3f / %.3f / %.3f", p.x, p.y, p.z);
         ImGui::Text("Block: %d %d %d   Chunk: %d %d %d", b.x, b.y, b.z, c.x, c.y, c.z);
         ImGui::Text("Facing: %s   %s", dirs[((int)(yd / 90)) % 4], player.flying ? "flying" : "walking");

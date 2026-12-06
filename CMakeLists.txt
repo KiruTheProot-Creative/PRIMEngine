@@ -23,6 +23,13 @@ foreach(t world_test mesher_test game_test library_test shapes_test terrain_test
     add_test(NAME ${t} COMMAND ${t})
 endforeach()
 
+# which build this is (shown in F3 and the benchmark reports): the commit GitHub built, else "local"
+if(DEFINED ENV{GITHUB_SHA})
+    string(SUBSTRING "$ENV{GITHUB_SHA}" 0 7 PRIM_BUILD)
+else()
+    set(PRIM_BUILD "local")
+endif()
+
 if(WIN32)
     set(IMGUI third_party/imgui)
     file(GLOB APP_PARTS ${CMAKE_CURRENT_SOURCE_DIR}/src/app/app_*.cpp)   # App, by topic (app.h: the class) - compiled side by side
@@ -30,6 +37,7 @@ if(WIN32)
         src/app/main.cpp src/app/media.cpp ${APP_PARTS}
         ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp
         ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx11.cpp)
+    target_compile_definitions(PRIMEngine PRIVATE PRIM_BUILD="${PRIM_BUILD}")
     target_include_directories(PRIMEngine PRIVATE ${IMGUI})
     target_precompile_headers(PRIMEngine PRIVATE src/app/pch.h)   # (Windows, Direct3D, ImGui and the engine's headers: read once, not by each part of App)
     set_source_files_properties(src/app/media.cpp ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp

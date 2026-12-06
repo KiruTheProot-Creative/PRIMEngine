@@ -45,6 +45,9 @@
 #include "../game/bodyanim.h"
 #include "../game/flicker.h"
 #include "../game/forest.h"
+#ifndef PRIM_BUILD
+#define PRIM_BUILD "local"
+#endif
 #include "../game/cable.h"
 #include "../game/shadowplan.h"
 #include "../core/vfs.h"
