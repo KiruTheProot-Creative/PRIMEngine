@@ -128,7 +128,7 @@ int App::RunQuickLook() {
                     SeenMap& sm = Seen(); sm.clear(); uint32_t sq = 0;
                     for (V3 e : { V3{ -34.5, 14, 6 }, V3{ -34.5, 14, 30 }, V3{ -80.5, 16, 10 }, V3{ -80.5, 16, 30 }, V3{ -57, 18, 20 } }) mapSight(*world, sm, e, { 0, -1, 0 }, -1, 48, 65536, sq, uiClock, true, 65536);
                     uiClock += 5; mapOpenT = uiClock - 20; mapGpu.clear(); mapGpuWorld.clear();
-                    mapWant = ImVec2((float)rw, (float)rh); mapCenter = { -57, 2, 24 }; mapYaw = 3.3f; mapPitch = 0.75f; mapDist = 70;
+                    mapWant = ImVec2((float)this->rw, (float)this->rh); mapCenter = { -57, 2, 24 }; mapYaw = 3.3f; mapPitch = 0.75f; mapDist = 70;
                     V3 keepFeet = player.feet; player.feet = { -57, 4, 14 };
                     for (int k = 0; k < 80 && !(sm.dirty.empty() && k > 2); k++) RenderMap();
                     RenderMapScreen(backRTV.Get());

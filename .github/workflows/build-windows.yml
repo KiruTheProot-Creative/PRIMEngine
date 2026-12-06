@@ -26,6 +26,21 @@ jobs:
       - name: Run tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Virus scanner check (Microsoft Defender on the new PRIMEngine.exe - a warning, not a failure)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          # The engine is unsigned and new with every build: Defender's guessing model once flagged it ("Trojan:Win32/Bearfoos.A!ml", a false
+          # positive, 7 Dec 2026). This scans each new build so we hear about it before the developer downloads it.
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $mp)) { "Defender is not on this machine: no scan"; exit 0 }
+          $exe = (Resolve-Path build/Release/PRIMEngine.exe).Path
+          & $mp -SignatureUpdate | Out-Null
+          $out = & $mp -Scan -ScanType 3 -File $exe -DisableRemediation 2>&1
+          $out | Select-Object -Last 6
+          if ($LASTEXITCODE -eq 2) { "::warning title=Virus scanner::Microsoft Defender flags PRIMEngine.exe (most likely a false positive) - see this step's log" }
+          else { "Defender: nothing found in PRIMEngine.exe (exit $LASTEXITCODE)" }
+
       - name: Check shaders compile
         shell: pwsh
         run: |

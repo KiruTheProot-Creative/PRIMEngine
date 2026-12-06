@@ -34,7 +34,7 @@ if(WIN32)
     set(IMGUI third_party/imgui)
     file(GLOB APP_PARTS ${CMAKE_CURRENT_SOURCE_DIR}/src/app/app_*.cpp)   # App, by topic (app.h: the class) - compiled side by side
     add_executable(PRIMEngine WIN32
-        src/app/main.cpp src/app/media.cpp ${APP_PARTS}
+        src/app/main.cpp src/app/media.cpp src/app/primengine.rc ${APP_PARTS}
         ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp
         ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx11.cpp)
     target_compile_definitions(PRIMEngine PRIVATE PRIM_BUILD="${PRIM_BUILD}")
