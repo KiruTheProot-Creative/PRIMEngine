@@ -152,7 +152,7 @@ int App::RunQuickLook() {
             auto settleLod = [&]() {   // (far copies build over many frames: here all of them, as the loading screen does)
                 player.feet = { farShot.eye.x, farShot.eye.y - player.eyeH, farShot.eye.z }; waitLoaded();
                 bool keepLoad = loadingOn; loadingOn = true;
-                for (int i = 0; i < 400; i++) { UpdateLod(); if (lodQueuePos >= lodQueue.size() && lodPending.empty() && !lodMore && i > 3) break; }
+                for (int i = 0; i < 6000; i++) { UpdateLod(); if (LodIdle() && i > 3) break; std::this_thread::sleep_for(std::chrono::milliseconds(1)); }   // (the background workers finish it)
                 loadingOn = keepLoad; lodSelForce = true;
             };
             settleLod();

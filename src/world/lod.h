@@ -55,4 +55,36 @@ void lodMerge8(const BlockRegistry& reg, const uint16_t c[8], const uint16_t f[8
 
 inline int lodCellIdx(int x, int y, int z) { return ((y + 1) * 18 + (z + 1)) * 18 + (x + 1); }
 
+// ---- far copies, made in the background (the main thread only hands out jobs and takes the results in) ----
+struct LodJob {
+    int type = 0;                    // 0: boil a chunk down, 1: build a far group's mesh
+    uint64_t epoch = 0;              // (the App's far-copy era: results from before a reset are dropped)
+    I3 c{};                          // type 0: the chunk; type 1: the group
+    int k = 0;                       // type 1: its level
+    Generator gen;                   // type 0 without a copy: the chunk made by this generator (never edited)
+    std::unique_ptr<Chunk> copy;     // type 0: a copy of an edited chunk (read on the main thread)
+    I3 c0{}; int span = 0;           // type 1: the chunks it reads - span^3 from c0 - and their summaries (shared, never changed)
+    std::vector<std::shared_ptr<const LodSummary>> sums;
+};
+struct LodResult { int type = 0; uint64_t epoch = 0; I3 c{}; int k = 0; LodSummary sum; MeshData mesh; };
+class LodWorkers {
+public:
+    explicit LodWorkers(const BlockRegistry& r) : reg(r) {}
+    ~LodWorkers() { stop(); }
+    void start(int threads);
+    void stop();
+    void submit(LodJob&& j);         // (builds go before boiling down: what is ready to show first)
+    void collect(std::vector<LodResult>& out);
+    size_t pending() const { std::lock_guard<std::mutex> l(m); return builds.size() + sums.size() + busy; }
+    void drop();                     // forget the jobs not started yet
+private:
+    void run();
+    const BlockRegistry& reg;
+    mutable std::mutex m; std::condition_variable cv;
+    std::deque<LodJob> builds, sums; std::vector<LodResult> done; size_t busy = 0;
+    std::vector<std::thread> threads; bool quit = false;
+};
+// one job, right here (what a worker does; also for tests)
+LodResult lodRunJob(const BlockRegistry& reg, LodJob& j);
+
 } // namespace mc

@@ -1243,7 +1243,11 @@ struct App {
     bool HizVisible(V3 lo, V3 hi) const;
     void HizCull();
     // ---- far copies of the world (levels of detail): past the render distance, groups of 2, 4, 8 chunks a side drawn as blocks of 2, 4, 8
-    std::unordered_map<I3, LodSummary, I3Hash> lodSum;   // each chunk boiled down (cells of 2 x 2 x 2)
+    std::unordered_map<I3, std::shared_ptr<const LodSummary>, I3Hash> lodSum;   // each chunk boiled down (cells of 2 x 2 x 2) - shared and never changed: a far group built in the background reads them
+    std::unique_ptr<LodWorkers> lodWorkers;   // the far copies' background work: boiling chunks down, building far groups' meshes
+    std::unordered_set<I3, I3Hash> lodSumBusy, lodBuildBusy[4]; uint64_t lodEpoch = 1; std::vector<LodResult> lodResults;   // (in the background now; results not taken in yet)
+    std::shared_ptr<const LodSummary> lodAirPtr = std::make_shared<const LodSummary>();
+    bool LodIdle() const { bool b = lodSumBusy.empty(); for (int k = 0; k < 4; k++) b = b && lodBuildBusy[k].empty(); return b && lodQueuePos >= lodQueue.size() && lodPending.empty() && !lodMore && lodResults.empty(); }
     struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; bool built = false; UINT inst = 0; bool fadeShown = false, fading = false, inSel = false; double fadeT0 = 0; };
     std::unordered_map<I3, LodGroup, I3Hash> lodGroups[4];   // [level]
     std::unordered_set<I3, I3Hash> lodDirty[4];             // groups to build (again)
@@ -1263,11 +1267,11 @@ struct App {
     void InstW(UINT i, float w);  // a chunk's / far group's w in the origins list (1, or how it fades)
     int lodK = 0, lodDrawn = 0, lodDrawnShown = 0; std::unique_ptr<Chunk> lodTmp;
     LodSummary lodAir;   // (above and below the far copies' heights: nothing)
-    std::unordered_map<int, LodSummary> lodGenMemo; bool lodMore = false; int lodWaiting = 0;   // lodMore: far groups that could be built are still waiting (this frame's time ran out); lodWaiting: how many (where they are shown)   // untouched chunks boiled down, by height (the generator makes the same at every x, z: once per height)
+    std::unordered_map<int, std::shared_ptr<const LodSummary>> lodGenMemo; bool lodMore = false; int lodWaiting = 0;   // lodMore: far groups that could be built are still waiting (this frame's time ran out); lodWaiting: how many (where they are shown)   // untouched chunks boiled down, by height (the generator makes the same at every x, z: once per height)
     int LodReach() const { return lodK > 0 ? settings.renderDistance << lodK : settings.renderDistance; }   // chunks, sideways
     int LodVert() const { return settings.verticalDistance * 2 + 2; }                                        // chunks up and down
     void LodClear();
-    void LodSetSummary(I3 c, LodSummary&& sm);
+    void LodSetSummary(I3 c, std::shared_ptr<const LodSummary> sm); void LodSetSummary(I3 c, LodSummary&& sm) { LodSetSummary(c, std::make_shared<const LodSummary>(std::move(sm))); }
     void UpdateLod();
     bool LodBuilt(int k, I3 g, I3 cc) const;
     void LodVisit(int k, I3 g, I3 cc);

@@ -255,4 +255,58 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
     return !out.i.empty();
 }
 
+LodResult lodRunJob(const BlockRegistry& reg, LodJob& j) {
+    LodResult r; r.type = j.type; r.epoch = j.epoch; r.c = j.c; r.k = j.k;
+    if (j.type == 0) {
+        if (j.copy) r.sum = lodSummarize(reg, *j.copy);
+        else { thread_local std::unique_ptr<Chunk> tmp; if (!tmp) tmp = std::make_unique<Chunk>(); tmp->pos = j.c; j.gen.fill(*tmp); r.sum = lodSummarize(reg, *tmp); }
+    } else {
+        auto get = [&](I3 c) -> const LodSummary* {
+            int x = c.x - j.c0.x, y = c.y - j.c0.y, z = c.z - j.c0.z;
+            if (x < 0 || y < 0 || z < 0 || x >= j.span || y >= j.span || z >= j.span) return nullptr;
+            return j.sums[((size_t)y * j.span + z) * j.span + x].get();
+        };
+        std::vector<uint16_t> cells, fill;
+        lodGroupCells(reg, j.k, j.c, get, cells, &fill);
+        lodMesh(reg, j.k, cells, r.mesh, &fill);
+    }
+    return r;
+}
+
+void LodWorkers::start(int n) {
+    stop(); quit = false;
+    for (int i = 0; i < std::max(1, n); i++) threads.emplace_back([this] { run(); });
+}
+void LodWorkers::stop() {
+    { std::lock_guard<std::mutex> l(m); quit = true; }
+    cv.notify_all();
+    for (auto& t : threads) t.join();
+    threads.clear();
+    std::lock_guard<std::mutex> l(m); builds.clear(); sums.clear(); busy = 0;
+}
+void LodWorkers::drop() { std::lock_guard<std::mutex> l(m); builds.clear(); sums.clear(); }
+void LodWorkers::submit(LodJob&& j) {
+    { std::lock_guard<std::mutex> l(m); (j.type == 1 ? builds : sums).push_back(std::move(j)); }
+    cv.notify_one();
+}
+void LodWorkers::collect(std::vector<LodResult>& out) {
+    std::lock_guard<std::mutex> l(m);
+    for (auto& d : done) out.push_back(std::move(d));
+    done.clear();
+}
+void LodWorkers::run() {
+    for (;;) {
+        LodJob job;
+        {
+            std::unique_lock<std::mutex> l(m);
+            cv.wait(l, [&] { return quit || !builds.empty() || !sums.empty(); });
+            if (quit) return;
+            std::deque<LodJob>& q = !builds.empty() ? builds : sums;
+            job = std::move(q.front()); q.pop_front(); busy++;
+        }
+        LodResult r = lodRunJob(reg, job);
+        std::lock_guard<std::mutex> l(m); done.push_back(std::move(r)); busy--;
+    }
+}
+
 } // namespace mc

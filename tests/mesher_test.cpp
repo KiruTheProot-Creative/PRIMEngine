@@ -8,6 +8,9 @@
 #include <unordered_map>
 #include "../src/world/shapes.h"
 #include <chrono>
+#include "../src/world/terrain.h"
+#include <cstring>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 using namespace mc;
@@ -213,6 +216,40 @@ int main() {
         }
         std::vector<uint16_t> unk; lodGroupCells(reg, 1, I3{ 20, 0, 20 }, get, unk);
         CHECK(unk[lodCellIdx(3, 3, 3)] == LOD_UNKNOWN, "chunks not boiled down yet: unknown");
+        {   // far copies made by background workers: the same summaries and meshes as made right here (generated hills, an edited chunk, 3 threads)
+            TerrainSettings tset = terrainPreset("Overgrown"); Generator tg; tg.kind = Generator::Terrain; tg.terrain = std::make_shared<TerrainGen>(tset, reg);
+            std::unordered_map<I3, std::shared_ptr<const LodSummary>, I3Hash> direct, viaWorker;
+            LodWorkers lw(reg); lw.start(3); int sent = 0;
+            for (int cy = -2; cy <= 2; cy++) for (int cz = -4; cz < 4; cz++) for (int cx = -4; cx < 4; cx++) {
+                Chunk ch; ch.pos = { cx, cy, cz }; tg.fill(ch);
+                if (cx == 1 && cz == 1 && cy == 0) for (int i = 0; i < 16; i++) ch.set(i, 8, i, stone);   // (an edited one: sent as a copy)
+                direct[ch.pos] = std::make_shared<const LodSummary>(lodSummarize(reg, ch));
+                LodJob j; j.type = 0; j.c = ch.pos; j.epoch = 7;
+                if (cx == 1 && cz == 1 && cy == 0) j.copy = std::make_unique<Chunk>(ch); else j.gen = tg;
+                lw.submit(std::move(j)); sent++;
+            }
+            std::vector<LodResult> got; for (int t = 0; t < 4000 && (int)got.size() < sent; t++) { lw.collect(got); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            bool sumsSame = (int)got.size() == sent;
+            for (auto& r : got) { auto it = direct.find(r.c); sumsSame = sumsSame && r.type == 0 && r.epoch == 7 && it != direct.end() && r.sum.sameAs(*it->second) && r.sum.mip2 == it->second->mip2 && r.sum.fill2 == it->second->fill2; viaWorker[r.c] = std::make_shared<const LodSummary>(std::move(r.sum)); }
+            CHECK(sumsSame, "background workers boil chunks down exactly as here (%zu of %d, generated hills and an edited copy)", got.size(), sent);
+            int groups = 0, meshesSame = 0; got.clear();
+            for (int k = 1; k <= 2; k++) for (int gx = -1; gx < 1; gx++) for (int gz = -1; gz < 1; gz++) {   // groups inside what was boiled down
+                int sz = 1 << k, span = sz + 2; I3 g{ gx, k == 1 ? 0 : 0, gz }; I3 c0{ g.x * sz - 1, g.y * sz - 1, g.z * sz - 1 };
+                LodJob j; j.type = 1; j.k = k; j.c = g; j.c0 = c0; j.span = span; j.epoch = 7;
+                for (int y = 0; y < span; y++) for (int z = 0; z < span; z++) for (int x = 0; x < span; x++) { auto it = viaWorker.find({ c0.x + x, c0.y + y, c0.z + z }); j.sums.push_back(it == viaWorker.end() ? nullptr : it->second); }
+                lw.submit(std::move(j)); groups++;
+            }
+            for (int t = 0; t < 4000 && (int)got.size() < groups; t++) { lw.collect(got); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            for (auto& r : got) {
+                auto dget = [&](I3 c) -> const LodSummary* { auto it = direct.find(c); return it == direct.end() ? nullptr : it->second.get(); };
+                std::vector<uint16_t> cells, fl; lodGroupCells(reg, r.k, r.c, dget, cells, &fl); MeshData md; lodMesh(reg, r.k, cells, md, &fl);
+                bool same = md.v.size() == r.mesh.v.size() && md.i == r.mesh.i;
+                for (size_t i = 0; same && i < md.v.size(); i++) same = std::memcmp(&md.v[i], &r.mesh.v[i], sizeof(Vtx)) == 0;
+                meshesSame += same && !md.i.empty();
+            }
+            lw.stop();
+            CHECK(groups == (int)got.size() && meshesSame == groups, "...and build far groups' meshes exactly as here (%d of %d, levels 1 and 2)", meshesSame, groups);
+        }
         {   // thin-aware far copies: a lone trunk stays (thin) at every level, plants vanish, a small bump on the ground doesn't become a stud
             World tw(reg); tw.gen.kind = Generator::Void;
             for (int cy = -1; cy <= 2; cy++) for (int cz = -1; cz <= 8; cz++) for (int cx = -1; cx <= 8; cx++) tw.loadChunk({ cx, cy, cz });

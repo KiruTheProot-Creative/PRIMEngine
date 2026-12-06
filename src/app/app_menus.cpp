@@ -1295,14 +1295,15 @@ void App::HizCull() {   // this frame: the chunks and far copies that are hidden
 
 void App::LodClear() {
         for (int k = 0; k < 4; k++) for (auto& kv : lodGroups[k]) InstFree(kv.second.inst);
-        lodSum.clear(); lodGenMemo.clear(); for (int k = 0; k < 4; k++) { lodGroups[k].clear(); lodDirty[k].clear(); }
+        lodSum.clear(); lodGenMemo.clear(); for (int k = 0; k < 4; k++) { lodGroups[k].clear(); lodDirty[k].clear(); lodBuildBusy[k].clear(); }
+        lodEpoch++; lodSumBusy.clear(); lodResults.clear(); if (lodWorkers) lodWorkers->drop();   // (what the workers still finish is from before: dropped by its era)
         if (gpu.empty()) InstReset();   // (nothing left: start the list over)
         lodQueue.clear(); lodQueuePos = 0; lodQueueAt = { INT_MIN, 0, 0 }; lodQueueR = -1; lodDraw.clear(); lodCovered.clear(); lodCleanAt = { INT_MIN, 0, 0 }; lodRoundMoved = false; lodPending.clear(); lodCleaning = false; lodCleanBucket = 0; lodSelGen++; lodSelForce = true;
     }
 
-void App::LodSetSummary(I3 c, LodSummary&& sm) {
+void App::LodSetSummary(I3 c, std::shared_ptr<const LodSummary> sm) {
         auto it = lodSum.find(c);
-        if (it != lodSum.end() && it->second.sameAs(sm)) return;
+        if (it != lodSum.end() && (it->second == sm || it->second->sameAs(*sm))) return;
         lodSum[c] = std::move(sm);
         for (int k = 1; k <= 3; k++)   // the groups it is in, and those whose border it is in
             for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
@@ -1318,6 +1319,23 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         auto ms = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); };
         CamPose cutPose; const V3 eye = CutCamera(cutPose) ? cutPose.pos : player.eye();   // (where the camera is now - as RenderWorld will put it: camPos is only the last drawn frame's,
         I3 cc = chunkOf(ifloor(eye.x), ifloor(eye.y), ifloor(eye.z)); int R = LodReach(), V = LodVert();   //  stale on the loading screen after a jump)
+        if (!lodWorkers) { lodWorkers = std::make_unique<LodWorkers>(reg); lodWorkers->start(std::clamp((int)std::thread::hardware_concurrency() / 4, 1, 3)); }
+        {   // what the background finished: summaries in (marking their groups to build), far groups' meshes uploaded (a little each frame)
+            lodWorkers->collect(lodResults);
+            double takeMs = loadingOn ? 60 : std::min(1.5, BgLimit(3.0));
+            size_t i = 0;
+            for (; i < lodResults.size(); i++) {
+                LodResult& r = lodResults[i];
+                if (r.epoch != lodEpoch) continue;   // (from before a reset)
+                if (r.type == 0) { if (lodSumBusy.erase(r.c)) LodSetSummary(r.c, std::make_shared<const LodSummary>(std::move(r.sum))); continue; }
+                if (ms() >= takeMs) break;   // (uploading takes the time: the rest next frame)
+                if (!lodBuildBusy[r.k].erase(r.c)) continue;
+                auto li = lodGroups[r.k].try_emplace(r.c); LodGroup& lg = li.first->second;
+                if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << r.k); InstSet(lg.inst, r.c.x * gs, r.c.y * gs, r.c.z * gs); }
+                Upload(r.mesh, lg.vb, lg.ib, lg.n); lg.built = true; lodSelGen++;
+            }
+            lodResults.erase(lodResults.begin(), lodResults.begin() + i);
+        }
         if (lodQueueR != R) {   // the offsets around you, nearest first: made once (not again every time you move a chunk - that was a long stutter)
             lodQueue.clear(); lodQueueR = R; lodQueuePos = 0;
             for (int dz = -R - 1; dz <= R + 1; dz++) for (int dx = -R - 1; dx <= R + 1; dx++) {
@@ -1365,37 +1383,35 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             }
         }
         double sumMs = loadingOn ? 40 : std::min(1.0, BgLimit(3.0)), buildMs = loadingOn ? 80 : BgLimit(3.0);   // (flying around: a little each frame - the edge comes in a bit slower, no spikes)   // (the loading screen: as much as a frame can take)
-        for (int skips = 0; lodQueuePos < lodQueue.size();) {   // boil down: a copy of each chunk (from disk or made), never loaded into the world
-            const I3& o = lodQueue[lodQueuePos]; I3 c{ cc.x + o.x, cc.y + o.y, cc.z + o.z };
-            if (lodSum.count(c)) { lodQueuePos++; if ((++skips & 1023) == 0 && ms() >= sumMs) break; continue; }
-            if (ms() >= sumMs) break;   // (the clock after every chunk with real work)
-            lodQueuePos++;
-            if (world->untouched(c) && !world->gen.uniform()) { lodTmp->pos = c; world->gen.fill(*lodTmp); LodSetSummary(c, lodSummarize(reg, *lodTmp)); continue; }   // (a generated land: each chunk its own)
-            if (world->untouched(c)) {   // never changed: the generator's own, the same for every chunk at this height - boiled down once
+        // boil down: never-edited land is made and boiled down by the background workers; an edited chunk is read here (from disk, or the
+        // loaded one) and its copy boiled down there; flat / empty worlds share one summary per height (made here once)
+        const size_t SUM_BUSY_MAX = loadingOn ? 4096 : 512;
+        auto boil = [&](I3 c) {
+            if (world->untouched(c) && !world->gen.uniform()) { LodJob j; j.type = 0; j.epoch = lodEpoch; j.c = c; j.gen = world->gen; lodWorkers->submit(std::move(j)); lodSumBusy.insert(c); return; }
+            if (world->untouched(c)) {   // never changed: the generator's own, the same for every chunk at this height
                 auto m = lodGenMemo.find(c.y);
-                if (m == lodGenMemo.end()) { lodTmp->pos = c; world->gen.fill(*lodTmp); m = lodGenMemo.emplace(c.y, lodSummarize(reg, *lodTmp)).first; }
-                LodSummary sm = m->second; LodSetSummary(c, std::move(sm)); continue;
+                if (m == lodGenMemo.end()) { lodTmp->pos = c; world->gen.fill(*lodTmp); m = lodGenMemo.emplace(c.y, std::make_shared<const LodSummary>(lodSummarize(reg, *lodTmp))).first; }
+                LodSetSummary(c, m->second); return;
             }
-            world->peekChunk(c, *lodTmp); LodSetSummary(c, lodSummarize(reg, *lodTmp));
+            LodJob j; j.type = 0; j.epoch = lodEpoch; j.c = c; j.copy = std::make_unique<Chunk>(); world->peekChunk(c, *j.copy); lodWorkers->submit(std::move(j)); lodSumBusy.insert(c);
+        };
+        for (int skips = 0; lodQueuePos < lodQueue.size();) {
+            const I3& o = lodQueue[lodQueuePos]; I3 c{ cc.x + o.x, cc.y + o.y, cc.z + o.z };
+            if (lodSum.count(c) || lodSumBusy.count(c)) { lodQueuePos++; if ((++skips & 1023) == 0 && ms() >= sumMs) break; continue; }
+            if (ms() >= sumMs || lodSumBusy.size() >= SUM_BUSY_MAX) break;   // (the clock after every chunk handed out; and not too much waiting in the background)
+            lodQueuePos++; boil(c);
         }
         while (!lodPending.empty()) {   // the new edge (cheap: only a ring of chunks per move)
             I3 c = lodPending.back();
             { int dx = c.x - cc.x, dz = c.z - cc.z; if (dx * dx + dz * dz > (R + 1) * (R + 1) || std::abs(c.y - cc.y) > V) { lodPending.pop_back(); continue; } }   // (out of reach again)
-            if (lodSum.count(c)) { lodPending.pop_back(); continue; }
-            if (ms() >= sumMs) break;   // (the clock after every chunk with real work: some are read from disk - 64 at once was up to 12 ms)
-            lodPending.pop_back();
-            if (world->untouched(c) && !world->gen.uniform()) { lodTmp->pos = c; world->gen.fill(*lodTmp); LodSetSummary(c, lodSummarize(reg, *lodTmp)); continue; }
-            if (world->untouched(c)) {
-                auto m = lodGenMemo.find(c.y);
-                if (m == lodGenMemo.end()) { lodTmp->pos = c; world->gen.fill(*lodTmp); m = lodGenMemo.emplace(c.y, lodSummarize(reg, *lodTmp)).first; }
-                LodSummary sm = m->second; LodSetSummary(c, std::move(sm)); continue;
-            }
-            world->peekChunk(c, *lodTmp); LodSetSummary(c, lodSummarize(reg, *lodTmp));
+            if (lodSum.count(c) || lodSumBusy.count(c)) { lodPending.pop_back(); continue; }
+            if (ms() >= sumMs || lodSumBusy.size() >= SUM_BUSY_MAX) break;
+            lodPending.pop_back(); boil(c);
         }
         auto get = [&](I3 c) -> const LodSummary* {
             if (std::abs(c.y - cc.y) > V) return &lodAir;
             { int dx = c.x - cc.x, dz = c.z - cc.z; if (dx * dx + dz * dz > (R + 1) * (R + 1)) return &lodAir; }   // (past the far copies' reach: nothing - the edge
-            auto it = lodSum.find(c); return it == lodSum.end() ? nullptr : &it->second;                       //  groups poke out of the circle; they waited for those forever)
+            auto it = lodSum.find(c); return it == lodSum.end() ? nullptr : it->second.get();                  //  groups poke out of the circle; they waited for those forever)
         };
         // build: only where each level is shown (level k up to about the render distance x 2^k, the coarsest out to the reach; a group a little
         // past its level's band too, for the moment you move), the nearest first across all levels. (Every level was built out to the reach,
@@ -1419,18 +1435,28 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             }
         }
         std::sort(todo.begin(), todo.end(), [](const Todo& a, const Todo& b) { return a.d < b.d; });
-        std::vector<uint16_t> cells, cellFill;
-        for (const Todo& td : todo) {
-            if (ms() >= buildMs) { lodMore = true; break; }
-            const int k = td.k, sz = 1 << k; const I3 g = td.g; bool ready = true;
+        const size_t BUILD_BUSY_MAX = loadingOn ? 2048 : 96;
+        size_t buildBusy = 0; for (int k = 1; k <= 3; k++) buildBusy += lodBuildBusy[k].size();
+        for (const Todo& td : todo) {   // hand the ready ones to the background (what they read: shared, never changed - an edit makes a new summary)
+            const int k = td.k, sz = 1 << k; const I3 g = td.g;
+            if (lodBuildBusy[k].count(g)) continue;   // (already being built: once it's done, it is built again if it changed meanwhile)
+            if (ms() >= buildMs || buildBusy >= BUILD_BUSY_MAX) { lodMore = true; break; }
+            bool ready = true;
             for (int y = 0; y < sz && ready; y++) for (int z = 0; z < sz && ready; z++) for (int x = 0; x < sz && ready; x++) ready = get({ g.x * sz + x, g.y * sz + y, g.z * sz + z }) != nullptr;
             if (!ready) continue;   // (its chunks aren't all boiled down yet)
-            lodGroupCells(reg, k, g, get, cells, &cellFill);
-            MeshData md; lodMesh(reg, k, cells, md, &cellFill);
-            auto li = lodGroups[k].try_emplace(g); LodGroup& lg = li.first->second;
-            if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << k); InstSet(lg.inst, g.x * gs, g.y * gs, g.z * gs); } Upload(md, lg.vb, lg.ib, lg.n); lg.built = true; lodSelGen++;
-            lodDirty[k].erase(g); lodWaiting--;
+            LodJob j; j.type = 1; j.epoch = lodEpoch; j.k = k; j.c = g; j.span = sz + 2; j.c0 = { g.x * sz - 1, g.y * sz - 1, g.z * sz - 1 };
+            j.sums.resize((size_t)j.span * j.span * j.span);
+            for (int y = 0; y < j.span; y++) for (int z = 0; z < j.span; z++) for (int x = 0; x < j.span; x++) {
+                I3 c{ j.c0.x + x, j.c0.y + y, j.c0.z + z }; std::shared_ptr<const LodSummary> sp;
+                int dx = c.x - cc.x, dz = c.z - cc.z;
+                if (std::abs(c.y - cc.y) > V || dx * dx + dz * dz > (R + 1) * (R + 1)) sp = lodAirPtr;   // (as `get`: past the reach, above / below - air)
+                else { auto it = lodSum.find(c); if (it != lodSum.end()) sp = it->second; }
+                j.sums[((size_t)y * j.span + z) * j.span + x] = std::move(sp);
+            }
+            lodWorkers->submit(std::move(j)); lodBuildBusy[k].insert(g); buildBusy++;
+            lodDirty[k].erase(g);
         }
+        if (buildBusy > 0) lodMore = true;
     }
 
 bool App::LodBuilt(int k, I3 g, I3 cc) const {   // (groups entirely above or below the far copies' heights count as built: nothing in them)
@@ -1863,10 +1889,9 @@ void App::UpdateLoading(double dt) {
         case 1:   // the far copies
             if (settings.distantDetail <= 0) { NextLoadStep(); break; }
             loadWhat = "Distant detail"; loadFrac = 0.32f + 0.1f * ease(loadStepT);
-            { bool built = !lodMore;
-              size_t left = lodQueue.size() - std::min(lodQueuePos, lodQueue.size()), dirty = (size_t)std::max(0, lodWaiting);
+            { size_t left = lodQueue.size() - std::min(lodQueuePos, lodQueue.size()) + lodSumBusy.size(), dirty = (size_t)std::max(0, lodWaiting);
               loadWhat = "Distant detail: " + std::to_string(left) + " chunks, " + std::to_string(dirty) + " groups to go";
-              if (lodQueuePos >= lodQueue.size() && lodPending.empty() && built) loadStable++; else loadStable = 0; }
+              if (LodIdle()) loadStable++; else loadStable = 0; }
             if (loadStable > 5 || loadStepT > 60) NextLoadStep();
             break;
         case 2: {   // the rooms (all of them: the map, their lights and music)
