@@ -860,9 +860,21 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     if (gWet2.x > 0.01 && wet > 0.5 && nFlat.y > 0.86)   // puddles: water gathers in patches that spread in a long rain (from the noise's low spots out) and shrink as they dry
     {   // (on flat and gently sloping ground, fading out by 30 degrees: smooth ground's triangles each tilt a little differently - a hard
         //  "only dead flat" rule put puddles on some triangles and not their neighbours, in triangle shapes)
+        // water gathers where the ground is lower than around it (the "what is above" map knows the heights around): dips first, flat ground
+        // only in a few patches (a little noise: its small unevenness), never on bumps and hilltops. (It was the noise alone on anything flat:
+        // after a long rain half of every flat spot was a mirror of the misty sky - pale smears, and rings round gentle smooth hills where
+        // their tops and feet were flat and their sides weren't)
         float2 wp = (gCamPos.xyz + i.rel).xz;
-        float pm = rnoise(wp * 0.16) * 0.7 + rnoise(wp * 0.53 + 3.1) * 0.3, th = 1 - gWet2.x * 0.5;
-        puddle = smoothstep(th, th + 0.12, pm) * saturate((wet - 0.5) * 4) * smoothstep(0.86, 0.96, nFlat.y);
+        float pm = rnoise(wp * 0.16) * 0.7 + rnoise(wp * 0.53 + 3.1) * 0.3;
+        float around = 0, nAround = 0;
+        [unroll] for (int k = 0; k < 12; k++) {
+            float a = k < 8 ? k * 0.7854 : (k - 8) * 1.5708 + 0.3927, r = k < 8 ? 2.0 : 4.0;   // (8 around at 2 blocks, 4 at 4)
+            bool kn; float g = groundBelow(i.rel + float3(cos(a) * r, 0, sin(a) * r), kn);
+            if (kn) { around += clamp(g - i.rel.y, -1.5, 1.0); nAround += 1; }   // (a wall or tree beside it: a little higher, not a deep "dip"; a drop: not all of it)
+        }
+        float dip = nAround > 0 ? around / nAround : 0;                                       // blocks: how much higher the ground around is
+        float score = dip + (pm - 0.5) * 0.25, th = 0.3 - gWet2.x * 0.25;                     // (a long rain: from the deepest dips outward)
+        puddle = smoothstep(th, th + 0.1, score) * saturate((wet - 0.5) * 4) * smoothstep(0.86, 0.96, nFlat.y);
         albedo *= lerp(1, 0.6, puddle);
         n = normalize(lerp(n, nFlat, puddle));
     }
@@ -960,7 +972,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     float3 v = -normalize(i.rel);
     n = normalize(lerp(nFlat, n, 0.15));                                                          // reflections see a much calmer surface (else every pixel mirrors something else: noisy streaks)
-    shine = max(max(max(i.mat.x, mshine), wet * lerp(0.25, 0.55, saturate(n.y))), puddle * 0.92);    // wet ground shines; a puddle mirrors
+    shine = max(max(max(i.mat.x, mshine), wet * lerp(0.08, 0.5, saturate(n.y) * saturate(n.y))), puddle * 0.92);    // wet ground shines; a puddle mirrors (wet walls only a little: at a low angle they mirrored the misty sky in pale smudges)
     if (i.mat.y > 0.5) { shine = 1; c *= 0.15; indirect *= 0.15; }    // a mirror is (almost) only its reflection
     if (gRefl.x < 0.5 && shine > 0.01)   // reflections off: just a little of the sky mirrored
     {

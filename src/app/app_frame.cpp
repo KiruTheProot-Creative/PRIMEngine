@@ -40,14 +40,14 @@ int App::RunQuickLook() {
             return frames;
         };
         struct Pic { std::string name; std::vector<uint8_t> px; bool night; bool loose = false; };   // (loose: a menu screen - mostly dark on purpose; only checked for being there and not blown out)
-        std::vector<Pic> pics; int n = 0;
+        std::vector<Pic> pics; int n = 0; float shotPuddles = -1;   // (shotPuddles: how far puddles have spread for the next picture; -1: as a fresh rain)
         auto take = [&](const DemoShot& sh, const std::string& name, LightStyle style, bool night) {
             SetLightStyle(style);
             V3 dl = sh.target - sh.eye; double hz = std::sqrt(dl.x * dl.x + dl.z * dl.z);
             player.feet = { sh.eye.x, sh.eye.y - player.eyeH, sh.eye.z }; player.yaw = std::atan2(dl.x, dl.z); player.pitch = std::atan2(dl.y, hz); player.vel = { 0, 0, 0 };
             settings.timeOfDay = sh.hour; info.environment = sh.env; info.zones.clear(); envState.update(0, player.eye(), info.environment, info.zones, true);
             int wi = findWeather(sh.weather); weather.set(wi < 0 ? 1 : wi, true); weather.autoChange = false;
-            weather.wetness = weather.now.rain > 0.1f ? 1.f : 0.f; weather.puddles = weather.now.rain > 0.5f ? 0.6f : 0.f; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
+            weather.wetness = weather.now.rain > 0.1f ? 1.f : 0.f; weather.puddles = shotPuddles >= 0 ? shotPuddles : weather.now.rain > 0.5f ? 0.6f : 0.f; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
             waitLoaded();
             for (int f = 0; f < 3; f++) { RenderWorld(backRTV.Get()); if (f < 2) { swap->Present(0, 0); retired.clear(); } }   // (a few frames: what builds over frames settles a little)
             char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name.c_str());
@@ -105,6 +105,20 @@ int App::RunQuickLook() {
             Log("smooth ground: faceted and rounded differ by " + std::to_string(d));
             info.smoothFaceted = true; setSmoothFaceted(true); latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
             { DemoShot wet = hill; wet.weather = "rain"; take(wet, "smooth_rain_puddles", LightStyle::Classic, false); }   // rain on smooth ground: soft puddles that don't follow the triangles
+            {   // after a long rain on rolling smooth ground: puddles in the dips (a hollow in the middle), none on the bumps' tops, and a steep wet dirt
+                // cliff at the back that doesn't mirror the misty sky (the developer's rainy valley: pale smears on flat spots and cliffs, rings round gentle hills)
+                BlockId sd = smoothCopy("dirt", "smooth dirt", false);
+                const int rx = -80, rz = 24;
+                auto rh = [&](int x, int z) { double dx = x - rx, dz = z - rz; double h = 2.5 + 1.4 * std::sin(dx * 0.45) * std::cos(dz * 0.4);
+                    if (dx * dx + dz * dz < 12) h -= 1.6; if (dz >= 9) h = 10; return (int)std::lround(h); };
+                if (sg && sd) for (int z = rz - 16; z <= rz + 14; z++) for (int x = rx - 16; x <= rx + 16; x++) {
+                    int h = rh(x, z);
+                    for (int y = -1; y < h; y++) world->set(x, y, z, z - rz >= 9 ? sd : sg);
+                    for (int y = std::max(h, -1); y < 14; y++) world->set(x, y, z, AIR);
+                }
+                DemoShot rolling{ "rolling_rain", { rx + 0.5, 9.0, rz - 15.0 }, { rx + 0.5, 1.0, (double)rz + 2 }, 15.0f }; rolling.weather = "rain";
+                shotPuddles = 1; take(rolling, "rain_rolling_ground", LightStyle::Classic, false); shotPuddles = -1;
+            }
         }
         {   // connected textures: grass (connecting, 8 wide) creeping over a stone patch, cobblestone and grass both creeping - seen from just above
             BlockId G = reg.find("grass"), S = reg.find("stone"), C = reg.find("cobblestone");
