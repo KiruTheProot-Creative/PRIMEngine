@@ -138,7 +138,7 @@ int App::RunQuickLook() {
             DemoShot fo{ "forest", { px + 0.5, gy + 9.0, pz - 25.0 }, { px + 0.5, gy + 4.0, (double)pz }, 14.0f };
             take(fo, "forest_tool", LightStyle::Classic, false);
         }
-        {   // a big forest from farShot away: drawn by the farShot copies (render distance 4, distant detail 3), then the same view with real chunks to compare
+        {   // a big forest from far away: drawn by the far copies (render distance 4, distant detail 3), then the same view with real chunks to compare
             BlockId G = reg.find("grass");
             const int px = 0, pz = 420; int gy = 0;
             player.feet = { px + 0.5, 40, pz + 0.5 }; waitLoaded();

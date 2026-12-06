@@ -1,4 +1,43 @@
 #include "app.h"
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+
+// a crash: what and where (function, file and line) into crash.txt next to the program - and the quick look's folder - so a crash on
+// any PC says where it happened. (Release builds carry their symbols in PRIMEngine.pdb next to the .exe; without it: module + offset)
+static std::string g_crashDir;
+static LONG WINAPI CrashReport(EXCEPTION_POINTERS* ep) {
+    static volatile LONG once = 0; if (InterlockedExchange(&once, 1)) return EXCEPTION_EXECUTE_HANDLER;
+    std::vector<std::string> paths;
+    { char exe[MAX_PATH]; if (GetModuleFileNameA(nullptr, exe, MAX_PATH)) { std::string e(exe); size_t s = e.find_last_of("\\/"); paths.push_back((s == std::string::npos ? std::string() : e.substr(0, s + 1)) + "crash.txt"); } }
+    if (!g_crashDir.empty()) paths.push_back(g_crashDir + "/crash.txt");
+    std::string r; char b[1024];
+    const EXCEPTION_RECORD* er = ep->ExceptionRecord;
+    snprintf(b, sizeof b, "PRIMEngine crashed (build %s): exception 0x%08lX at %p\n", PRIM_BUILD, (unsigned long)er->ExceptionCode, er->ExceptionAddress); r += b;
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
+        snprintf(b, sizeof b, "  (%s address %p)\n", er->ExceptionInformation[0] == 0 ? "reading" : er->ExceptionInformation[0] == 1 ? "writing" : "running", (void*)er->ExceptionInformation[1]); r += b;
+    }
+    HANDLE proc = GetCurrentProcess(), th = GetCurrentThread();
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS); SymInitialize(proc, nullptr, TRUE);
+    CONTEXT ctx = *ep->ContextRecord; STACKFRAME64 sf{};
+    sf.AddrPC.Offset = ctx.Rip; sf.AddrPC.Mode = AddrModeFlat; sf.AddrFrame.Offset = ctx.Rbp; sf.AddrFrame.Mode = AddrModeFlat; sf.AddrStack.Offset = ctx.Rsp; sf.AddrStack.Mode = AddrModeFlat;
+    for (int i = 0; i < 48; i++) {
+        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, th, &sf, &ctx, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr)) break;
+        DWORD64 a = sf.AddrPC.Offset; if (!a) break;
+        alignas(SYMBOL_INFO) char sb[sizeof(SYMBOL_INFO) + 256]; SYMBOL_INFO* si = (SYMBOL_INFO*)sb; si->SizeOfStruct = sizeof(SYMBOL_INFO); si->MaxNameLen = 255; DWORD64 disp = 0;
+        IMAGEHLP_LINE64 ln{}; ln.SizeOfStruct = sizeof ln; DWORD ld = 0;
+        char mod[MAX_PATH] = "?"; HMODULE hm = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)a, &hm)) GetModuleFileNameA(hm, mod, MAX_PATH);
+        const char* mn = strrchr(mod, '\\'); mn = mn ? mn + 1 : mod;
+        if (SymFromAddr(proc, a, &disp, si)) {
+            if (SymGetLineFromAddr64(proc, a, &ld, &ln)) snprintf(b, sizeof b, "  %s  (%s:%lu)\n", si->Name, ln.FileName, (unsigned long)ln.LineNumber);
+            else snprintf(b, sizeof b, "  %s  (%s)\n", si->Name, mn);
+        } else snprintf(b, sizeof b, "  %s+0x%llx\n", mn, (unsigned long long)(a - (DWORD64)hm));
+        r += b;
+    }
+    for (const std::string& p : paths) if (FILE* f = fopen(p.c_str(), "a")) { fputs(r.c_str(), f); fclose(f); }
+    fputs(r.c_str(), stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -28,6 +67,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
+    SetUnhandledExceptionFilter(CrashReport);
     SetProcessDPIAware();
     App app; g_app = &app;
     std::string args = cmd ? cmd : ""; size_t sp = args.find("--screenshots"), ql = args.find("--quicklook");
@@ -43,6 +83,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     app.hwnd = CreateWindowA(wc.lpszClassName, "PRIMEngine", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top, nullptr, nullptr, hi, nullptr);
     RECT cr; GetClientRect(app.hwnd, &cr); app.cw = std::max<int>(2, cr.right); app.ch = std::max<int>(2, cr.bottom);
     app.Init();
+    g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
     if (!app.shotDir.empty()) { int code = 0; if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {

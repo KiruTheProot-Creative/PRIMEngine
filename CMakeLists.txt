@@ -11,7 +11,7 @@ add_library(primcore STATIC
 find_package(Threads REQUIRED)
 target_link_libraries(primcore PUBLIC Threads::Threads)
 if(MSVC)
-    target_compile_options(primcore PUBLIC /W3 /utf-8 /MP /bigobj)   # (/bigobj: main.cpp has outgrown the default object file)
+    target_compile_options(primcore PUBLIC /W3 /utf-8 /MP /bigobj /Zi /FS)   # (/Zi: symbols, so a crash report names functions and lines)   # (/bigobj: main.cpp has outgrown the default object file)
     target_compile_definitions(primcore PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX)
 endif()
 
@@ -38,6 +38,9 @@ if(WIN32)
         ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp
         ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx11.cpp)
     target_compile_definitions(PRIMEngine PRIVATE PRIM_BUILD="${PRIM_BUILD}")
+    if(MSVC)
+        target_link_options(PRIMEngine PRIVATE /DEBUG /OPT:REF /OPT:ICF)   # (PRIMEngine.pdb: the symbols for crash.txt; still fully optimised)
+    endif()
     target_include_directories(PRIMEngine PRIVATE ${IMGUI})
     target_precompile_headers(PRIMEngine PRIVATE src/app/pch.h)   # (Windows, Direct3D, ImGui and the engine's headers: read once, not by each part of App)
     set_source_files_properties(src/app/media.cpp ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp

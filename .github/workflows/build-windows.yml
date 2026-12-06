@@ -42,6 +42,7 @@ jobs:
           $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--quicklook quicklook" -PassThru
           if (-not $p.WaitForExit(480000)) { $p.Kill(); "TIMEOUT after 8 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
           Get-Content quicklook/log.txt
+          if (Test-Path quicklook/crash.txt) { "----- crash.txt -----"; Get-Content quicklook/crash.txt }
           if ($p.ExitCode -ne 0) { throw "Quick look found problems (exit $($p.ExitCode)) - see the pictures in the quicklook artifact" }
 
       - uses: actions/upload-artifact@v4
@@ -103,6 +104,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item build/Release/PRIMEngine.exe out/
+          if (Test-Path build/Release/PRIMEngine.pdb) { Copy-Item build/Release/PRIMEngine.pdb out/ }   # (its symbols: a crash writes crash.txt with function names and lines)
           Copy-Item -Recurse shaders out/shaders
           Copy-Item -Recurse assets out/assets
           Copy-Item README.md out/
