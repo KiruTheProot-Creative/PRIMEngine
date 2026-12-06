@@ -193,6 +193,7 @@ uint16_t App::VoxIndex(BlockId b) {
             if (voxPal.empty()) voxPal.push_back(VoxGpuType{});
             VoxGpuType t{}; for (int f = 0; f < 6; f++) t.faces[f / 2] |= (uint32_t)(d.tex[f] & 0xFFFF) << (16 * (f & 1));
             t.info[0] = d.render == Render::Cutout ? 2 : resolveShape(b, d) != Shapes::FULL ? 3 : 1; t.info[1] = (uint32_t)d.lightOf();   // 3: slopes, slabs, stairs (shown as whole blocks, but never by the surface itself)
+            t.info[3] = d.smooth ? 1u : 0u;   // smooth ground: its surface sits below its block's top (for reflection rays only - light rays still stop at it)
             if (d.lightOf() > 0) { int lv[3]; d.lightLevels(lv); t.info[2] = ((uint32_t)(lv[0] * 17) << 16) | ((uint32_t)(lv[1] * 17) << 8) | (uint32_t)(lv[2] * 17); }
             idx = (uint16_t)voxPal.size(); voxPal.push_back(t); voxPalDirty = true;
         }

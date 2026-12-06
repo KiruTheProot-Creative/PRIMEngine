@@ -1521,7 +1521,7 @@ float4 PS_AOApply(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- voxel ray tracing: reflection rays step through the blocks around you
 // block by block (a copy of them on the graphics card), so they find what is off screen and behind you too - any graphics card
 Texture3D<uint> gVox : register(t30);              // palette number per block (0: nothing), wrapping (only changed chunks are sent)
-struct VoxType { uint4 faces; uint4 info; };      // faces: texture layer per face, two per number (16 bits each); info: x 1 solid / 2 cut-out, y lamp level, z lamp colour
+struct VoxType { uint4 faces; uint4 info; };      // faces: texture layer per face, two per number (16 bits each); info: x 1 solid / 2 cut-out, y lamp level, z lamp colour, w 1: smooth ground
 StructuredBuffer<VoxType> gVoxPal : register(t31);
 Texture2DArray gVoxTex : register(t29);            // the block textures (the same array as t0 in the world pass)
 static const int3 VOXN = int3(256, 96, 256);   // (main.cpp VCX, VCY, VCZ x 16: the same)
@@ -1641,13 +1641,14 @@ float voxShadow(float3 P, float3 lp, bool face, bool far)
     return 1;
 }
 static float sVoxT = 1e9;   // (how far the last voxelTrace's hit was: the screen's reflection wins where it found something nearer - an object, an enemy)
+static bool sVoxSmooth = false;   // the reflection ray's block was smooth ground (as a cube it stands up to a block above the real surface)
 bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
 {
-    col = 0; sVoxT = 1e9;
+    col = 0; sVoxT = 1e9; sVoxSmooth = false;
     if ((((uint)gVoxM.w) & 3u) != 3u) return false;   // (ray traced reflections off: only the screen, else the sky)
     float3 o = P + n * 0.02 - gVoxO.xyz;                                 // into the volume's own blocks
     int3 cell = int3(floor(o)), stp = int3(sign(r));
-    if (all(cell >= 0) && all(cell < VOXN)) { uint s0 = voxAt(cell); if (s0 != 0 && gVoxPal[s0].info.x == 1) return true; }   // starting inside a block (the seam of an inside corner): nothing to see - not what lies behind the wall
+    if (all(cell >= 0) && all(cell < VOXN)) { uint s0 = voxAt(cell); if (s0 != 0 && gVoxPal[s0].info.x == 1 && gVoxPal[s0].info.w == 0) return true; }   // (smooth ground: its surface is inside its block - not a seam)   // starting inside a block (the seam of an inside corner): nothing to see - not what lies behind the wall
     float3 inv = 1 / max(abs(r), 1e-6) * sign(r + 1e-9);
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float t = 0; int axis = 1; int steps = (int)gVoxO.w;
@@ -1667,8 +1668,10 @@ bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
             uint pair = face < 2 ? vt.faces.x : face < 4 ? vt.faces.y : vt.faces.z;
             uint layer = (face & 1) ? (pair >> 16) : (pair & 0xFFFF);
             bool see = vt.info.x == 2 && gVoxTex.SampleLevel(gSamp, float3(uv, layer), 0).a < 0.5;   // a see-through pixel (glass, leaves): the ray goes on
-            if (vt.info.x == 3 && t < 1.75) see = true;   // slopes, slabs, stairs right next to where the ray starts: (as whole blocks) they would reflect themselves
-            if (!see) { found = true; hitId = id; hitLayer = layer; hitUV = uv; hitN = hn; hitP = hpv + gVoxO.xyz; hitT = t; break; }
+            if ((vt.info.x == 3 || vt.info.w != 0) && t < 1.75) see = true;   // slopes, slabs, stairs right next to where the ray starts: (as whole blocks) they would reflect themselves
+            // (smooth ground too: its sunken surface sits under its blocks' tops - a puddle's rays hit the cubes around it, which ones jumping in block steps
+            //  as you turned or walked: the reflections "snapped")
+            if (!see) { found = true; hitId = id; hitLayer = layer; hitUV = uv; hitN = hn; hitP = hpv + gVoxO.xyz; hitT = t; sVoxSmooth = vt.info.w != 0; break; }
         }
         if (tMax.x < tMax.y && tMax.x < tMax.z) { t = tMax.x; tMax.x += tDelta.x; cell.x += stp.x; axis = 0; }
         else if (tMax.y < tMax.z) { t = tMax.y; tMax.y += tDelta.y; cell.y += stp.y; axis = 1; }
@@ -1678,7 +1681,7 @@ bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
     if (objectTrace(Ps, r, hitT, ot, on, oa))   // an object before the block: its voxel copy
     {
         float3 hp = Ps + r * ot; float sv;
-        col = reflFog(oa * reflLight(hp, on, pixel, sv), hp, sv); sVoxT = ot;
+        col = reflFog(oa * reflLight(hp, on, pixel, sv), hp, sv); sVoxT = ot; sVoxSmooth = false;
         return true;
     }
     if (!found) return false;
@@ -1872,7 +1875,7 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         if (rtOn)   // the screen too: where it finds something nearer than the blocks (objects, enemies - they aren't in the blocks), or the blocks found nothing
         {
             hit = traceScreen(P, n, r, dist, i.pos.xy, huv, travelled);
-            if (hit && vh && travelled >= vt - 0.4) hit = false;
+            if (hit && vh && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) hit = false;   // (smooth ground: the screen's own, true surface - the cube copy reaches up to a block nearer)
             if (hit) { float2 e = min(huv, 1 - huv); edge = saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / reflReach()); }
         }
     }
@@ -1961,7 +1964,7 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     float3 vc; bool vhit = front && gRefl.x > 0.5 && voxelTrace(i.rel, n, r, i.pos.xy, vc);   // the blocks around (ray traced reflections on), off screen too
     float vt = sVoxT; if (vhit) refl = vc;
     bool ssr = front && gRefl.x > 0.5 && traceScreen(i.rel, n, r, dist, i.pos.xy, huv, travelled);   // the screen: where the blocks found nothing, or it found something nearer (objects)
-    if (ssr && vhit && travelled >= vt - 0.4) ssr = false;
+    if (ssr && vhit && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) ssr = false;
     float wedge = 0; if (ssr) { float2 e = min(huv, 1 - huv); wedge = saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / gRefl.z); }
     if (ssr) refl = lerp(refl, gHdr.SampleLevel(gClamp, huv, 0).rgb, wedge);
     if (front && gRefl.w > 0.5 && gPlanar.x > 0.5 && abs(dot(i.rel, gMirror.xyz) + gMirror.w) < 0.2 && gMirror.y > 0.9)   // this water is the reflected floor: everything mirrored
