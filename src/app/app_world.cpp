@@ -254,7 +254,7 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
                 }
                 break; }
             case ObjKind::Particles: col = IM_COL32(255, 160, 100, 230); label = "Particles"; break;
-            case ObjKind::MapCamera: col = IM_COL32(110, 220, 255, 220); label = "Map camera (finds its room)"; break;
+            case ObjKind::MapCamera: col = IM_COL32(110, 220, 255, 220); label = "Map camera (for Map Stations)"; break;
             case ObjKind::MapStation: {
                 col = IM_COL32(110, 255, 160, 230); label = "Map Station";
                 if (!o.map.rooms.empty()) label += ": " + std::to_string(o.map.rooms.size()) + (o.map.rooms.size() == 1 ? " room" : " rooms");

@@ -1340,6 +1340,26 @@ int main() {
         CHECK(!mix.mark(10, 4, 0, 6.0) && !mix.mark(10, 4, 0, 6.0, false), "marking it again changes nothing");
         { std::vector<MapQuad> q2 = mapPanels(w, mix, chunkOf(10, 4, 0)); int mineQ = 0; float mineArea = 0; for (auto& p : q2) if (p.mine) { mineQ++; mineArea += p.w * p.h; }
           CHECK(mineQ >= 1 && mineArea <= 2.01f, "panels keep yours and downloaded apart (%d of yours, %.0f faces)", mineQ, mineArea); }
+        {   // looking: what you look at goes on the map by itself (no cameras, no rooms set up) - only what you can see, within range
+            SeenMap me; uint32_t seq = 0; int added = 0;
+            for (int f = 0; f < 60; f++) added += mapSight(w, me, eye, { 1, 0, 0 }, std::cos(0.9), 40, 160, seq, f * 0.016, true);   // a second looking east
+            int wallSeen = 0; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) wallSeen += me.mine(10, y, z);
+            bool behind = false; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) behind |= me.seen(11, y, z);
+            bool west = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) west |= me.seen(x, -1, z);
+            CHECK(wallSeen >= 50 && !behind && !west && me.mineTotal > 100 && added > 0,
+                  "looking east for a second puts the wall in front on the map (%d of 65 blocks), the ground before it, nothing behind it or behind you (%zu blocks)", wallSeen, me.mineTotal);
+            SeenMap around; uint32_t s2 = 0; mapSight(w, around, eye, { 1, 0, 0 }, -1, 40, 4000, s2, 0, false);
+            bool westNow = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) westNow |= around.seen(x, -1, z);
+            CHECK(westNow && around.mineTotal == 0 && around.seen(10, 4, 0), "a map camera looking all around: every way, downloaded (not yours)");
+            w.sightBlockers.push_back({ { 5.0, 3.0, -8.0 }, { 5.3, 8.0, 8.0 } });   // a shut door across the way
+            SeenMap shut; uint32_t s3 = 0; for (int f = 0; f < 60; f++) mapSight(w, shut, eye, { 1, 0, 0 }, std::cos(0.9), 40, 160, s3, 0, true);
+            bool wallThrough = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) wallThrough |= shut.seen(10, y, z);
+            CHECK(!wallThrough, "a shut door: nothing behind it goes on the map");
+            w.sightBlockers.clear();
+            auto t0 = std::chrono::steady_clock::now(); SeenMap tm; uint32_t s4 = 0; for (int f = 0; f < 100; f++) mapSight(w, tm, eye, { 0.7, -0.3, 0.6 }, std::cos(0.9), 48, 160, s4, 0, true);
+            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;
+            CHECK(ms < 0.5, "looking costs little (%.3f ms a frame for 160 rays)", ms);
+        }
         cam.doors.insert(42); cam.mark(10, 4, 0, 7.0);
         saveSeenMap("/tmp/prim_map.bin", cam); SeenMap back; loadSeenMap("/tmp/prim_map.bin", back);
         CHECK(back.total == cam.total && back.seen(10, 4, 0) && back.dirty.size() == back.chunks.size() && back.doors.count(42) && back.mineTotal == 1 && back.mine(10, 4, 0) && !back.mine(10, 5, 0), "the map saves and loads (seen doors too, yours and downloaded apart)");

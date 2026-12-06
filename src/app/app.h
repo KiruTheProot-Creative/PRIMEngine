@@ -1333,8 +1333,8 @@ struct App {
     mutable int peekBudget = 6;   // chunks read from disk a frame (more would stutter: the searches wait for the next frame)
     RoomWorld RoomWorldNow() const;
     I3 RoomProbe() const { V3 p = playMode && !cutRun.on ? player.eye() : camPos; return { ifloor(p.x), ifloor(p.y), ifloor(p.z) }; }   // (a cutscene: the room its camera is in)
-    uint32_t RoomHere() const;   // (rooms from map cameras: a space without a camera is no room)
-    // ---- map cameras: the room detectors. Each finds the room it stands in (the air round it, closed in by walls and doors); spaces without one stay off the map
+    uint32_t RoomHere() const;   // (the room you are in: found by itself)
+    // ---- map cameras: what a Map Station fires (same ID): each looks all around and puts what it sees on the map (downloaded), its room whole
     I3 CameraBlock(const WorldObject& o) const;
     std::vector<I3> CameraSeeds() const { std::vector<I3> v; for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) v.push_back(CameraBlock(o)); return v; }
     bool CameraRoom(uint32_t id) const;
@@ -1738,6 +1738,10 @@ struct App {
     bool mapOpen = false; float mapYaw = 0, mapPitch = 0.8f, mapDist = 40; V3 mapCenter{ 0, 0, 0 }; double mapOpenT = 0; uint32_t mapFrame = 0;
     static constexpr uint32_t MAP_TINT = 0x3AC8FF, MAP_DOWN = 0xFFB040, MAP_YOU = 0xFF4A6A;   // seen yourself, downloaded (not visited yet), you
     SeenMap& Seen() { return seenMaps[CurrentWorld()]; }
+    struct MapLook { V3 eye{ 0, 0, 0 }; double range = 48; uint32_t seq = 0; int left = 0; };   // a map camera looking all around (a Map Station fired it)
+    static constexpr uint32_t MAP_LOOK_DIRS = 65536;   // (its rays: enough that walls 48 blocks off are hit about every block)
+    std::deque<MapLook> mapLooks; uint32_t sightSeq = 0, nearSeq = 0;   // sightSeq, nearSeq: where your own looking's rays carry on
+    void UpdateMapLooks();
     double uiClock = 0;   // seconds since the start, also while paused (the map's fade-ins)
     double MapClock() const { return uiClock; }
     bool DoorRect(const WorldObject& o, V3& c, V3& across);

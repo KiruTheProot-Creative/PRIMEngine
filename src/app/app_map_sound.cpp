@@ -7,9 +7,24 @@ bool App::DoorRect(const WorldObject& o, V3& c, V3& across) {   // a door's midd
         double a = o.yaw * 3.14159265358979 / 180; across = { std::cos(a), 0, -std::sin(a) }; return true;
     }
 
-void App::UpdateMapSight() {   // every frame in play: the rooms you walk into go on the map (RoomsInPlay), a bit each frame
+void App::UpdateMapSight() {   // every frame in play: what you look at goes on the map by itself, and the rooms you walk into (RoomsInPlay), a bit each frame
         if (!playMode || !world || play.dead()) return;
         mapFrame++; UpdateRoomReveals();
+        if (cutRun.on) return;
+        SeenMap& m = Seen(); double now = MapClock();
+        mapSight(*world, m, player.eye(), player.forward(), 0.6, 48, 160, sightSeq, now, true);                   // what is in front of you (a cone of ~53 degrees, 48 blocks)
+        mapSight(*world, m, player.feet + V3{ 0, 0.4, 0 }, { 0, -1, 0 }, -1, 6, 24, nearSeq, now, true);           // and right around you (the floor under you, behind you)
+        UpdateMapLooks();
+    }
+
+void App::UpdateMapLooks() {   // map cameras a Map Station fired: each looks all around (downloaded), a share each frame - also while the map is open
+        if (mapLooks.empty() || !world) return;
+        SeenMap& m = Seen(); double now = MapClock(); int budget = 4000;   // (~3 ms a frame: the map is open and the game paused meanwhile)
+        while (!mapLooks.empty() && budget > 0) {
+            MapLook& L = mapLooks.front(); int n = std::min(L.left, budget);
+            mapSight(*world, m, L.eye, { 0, 0, 1 }, -1, L.range, n, L.seq, now, false, MAP_LOOK_DIRS);
+            L.left -= n; budget -= n; if (L.left <= 0) mapLooks.pop_front();
+        }
     }
 
 WorldObject* App::StationInReach() {   // the Map Station you are standing at and facing, or the Save Station you stand in (E uses it)
@@ -32,12 +47,20 @@ WorldObject* App::StationInReach() {   // the Map Station you are standing at an
         return best;
     }
 
-void App::UseMapStation(const WorldObject& st) {   // the rooms it is set to go on the map (none set: the room it stands in)
+void App::UseMapStation(const WorldObject& st) {   // every map camera with its ID looks all around (no camera: the station itself), and their rooms go on the map whole
         std::string key = CurrentWorld() + "#" + std::to_string(st.id);
         if (stationsUsed.count(key)) { OpenMap(); return; }   // already downloaded: it just shows the map
         stationsUsed.insert(key);
-        std::vector<uint32_t> ids = st.map.rooms;
-        if (ids.empty()) { uint32_t r = rooms.roomAt(ifloor(st.pos.x), ifloor(st.pos.y + 1.2), ifloor(st.pos.z)); if (!r) r = curRoom; if (r) ids.push_back(r); }
+        std::vector<uint32_t> ids = st.map.rooms;   // (rooms picked by hand in older projects: still revealed too)
+        double farthest = 0; V3 firstFrom = st.pos + V3{ 0, 1.2, 0 }; int cams = 0;
+        auto look = [&](V3 eye, double range) {
+            MapLook L; L.eye = eye; L.range = std::max(4.0, range); L.left = (int)MAP_LOOK_DIRS; mapLooks.push_back(L);
+            uint32_t r = rooms.roomAt(ifloor(eye.x), ifloor(eye.y), ifloor(eye.z)); if (r && std::find(ids.begin(), ids.end(), r) == ids.end()) ids.push_back(r);
+            if (!cams++) firstFrom = eye; farthest = std::max(farthest, L.range);
+        };
+        for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera && o.map.id == st.map.id) { I3 b = CameraBlock(o); look({ b.x + 0.5, b.y + 0.5, b.z + 0.5 }, o.map.range); }
+        if (!cams) look(st.pos + V3{ 0, 1.2, 0 }, std::max(64.f, st.map.range));   // (no camera with its ID: it looks around itself)
+        pulseFrom = firstFrom; pulseT0 = MapClock(); pulseEnd = pulseT0 + farthest / PULSE_SPEED + 0.6;   // (the map's ring runs out from the first camera)
         int n = 0;
         for (uint32_t id : ids) {
             if (RoomRevealed(id) || evRun.flags.count(RoomFlag("roomdl", id))) continue;
@@ -86,7 +109,7 @@ void App::MapMarkTri(std::vector<MapVert>& v, V3 a, V3 b, V3 c, uint32_t rgb) {
     }
 
 void App::UpdateMapGpu() {
-        if (playMode) UpdateRoomReveals();   // (rooms a Map Station just revealed: also while the map is open)
+        if (playMode) { UpdateRoomReveals(); UpdateMapLooks(); }   // (rooms a Map Station just revealed, its cameras looking around: also while the map is open)
         SeenMap& m = Seen();
         if (mapGpuWorld != CurrentWorld()) { mapGpu.clear(); mapGpuWorld = CurrentWorld(); for (auto& kv : m.chunks) m.dirty.insert(kv.first); }
         int built = 0; auto t0 = std::chrono::steady_clock::now();
@@ -433,8 +456,8 @@ void App::RoomViewUI(float height) {   // inside the Rooms window
 
 void App::MapInspector(WorldObject& o) {
         if (o.kind == ObjKind::MapCamera) {
-            ImGui::SeparatorText("Map camera: finds its room");
-            Hint("This camera finds the room it stands in: the air around it, closed in by walls and doors (doors are where rooms end). Walking into it, a pulse runs out from here and builds the room on the map. Spaces without a camera stay off the map.");
+            ImGui::SeparatorText("Map camera: what a Map Station shows");
+            Hint("Rooms and the map need no setup: what Samus looks at goes on the map by itself, and rooms find themselves. A map camera is only for Map Stations: using a Map Station with the same ID, this camera looks all around (as far as its range) and everything it sees goes on the map as downloaded (a pulse runs out from here); the room it stands in goes on whole.");
             I3 b = CameraBlock(o); uint32_t id = rooms.roomAt(b.x, b.y, b.z); const RoomSet::Live* L = id ? rooms.liveOf(id) : nullptr; const RoomDef* d = id ? rooms.list.find(id) : nullptr;
             if (L && L->open) {
                 ImGui::TextColored(ImVec4(1, 0.55f, 0.35f, 1), "Its room leaks: %s", L->leak == 1 ? "it opens to the sky" : L->leak == 2 ? "it is too big (no door closes it)" : L->leak == 3 ? "it runs off an edge into the void" : "it runs into parts not loaded");
@@ -445,9 +468,9 @@ void App::MapInspector(WorldObject& o) {
             } else ImGui::TextDisabled(rooms.busy() ? "Finding its room ..." : "No room here yet (it stands in a wall, or its room is being found).");
             return;
         }
-        ImGui::SeparatorText("Map Station: reveals these rooms");
-        Hint("Stand at it and press E: the rooms you tick go on the map, whole (walls, floors, doors), and the map opens. Once per play; after that E just shows the map. None ticked: the room it stands in.");
-        if (rooms.list.rooms.empty()) ImGui::TextDisabled("No rooms yet (put a map camera in each room).");
+        ImGui::SeparatorText("Map Station: fires its map cameras");
+        Hint("Stand at it and press E: every map camera with the same ID looks all around and what it sees goes on the map (no camera with its ID: the station looks around itself, its range at least 64 blocks); the rooms they stand in go on whole. The map opens. Once per play; after that E just shows the map. Ticking rooms below reveals them too (optional).");
+        if (rooms.list.rooms.empty()) ImGui::TextDisabled("No rooms found yet (they find themselves: fly into them, or next to doors).");
         ImGui::BeginChild("##mrooms", ImVec2(0, std::min(260.f, 24.f * (float)rooms.list.rooms.size() + 8) * settings.uiScale), ImGuiChildFlags_Borders);
         for (const RoomDef& r : rooms.list.rooms) {
             bool on = std::find(o.map.rooms.begin(), o.map.rooms.end(), r.id) != o.map.rooms.end();

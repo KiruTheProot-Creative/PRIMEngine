@@ -1773,7 +1773,7 @@ RoomWorld App::RoomWorldNow() const {
     }
 
 uint32_t App::RoomHere() const { I3 c = RoomProbe(); uint32_t r = rooms.roomAt(c.x, c.y, c.z); if (!r && playMode && !cutRun.on) { V3 f = player.feet; r = rooms.roomAt(ifloor(f.x), ifloor(f.y + 0.2), ifloor(f.z)); }
-        return CameraRoom(r) ? r : 0; }   // (rooms from map cameras: a space without a camera is no room)
+        return r; }   // (rooms find themselves: from where you are - no map camera needed)
 
 I3 App::CameraBlock(const WorldObject& o) const {   // the block of air it stands in (a block or two up if it sits in the floor)
         I3 b{ ifloor(o.pos.x), ifloor(o.pos.y + 0.3), ifloor(o.pos.z) };
@@ -1796,23 +1796,15 @@ void App::UpdateRooms(double dt) {
         if (roomPeek.size() > 6000 && !rooms.busy()) roomPeek.clear();   // (between searches only: a search may be looking at them)
         roomCheckT += dt; bool check = roomCheckT > 0.5; if (check) roomCheckT = 0;
         RoomWorld w = RoomWorldNow();
-        std::vector<I3> seeds = CameraSeeds();   // rooms come from the map cameras only: each finds the room it stands in
+        // rooms find themselves: from where you are (you, or the editor's camera), beside every door in the editor (so the Room Manager lists
+        // them to name before you walk in), and where map cameras stand. (Rooms came from map cameras only: every room needed one placed)
+        std::vector<I3> seeds = CameraSeeds(); seeds.insert(seeds.begin(), RoomProbe());
+        if (!playMode) { std::vector<I3> ds = RoomSet::doorSeeds(w.doors); seeds.insert(seeds.end(), ds.begin(), ds.end()); }
         World* wp = world.get();
         rooms.maxMs = loadingOn ? 60.0 : BgLimit(1.0);   // (in play and in the editor: a millisecond a frame at most - it was up to 16)
         auto rt0 = std::chrono::steady_clock::now();
         rooms.tick(w, seeds, [wp](I3 c) -> uint32_t { const Chunk* ch = wp->chunk(c); return ch ? ch->version : 0; }, check, loadingOn ? 400000 : playMode ? 6000 : 10000);   // (a chunk as it was read: 0, loaded or not - flying around changes nothing)   // (about a millisecond a frame)
         BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count());
-        if (check && !rooms.busy()) {   // a room no map camera stands in is no room: it goes (rooms come from map cameras only)
-            std::vector<uint32_t> drop;
-            for (const RoomDef& d : rooms.list.rooms) { const RoomSet::Live* L = rooms.liveOf(d.id); if ((!L || L->searched) && !CameraRoom(d.id)) drop.push_back(d.id); }
-            if (!drop.empty()) {
-                uint32_t selId = roomSel >= 0 && roomSel < (int)rooms.list.rooms.size() ? rooms.list.rooms[roomSel].id : 0;
-                rooms.list.rooms.erase(std::remove_if(rooms.list.rooms.begin(), rooms.list.rooms.end(), [&](const RoomDef& d) { return std::find(drop.begin(), drop.end(), d.id) != drop.end(); }), rooms.list.rooms.end());
-                for (uint32_t id : drop) rooms.live.erase(id);
-                roomSel = -1; for (int i = 0; i < (int)rooms.list.rooms.size(); i++) if (rooms.list.rooms[i].id == selId) roomSel = i;
-                rooms.listChanged = true; rooms.generation++;
-            }
-        }
         if (rooms.listChanged && !playMode) { rooms.listChanged = false; SaveRooms(); }
         if (playMode) { RoomsInPlay(); UpdateSpawnFanfare(); }
     }
@@ -2073,7 +2065,7 @@ void App::RoomsWindow() {
         if (!ImGui::Begin("Rooms", &roomsOpenW)) { ImGui::End(); return; }
         if (!world) { ImGui::TextDisabled("Open a world first."); ImGui::End(); return; }
         bool ch = false;
-        Hint("Each map camera finds the room it stands in: the air around it, closed in by walls and doors (a door is where a room ends). A room without a roof goes by its floor, up to the top of its walls. Spaces without a camera are no room and stay off the map. Each room has a name, its own ambient light and music.");
+        Hint("Rooms find themselves: the air closed in by walls and doors (a door is where a room ends) around where you are, and beside every door. A room without a roof goes by its floor, up to the top of its walls. Each room has a name, its own ambient light and music. The map needs no rooms: what Samus looks at goes on it by itself; walking into a room puts all of it on at once.");
         { int n = 0; for (const RoomDef& d : rooms.list.rooms) { const RoomSet::Live* L = rooms.liveOf(d.id); if (L && !L->shape.empty()) n++; }
           ImGui::Text("%d room%s", n, n == 1 ? "" : "s"); if (rooms.busy()) { ImGui::SameLine(); ImGui::TextDisabled("   %s", rooms.busyText().c_str()); } }
         { uint32_t here = RoomHere(); const RoomDef* h = rooms.list.find(here); ImGui::TextDisabled("You are in: %s", h ? h->label().c_str() : "no room (the outside)");

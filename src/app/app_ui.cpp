@@ -1147,7 +1147,7 @@ void App::Toolbar() {
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("30 seconds, the same flight every time (from the spawn point): every frame measured.\nThe result is kept in benchmarks.txt, to compare with the next run.");
             ImGui::SameLine(); if (ImGui::Button("Rooms")) { roomsOpenW = !roomsOpenW; focusRooms = roomsOpenW; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Room Manager: the rooms your map cameras found, their names, ambient light, music");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Room Manager: the rooms found by themselves, their names, ambient light, music");
             ImGui::SameLine(); if (ImGui::Button("Planets")) { planetsEdOpen = !planetsEdOpen; focusPlanetsEd = planetsEdOpen; if (planetsEdOpen && planets.planets.empty()) { planets.planets.push_back(defaultPlanet()); planetsDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Planets editor: design planets in layers for Space backgrounds (main menu)");
             ImGui::SameLine(); if (ImGui::Button("Audio")) { if (audioEdOpen) audioEdOpen = false; else OpenAudioEditor(""); }

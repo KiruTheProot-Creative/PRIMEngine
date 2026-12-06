@@ -54,6 +54,25 @@ static bool firstSolid(const World& w, V3 o, V3 d, double range, int& hx, int& h
     return false;
 }
 
+int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double range, int rays, uint32_t& seq, double now, bool own, uint32_t dirs) {
+    // the directions: a golden-angle spiral of N points over the sphere (even), visited with a step that is coprime to N - each call carries on
+    // where the last stopped, so a cone's rays are new ones every frame and in ~N/rays calls every direction in it has been tried
+    const uint32_t N = std::max(64u, dirs), STEP = ((uint32_t)(N * 0.3819660113) | 1u);   // (odd: coprime with a power of two - every direction in turn)
+    seq %= N;
+    double fl = std::sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z); V3 f = fl > 1e-9 ? fwd * (1.0 / fl) : V3{ 0, 0, 1 };
+    int cast = 0, added = 0;
+    for (uint32_t tries = 0; tries < N && cast < rays; tries++) {
+        uint32_t k = seq; seq = (seq + STEP) % N;
+        double y = 1 - 2 * (k + 0.5) / N, r = std::sqrt(std::max(0.0, 1 - y * y)), a = k * 2.39996322972865332;
+        V3 d{ std::cos(a) * r, y, std::sin(a) * r };
+        if (coneCos > -1 && d.x * f.x + d.y * f.y + d.z * f.z < coneCos) continue;
+        cast++;
+        int hx, hy, hz, nx, ny, nz;
+        if (firstSolid(w, eye, d, range, hx, hy, hz, nx, ny, nz) && m.mark(hx, hy, hz, now, own)) added++;
+    }
+    return added;
+}
+
 bool canSee(const World& w, V3 eye, V3 target, double range) {
     V3 d = target - eye; double len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
     if (len > range) return false; if (len < 1e-6) return true;

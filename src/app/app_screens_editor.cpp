@@ -867,7 +867,7 @@ void App::ScreenItemProps(ScreenItem& it, bool& ch) {
             Prop("Shows around you"); ch |= ImGui::SliderFloat("##smr", &it.mapRange, 6, 120, "%.0f blocks");
             Prop("Looks down"); ch |= ImGui::SliderFloat("##smt", &it.mapTilt, 10, 90, "%.0f degrees");
             Prop("Turns with you"); ch |= ImGui::Checkbox("##smturn", &it.mapTurns);
-            Hint("The minimap of the rooms around you (the map cameras' rooms), as on the HUD. On the DS bottom screen it takes the minimap off the visor.");
+            Hint("The minimap of what is around you (what you have seen), as on the HUD. On the DS bottom screen it takes the minimap off the visor.");
         }
         if (it.kind == ScreenItemKind::Messages) {
             Prop("Backing"); ch |= ImGui::Checkbox("##smf", &it.filled); ImGui::SameLine(); ImGui::TextUnformatted("Frame"); ImGui::SameLine(); ch |= ImGui::Checkbox("##smfr", &it.frame);
@@ -1736,7 +1736,7 @@ void App::BreakableInspector(WorldObject& o, bool& ch_) {   // crates, rocks ...
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("An object (by its name) that isn't there until this breaks: an expansion inside a rock, an enemy in a crate...\nPut it inside (or where it should appear).");
         Prop("Comes back"); if (ImGui::BeginCombo("##brkbk", breakBackName(B.back))) { for (int k = 0; k < (int)BreakBack::COUNT; k++) if (ImGui::Selectable(breakBackName((BreakBack)k), (int)B.back == k)) { B.back = (BreakBack)k; ch_ = true; } ImGui::EndCombo(); }
         if (B.back == BreakBack::After) { Prop("After"); ch_ |= ImGui::SliderFloat("##brkba", &B.backAfter, 1, 600, "%.0f s", ImGuiSliderFlags_Logarithmic); }
-        if (B.back == BreakBack::LeaveRoom) Hint("Its room: the map camera's room it is in. In no room: once you are far away.");
+        if (B.back == BreakBack::LeaveRoom) Hint("Its room: the room it is in (found by itself). In no room: once you are far away.");
         if (!B.hides.empty() && B.back != BreakBack::Never) Hint("It hides something: \"Never\" is safer - else what it hides goes back inside when it comes back (if not taken).");
         Hint("Event cards: \"When something breaks\" - name it to use it there.");
     }

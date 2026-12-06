@@ -33,6 +33,11 @@ struct SeenMap {
 
 };
 
+// looking: rays from the eye put the first solid block each one meets on the map (shut doors stop them). fwd + coneCos: only rays
+// within that cone (coneCos -1: all around). The rays come from a fixed spread over the whole sphere; `seq` moves on each call so
+// that, frame after frame, every direction gets looked along. Returns how many blocks were new (or newly yours).
+int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double range, int rays, uint32_t& seq, double now, bool own, uint32_t dirs = 8192);   // dirs: how fine the spread (a power of two)
+
 // nothing solid between the eye and that point (within range): it can be seen (doors are checked this way)
 bool canSee(const World& w, V3 eye, V3 target, double range);
 
