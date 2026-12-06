@@ -1255,10 +1255,14 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         PollTextures(dt);
         if (screen == Screen::Game) {
             CpuMark("game: player, objects");
+            if (bench.replay && bench.on) ReplayStep(dt);   // (a replay: this moment's keys and presses, before the game sees them)
             float slow = DeathNow().slow; double gdt = dt * slow; UpdateGame(gdt);
-            if (bench.loading) { BenchPlace(); if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; Toast(bench.cost ? "Cost check: each effect off in turn, hands off ..." : "Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight)
+            RecordFrame(dt);   // (recording a replay: this frame)
+            if (bench.loading) { if (bench.replay) ReplayPlace(); else BenchPlace();
+                if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; playClock = 0;
+                    Toast(bench.replay ? "Replay benchmark: " + bench.replayName + " - hands off ..." : bench.cost ? "Cost check: each effect off in turn, hands off ..." : "Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight / the replay)
             else if (bench.on && bench.cost) CostStep();   // (the cost check: standing still, one effect off after the other)
-            else if (bench.on) { bench.t += dt; BenchPlace(); if (bench.t >= BENCH_LEN) FinishBench(); }   // (the benchmark's flight: the camera where it should be now)
+            else if (bench.on && !bench.replay) { bench.t += dt; BenchPlace(); if (bench.t >= BENCH_LEN) FinishBench(); }   // (the benchmark's flight: the camera where it should be now)
             CpuMark("screens, death");
             if (slow < 1 && playMode && !paused && play.dead()) play.deadFor += dt - gdt;   // (slow motion: the world slows, the sequence does not)
             DeathSkip(); UpdateDeathSounds();
@@ -1395,7 +1399,9 @@ void App::BenchNote() {   // after each frame: its time, and where it went
     }
 
 void App::FinishBench() {
-        bench.on = false; player.feet = bench.keepFeet; player.yaw = bench.keepYaw; player.pitch = bench.keepPitch; player.flying = bench.keepFly;
+        bench.on = false;
+        if (bench.replay) { replayHeld = nullptr; weather.autoChange = playWeatherAuto; StopPlay(); }   // (a replay: back to the editor)
+        else { player.feet = bench.keepFeet; player.yaw = bench.keepYaw; player.pitch = bench.keepPitch; player.flying = bench.keepFly; }
         std::vector<float> v = bench.ms; if (v.size() < 10) { Toast("Benchmark: too few frames"); return; }
         std::sort(v.begin(), v.end()); double sum = 0; for (float x : v) sum += x;
         double avg = sum / v.size(), med = v[v.size() / 2], p99 = v[std::min(v.size() - 1, (size_t)(v.size() * 0.99))], p999 = v[std::min(v.size() - 1, (size_t)(v.size() * 0.999))], mx = v.back();
@@ -1408,6 +1414,7 @@ void App::FinishBench() {
         snprintf(b, sizeof b, "%zu frames: %.0f fps on average (%.2f ms), middle %.2f ms\nslowest 1%%: %.1f ms (%.0f fps), slowest 0.1%%: %.1f ms, slowest %.1f ms, %d spikes\ngraphics card: %.2f ms a frame on average\n",
                  v.size(), 1000 / avg, avg, med, p99, 1000 / std::max(0.1, p99), p999, mx, spikes, gavg);
         std::string res = b;
+        if (bench.replay) { snprintf(b, sizeof b, "replay: %s (%.0f s, recorded %s with build %s)\n", bench.replayName.c_str(), playRep.length(), playRep.when.c_str(), playRep.build.c_str()); res = b + res; }
         if (bench.vr) {   // a headset shows every frame: how many came too late, at each refresh rate
             res += "VR: " + std::string(VR_SETS[vrSet].name); snprintf(b, sizeof b, ", scale %.2f: %d x %d per eye, both eyes every frame, drawn at %.2f%s\n", vrScale, vrTexW, vrTexH, vrDraw, vrDraw < 0.999f ? " (PrimeScaler)" : ""); res += b;
             snprintf(b, sizeof b, "graphics card per eye: %.2f ms\n", gavg * 0.5); res += b;
@@ -1452,7 +1459,7 @@ void App::FinishBench() {
         bench.result = res; bench.show = true;
         if (!projectDir.empty()) {   // kept, newest last: compare one run with the one before
             std::time_t now = std::time(nullptr); char tb[64]; std::strftime(tb, sizeof tb, "%Y-%m-%d %H:%M", std::localtime(&now));
-            std::ofstream f(fs::u8path(projectDir + "/benchmarks.txt"), std::ios::app); f << "==== " << tb << "  " << CurrentWorld() << (bench.vr ? "  (VR)" : "") << "\n" << res << "\n\n";
+            std::ofstream f(fs::u8path(projectDir + "/benchmarks.txt"), std::ios::app); f << "==== " << tb << "  " << CurrentWorld() << (bench.vr ? "  (VR)" : "") << (bench.replay ? "  (replay: " + bench.replayName + ")" : std::string()) << "\n" << res << "\n\n";
         }
     }
 
@@ -1462,7 +1469,7 @@ void App::BenchWindow() {
         if (ImGui::Begin("Benchmark", &bench.show)) {
             ImGui::TextUnformatted(bench.result.c_str());
             ImGui::Separator(); ImGui::TextDisabled("Kept in the project's benchmarks.txt (every run, newest last).");
-            if (ImGui::Button("Run it again") && !bench.on && !bench.loading) { bench.show = false; StartBench(bench.vr); }
+            if (ImGui::Button("Run it again") && !bench.on && !bench.loading) { bench.show = false; if (bench.replay) StartReplay(bench.replayPath); else StartBench(bench.vr); }
             ImGui::SameLine(); if (ImGui::Button("Copy")) ImGui::SetClipboardText(bench.result.c_str());
         }
         ImGui::End();

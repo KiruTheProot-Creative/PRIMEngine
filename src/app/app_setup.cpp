@@ -965,10 +965,10 @@ void App::Capture(bool on) {
         mouseDX = mouseDY = 0;
     }
 
-bool App::Playing() const { return screen == Screen::Game && captured && !paused && !inventory && !shapeMenu && !brushMenu && !saveAnimId && !saveSeqId && !CutBlocksInput(); }   // (saving: the station's animation first; a cutscene)
+bool App::Playing() const { return screen == Screen::Game && (captured || (bench.replay && bench.on)) && !paused && !inventory && !shapeMenu && !brushMenu && !saveAnimId && !saveSeqId && !CutBlocksInput(); }   // (saving: the station's animation first; a cutscene)
 
 void App::PlayKeys() {   // the play keys that do something once per press (any key or mouse button: Options > Controls)
-        bool now[(int)Act::COUNT]; bool fg = GetForegroundWindow() == hwnd;
+        bool now[(int)Act::COUNT]; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);
         for (int i = 0; i < (int)Act::COUNT; i++) now[i] = fg && ActDown((Act)i);
         bool quiet = !playMode || cutRun.on || bindCapture >= 0 || GetTickCount64() < keysQuiet || ImGui::GetIO().WantTextInput || screen != Screen::Game;
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
@@ -1009,6 +1009,8 @@ void App::OnKey(WPARAM k, bool repeat) {
             return;
         }
         bool typing = ImGui::GetIO().WantTextInput;
+        if (k == VK_F8 && recOn && !repeat) { StopRecording(true); return; }   // F8: the replay being recorded ends (and is kept)
+        if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 0, (int32_t)k, (uint8_t)(repeat ? 1 : 0) });   // (recording: the press, before the next frame)
         if (gameOnly && (k == VK_F5 || k == VK_F6)) return;   // (a built game: no editor to go back to)
         if (k == VK_F5 && !repeat) { if (menuSession) LeaveMenuSession(); else if (playMode) StopPlay(); else StartPlay(); return; }
         if (k == VK_F6 && !repeat && !playMode && !menuSession) { PlayFromMenu(); return; }
@@ -1103,6 +1105,7 @@ void App::OnKey(WPARAM k, bool repeat) {
     }
 
 void App::OnWheel(int delta) {
+        if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 1, (int32_t)delta, 0 });
         if (Playing() && playMode && weapons.beams.size() > 1) {   // Play mode: the next / previous beam you have (only when switching freely)
             if (weapons.switchMode != 0) return;
             int n = (int)weapons.beams.size();

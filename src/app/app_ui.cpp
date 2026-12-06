@@ -438,6 +438,8 @@ void App::StartPlay(bool grabMouse) {
 
 void App::StopPlay() {
         if (!playMode) return;
+        StopRecording(true);   // (recording a replay: stopping play ends it - kept)
+        if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
         if (gameOnly && !menuSession) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game with no menus: stopping is quitting)
         StopSounds(TAG_SPAWNFAN); roomMusicLater = 0; spawnUntil = -1;
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
@@ -1133,6 +1135,16 @@ void App::Toolbar() {
                 if (ImGui::Button("Start")) { ImGui::CloseCurrentPopup(); StartBench(); }
                 ImGui::SameLine(); if (ImGui::Button("Cost check")) { ImGui::CloseCurrentPopup(); StartBench(false, true); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs: standing at the start, every effect turned off in turn\n(about half a minute) - what the graphics card and the processor save. Your settings stay as they are.");
+                ImGui::SeparatorText("Replays: your own play, played back");
+                if (ImGui::Button("Record a replay")) { ImGui::CloseCurrentPopup(); StartRecording(); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game starts at the spawn; play as usual (walk, shoot, roll, open the map...).\nF8 ends the recording (stopping play does too) and keeps it in the project's replays folder.\nThe weather stays as it is while recording, and a replay plays back with the same weather.");
+                std::vector<std::string> reps = ReplayFiles();
+                if (reps.empty()) ImGui::TextDisabled("No replays yet.");
+                for (size_t i = 0; i < reps.size() && i < 12; i++) {
+                    std::string nm = fs::u8path(reps[i]).stem().u8string();
+                    if (ImGui::Button((nm + "##rp" + std::to_string(i)).c_str())) { ImGui::CloseCurrentPopup(); StartReplay(reps[i]); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Play it back as a benchmark: the same route and actions, the game running around it,\ndrawn at the size picked above. The report goes into benchmarks.txt with its name.");
+                }
                 ImGui::EndPopup();
             }
             ImGui::SameLine(); if (ImGui::Button("VR benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("vrbench");

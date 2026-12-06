@@ -15,6 +15,7 @@
 #include "../src/game/folders.h"
 #include "../src/game/items.h"
 #include "../src/game/map.h"
+#include "../src/game/replay.h"
 #include "../src/game/musicloop.h"
 #include "../src/game/visors.h"
 #include "../src/game/menu.h"
@@ -1395,6 +1396,21 @@ int main() {
         cam.doors.insert(42); cam.mark(10, 4, 0, 7.0);
         saveSeenMap("/tmp/prim_map.bin", cam); SeenMap back; loadSeenMap("/tmp/prim_map.bin", back);
         CHECK(back.total == cam.total && back.seen(10, 4, 0) && back.dirty.size() == back.chunks.size() && back.doors.count(42) && back.mineTotal == 1 && back.mine(10, 4, 0) && !back.mine(10, 5, 0), "the map saves and loads (seen doors too, yours and downloaded apart)");
+    }
+
+    {   // replays: a recorded session played back as a benchmark - saved and loaded whole, where Samus is between two frames
+        Replay r; r.world = "Area 1"; r.build = "abc1234"; r.when = "2026-12-07 00:50"; r.hour = 9.5f; r.weather = 3; r.wetness = 1; r.puddles = 0.4f;
+        for (int i = 0; i < 120; i++) { ReplayFrame f; f.t = i / 60.f; f.feet = { i * 0.1, 64.0, -3.0 }; f.vel = { 6, 0, 0 }; f.yaw = 3.0f + i * 0.01f; f.pitch = -0.1f; f.ball = i > 60;
+            if (i % 2) f.hold('W'); if (i == 30) f.hold(1); r.frames.push_back(f); }
+        r.events.push_back({ 10, 0, 'F', 0 }); r.events.push_back({ 50, 1, -120, 0 });
+        bool ok = saveReplay("/tmp/prim_test.prr", r); Replay b; bool back = loadReplay("/tmp/prim_test.prr", b);
+        CHECK(ok && back && b.world == "Area 1" && b.build == "abc1234" && b.frames.size() == 120 && b.events.size() == 2 && b.events[1].value == -120 && b.frames[61].ball == 1 &&
+              b.frames[31].held('W') && !b.frames[30].held('W') && b.frames[30].held(1) && std::fabs(b.frames[119].feet.x - 11.9) < 1e-9 && b.weather == 3 && std::fabs(b.puddles - 0.4f) < 1e-6f,
+              "a replay saves and loads whole (frames, held keys, key presses, the weather it started with)");
+        size_t i = b.frameAt(0.5f); V3 p; float y, pt; b.poseAt(0.5f + 1 / 120.f, i, p, y, pt);
+        CHECK(i == 30 && std::fabs(p.x - 3.05) < 1e-6 && std::fabs(b.frameAt(0.25f, 40) - 15) < 0.5 && std::fabs(b.length() - 119 / 60.f) < 1e-5,
+              "playing back: the frame at a moment, Samus between two frames (%.3f), from any hint", p.x);
+        { std::ofstream junk("/tmp/prim_bad.prr"); junk << "not a replay"; } Replay c; CHECK(!loadReplay("/tmp/prim_bad.prr", c), "a file that isn't a replay is refused");
     }
 
     {   // visors, scan entries, the scan index

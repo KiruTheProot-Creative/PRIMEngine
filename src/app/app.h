@@ -22,6 +22,7 @@
 #include "../game/folders.h"
 #include "../game/items.h"
 #include "../game/map.h"
+#include "../game/replay.h"
 #include "../game/visors.h"
 #include "../game/menu.h"
 #include "../game/options.h"
@@ -476,7 +477,8 @@ struct App {
     // ================================================================== input
     void Capture(bool on);
     bool Playing() const;   // (saving: the station's animation first; a cutscene)
-    static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    static inline const ReplayFrame* replayHeld = nullptr;   // a replay playing back: the keys it held now (instead of the keyboard and mouse)
+    static bool Down(int vk) { if (replayHeld) return replayHeld->held(vk); return (GetAsyncKeyState(vk) & 0x8000) != 0; }
     bool ActDown(Act a) const { return settings.keys.down(a, &App::Down); }   // the player's keys (Options > Controls)
     bool actPrev[(int)Act::COUNT] = {}; ULONGLONG keysQuiet = 0;
     void PlayKeys();
@@ -2395,7 +2397,16 @@ struct App {
                    // the cost check: standing still at the start, each effect turned off in turn - what the graphics card and the processor save
                    bool cost = false, measuring = false; int item = -1, frame = 0; Settings keepS; double gAcc = 0, cAcc = 0; int gN = 0, cN = 0;
                    std::vector<std::pair<std::string, std::pair<double, double>>> costRes;
-                   double cascSum = 0, upSum = 0, triViewSum = 0, triSunSum = 0; int noteN = 0; } bench;   // (the sun's shadow maps drawn, chunk meshes taken in: summed over the measured frames)
+                   double cascSum = 0, upSum = 0, triViewSum = 0, triSunSum = 0; int noteN = 0;
+                   bool replay = false; std::string replayPath, replayName; } bench;   // replay: a recorded play session played back instead of the flight
+    // ---- replays (like Source's demo files): your own play, recorded, played back as a benchmark - the same route and actions every run
+    Replay recRep; bool recOn = false; float recT = 0; bool recWeatherAuto = false;
+    Replay playRep; double playClock = 0; size_t playIdx = 0, playEv = 0; bool playWeatherAuto = false;
+    bool ReplayRunning() const { return bench.replay && (bench.on || bench.loading); }
+    std::string ReplayDir() const { return projectDir.empty() ? std::string() : projectDir + "/replays"; }
+    std::vector<std::string> ReplayFiles() const;
+    void StartRecording(); void StopRecording(bool save); void RecordFrame(double dt);
+    void StartReplay(const std::string& path); void ReplayStep(double dt); void ReplayPose(); void ReplayPlace();   // (the sun's shadow maps drawn, chunk meshes taken in: summed over the measured frames)
     int meshUpFrame = 0;   // (chunk meshes taken in this frame)   // frames: each frame's steps (to see what the spikes were made of)
     static constexpr double BENCH_LEN = 30;
     // VR: the same flight drawn as a headset needs it - both eyes (each its own full frame, a little apart), at a headset's size. Not a VR mode: no headset needed

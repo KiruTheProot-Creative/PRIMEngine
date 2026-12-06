@@ -3,7 +3,7 @@
 
 void App::UpdateGame(double dt) {
         player.applySize(game.player);   // the size from the player rules (editor camera too)
-        bool frozen = Frozen() || bench.on || bench.loading;   // (loading, booting up, the benchmark: nothing moves, nothing can be done)
+        bool frozen = Frozen() || ((bench.on || bench.loading) && !bench.replay);   // (loading, booting up, the benchmark: nothing moves, nothing can be done - a replay: the game runs)
         if (!frozen) PlayKeys();
         UpdateRadial();   // build modes: holding Tab (the mouse moves its pointer, not the view)
         bool locked = UpdateLockOn(dt);
@@ -17,7 +17,7 @@ void App::UpdateGame(double dt) {
                 float ty, tp; freeAim.update(weapons, (float)(mouseDX * settings.mouseSensitivity), (float)(mouseDY * settings.mouseSensitivity * (settings.invertY ? -1 : 1)), (float)rw, (float)rh, dt, ty, tp);
                 player.look(ty * 3.14159265358979 / 180, -tp * 3.14159265358979 / 180);
             } else { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
-            Controls c; bool fg = GetForegroundWindow() == hwnd;
+            Controls c; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);   // (a replay: its keys count, the window needn't be in front)
             if (fg && Playing()) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y'))); }
             if (demoDrive) c = demoCtl;
@@ -32,6 +32,7 @@ void App::UpdateGame(double dt) {
             lockJumpPrev = c.jump;
             UpdateItemRules();
             player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
+            if (bench.replay && bench.on) ReplayPose();   // (a replay: exactly where it has her)
             UpdateGrapple(std::min(dt, 0.05), c);   // the Grapple Beam: after moving (its rope holds you where it should)
             if (playMode && player.ball) BoostBallFx(std::min(dt, 0.05));   // the Boost Ball: its charge, its burst, what it smashes
             if (playMode && player.boosting) {   // the Speed Booster: blocks marked for it break as you run into them
