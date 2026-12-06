@@ -1455,7 +1455,7 @@ void App::LodVisit(int k, I3 g, I3 cc) {
     }
 
 void App::LodSelect() {   // which far groups this frame (the camera's own view)
-        if (!lodK || !world) { lodDraw.clear(); lodCovered.clear(); lodDrawSel.clear(); lodSelDone = 0; return; }
+        if (!lodK || !world) { if (!lodDraw.empty()) lodDrawGen++; lodDraw.clear(); lodCovered.clear(); lodDrawSel.clear(); lodSelDone = 0; return; }
         I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z));
         lodSelWait++;
         bool same = cc == lodSelAt && lodSelKey[0] == lodK && lodSelKey[1] == settings.renderDistance && lodSelKey[2] == settings.verticalDistance && !lodSelForce;
@@ -1463,7 +1463,7 @@ void App::LodSelect() {   // which far groups this frame (the camera's own view)
             lodDraw = lodDrawSel; return;   // (the same chunk, nothing built or meshed since: the same choice - this was ~1 ms every frame)
         }
         lodSelDone = lodSelGen; lodSelAt = cc; lodSelForce = false; lodSelWait = 0; lodSelKey[0] = lodK; lodSelKey[1] = settings.renderDistance; lodSelKey[2] = settings.verticalDistance;
-        lodDraw.clear(); lodCovered.clear();
+        lodDraw.clear(); lodCovered.clear(); lodDrawGen++;
         int K = lodK, sz = 1 << K, reach = LodReach(), V = LodVert();
         for (int gy = floorDiv(cc.y - V, sz); gy <= floorDiv(cc.y + V, sz); gy++)
             for (int gz = floorDiv(cc.z - reach, sz); gz <= floorDiv(cc.z + reach, sz); gz++)

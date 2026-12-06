@@ -62,7 +62,7 @@ cbuffer Frame : register(b0)
     float4 gVisFx;                  // the visor: x fogged up (steam), y frost, z a splat (0..1), w static (electric)
     float4 gVisFx2;                 // x how far up you look (-1..1), y how fast the view turns sideways (signed), z the face in the glass (0..1), w the splat's clock (s)
     float4 gVisSplat;               // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
-    float4 gBlocks;                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z grass sway, w glow animations' clock (s)
+    float4 gBlocks;                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z the fading clock (s, see fadeOf), w glow animations' clock (s)
 };
 // pixelated shadows (gAA.w: 16 or 32 a block): the spot a shadow is looked up at snapped to a grid on the surface, like the textures' pixels
 float3 pixSnap(float3 rel, float3 n)
@@ -480,7 +480,7 @@ float cloudShadow(float3 rel)
 }
 
 struct VSIn { float3 pos : POSITION; float2 uv : TEXCOORD0; float layer : TEXCOORD1; uint lit : TEXCOORD2; uint normal : TEXCOORD3; float4 inst : TEXCOORD4; uint3 conn : TEXCOORD5; uint over : TEXCOORD6; };   // inst (per instance): a world chunk's origin from the shared list (w 1), else 0: the ChunkCB's
-struct VSOut { float4 pos : SV_Position; float3 uvl : TEXCOORD0; float ao : TEXCOORD1; float3 rel : TEXCOORD2; float3 n : TEXCOORD3; float4 lamp : TEXCOORD4; float3 mat : TEXCOORD5; float kind : TEXCOORD6; nointerpolation uint3 conn : TEXCOORD7; nointerpolation uint over : TEXCOORD8; float clip : SV_ClipDistance0; };
+struct VSOut { float4 pos : SV_Position; float3 uvl : TEXCOORD0; float ao : TEXCOORD1; float3 rel : TEXCOORD2; float3 n : TEXCOORD3; float4 lamp : TEXCOORD4; float3 mat : TEXCOORD5; float kind : TEXCOORD6; nointerpolation uint3 conn : TEXCOORD7; nointerpolation uint over : TEXCOORD8; nointerpolation float fade : TEXCOORD9; float clip : SV_ClipDistance0; };
 // what the reflection pass needs per pixel: direction of the surface (rgb) and how shiny it is (a)
 // color: the lit picture; surface: direction + shininess (reflections); indirect: the part of the light that
 // comes from the sky and lamps (not the sun), which ambient occlusion takes away in corners
@@ -503,6 +503,26 @@ float3 sway(float3 rel, float layer, float v, out float realLayer)
     return rel + d * (kind > 1.5 ? 0.09 : 0.035) * gExtra.z * amount;
 }
 
+// fading in and out (far copies and chunks swapping, the world's edge coming in): a chunk's / far group's inst.w says how it shows -
+// 1 fully; 2 + t fading in since t (the clock gBlocks.z); 100000 + t fading out since t. Returned: >= 1 all of it; 0..1 fading in
+// (that much); below 0 fading out (minus how far). The pixels follow a fixed 4 x 4 pattern, so where one comes in the other goes out -
+// each pixel shows exactly one of them (no see-through sorting, and the depth pass keeps working)
+#define FADE_TIME 0.6
+float fadeOf(float w)
+{
+    if (w < 1.5) return 1;
+    if (w < 99999) { float a = saturate((gBlocks.z - (w - 2)) / FADE_TIME); return a >= 1 ? 1 : a; }
+    return -max(saturate((gBlocks.z - (w - 100000)) / FADE_TIME), 0.001);
+}
+void fadeClip(float f, float2 px)
+{
+    if (f >= 1) return;
+    uint2 q = uint2(px) & 3;
+    static const float bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    float b = (bayer[q.y * 4 + q.x] + 0.5) / 16;
+    if (f >= 0) clip(f - b); else clip(b + f);   // in: the pixels below f; out: those at or above how far it has gone
+}
+
 VSOut VS_Block(VSIn i)
 {
     VSOut o;
@@ -520,6 +540,7 @@ VSOut VS_Block(VSIn i)
     o.kind = floor(i.layer / 16384);
     o.conn = i.inst.w > 0.5 ? i.conn : uint3(0, 0, 0);   // (connected textures: the world's blocks only)
     o.over = i.over;
+    o.fade = fadeOf(i.inst.w);
     return o;
 }
 
@@ -1035,6 +1056,7 @@ float4 withOverlay(float4 t, VSOut i)
 
 PSOut PS_Opaque(VSOut i, bool front : SV_IsFrontFace)
 {
+    fadeClip(i.fade, i.pos.xy);
     i.uvl = connectUV(i);
     float4 t = withOverlay(albedoAt(i.uvl), i);
     PSOut o; float3 n; float sh;
@@ -1053,6 +1075,7 @@ PSOut PS_Opaque(VSOut i, bool front : SV_IsFrontFace)
 
 PSOut PS_Cutout(VSOut i, bool front : SV_IsFrontFace)
 {
+    fadeClip(i.fade, i.pos.xy);
     float4 t = withOverlay(albedoAt(i.uvl), i);
     clip(t.a - 0.5);
     PSOut o; float3 n; float sh; float3 ind;
@@ -1066,7 +1089,8 @@ PSOut PS_Cutout(VSOut i, bool front : SV_IsFrontFace)
 
 // leaves, glass and other see-through blocks in the depth-only pass: only their holes (so the lit pass after it shades each pixel once,
 // not once for every leaf behind another - in a forest that was many layers of full lighting)
-void PS_CutoutDepth(VSOut i) { clip(withOverlay(albedoAt(i.uvl), i).a - 0.5); }
+void PS_CutoutDepth(VSOut i) { fadeClip(i.fade, i.pos.xy); clip(withOverlay(albedoAt(i.uvl), i).a - 0.5); }
+void PS_FadeDepth(VSOut i) { fadeClip(i.fade, i.pos.xy); }   // (the solid depth pass, for the few chunks / far groups fading this moment)
 
 // the see-through preview of the block you are about to place
 float4 PS_Ghost(VSOut i) : SV_Target
@@ -1883,6 +1907,7 @@ float4 PS_ReflComp(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- water: waves, what is under it (bent, and bluer the deeper), reflections
 float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
 {
+    fadeClip(i.fade, i.pos.xy);
     float3 wp = gCamPos.xyz + i.rel; float t = gVolume.z;
     float3 n = front ? i.n : -i.n;
     if (abs(i.n.y) > 0.5)   // waves on top: two layers of moving noise plus a slow swell

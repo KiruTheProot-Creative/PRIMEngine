@@ -16,6 +16,7 @@ void App::SaveShot(const std::string& path, std::vector<uint8_t>* keep) {
     }
 
 int App::RunQuickLook() {
+        noFades = true;   // (pictures of the moment: nothing half faded in)
         // the safety net for every build: a few small pictures of the demo place, each checked for what a broken renderer shows -
         // no colour (everything grey), no light, blown out, broken (black) pixels, and the lighting styles looking like CLASSIC
         auto t0 = std::chrono::steady_clock::now();
@@ -203,6 +204,7 @@ int App::RunQuickLook() {
     }
 
 void App::RunScreenshots() {
+        noFades = true;   // (pictures of the moment: nothing half faded in)
         auto t0 = std::chrono::steady_clock::now();
         Log("PRIMEngine screenshots, drawing with: " + driverName + ", " + std::to_string(cw) + "x" + std::to_string(ch));
         settings = Settings{}; settings.renderDistance = 7; settings.verticalDistance = 3; settings.blockPreview = false; cloudTime = 37;

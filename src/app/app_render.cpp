@@ -201,12 +201,59 @@ void App::DrawGpuTimes(ImDrawList* dl, ImVec2 topRight) {   // under the FPS cou
 UINT App::InstAlloc() {
         UINT i; if (!instFree.empty()) { i = instFree.back(); instFree.pop_back(); } else i = instNext++;
         if (instCpu.size() < (size_t)instNext * 4) instCpu.resize(std::max<size_t>((size_t)instNext * 4, instCpu.size() * 2));
+        instCpu[(size_t)i * 4 + 3] = 1;   // (a fresh slot: fully shown - not a fade left by whoever had it before)
         return i;
     }
 
 void App::InstSet(UINT i, double x, double y, double z) {   // (its origin from the anchor; only this one is sent)
-        float* o = &instCpu[(size_t)i * 4]; o[0] = (float)(x - instAnchor.x); o[1] = (float)(y - instAnchor.y); o[2] = (float)(z - instAnchor.z); o[3] = 1;
+        float* o = &instCpu[(size_t)i * 4]; o[0] = (float)(x - instAnchor.x); o[1] = (float)(y - instAnchor.y); o[2] = (float)(z - instAnchor.z); if (o[3] < 0.5f) o[3] = 1;   // (w: kept - it may be fading)
         instLo = std::min(instLo, i); instHi = std::max(instHi, i + 1);
+    }
+
+void App::InstW(UINT i, float w) { instCpu[(size_t)i * 4 + 3] = w; instLo = std::min(instLo, i); instHi = std::max(instHi, i + 1); }
+
+double App::FadeNow() const {
+        static const auto t0 = std::chrono::steady_clock::now();
+        return std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 50000.0);
+    }
+
+void App::UpdateFades() {
+        const double now = FadeNow(), F = FADE_TIME;
+        auto age = [&](double t0) { double a = now - t0; if (a < -1) a += 50000; return a; };
+        auto flip = [&](bool& shown, bool& fading, double& t0, bool want) {   // start going the other way (mid-fade: from where it is, no jump)
+            if (shown == want) return;
+            double a = fading ? std::min(F, std::max(0.0, age(t0))) : F;
+            shown = want; fading = true; t0 = now - (F - a); if (t0 < 0) t0 += 50000;
+        };
+        auto wOf = [&](bool shown, bool fading, double t0) -> float { return fading ? (float)(shown ? 2 + t0 : 100000 + t0) : 1.f; };
+        const I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z));
+        for (auto& kv : gpu) {   // the chunks: shown unless a far copy stands in for them
+            GpuChunk& g = kv.second; const I3 c = kv.first;
+            bool want = !(lodK && lodCovered.count({ floorDiv(c.x, 2), floorDiv(c.y, 2), floorDiv(c.z, 2) }));
+            if (g.fadeNew) {   // (just meshed for the first time: right around you at once - building never fades - further out it fades in)
+                g.fadeNew = false; g.fadeShown = want;
+                bool nearMe = std::max({ std::abs(c.x - cc.x), std::abs(c.y - cc.y), std::abs(c.z - cc.z) }) <= 2;
+                g.fading = want && !nearMe && !loadingOn && !noFades; g.fadeT0 = now;
+            } else { flip(g.fadeShown, g.fading, g.fadeT0, want); if (noFades) g.fading = false; }
+            if (g.fading && age(g.fadeT0) >= F) g.fading = false;
+            g.fadeGone = !g.fadeShown && !g.fading;
+            float w = wOf(g.fadeShown, g.fading, g.fadeT0); if (instCpu[(size_t)g.inst * 4 + 3] != w) InstW(g.inst, w);
+        }
+        auto find = [&](const LodDraw& d) -> LodGroup* { auto it = lodGroups[d.k].find(d.g); return it == lodGroups[d.k].end() ? nullptr : &it->second; };
+        if (lodDrawGen != lodFadeGen) {   // the far copies chosen again: what came, what went
+            lodFadeGen = lodDrawGen;
+            for (const LodDraw& d : lodShownList) if (LodGroup* lg = find(d)) lg->inSel = false;
+            for (const LodDraw& d : lodDraw) if (LodGroup* lg = find(d)) lg->inSel = true;
+            for (const LodDraw& d : lodShownList) if (LodGroup* lg = find(d)) if (!lg->inSel && lg->fadeShown) { flip(lg->fadeShown, lg->fading, lg->fadeT0, false); if (loadingOn || noFades) lg->fading = false; lodFading.push_back(d); }
+            for (const LodDraw& d : lodDraw) if (LodGroup* lg = find(d)) if (!lg->fadeShown) { flip(lg->fadeShown, lg->fading, lg->fadeT0, true); if (loadingOn || noFades) lg->fading = false; lodFading.push_back(d); }
+            lodShownList = lodDraw;
+        }
+        for (size_t i = 0; i < lodFading.size();) {   // the ones in the middle of a fade
+            LodGroup* lg = find(lodFading[i]);
+            if (lg && lg->fading && age(lg->fadeT0) >= F) lg->fading = false;
+            if (lg) { float w = wOf(lg->fadeShown, lg->fading, lg->fadeT0); if (instCpu[(size_t)lg->inst * 4 + 3] != w) InstW(lg->inst, w); }
+            if (!lg || !lg->fading) { lodFading[i] = lodFading.back(); lodFading.pop_back(); } else i++;
+        }
     }
 
 void App::UploadChunkOrigins() {   // each chunk's and far group's origin, from a fixed anchor near you (the anchor -> camera step goes in ChunkCB):
@@ -492,7 +539,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             }
         }
         fc.weather[0] = W.rain; fc.weather[1] = W.snow; fc.weather[2] = W.dark; fc.weather[3] = weather.wetness * E.atmosphere;
-        fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = 0; fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
+        fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = (float)FadeNow(); fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
         fc.wet2[2] = (float)(int)info.lightStyle;   // the lighting style (block.hlsl lightStyle())
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
@@ -501,6 +548,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); }   // reflection rays' blocks and objects
         CpuMark("setup: choosing far copies");
         LodSelect();   // far copies: which groups (and which chunks they stand in for)
+        UpdateFades(); // ... and who fades in or out because of it
         CpuMark("setup: hidden-things check");
         HizCull();     // what is hidden behind other things (the depth of a frame or two before)
         CpuMark("setup: cooked world (portals)");
@@ -510,6 +558,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         CpuMark("setup: chunk positions");
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         UploadChunkOrigins();
+        bool fadePS = false;   // (the depth pass: the fading pixel shader is on right now)
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
             if (sunMarks) GpuMark("shadows: sun - blocks");
             UnbindModelMat();   // (the world's blocks: no model's material left over)
@@ -522,26 +571,33 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (cave && caveOn && !CaveIn(kv.first)) { if (counting) caveHidden++; continue; }
                 if (cave && cookCullOn && !CookChunkSeen(kv.first)) { if (counting) cookHidden++; continue; }
                 if (cave && hizHiddenChunks.count(kv.first)) continue;   // (hidden behind other things)
-                if ((cave || mirrorFar) && lodK && lodCovered.count({ floorDiv(kv.first.x, 2), floorDiv(kv.first.y, 2), floorDiv(kv.first.z, 2) })) continue;   // (a far copy stands in for it)   // (the cooked world: a room you can't see through any door)
+                if ((cave || mirrorFar) && g.fadeGone) continue;   // (a far copy stands in for it - once it has faded out: UpdateFades)   // (the cooked world: a room you can't see through any door)
                 // chunk origin relative to the camera, computed in double: no jitter however far you go
                 float ox = (float)(kv.first.x * (double)CS - camPos.x), oy = (float)(kv.first.y * (double)CS - camPos.y), oz = (float)(kv.first.z * (double)CS - camPos.z);
                 if (drawMaxDist > 0 && (ox + 8) * (ox + 8) + (oy + 8) * (oy + 8) + (oz + 8) * (oz + 8) > drawMaxDist * drawMaxDist) continue;
                 if (!BoxVisible(m, ox, oy, oz, (float)CS)) continue;
+                if (fadeDepthPass && pass == 0) { bool f = instCpu[(size_t)g.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }   // (the depth pass: a fading chunk leaves out its faded pixels)
                 UINT stride = sizeof(Vtx), off = 0;
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : pass == 1 ? g.vbC.GetAddressOf() : g.vbW.GetAddressOf(), &stride, &off);
                 ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : pass == 1 ? g.ibC.Get() : g.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
                 ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); if (counting) drawnChunks += pass == 0;
             }
-            if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2 && !spaceMode)   // the far copies (the camera's view; a lake's mirror view if set)
-                for (const LodDraw& d : lodDraw) {
-                    auto it = lodGroups[d.k].find(d.g); if (it == lodGroups[d.k].end() || !it->second.n) continue;
+            if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2 && !spaceMode) {   // the far copies (the camera's view; a lake's mirror view if set)
+                auto drawGroup = [&](const LodDraw& d, bool goingOnly) {
+                    auto it = lodGroups[d.k].find(d.g); if (it == lodGroups[d.k].end() || !it->second.n) return;
+                    if (goingOnly && (it->second.fadeShown || !it->second.fading)) return;   // (the fading list: only the ones going out - the rest are in lodDraw)
                     double sz = (double)(CS << d.k);
                     float ox = (float)(d.g.x * sz - camPos.x), oy = (float)(d.g.y * sz - camPos.y), oz = (float)(d.g.z * sz - camPos.z);
-                    if (!BoxVisible(m, ox, oy, oz, (float)sz)) continue;
+                    if (!BoxVisible(m, ox, oy, oz, (float)sz)) return;
+                    if (fadeDepthPass) { bool f = instCpu[(size_t)it->second.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
                     UINT stride = sizeof(Vtx), off = 0;
                     ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
                     ctx->DrawIndexedInstanced(it->second.n, 1, 0, 0, it->second.inst); if (counting) lodDrawn++;
-                }
+                };
+                for (const LodDraw& d : lodDraw) drawGroup(d, false);
+                for (const LodDraw& d : lodFading) drawGroup(d, true);
+            }
+            if (fadePS) { fadePS = false; ctx->PSSetShader(nullptr, nullptr, 0); }
             { ID3D11Buffer* nb = nullptr; UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, &nb, &st, &of); }   // (objects next: their own ChunkCB)
             { XMFLOAT4X4 mm; XMStoreFloat4x4(&mm, m); std::memcpy(cullVP, &mm, sizeof cullVP); cullOn = true; cullCount = counting; cullCave = cave && caveOn; }
             if (sunMarks) GpuMark("shadows: sun - models");
@@ -761,7 +817,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         UpdateCaveCulling(vp);
         {   // the depth of everything solid first (no colour: cheap), so the heavy lighting runs once per pixel, not once for every wall behind it
             ID3D11RenderTargetView* four[4] = { hdrRTV.Get(), surfRTV.Get(), indRTV.Get(), albRTV.Get() };
-            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(vp, 0, false, true);
+            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->PSSetShader(nullptr, nullptr, 0); fadeDepthPass = true; drawChunks(vp, 0, false, true); fadeDepthPass = false;
             if (settings.hideHidden) {   // that depth made small, for hiding what is behind things a frame or two from now
                 ctx->OMSetRenderTargets(0, nullptr, nullptr); HizBuild(vp);
                 ctx->RSSetViewports(1, &v); ctx->RSSetState(rsCull.Get()); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);

@@ -224,7 +224,8 @@ struct alignas(16) FrameCB {
 };
 struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4] = { 0, 1, 0, 0 }, az[4] = { 0, 0, 1, 0 }; };   // axes: objects are turned and sized
 
-struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; UINT inst = 0; std::vector<GrassTop> grass; };   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
+struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; UINT inst = 0; std::vector<GrassTop> grass;
+    bool fadeNew = true, fadeShown = false, fading = false, fadeGone = false; double fadeT0 = 0; };   // (fading in / out as far copies take over or give way - App::UpdateFades)   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) MapCB { float vp[16]; float eye[4]; float center[4]; float mode[4]; float pulse[4]; float pulse2[4]; };   // the map hologram (pulse: a room being found - where from, when; pulse2.x: until when, y: blocks a second)
@@ -242,7 +243,7 @@ struct App {
     ImVec2 viewSize{ 0, 0 };
     ComPtr<ID3D11Device> dev; ComPtr<ID3D11DeviceContext> ctx; ComPtr<IDXGISwapChain> swap; ComPtr<ID3D11RenderTargetView> backRTV;
     ComPtr<ID3D11Texture2D> depthTex; ComPtr<ID3D11DepthStencilView> dsv;
-    ComPtr<ID3D11VertexShader> vsBlock, vsSky, vsShadow; ComPtr<ID3D11PixelShader> psOpaque, psCutout, psCutoutDepth, psSky, psGhost, psShadowCut, psPost, psVolume, psBloomDown, psBloomUp, psRain, psBolt;
+    ComPtr<ID3D11VertexShader> vsBlock, vsSky, vsShadow; ComPtr<ID3D11PixelShader> psOpaque, psCutout, psCutoutDepth, psFadeDepth, psSky, psGhost, psShadowCut, psPost, psVolume, psBloomDown, psBloomUp, psRain, psBolt;
     ComPtr<ID3D11VertexShader> vsSkyMap, vsRain, vsRainFar, vsDust, vsWaterMap, vsDrips;
     ComPtr<ID3D11Texture2D> waterMapTex; ComPtr<ID3D11DepthStencilView> waterMapDSV; ComPtr<ID3D11ShaderResourceView> waterMapSRV;   // the water's tops from above (caustics)
     float visorWet = 0, visorRain = 0;   // drops on the visor: after coming out of the water (dries off), from the rain
@@ -1238,7 +1239,7 @@ struct App {
     void HizCull();
     // ---- far copies of the world (levels of detail): past the render distance, groups of 2, 4, 8 chunks a side drawn as blocks of 2, 4, 8
     std::unordered_map<I3, LodSummary, I3Hash> lodSum;   // each chunk boiled down (cells of 2 x 2 x 2)
-    struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; bool built = false; UINT inst = 0; };
+    struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; bool built = false; UINT inst = 0; bool fadeShown = false, fading = false, inSel = false; double fadeT0 = 0; };
     std::unordered_map<I3, LodGroup, I3Hash> lodGroups[4];   // [level]
     std::unordered_set<I3, I3Hash> lodDirty[4];             // groups to build (again)
     std::unordered_set<I3, I3Hash> chunkMeshed;             // chunks whose mesh has arrived (empty or not)
@@ -1246,6 +1247,14 @@ struct App {
     I3 lodCleanAt{ INT_MIN, 0, 0 }; bool lodRoundMoved = false; bool lodCleaning = false; size_t lodCleanBucket = 0;   // lodCleaning: forgetting far summaries, a slice of the table a frame
     std::vector<I3> lodPending;   // lodPending: chunks that came into reach as you moved (after the first full round)
     struct LodDraw { int k; I3 g; }; std::vector<LodDraw> lodDraw; std::unordered_set<I3, I3Hash> lodCovered;   // this frame: groups drawn far; level-1 groups they cover (their chunks: not drawn)
+    // fading (instead of popping): far groups and chunks cross-fade over FADE_TIME with a fixed pixel pattern (block.hlsl fadeOf / fadeClip)
+    static constexpr double FADE_TIME = 0.6;
+    std::vector<LodDraw> lodShownList, lodFading; uint64_t lodDrawGen = 0, lodFadeGen = ~0ull;   // lodFading: far groups in the middle of a fade (the ones going out are still drawn)
+    bool noFades = false;         // (the quick look's pictures: everything at once)
+    bool fadeDepthPass = false;   // (the solid depth pass: the few fading things get a pixel shader that leaves out their faded pixels)
+    double FadeNow() const;       // the fading clock (s; wraps every 50 000 s - gBlocks.z)
+    void UpdateFades();           // each frame after LodSelect: who comes in, who goes out
+    void InstW(UINT i, float w);  // a chunk's / far group's w in the origins list (1, or how it fades)
     int lodK = 0, lodDrawn = 0, lodDrawnShown = 0; std::unique_ptr<Chunk> lodTmp;
     LodSummary lodAir;   // (above and below the far copies' heights: nothing)
     std::unordered_map<int, LodSummary> lodGenMemo; bool lodMore = false;   // lodMore: far groups that could be built are still waiting (this frame's time ran out)   // untouched chunks boiled down, by height (the generator makes the same at every x, z: once per height)
