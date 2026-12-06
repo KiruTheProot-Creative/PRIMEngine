@@ -227,8 +227,9 @@ void App::UpdateFades() {
         };
         auto wOf = [&](bool shown, bool fading, double t0) -> float { return fading ? (float)(shown ? 2 + t0 : 100000 + t0) : 1.f; };
         const I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z));
-        for (auto& kv : gpu) {   // the chunks: shown unless a far copy stands in for them
-            GpuChunk& g = kv.second; const I3 c = kv.first;
+        // the chunks: shown unless a far copy stands in for them. All of them only when the far copies were chosen again (what they cover
+        // changed); otherwise only the new ones and those mid-fade (all of them every frame was ~0.3 ms at render distance 16)
+        auto doChunk = [&](const I3 c, GpuChunk& g) {
             bool want = !(lodK && lodCovered.count({ floorDiv(c.x, 2), floorDiv(c.y, 2), floorDiv(c.z, 2) }));
             if (g.fadeNew) {   // (just meshed for the first time: right around you at once - building never fades - further out it fades in)
                 g.fadeNew = false; g.fadeShown = want;
@@ -238,6 +239,14 @@ void App::UpdateFades() {
             if (g.fading && age(g.fadeT0) >= F) g.fading = false;
             g.fadeGone = !g.fadeShown && !g.fading;
             float w = wOf(g.fadeShown, g.fading, g.fadeT0); if (instCpu[(size_t)g.inst * 4 + 3] != w) InstW(g.inst, w);
+            if (g.fading) chunkFading.push_back(c);
+        };
+        std::vector<I3> was; was.swap(chunkFading);
+        if (lodDrawGen != chunkFadeGen) { chunkFadeGen = lodDrawGen; for (auto& kv : gpu) doChunk(kv.first, kv.second); chunkFadeNew.clear(); }
+        else {
+            for (const I3& c : was) { auto it = gpu.find(c); if (it != gpu.end()) doChunk(c, it->second); }
+            for (const I3& c : chunkFadeNew) { auto it = gpu.find(c); if (it != gpu.end() && it->second.fadeNew) doChunk(c, it->second); }
+            chunkFadeNew.clear();
         }
         auto find = [&](const LodDraw& d) -> LodGroup* { auto it = lodGroups[d.k].find(d.g); return it == lodGroups[d.k].end() ? nullptr : &it->second; };
         if (lodDrawGen != lodFadeGen) {   // the far copies chosen again: what came, what went
@@ -549,6 +558,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); }   // reflection rays' blocks and objects
         CpuMark("setup: choosing far copies");
         LodSelect();   // far copies: which groups (and which chunks they stand in for)
+        CpuMark("setup: fading far copies and chunks");
         UpdateFades(); // ... and who fades in or out because of it
         CpuMark("setup: hidden-things check");
         HizCull();     // what is hidden behind other things (the depth of a frame or two before)

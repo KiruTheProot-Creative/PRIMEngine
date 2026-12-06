@@ -1253,7 +1253,8 @@ struct App {
     struct LodDraw { int k; I3 g; }; std::vector<LodDraw> lodDraw; std::unordered_set<I3, I3Hash> lodCovered;   // this frame: groups drawn far; level-1 groups they cover (their chunks: not drawn)
     // fading (instead of popping): far groups and chunks cross-fade over FADE_TIME with a fixed pixel pattern (block.hlsl fadeOf / fadeClip)
     static constexpr double FADE_TIME = 0.6;
-    std::vector<LodDraw> lodShownList, lodFading; uint64_t lodDrawGen = 0, lodFadeGen = ~0ull;   // lodFading: far groups in the middle of a fade (the ones going out are still drawn)
+    std::vector<LodDraw> lodShownList, lodFading; uint64_t lodDrawGen = 0, lodFadeGen = ~0ull;
+    std::vector<I3> chunkFading, chunkFadeNew; uint64_t chunkFadeGen = ~0ull;   // (chunks mid-fade; chunks just given a mesh: looked at next frame)   // lodFading: far groups in the middle of a fade (the ones going out are still drawn)
     bool noFades = false;         // (the quick look's pictures: everything at once)
     bool fadeDepthPass = false;   // (the solid depth pass: the few fading things get a pixel shader that leaves out their faded pixels)
     double FadeClock() const;       // the fading clock (s; wraps every 50 000 s - gBlocks.z)

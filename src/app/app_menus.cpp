@@ -1360,7 +1360,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                     int sz = 1 << k; double x = (it->first.x + 0.5) * sz - cc.x, z = (it->first.z + 0.5) * sz - cc.z;
                     double band = (k < lodK ? (double)(settings.renderDistance << k) : (double)R) + 4.0 * sz + 4;   // (well past where its level is shown)
                     bool gone = x * x + z * z > (R + 2.0 * sz + 8) * (R + 2.0 * sz + 8), unused = !gone && x * x + z * z > band * band;
-                    if (gone || unused) { InstFree(it->second.inst); if (unused) lodDirty[k].insert(it->first); it = lodGroups[k].erase(it); lodSelForce = true; } else ++it;   // (unused: built again when it is needed)
+                    if (gone || unused) { InstFree(it->second.inst); it = lodGroups[k].erase(it); lodSelForce = true; } else ++it;   // (unused: asked for again by the selection when it is needed)
                 }
             }
         }
@@ -1409,7 +1409,12 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                 double x = (it->x + 0.5) * sz - cc.x, z = (it->z + 0.5) * sz - cc.z, y = (it->y + 0.5) * sz - cc.y;
                 bool tooFar = x * x + z * z > (R + 2.0 * sz) * (R + 2.0 * sz) || std::abs(y) > V + sz;
                 if (tooFar) { it = lodDirty[k].erase(it); continue; }
-                if (x * x + z * z <= band * band) { todo.push_back({ x * x + z * z + y * y * 4, k, *it }); lodWaiting++; }   // (out of its band: stays waiting, built when it comes into it)
+                if (x * x + z * z > band * band) {   // out of its band: off the list - the selection asks for it again when it is needed (kept waiting here,
+                    auto gi = lodGroups[k].find(*it);  //  hundreds of thousands were looked through every frame at a long reach: 6 ms)
+                    if (gi != lodGroups[k].end()) { InstFree(gi->second.inst); lodGroups[k].erase(gi); lodSelForce = true; }   // (built but changed since: built fresh then)
+                    it = lodDirty[k].erase(it); continue;
+                }
+                todo.push_back({ x * x + z * z + y * y * 4, k, *it }); lodWaiting++;
                 ++it;
             }
         }
@@ -1452,7 +1457,11 @@ void App::LodVisit(int k, I3 g, I3 cc) {
             if (split) { for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) LodVisit(k - 1, { g.x * 2 + x, g.y * 2 + y, g.z * 2 + z }, cc); return; }
         }
         auto it = lodGroups[k].find(g);
-        if (it == lodGroups[k].end() || !it->second.built) {   // not built yet: its finer parts, if they are
+        if (it == lodGroups[k].end() || !it->second.built) {   // not built yet: asked for (UpdateLod builds it), and meanwhile its finer parts, if they are
+            {   // (only inside where its level is shown - the same band UpdateLod builds in: a coarse group's finer fallbacks far out aren't asked for)
+                double band = (k < lodK ? (double)(settings.renderDistance << k) : (double)LodReach()) + 2.0 * sz;
+                if (hd + sz <= band && vd <= LodVert()) lodDirty[k].insert(g);   // (hd: its nearest edge; UpdateLod measures its centre - within a group of it)
+            }
             if (k > 1) for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) LodVisit(k - 1, { g.x * 2 + x, g.y * 2 + y, g.z * 2 + z }, cc);
             return;
         }
