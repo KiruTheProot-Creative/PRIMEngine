@@ -1296,7 +1296,7 @@ void App::HizCull() {   // this frame: the chunks and far copies that are hidden
 void App::LodClear() {
         for (int k = 0; k < 4; k++) for (auto& kv : lodGroups[k]) InstFree(kv.second.inst);
         lodSum.clear(); lodGenMemo.clear(); for (int k = 0; k < 4; k++) { lodGroups[k].clear(); lodDirty[k].clear(); lodWaitOn[k].clear(); lodBuildBusy[k].clear(); } lodBuildScanAt = { INT_MIN, 0, 0 };
-        lodEpoch++; lodSumBusy.clear(); lodResults.clear(); if (lodWorkers) lodWorkers->drop();   // (what the workers still finish is from before: dropped by its era)
+        lodEpoch++; lodSumBusy.clear(); lodResults.clear(); if (lodWorkers) lodWorkers->drop(); lodSelRun = false;   // (what the workers still finish is from before: dropped by its era)
         if (gpu.empty()) InstReset();   // (nothing left: start the list over)
         lodQueue.clear(); lodQueuePos = 0; lodQueueAt = { INT_MIN, 0, 0 }; lodQueueR = -1; lodDraw.clear(); lodCovered.clear(); lodCleanAt = { INT_MIN, 0, 0 }; lodRoundMoved = false; lodPending.clear(); lodCleaning = false; lodCleanBucket = 0; lodSelGen++; lodSelForce = true;
     }
@@ -1523,24 +1523,42 @@ void App::LodVisit(int k, I3 g, I3 cc) {
     }
 
 void App::LodSelect() {   // which far groups this frame (the camera's own view)
-        if (!lodK || !world) { if (!lodDraw.empty()) lodDrawGen++; lodDraw.clear(); lodCovered.clear(); lodDrawSel.clear(); lodSelDone = 0; return; }
+        if (!lodK || !world) { if (!lodDraw.empty()) lodDrawGen++; lodDraw.clear(); lodCovered.clear(); lodDrawSel.clear(); lodSelDone = 0; lodSelRun = false; return; }
         I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z));
         lodSelWait++;
-        bool same = cc == lodSelAt && lodSelKey[0] == lodK && lodSelKey[1] == settings.renderDistance && lodSelKey[2] == settings.verticalDistance && !lodSelForce;
-        if (same && (lodSelDone == lodSelGen || lodSelWait < 8)) {   // (new far groups / chunks built: shown within 8 frames - it was a new choice nearly every frame while flying)
-            lodDraw = lodDrawSel; return;   // (the same chunk, nothing built or meshed since: the same choice - this was ~1 ms every frame)
+        if (!lodSelRun) {
+            bool same = cc == lodSelAt && lodSelKey[0] == lodK && lodSelKey[1] == settings.renderDistance && lodSelKey[2] == settings.verticalDistance && !lodSelForce;
+            if (same && (lodSelDone == lodSelGen || lodSelWait < 8)) {   // (new far groups / chunks built: shown within 8 frames - it was a new choice nearly every frame while flying)
+                lodDraw = lodDrawSel; return;   // (the same chunk, nothing built or meshed since: the same choice - this was ~1 ms every frame)
+            }
+            // a new choice: the coarsest groups out to the reach, gone through a slice each frame (all at once it was up to 25-33 ms in play:
+            // a hitch every time you crossed into another chunk) - the choice before stays on screen until the new one is complete
+            lodSelDone = lodSelGen; lodSelAt = cc; lodSelForce = false; lodSelWait = 0; lodSelKey[0] = lodK; lodSelKey[1] = settings.renderDistance; lodSelKey[2] = settings.verticalDistance;
+            int K = lodK, sz = 1 << K, reach = LodReach(), V = LodVert();
+            lodSelCC = cc; lodSelTodo.clear(); lodSelPos = 0; lodDrawNext.clear(); lodCoveredNext.clear();
+            for (int gy = floorDiv(cc.y - V, sz); gy <= floorDiv(cc.y + V, sz); gy++)
+                for (int gz = floorDiv(cc.z - reach, sz); gz <= floorDiv(cc.z + reach, sz); gz++)
+                    for (int gx = floorDiv(cc.x - reach, sz); gx <= floorDiv(cc.x + reach, sz); gx++) {
+                        double x = std::max({ 0, gx * sz - cc.x, cc.x - (gx * sz + sz - 1) }), z = std::max({ 0, gz * sz - cc.z, cc.z - (gz * sz + sz - 1) });
+                        if (x * x + z * z > (double)reach * reach) continue;
+                        lodSelTodo.push_back({ gx, gy, gz });
+                    }
+            std::sort(lodSelTodo.begin(), lodSelTodo.end(), [&](const I3& a, const I3& b) {   // (nearest first: they decide the most, and are what the slices start with)
+                auto d = [&](const I3& g) { double x = (g.x + 0.5) * sz - cc.x, z = (g.z + 0.5) * sz - cc.z; return x * x + z * z; }; return d(a) < d(b); });
+            lodSelRun = true;
         }
-        lodSelDone = lodSelGen; lodSelAt = cc; lodSelForce = false; lodSelWait = 0; lodSelKey[0] = lodK; lodSelKey[1] = settings.renderDistance; lodSelKey[2] = settings.verticalDistance;
-        lodDraw.clear(); lodCovered.clear(); lodDrawGen++;
-        int K = lodK, sz = 1 << K, reach = LodReach(), V = LodVert();
-        for (int gy = floorDiv(cc.y - V, sz); gy <= floorDiv(cc.y + V, sz); gy++)
-            for (int gz = floorDiv(cc.z - reach, sz); gz <= floorDiv(cc.z + reach, sz); gz++)
-                for (int gx = floorDiv(cc.x - reach, sz); gx <= floorDiv(cc.x + reach, sz); gx++) {
-                    double x = std::max({ 0, gx * sz - cc.x, cc.x - (gx * sz + sz - 1) }), z = std::max({ 0, gz * sz - cc.z, cc.z - (gz * sz + sz - 1) });
-                    if (x * x + z * z > (double)reach * reach) continue;
-                    LodVisit(K, { gx, gy, gz }, cc);
-                }
-        lodDrawSel = lodDraw;
+        const bool all = loadingOn || noFades || lodDrawSel.empty();   // (the loading screen, test pictures, the very first choice: at once)
+        auto t0 = std::chrono::steady_clock::now();
+        std::swap(lodDraw, lodDrawNext); std::swap(lodCovered, lodCoveredNext);   // (LodVisit fills lodDraw / lodCovered: the new choice's, meanwhile)
+        while (lodSelPos < lodSelTodo.size()) {
+            LodVisit(lodK, lodSelTodo[lodSelPos++], lodSelCC);
+            if (!all && (lodSelPos & 7) == 0 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > 1.5) break;
+        }
+        std::swap(lodDraw, lodDrawNext); std::swap(lodCovered, lodCoveredNext);
+        if (lodSelPos < lodSelTodo.size()) { lodDraw = lodDrawSel; return; }   // (not done: the choice before, as it was)
+        lodSelRun = false;
+        lodDraw = std::move(lodDrawNext); lodCovered = std::move(lodCoveredNext); lodDrawNext.clear(); lodCoveredNext.clear();
+        lodDrawSel = lodDraw; lodDrawGen++;
     }
 
 void App::RenderFogGrid() {   // (the frame's constants, the sun's shadow and the lights are bound already)

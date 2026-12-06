@@ -56,7 +56,7 @@ public:
     static constexpr int MULTI_REACH = 64;            // a multi-block picture lines up with the corner of its group: counted this far at most
 
     // loads missing chunks near `center` (nearest first, at most maxLoads per call) and unloads far ones
-    void stream(I3 center, int radiusH, int radiusV, int maxLoads);
+    void stream(I3 center, int radiusH, int radiusV, int maxLoads, double maxMs = 1e9);   // maxMs: stop loading after this long (a frame's share)
     void saveAll();                                   // every changed chunk + region files
 
     // chunks whose mesh must be rebuilt (filled by set / load)

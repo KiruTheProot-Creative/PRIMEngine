@@ -1278,6 +1278,7 @@ struct App {
     void LodVisit(int k, I3 g, I3 cc);
     bool lodSelForce = true; int lodSelWait = 0;   // lodSelForce: something went (its place must be filled now); lodSelWait: frames since the last choice
     uint64_t lodSelGen = 1, lodSelDone = 0; I3 lodSelAt{ INT_MIN, 0, 0 }; int lodSelKey[3] = { -1, -1, -1 }; std::vector<LodDraw> lodDrawSel;   // the choice is kept while nothing changed
+    bool lodSelRun = false; I3 lodSelCC{ 0, 0, 0 }; std::vector<I3> lodSelTodo; size_t lodSelPos = 0; std::vector<LodDraw> lodDrawNext; std::unordered_set<I3, I3Hash> lodCoveredNext;   // a new choice being made, a slice each frame
     void LodSelect();
     // ---- the fog grid (smooth fog): 160 x 90 x 64 cells following the camera, worked out a little more each frame
     static constexpr int FOGW = 160, FOGH = 90, FOGD = 64;

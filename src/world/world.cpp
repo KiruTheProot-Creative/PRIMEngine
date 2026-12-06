@@ -1,6 +1,7 @@
 #include "world.h"
 #include "shapes.h"
 #include "smooth.h"
+#include <chrono>
 #include <climits>
 #include <algorithm>
 
@@ -267,7 +268,8 @@ void World::markAll27(I3 c) {
     for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) { I3 n{ c.x + dx, c.y + dy, c.z + dz }; if (chunk(n)) dirty.insert(n); }
 }
 
-void World::stream(I3 center, int rh, int rv, int maxLoads) {
+void World::stream(I3 center, int rh, int rv, int maxLoads, double maxMs) {
+    auto t0 = std::chrono::steady_clock::now();
     if (rh != offH || rv != offV) {
         offsets.clear();
         for (int dy = -rv; dy <= rv; dy++) for (int dz = -rh; dz <= rh; dz++) for (int dx = -rh; dx <= rh; dx++)
@@ -280,7 +282,10 @@ void World::stream(I3 center, int rh, int rv, int maxLoads) {
     for (const I3& o : offsets) {
         if (loadedNow >= maxLoads) break;
         I3 c{ center.x + o.x, center.y + o.y, center.z + o.z };
-        if (!chunk(c)) { loadChunk(c); loadedNow++; }
+        if (!chunk(c)) {
+            loadChunk(c); loadedNow++;
+            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > maxMs) break;   // (24 at once was up to 34 ms: a hitch)
+        }
     }
     // unload what is clearly out of range (a margin avoids load/unload flicker at the edge)
     std::vector<I3> drop;

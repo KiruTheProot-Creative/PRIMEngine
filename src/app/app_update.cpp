@@ -97,7 +97,7 @@ void App::UpdateGame(double dt) {
         if (settings.dayCycle) { settings.timeOfDay += (float)(dt * 24.0 / 1200.0); if (settings.timeOfDay >= 24) settings.timeOfDay -= 24; }
         // load chunks around the player (a cutscene: around its camera) and keep their meshes fresh
         I3 pc = CutStreamCenter();
-        CpuMark("game: loading chunks"); world->stream(pc, settings.renderDistance, settings.verticalDistance, 24);
+        CpuMark("game: loading chunks"); { auto t0 = std::chrono::steady_clock::now(); world->stream(pc, settings.renderDistance, settings.verticalDistance, 24, loadingOn ? 1e9 : BgLimit(2.0)); BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }   // (a frame's share: 24 chunks at once were up to 34 ms)
         CpuMark("game: meshing"); ScheduleMeshing(pc);
         CpuMark("game: uploading meshes"); CollectMeshes();
         CpuMark("game: other");
