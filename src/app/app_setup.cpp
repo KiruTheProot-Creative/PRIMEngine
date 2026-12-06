@@ -431,12 +431,12 @@ void App::MakeShadowMap(int size) {   // four shadow maps in one array: cascade 
             HR(dev->CreateDepthStencilView(shadowTex.Get(), &dv, &cascDSV[i]));
         }
         shadowDSV = cascDSV[0];
-        {   // the kept still part of maps 1..3 (same size: copied over the live map, then what moves drawn on top)
+        {   // the kept still part of every map, the near one too (same size: copied over the live map, then what moves drawn on top)
             cascStatic.Reset(); for (auto& v : cascStaticDSV) v.Reset(); for (bool& o : cascStaticOk) o = false;
-            D3D11_TEXTURE2D_DESC sd = d; sd.ArraySize = CASCADES - 1; sd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+            D3D11_TEXTURE2D_DESC sd = d; sd.ArraySize = CASCADES; sd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
             if (SUCCEEDED(dev->CreateTexture2D(&sd, nullptr, &cascStatic)))
-                for (int i = 1; i < CASCADES; i++) {
-                    D3D11_DEPTH_STENCIL_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; dv.Texture2DArray.FirstArraySlice = i - 1; dv.Texture2DArray.ArraySize = 1;
+                for (int i = 0; i < CASCADES; i++) {
+                    D3D11_DEPTH_STENCIL_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; dv.Texture2DArray.FirstArraySlice = i; dv.Texture2DArray.ArraySize = 1;
                     HR(dev->CreateDepthStencilView(cascStatic.Get(), &dv, &cascStaticDSV[i]));
                 }
         }

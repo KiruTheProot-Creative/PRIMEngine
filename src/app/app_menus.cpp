@@ -1320,6 +1320,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         CamPose cutPose; const V3 eye = CutCamera(cutPose) ? cutPose.pos : player.eye();   // (where the camera is now - as RenderWorld will put it: camPos is only the last drawn frame's,
         I3 cc = chunkOf(ifloor(eye.x), ifloor(eye.y), ifloor(eye.z)); int R = LodReach(), V = LodVert();   //  stale on the loading screen after a jump)
         if (!lodWorkers) { lodWorkers = std::make_unique<LodWorkers>(reg); lodWorkers->start(std::clamp((int)std::thread::hardware_concurrency() / 4, 1, 3)); }
+        CpuMark("far copies: taking in finished ones");
         {   // what the background finished: summaries in (marking their groups to build), far groups' meshes uploaded (a little each frame)
             lodWorkers->collect(lodResults);
             double takeMs = loadingOn ? 60 : std::min(1.5, BgLimit(3.0));
@@ -1336,6 +1337,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             }
             lodResults.erase(lodResults.begin(), lodResults.begin() + i);
         }
+        CpuMark("far copies: what came into reach, forgetting what is far behind");
         if (lodQueueR != R) {   // the offsets around you, nearest first: made once (not again every time you move a chunk - that was a long stutter)
             lodQueue.clear(); lodQueueR = R; lodQueuePos = 0;
             for (int dz = -R - 1; dz <= R + 1; dz++) for (int dx = -R - 1; dx <= R + 1; dx++) {
@@ -1382,6 +1384,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                 }
             }
         }
+        CpuMark("far copies: handing out chunks to boil down");
         double sumMs = loadingOn ? 40 : std::min(1.0, BgLimit(3.0)), buildMs = loadingOn ? 80 : BgLimit(3.0);   // (flying around: a little each frame - the edge comes in a bit slower, no spikes)   // (the loading screen: as much as a frame can take)
         // boil down: never-edited land is made and boiled down by the background workers; an edited chunk is read here (from disk, or the
         // loaded one) and its copy boiled down there; flat / empty worlds share one summary per height (made here once)
@@ -1416,6 +1419,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         // build: only where each level is shown (level k up to about the render distance x 2^k, the coarsest out to the reach; a group a little
         // past its level's band too, for the moment you move), the nearest first across all levels. (Every level was built out to the reach,
         // the finest first: thousands of fine groups nobody sees - 6688 built for 97 shown - while the horizon's coarse groups waited.)
+        CpuMark("far copies: handing out groups to build");
         lodMore = false; lodWaiting = 0;
         struct Todo { double d; int k; I3 g; };
         std::vector<Todo> todo;

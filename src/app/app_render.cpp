@@ -384,6 +384,10 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         XMMATRIX svp = XMMatrixIdentity(); XMMATRIX cvp[CASCADES]; bool cascUpd[CASCADES] = { false, false, false, false }, cascRedo[CASCADES] = { false, false, false, false };   // cascRedo: its kept still part drawn again
         if (!shadows) { for (bool& v : cascValid) v = false; for (bool& o : cascStaticOk) o = false; }
         if (vrEye != 1) shadowTick++;   // (once a frame - in VR the first eye's: the staggered maps keep their rhythm)
+        {   // something hidden or shown by an event, or broken: the kept maps keep still things' shadows - drawn again
+            uint64_t h = evHidden.size() * 1000003ull + brkGone.size(); for (uint32_t id : evHidden) h += id * 0x9E3779B97F4A7C15ull; for (uint32_t id : brkGone) h += (id + 7) * 0xC2B2AE3D27D4EB4Full;
+            if (h != cascHidSig) { cascHidSig = h; for (bool& o : cascStaticOk) o = false; }
+        }
         if (shadows) {   // four cascades around the camera: sharp near you, coarser farther out (blended where they meet)
             float reach = std::clamp(settings.shadowDistance, 24.f, 512.f);
             const float split[CASCADES] = { 0.08f, 0.2f, 0.45f, 1.0f };
@@ -407,17 +411,23 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 V3 mvd = camPos - cascCam[c]; double moved = std::sqrt(mvd.x * mvd.x + mvd.y * mvd.y + mvd.z * mvd.z);
                 bool sunMoved = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z < 0.99998;
                 bool shareEye = vrEye == 1 && cascValid[c] && cascSize == shadowSize && cascR0[c] == R && !sunMoved;   // (VR: the second eye sees the first eye's maps - drawn once)
-                bool mustMove = !cascValid[c] || cascSize != shadowSize || cascR0[c] != R || moved > R * 0.2 || sunMoved;   // (the map itself: drawn again where you are now)
+                bool mustMove = !cascValid[c] || cascSize != shadowSize || cascR0[c] != R || moved > R * 0.2;   // (the map itself: drawn again where you are now)
                 bool timer = (int)(shadowTick % (uint64_t)period[c]) == phase[c];
-                if (c == 0 || !cascStatic) {   // the near map: all of it, every frame (as before)
-                    cascUpd[c] = !shareEye && (mustMove || timer); cascRedo[c] = cascUpd[c];
-                } else {   // the far maps: their blocks kept - drawn again only when you moved far, the sun moved or blocks changed in them; on their beat, only what moves
-                    bool blocks = !cascStaticOk[c] || meshesChanged.size() >= 512;
+                if (!cascStatic) {   // (no room for kept maps: all of each map on its beat)
+                    cascUpd[c] = !shareEye && (mustMove || sunMoved || timer); cascRedo[c] = cascUpd[c];
+                } else {   // every map's blocks kept (the near one too: it was drawn whole every frame) - drawn whole again only when you moved far, the sun moved or
+                           // blocks changed in it; chunks that only came or got new light are drawn on top at its beat; on each beat, what moves
                     auto inMap = [&](const V3& p) { V3 d = p - cascCam[c]; double ax = dot(d, xx), ay = dot(d, yx);   // (and near enough to cast into it: see SUN_CASTER_MARGIN)
                         return std::fabs(ax) < R + CS * 1.5 && std::fabs(ay) < R + CS * 1.5 && d.x * d.x + d.y * d.y + d.z * d.z < (R + sunCasterMargin + CS) * (R + sunCasterMargin + CS); };
-                    for (size_t i = 0; i < meshesChanged.size() && !blocks; i++) blocks = inMap(meshesChanged[i]);
-                    cascRedo[c] = !shareEye && (mustMove || blocks);
+                    auto mid = [](const I3& q) { return V3{ (q.x + 0.5) * CS, (q.y + 0.5) * CS, (q.z + 0.5) * CS }; };
+                    for (const I3& q : meshesAdded) if (inMap(mid(q))) cascAdd[c].push_back(q);
+                    for (const I3& q : meshesEdited) if (inMap(mid(q))) { cascAdd[c].push_back(q); cascEdit[c] = true; }   // (what it gained shows at once; what it lost, when drawn whole)
+                    static const uint64_t fullGap[CASCADES] = { 0, 24, 48, 96 };   // (blocks taken away out there: their old shadow stays at most ~0.25 / 0.5 / 1 s)
+                    bool whole = !cascStaticOk[c] || meshesChanged.size() >= 512 || cascAdd[c].size() > 256;   // (a whole new world around you: all of it)
+                    bool soon = (sunMoved || (cascEdit[c] && shadowTick - cascFullAt[c] >= fullGap[c])) && timer;   // (on its own beat: two far maps are never drawn whole in one frame)
+                    cascRedo[c] = !shareEye && (mustMove || whole || soon);
                     cascUpd[c] = !shareEye && (cascRedo[c] || timer);
+                    if (cascRedo[c]) { cascAdd[c].clear(); cascEdit[c] = false; cascFullAt[c] = shadowTick; }
                 }
                 if (cascRedo[c]) { XMStoreFloat4x4(&cascVPs[c], cvp[c]); cascCam[c] = camPos; cascR0[c] = R; cascSun[c] = L; cascValid[c] = true; }
                 V3 dc = camPos - cascCam[c];
@@ -576,7 +586,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         UploadChunkOrigins();
         bool fadePS = false;   // (the depth pass: the fading pixel shader is on right now)
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
-            if (sunMarks) GpuMark("shadows: sun - blocks");
+            if (sunMarks) GpuMark(sunBlocksMark);
             UnbindModelMat();   // (the world's blocks: no model's material left over)
             {   // the world's chunks: their origins from one list (slot 1), so a chunk is one draw - no constant buffer to fill each time
                 ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0);   // (w 1: the world's blocks - their lamp light is baked in)
@@ -597,6 +607,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : pass == 1 ? g.vbC.GetAddressOf() : g.vbW.GetAddressOf(), &stride, &off);
                 ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : pass == 1 ? g.ibC.Get() : g.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
                 ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); if (counting) drawnChunks += pass == 0;
+                if (cave) triView += n / 3; else if (sunMarks) triSun += n / 3;
             }
             if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2 && !spaceMode) {   // the far copies (the camera's view; a lake's mirror view if set)
                 auto drawGroup = [&](const LodDraw& d, bool goingOnly) {
@@ -608,7 +619,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     if (fadeDepthPass) { bool f = instCpu[(size_t)it->second.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
                     UINT stride = sizeof(Vtx), off = 0;
                     ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
-                    ctx->DrawIndexedInstanced(it->second.n, 1, 0, 0, it->second.inst); if (counting) lodDrawn++;
+                    ctx->DrawIndexedInstanced(it->second.n, 1, 0, 0, it->second.inst); if (counting) lodDrawn++; if (cave) triView += it->second.n / 3;
                 };
                 for (const LodDraw& d : lodDraw) drawGroup(d, false);
                 for (const LodDraw& d : lodFading) drawGroup(d, true);
@@ -641,6 +652,21 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); DrawCables(pass, camPos); } DrawCutModels(pass); }
             cullOn = false; cullCount = false; cullCave = false;
         };
+        auto drawChunkList = [&](const XMMATRIX& m, int pass, const std::vector<I3>& list) {   // only these chunks (the sun's kept maps: what came since they were drawn)
+            UnbindModelMat();
+            { ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0); UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, instBuf.GetAddressOf(), &st, &of); }
+            for (const I3& q : list) {
+                auto it = gpu.find(q); if (it == gpu.end()) continue;
+                const GpuChunk& g = it->second; UINT n = pass == 0 ? g.nO : g.nC; if (!n) continue;
+                float ox = (float)(q.x * (double)CS - camPos.x), oy = (float)(q.y * (double)CS - camPos.y), oz = (float)(q.z * (double)CS - camPos.z);
+                if (!BoxVisible(m, ox, oy, oz, (float)CS)) continue;
+                UINT stride = sizeof(Vtx), off = 0;
+                ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : g.vbC.GetAddressOf(), &stride, &off);
+                ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : g.ibC.Get(), DXGI_FORMAT_R32_UINT, 0);
+                ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); triSun += n / 3;
+            }
+            { ID3D11Buffer* nb = nullptr; UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, &nb, &st, &of); }
+        };
         ID3D11ShaderResourceView* none[5] = {};
         ctx->PSSetShaderResources(0, 5, none);
         GpuMark("shadows: sun");
@@ -651,6 +677,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
             for (int c = 0; c < CASCADES; c++) {
                 if (!cascUpd[c]) continue;   // (kept from a frame before)
+                sunBlocksMark = c == 0 ? "shadows: sun - blocks, near map" : "shadows: sun - blocks, far maps";
                 FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
                 drawMaxDist = fc.cascR[c] + sunCasterMargin + CS;   // (only chunks near enough to cast into this map: with a low sun it reached the whole render distance - every forest out there, and every new chunk at the edge drew it again)
                 ID3D11PixelShader* cut = c >= 2 ? nullptr : psShadowCut.Get();   // (far maps: leaves and glass shadow whole - their holes are smaller than a pixel there)
@@ -659,15 +686,22 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     shadowPart = 2; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
                     shadowPart = 0; cascStaticOk[c] = false; cascDrawn++; continue;
                 }
-                if (c > 0 && cascStatic) {   // the kept still part (drawn again only when needed), copied in, what moves on top
+                if (cascStatic) {   // the kept still part (drawn again only when needed), copied in, what moves on top
                     if (cascRedo[c]) {
                         ctx->OMSetRenderTargets(0, nullptr, cascStaticDSV[c].Get()); ctx->ClearDepthStencilView(cascStaticDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
                         shadowPart = 1; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
                         cascStaticOk[c] = true; cascDrawn++;
+                    } else if (!cascAdd[c].empty()) {   // only what came since: drawn on top of the kept part (nothing of it was there before)
+                        std::vector<I3>& add = cascAdd[c]; std::sort(add.begin(), add.end(), [](const I3& a, const I3& b) { return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.z < b.z; });
+                        add.erase(std::unique(add.begin(), add.end(), [](const I3& a, const I3& b) { return a == b; }), add.end());
+                        GpuMark("shadows: sun - new chunks into kept maps");
+                        ctx->OMSetRenderTargets(0, nullptr, cascStaticDSV[c].Get());
+                        ctx->PSSetShader(nullptr, nullptr, 0); drawChunkList(cvp[c], 0, add); ctx->PSSetShader(cut, nullptr, 0); drawChunkList(cvp[c], 1, add);
                     }
+                    cascAdd[c].clear();
                     ctx->OMSetRenderTargets(0, nullptr, nullptr);
                     GpuMark("shadows: sun - copying kept maps");
-                    ctx->CopySubresourceRegion(shadowTex.Get(), (UINT)c, 0, 0, 0, cascStatic.Get(), (UINT)(c - 1), nullptr);
+                    ctx->CopySubresourceRegion(shadowTex.Get(), (UINT)c, 0, 0, 0, cascStatic.Get(), (UINT)c, nullptr);
                     ctx->OMSetRenderTargets(0, nullptr, cascDSV[c].Get());
                     shadowPart = 2; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
                     shadowPart = 0; continue;
@@ -845,7 +879,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(vp, 0, true, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
         if (!spaceMode) DrawGrass();   // grass blades on the grass tops near you (after the depth-only pass: they write their own depth)
-        partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
+        partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; triViewShown = triView; triSunShown = triSun; triView = 0; triSun = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
         ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);   // (their depth is already there: each leaf pixel lit once - the nearest)
         ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(vp, 1, false, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);

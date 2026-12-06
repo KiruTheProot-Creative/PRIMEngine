@@ -1356,7 +1356,7 @@ void App::BenchNote() {   // after each frame: its time, and where it went
         double ms = 0; std::vector<std::pair<const std::string*, float>> fr; fr.reserve(cpuT.acc.size());
         for (auto& kv : cpuT.acc) { ms += kv.second; auto it = bench.cpuSum.try_emplace(kv.first, 0.0).first; it->second += kv.second; fr.push_back({ &it->first, (float)kv.second }); }
         if (bench.cost) { if (bench.measuring) { bench.cAcc += ms; bench.cN++; } return; }
-        if (bench.t > 0.5) { bench.ms.push_back((float)ms); bench.frames.push_back(std::move(fr)); bench.cascSum += cascDrawnShown; bench.upSum += meshUpFrame; bench.noteN++; }   // (the first half second: settling)
+        if (bench.t > 0.5) { bench.ms.push_back((float)ms); bench.frames.push_back(std::move(fr)); bench.cascSum += cascDrawnShown; bench.upSum += meshUpFrame; bench.triViewSum += (double)triViewShown; bench.triSunSum += (double)triSunShown; bench.noteN++; }   // (the first half second: settling)
         meshUpFrame = 0;
     }
 
@@ -1383,7 +1383,7 @@ void App::FinishBench() {
                 res += b;
             }
         }
-        res += "processor, per frame:\n" + top(bench.cpuSum, 14, (double)bench.ms.size());
+        res += "processor, per frame:\n" + top(bench.cpuSum, 18, (double)bench.ms.size());
         {   // the spikes: what they were made of (on average, in a spike frame), and the slowest frame on its own
             std::map<std::string, double> inSpikes; int ns = 0; size_t worst = 0; double thr = std::max(med * 2, med + 8);
             for (size_t i = 0; i < bench.ms.size() && i < bench.frames.size(); i++) {
@@ -1394,8 +1394,9 @@ void App::FinishBench() {
             if (ns > 0) res += "in a spike frame, on average (" + std::to_string(ns) + " spikes):\n" + top(inSpikes, 8, (double)ns);
             if (worst < bench.frames.size()) { std::map<std::string, double> w; for (auto& st : bench.frames[worst]) w[*st.first] += st.second; res += "the slowest frame:\n" + top(w, 6, 1.0); }
         }
-        if (!bench.gpuSum.empty()) res += "graphics card, per frame:\n" + top(bench.gpuSum, 8, (double)std::max<size_t>(1, bench.gms.size()));
+        if (!bench.gpuSum.empty()) res += "graphics card, per frame:\n" + top(bench.gpuSum, 10, (double)std::max<size_t>(1, bench.gms.size()));
         if (bench.noteN > 0) { snprintf(b, sizeof b, "sun shadow maps drawn: %.2f a frame (of 4), chunk meshes taken in: %.2f a frame\n", bench.cascSum / bench.noteN, bench.upSum / bench.noteN); res += b; }
+        if (bench.noteN > 0) { snprintf(b, sizeof b, "triangles a frame: %.2f million in the view (depth pass and lit pass together), %.2f million into the sun's maps\n", bench.triViewSum / bench.noteN / 1e6, bench.triSunSum / bench.noteN / 1e6); res += b; }
         {   // the graphics card's own memory: when what the game needs passes what Windows gives it, its biggest pictures (shadow maps) go to slow system memory
             ComPtr<IDXGIDevice> dd; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIAdapter3> ad3;
             if (SUCCEEDED(dev.As(&dd)) && SUCCEEDED(dd->GetAdapter(&ad)) && SUCCEEDED(ad.As(&ad3))) {

@@ -653,7 +653,7 @@ void App::CollectLights() {
             }
             frameLights.push_back(g);
         }
-        frameLightCount = (int)frameLights.size(); meshesChanged.clear();
+        frameLightCount = (int)frameLights.size(); meshesChanged.clear(); meshesAdded.clear(); meshesEdited.clear();
     }
 
 void App::SetClusterMode(bool clustered, int start, int count) {

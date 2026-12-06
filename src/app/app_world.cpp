@@ -1865,8 +1865,14 @@ void App::CollectMeshes() {
             if (m.see == SEE_ALL) chunkSee.erase(m.pos); else chunkSee[m.pos] = m.see;   // cave culling: its sides joined by air
             if (chunkMeshed.insert(m.pos).second) lodSelGen++;
             if (lodK) if (const Chunk* ch = world->chunk(m.pos)) LodSetSummary(m.pos, lodSummarize(reg, *ch));   // (changed blocks: the far copies again)
-            if (m.opaque.empty() && m.cutout.empty() && m.water.empty()) { auto e = gpu.find(m.pos); if (e != gpu.end()) { InstFree(e->second.inst); gpu.erase(e); } continue; }
+            const uint32_t ver = world->chunk(m.pos)->version;
+            if (m.opaque.empty() && m.cutout.empty() && m.water.empty()) { auto e = gpu.find(m.pos); if (e != gpu.end()) { InstFree(e->second.inst); gpu.erase(e); if (meshesEdited.size() < 512) meshesEdited.push_back(m.pos); } continue; }   // (emptied: what it shadowed is gone)
             auto gi = gpu.try_emplace(m.pos); GpuChunk& g = gi.first->second;
+            {   // the sun's kept maps: a new chunk, or one only lit anew / beside a neighbour that came (its faces only added), is drawn on top of them; one whose blocks
+                // changed may have lost some - those maps are drawn whole again soon (every chunk loaded while flying drew the far maps whole: ~25 a second)
+                bool edited = !gi.second && g.ver != ver; g.ver = ver;
+                std::vector<I3>& to = edited ? meshesEdited : meshesAdded; if (to.size() < 512) to.push_back(m.pos);
+            }
             if (gi.second) { chunkFadeNew.push_back(m.pos); g.inst = InstAlloc(); InstSet(g.inst, m.pos.x * (double)CS, m.pos.y * (double)CS, m.pos.z * (double)CS); } Upload(m.opaque, g.vbO, g.ibO, g.nO); Upload(m.cutout, g.vbC, g.ibC, g.nC); Upload(m.water, g.vbW, g.ibW, g.nW); g.grass = std::move(m.grass);
             if (meshesChanged.size() < 512) meshesChanged.push_back(V3{ (m.pos.x + 0.5) * CS, (m.pos.y + 0.5) * CS, (m.pos.z + 0.5) * CS });   // (lamps near it: their shadow maps again)
         }
