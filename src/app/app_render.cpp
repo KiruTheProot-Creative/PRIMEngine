@@ -212,13 +212,13 @@ void App::InstSet(UINT i, double x, double y, double z) {   // (its origin from 
 
 void App::InstW(UINT i, float w) { instCpu[(size_t)i * 4 + 3] = w; instLo = std::min(instLo, i); instHi = std::max(instHi, i + 1); }
 
-double App::FadeNow() const {
+double App::FadeClock() const {
         static const auto t0 = std::chrono::steady_clock::now();
         return std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), 50000.0);
     }
 
 void App::UpdateFades() {
-        const double now = FadeNow(), F = FADE_TIME;
+        const double now = FadeClock(), F = FADE_TIME;
         auto age = [&](double t0) { double a = now - t0; if (a < -1) a += 50000; return a; };
         auto flip = [&](bool& shown, bool& fading, double& t0, bool want) {   // start going the other way (mid-fade: from where it is, no jump)
             if (shown == want) return;
@@ -539,7 +539,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             }
         }
         fc.weather[0] = W.rain; fc.weather[1] = W.snow; fc.weather[2] = W.dark; fc.weather[3] = weather.wetness * E.atmosphere;
-        fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = (float)FadeNow(); fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
+        fc.blocks[0] = settings.connectTextures ? 1.f : 0.f; fc.blocks[1] = settings.grassDistance; fc.blocks[2] = (float)FadeClock(); fc.blocks[3] = (float)GlowTime();   // connected textures, grass blades, the glow animations' clock
         fc.wet2[2] = (float)(int)info.lightStyle;   // the lighting style (block.hlsl lightStyle())
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;

@@ -1252,7 +1252,7 @@ struct App {
     std::vector<LodDraw> lodShownList, lodFading; uint64_t lodDrawGen = 0, lodFadeGen = ~0ull;   // lodFading: far groups in the middle of a fade (the ones going out are still drawn)
     bool noFades = false;         // (the quick look's pictures: everything at once)
     bool fadeDepthPass = false;   // (the solid depth pass: the few fading things get a pixel shader that leaves out their faded pixels)
-    double FadeNow() const;       // the fading clock (s; wraps every 50 000 s - gBlocks.z)
+    double FadeClock() const;       // the fading clock (s; wraps every 50 000 s - gBlocks.z)
     void UpdateFades();           // each frame after LodSelect: who comes in, who goes out
     void InstW(UINT i, float w);  // a chunk's / far group's w in the origins list (1, or how it fades)
     int lodK = 0, lodDrawn = 0, lodDrawnShown = 0; std::unique_ptr<Chunk> lodTmp;
