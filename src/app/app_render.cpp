@@ -399,7 +399,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     cascUpd[c] = !shareEye && (mustMove || timer); cascRedo[c] = cascUpd[c];
                 } else {   // the far maps: their blocks kept - drawn again only when you moved far, the sun moved or blocks changed in them; on their beat, only what moves
                     bool blocks = !cascStaticOk[c] || meshesChanged.size() >= 512;
-                    auto inMap = [&](const V3& p) { V3 d = p - cascCam[c]; double ax = dot(d, xx), ay = dot(d, yx); return std::fabs(ax) < R + CS * 1.5 && std::fabs(ay) < R + CS * 1.5; };
+                    auto inMap = [&](const V3& p) { V3 d = p - cascCam[c]; double ax = dot(d, xx), ay = dot(d, yx);   // (and near enough to cast into it: see SUN_CASTER_MARGIN)
+                        return std::fabs(ax) < R + CS * 1.5 && std::fabs(ay) < R + CS * 1.5 && d.x * d.x + d.y * d.y + d.z * d.z < (R + SUN_CASTER_MARGIN + CS) * (R + SUN_CASTER_MARGIN + CS); };
                     for (size_t i = 0; i < meshesChanged.size() && !blocks; i++) blocks = inMap(meshesChanged[i]);
                     cascRedo[c] = !shareEye && (mustMove || blocks);
                     cascUpd[c] = !shareEye && (cascRedo[c] || timer);
@@ -636,6 +637,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             for (int c = 0; c < CASCADES; c++) {
                 if (!cascUpd[c]) continue;   // (kept from a frame before)
                 FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
+                drawMaxDist = fc.cascR[c] + SUN_CASTER_MARGIN + CS;   // (only chunks near enough to cast into this map: with a low sun it reached the whole render distance - every forest out there, and every new chunk at the edge drew it again)
                 ID3D11PixelShader* cut = c >= 2 ? nullptr : psShadowCut.Get();   // (far maps: leaves and glass shadow whole - their holes are smaller than a pixel there)
                 if (info.lightStyle == LightStyle::Hunters) {   // HUNTERS: only characters (what moves) cast the sun's shadow - the blocks never do
                     ctx->OMSetRenderTargets(0, nullptr, cascDSV[c].Get()); ctx->ClearDepthStencilView(cascDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
@@ -661,7 +663,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 cascDrawn++;
             }
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
-            sunMarks = false;
+            sunMarks = false; drawMaxDist = 0;
         }
         {   // shadows of the few lights that cast them (a cube each, spotlights one view)
             ID3D11ShaderResourceView* n1[1] = {}; ctx->PSSetShaderResources(22, 1, n1);

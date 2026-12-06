@@ -391,6 +391,7 @@ struct App {
     void MakeBackbuffer() { ComPtr<ID3D11Texture2D> bb; HR(swap->GetBuffer(0, IID_PPV_ARGS(&bb))); backRTV.Reset(); HR(dev->CreateRenderTargetView(bb.Get(), nullptr, &backRTV)); }
     // everything the 3D picture needs, at its size (rw x rh): the whole window when playing, the viewport panel in the editor
     void MakeTargets();
+    static constexpr float SUN_CASTER_MARGIN = 64;   // (blocks past a sun shadow map's own range that may still cast into it: tall trees, hills)
     static constexpr int CASCADES = 4; bool cascLogged = false;
     ComPtr<ID3D11DepthStencilView> cascDSV[CASCADES];
     void MakeShadowMap(int size);
