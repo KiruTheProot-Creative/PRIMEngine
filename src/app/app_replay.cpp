@@ -45,7 +45,7 @@ void App::RecordFrame(double dt) {   // after each frame of play: where Samus is
 void App::StartReplay(const std::string& path) {   // play a replay back as a benchmark: the world loads around its start first, then it runs
         if (playMode || !world || bench.on || bench.loading) return;
         Replay r; if (!loadReplay(fs::u8path(path).string(), r) || r.frames.size() < 2) { Toast("Couldn't read that replay"); return; }
-        if (r.world != CurrentWorld()) { Toast("That replay was recorded in the world \\"" + r.world + "\\" - open it first"); return; }
+        if (r.world != CurrentWorld()) { Toast("That replay was recorded in the world \"" + r.world + "\" - open it first"); return; }
         playRep = std::move(r); playClock = 0; playIdx = 0; playEv = 0;
         StartPlay(false); if (!playMode) return;
         settings.timeOfDay = playRep.hour;
