@@ -389,6 +389,11 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             const float split[CASCADES] = { 0.08f, 0.2f, 0.45f, 1.0f };
             V3 L{ fc.sunDir[0], fc.sunDir[1], fc.sunDir[2] }, up = std::fabs(L.y) > 0.99 ? V3{ 0, 0, 1 } : V3{ 0, 1, 0 };
             V3 zx = L * -1.0, xx = normalize(cross(up, zx)), yx = cross(zx, xx);
+            {   // how far outside a map things may still shadow into it: about how long a tall tree's (24 blocks) shadow is at this sun - 16 blocks at
+                // midday, the full margin with a low sun (64 everywhere drew ~93 blocks around you into the nearest map every frame)
+                float sinE = std::clamp((float)L.y, 0.05f, 1.f), tanE = sinE / std::sqrt(std::max(1e-4f, 1 - sinE * sinE));
+                sunCasterMargin = std::clamp(24.f / tanE, 16.f, SUN_CASTER_MARGIN);
+            }
             XMMATRIX lv = XMMatrixLookToLH(XMVectorSet((float)L.x * 300, (float)L.y * 300, (float)L.z * 300, 1), XMVectorSet((float)zx.x, (float)zx.y, (float)zx.z, 0), XMVectorSet((float)up.x, (float)up.y, (float)up.z, 0));
             double px = dot(camPos, xx), py = dot(camPos, yx);
             for (int c = 0; c < CASCADES; c++) {
@@ -409,7 +414,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 } else {   // the far maps: their blocks kept - drawn again only when you moved far, the sun moved or blocks changed in them; on their beat, only what moves
                     bool blocks = !cascStaticOk[c] || meshesChanged.size() >= 512;
                     auto inMap = [&](const V3& p) { V3 d = p - cascCam[c]; double ax = dot(d, xx), ay = dot(d, yx);   // (and near enough to cast into it: see SUN_CASTER_MARGIN)
-                        return std::fabs(ax) < R + CS * 1.5 && std::fabs(ay) < R + CS * 1.5 && d.x * d.x + d.y * d.y + d.z * d.z < (R + SUN_CASTER_MARGIN + CS) * (R + SUN_CASTER_MARGIN + CS); };
+                        return std::fabs(ax) < R + CS * 1.5 && std::fabs(ay) < R + CS * 1.5 && d.x * d.x + d.y * d.y + d.z * d.z < (R + sunCasterMargin + CS) * (R + sunCasterMargin + CS); };
                     for (size_t i = 0; i < meshesChanged.size() && !blocks; i++) blocks = inMap(meshesChanged[i]);
                     cascRedo[c] = !shareEye && (mustMove || blocks);
                     cascUpd[c] = !shareEye && (cascRedo[c] || timer);
@@ -647,7 +652,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             for (int c = 0; c < CASCADES; c++) {
                 if (!cascUpd[c]) continue;   // (kept from a frame before)
                 FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
-                drawMaxDist = fc.cascR[c] + SUN_CASTER_MARGIN + CS;   // (only chunks near enough to cast into this map: with a low sun it reached the whole render distance - every forest out there, and every new chunk at the edge drew it again)
+                drawMaxDist = fc.cascR[c] + sunCasterMargin + CS;   // (only chunks near enough to cast into this map: with a low sun it reached the whole render distance - every forest out there, and every new chunk at the edge drew it again)
                 ID3D11PixelShader* cut = c >= 2 ? nullptr : psShadowCut.Get();   // (far maps: leaves and glass shadow whole - their holes are smaller than a pixel there)
                 if (info.lightStyle == LightStyle::Hunters) {   // HUNTERS: only characters (what moves) cast the sun's shadow - the blocks never do
                     ctx->OMSetRenderTargets(0, nullptr, cascDSV[c].Get()); ctx->ClearDepthStencilView(cascDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);

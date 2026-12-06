@@ -1462,7 +1462,11 @@ void App::LodVisit(int k, I3 g, I3 cc) {
                 double band = (k < lodK ? (double)(settings.renderDistance << k) : (double)LodReach()) + 2.0 * sz;
                 if (hd + sz <= band && vd <= LodVert()) lodDirty[k].insert(g);   // (hd: its nearest edge; UpdateLod measures its centre - within a group of it)
             }
-            if (k > 1) for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) LodVisit(k - 1, { g.x * 2 + x, g.y * 2 + y, g.z * 2 + z }, cc);
+            if (k > 1) {   // (only where the finer level is ever built: past its band they never are, and going down to the bottom for every unbuilt far
+                           //  group was ~73 lookups each - the 6-11 ms spikes while flying)
+                double fineBand = (double)(settings.renderDistance << (k - 1)) + 2.0 * (sz / 2);
+                if (hd <= fineBand) for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) LodVisit(k - 1, { g.x * 2 + x, g.y * 2 + y, g.z * 2 + z }, cc);
+            }
             return;
         }
         if (it->second.n) lodDraw.push_back({ k, g });
