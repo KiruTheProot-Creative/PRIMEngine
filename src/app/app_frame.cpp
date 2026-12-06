@@ -138,7 +138,7 @@ int App::RunQuickLook() {
             DemoShot fo{ "forest", { px + 0.5, gy + 9.0, pz - 25.0 }, { px + 0.5, gy + 4.0, (double)pz }, 14.0f };
             take(fo, "forest_tool", LightStyle::Classic, false);
         }
-        {   // a big forest from far away: drawn by the far copies (render distance 4, distant detail 3), then the same view with real chunks to compare
+        {   // a big forest from farShot away: drawn by the farShot copies (render distance 4, distant detail 3), then the same view with real chunks to compare
             BlockId G = reg.find("grass");
             const int px = 0, pz = 420; int gy = 0;
             player.feet = { px + 0.5, 40, pz + 0.5 }; waitLoaded();
@@ -148,19 +148,19 @@ int App::RunQuickLook() {
             auto ej = forestEdits(*world, fj, planForest(*world, fj, { px, gy, pz }, 21)); for (auto& e : ej) world->set(e.x, e.y, e.z, e.after);
             waitLoaded();
             int keepDD = settings.distantDetail; settings.distantDetail = 3;
-            DemoShot far{ "forest_far", { px + 0.5, gy + 45.0, pz - 130.0 }, { px + 0.5, gy + 4.0, (double)pz }, 13.0f };
+            DemoShot farShot{ "forest_far", { px + 0.5, gy + 45.0, pz - 130.0 }, { px + 0.5, gy + 4.0, (double)pz }, 13.0f };
             auto settleLod = [&]() {   // (far copies build over many frames: here all of them, as the loading screen does)
-                player.feet = { far.eye.x, far.eye.y - player.eyeH, far.eye.z }; waitLoaded();
+                player.feet = { farShot.eye.x, farShot.eye.y - player.eyeH, farShot.eye.z }; waitLoaded();
                 bool keepLoad = loadingOn; loadingOn = true;
                 for (int i = 0; i < 400; i++) { UpdateLod(); if (lodQueuePos >= lodQueue.size() && lodPending.empty() && !lodMore && i > 3) break; }
                 loadingOn = keepLoad; lodSelForce = true;
             };
             settleLod();
-            take(far, "forest_far_copies", LightStyle::Classic, false);
-            Log("forest far away: " + std::to_string(ej.size()) + " blocks painted; far groups drawn " + std::to_string(lodDrawnShown) + ", chunks drawn " + std::to_string(drawnChunks));
+            take(farShot, "forest_far_copies", LightStyle::Classic, false);
+            Log("forest seen from afar: " + std::to_string(ej.size()) + " blocks painted; far groups drawn " + std::to_string(lodDrawnShown) + ", chunks drawn " + std::to_string(drawnChunks));
             int keepRD = settings.renderDistance; settings.renderDistance = 12;
             settleLod();
-            take(far, "forest_far_real", LightStyle::Classic, false);
+            take(farShot, "forest_far_real", LightStyle::Classic, false);
             settings.renderDistance = keepRD; settings.distantDetail = keepDD; lodSelForce = true;
         }
         {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
