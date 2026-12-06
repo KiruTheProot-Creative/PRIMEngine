@@ -1302,7 +1302,7 @@ void App::LodClear() {
 
 void App::LodSetSummary(I3 c, LodSummary&& sm) {
         auto it = lodSum.find(c);
-        if (it != lodSum.end() && it->second.kind == sm.kind && it->second.uni == sm.uni && it->second.cells == sm.cells) return;
+        if (it != lodSum.end() && it->second.sameAs(sm)) return;
         lodSum[c] = std::move(sm);
         for (int k = 1; k <= 3; k++)   // the groups it is in, and those whose border it is in
             for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
@@ -1405,14 +1405,14 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                 todo.push_back({ x * x + z * z + y * y * 4, *it }); ++it;
             }
             std::sort(todo.begin(), todo.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            std::vector<uint16_t> cells;
+            std::vector<uint16_t> cells, cellFill;
             for (auto& td : todo) {
                 if (ms() >= buildMs) { lodMore = true; break; }
                 const I3 g = td.second; bool ready = true;
                 for (int y = 0; y < sz && ready; y++) for (int z = 0; z < sz && ready; z++) for (int x = 0; x < sz && ready; x++) ready = get({ g.x * sz + x, g.y * sz + y, g.z * sz + z }) != nullptr;
                 if (!ready) continue;   // (its chunks aren't all boiled down yet)
-                lodGroupCells(reg, k, g, get, cells);
-                MeshData md; lodMesh(reg, k, cells, md);
+                lodGroupCells(reg, k, g, get, cells, &cellFill);
+                MeshData md; lodMesh(reg, k, cells, md, &cellFill);
                 auto li = lodGroups[k].try_emplace(g); LodGroup& lg = li.first->second;
                 if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << k); InstSet(lg.inst, g.x * gs, g.y * gs, g.z * gs); } Upload(md, lg.vb, lg.ib, lg.n); lg.built = true; lodSelGen++;
                 lodDirty[k].erase(g);

@@ -1064,6 +1064,10 @@ PSOut PS_Cutout(VSOut i, bool front : SV_IsFrontFace)
     return o;
 }
 
+// leaves, glass and other see-through blocks in the depth-only pass: only their holes (so the lit pass after it shades each pixel once,
+// not once for every leaf behind another - in a forest that was many layers of full lighting)
+void PS_CutoutDepth(VSOut i) { clip(withOverlay(albedoAt(i.uvl), i).a - 0.5); }
+
 // the see-through preview of the block you are about to place
 float4 PS_Ghost(VSOut i) : SV_Target
 {

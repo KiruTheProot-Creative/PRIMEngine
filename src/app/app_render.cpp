@@ -766,13 +766,16 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->OMSetRenderTargets(0, nullptr, nullptr); HizBuild(vp);
                 ctx->RSSetViewports(1, &v); ctx->RSSetState(rsCull.Get()); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
             } else hizHave = false;
+            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); drawChunks(vp, 1, false, true);   // leaves too: only their holes (after the hiding map: it stays as it was)
             ctx->OMSetRenderTargets(4, four, dsv.Get()); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
         }
         ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(vp, 0, true, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
         if (!spaceMode) DrawGrass();   // grass blades on the grass tops near you (after the depth-only pass: they write their own depth)
         partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
+        ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);   // (their depth is already there: each leaf pixel lit once - the nearest)
         ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(vp, 1, false, true);
+        ctx->OMSetDepthStencilState(dsOn.Get(), 0);
 
         GpuMark("ambient occlusion");
         // ---- ambient occlusion: soft shade where things are close together (half size, then a careful blur that takes away sky light)

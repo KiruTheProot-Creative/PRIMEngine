@@ -14,58 +14,96 @@ struct Kinds {   // what a block type is for far copies: 0 air, 1 solid, 2 liqui
         uint8_t& v = k[t]; if (v != 255) return v;
         if (t == 0) return v = 0;
         const BlockDef& d = reg.get((BlockId)t);
+        int sh = resolveShape((BlockId)t, d);
+        if (sh == Shapes::CROSS || sh == Shapes::PLANE) return v = 0;   // (flowers, tall grass, vines, ladders: nothing far away - not little cubes)
         v = d.liquid ? 2 : (d.render == Render::Opaque || d.render == Render::Cutout) ? 1 : 0;
         return v;
     }
 };
-// eight cells into one (index dy * 4 + dz * 2 + dx): solid when at least half are; its look from the top half
-uint16_t merge8(const uint16_t c[8], Kinds& kind) {
-    int solid = 0, liquid = 0, unk = 0;
-    for (int i = 0; i < 8; i++) { uint8_t k = kind(c[i]); solid += k == 1; liquid += k == 2; unk += k == 3; }
+// eight cells into one (index dy * 4 + dz * 2 + dx) - see lodMerge8
+void merge8(const uint16_t c[8], const uint16_t* f, Kinds& kind, uint16_t& ot, uint16_t& of) {
+    int whole = 0, liquid = 0, unk = 0; double amount = 0;
+    uint8_t kd[8];
+    for (int i = 0; i < 8; i++) {
+        kd[i] = kind(c[i]); uint16_t fi = f ? f[i] : 0;
+        if (kd[i] == 1) { if (!fi) whole++; amount += lodFillAmount(fi); }
+        liquid += kd[i] == 2; unk += kd[i] == 3;
+    }
     auto common = [&](int want, int from, int to) -> uint16_t {
         uint16_t best = 0; int bn = 0;
         for (int i = from; i < to; i++) {
-            if (kind(c[i]) != want) continue; int n = 0;
+            if (kd[i] != want) continue; int n = 0;
             for (int j = from; j < to; j++) n += c[j] == c[i];
             if (n > bn) { bn = n; best = c[i]; }
         }
         return best;
     };
-    if (solid >= 4) { uint16_t t = common(1, 4, 8); return t ? t : common(1, 0, 4); }
-    if (unk > 0) return LOD_UNKNOWN;
-    if (liquid >= 4) { uint16_t t = common(2, 4, 8); return t ? t : common(2, 0, 4); }
-    return 0;
+    of = 0;
+    if (whole >= 4) {   // its look: what you'd see from above - the topmost solid in each of its four columns, the most common of those
+        uint16_t top[4]; int nTop = 0;   // (grass over dirt: grass; a trunk standing on grass: still grass - not the trunk's top; a slope: its grass)
+        for (int col = 0; col < 4; col++) { if (kd[4 + col] == 1) top[nTop++] = c[4 + col]; else if (kd[col] == 1) top[nTop++] = c[col]; }
+        uint16_t best = 0; int bn = 0;
+        for (int i = 0; i < nTop; i++) { int n = 0; for (int j = 0; j < nTop; j++) n += top[j] == top[i]; if (n > bn) { bn = n; best = top[i]; } }
+        ot = best ? best : common(1, 0, 8); return;
+    }
+    if (unk > 0) { ot = LOD_UNKNOWN; return; }
+    if (liquid >= 4) { uint16_t t = common(2, 4, 8); ot = t ? t : common(2, 0, 4); return; }
+    if (amount <= 0) { ot = 0; return; }
+    // partly full: the solid type with the most in it (the top half counts a little more: leaves over a trunk), and how high it reaches
+    double bestA = -1; uint16_t bestT = 0; float lo = 1, hi = 0;
+    for (int i = 0; i < 8; i++) {
+        if (kd[i] != 1) continue;
+        uint16_t fi = f ? f[i] : 0; int dy = i >> 2;
+        lo = std::min(lo, (dy + lodFillLo(fi)) * 0.5f); hi = std::max(hi, (dy + lodFillHi(fi)) * 0.5f);
+        double a = 0; for (int j = 0; j < 8; j++) if (c[j] == c[i] && kd[j] == 1) a += lodFillAmount(f ? f[j] : 0) * ((j >> 2) ? 1.05 : 1.0);
+        if (a > bestA) { bestA = a; bestT = c[i]; }
+    }
+    int amt = std::clamp((int)std::lround(amount / 8.0 * 255.0), 1, 254);
+    int l16 = std::clamp((int)std::floor(lo * 16 + 1e-4), 0, 15), h16 = std::clamp((int)std::ceil(hi * 16 - 1e-4) - 1, 0, 15);
+    if (h16 < l16) h16 = l16;
+    ot = bestT; of = (uint16_t)(amt | (l16 << 8) | (h16 << 12));
 }
 } // namespace
 
+void lodMerge8(const BlockRegistry& reg, const uint16_t c[8], const uint16_t f[8], uint16_t& outType, uint16_t& outFill) { Kinds k(reg); merge8(c, f, k, outType, outFill); }
+
 LodSummary lodSummarize(const BlockRegistry& reg, const Chunk& ch) {
     Kinds kind(reg);
-    LodSummary s; s.cells.resize(512);
+    LodSummary s; s.cells.resize(512); s.fill.resize(512);
+    bool anyFill = false;
     for (int y = 0; y < 8; y++) for (int z = 0; z < 8; z++) for (int x = 0; x < 8; x++) {
         uint16_t c[8];
         for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++)
             c[dy * 4 + dz * 2 + dx] = (uint16_t)typeOf(ch.get(x * 2 + dx, y * 2 + dy, z * 2 + dz));
-        s.cells[((size_t)y * 8 + z) * 8 + x] = merge8(c, kind);
+        size_t i = ((size_t)y * 8 + z) * 8 + x;
+        merge8(c, nullptr, kind, s.cells[i], s.fill[i]); anyFill = anyFill || s.fill[i];
     }
-    bool same = true; for (uint16_t v : s.cells) if (v != s.cells[0]) { same = false; break; }
-    if (same) { s.kind = s.cells[0] ? 1 : 0; s.uni = s.cells[0]; s.cells.clear(); s.cells.shrink_to_fit(); }
+    bool same = !anyFill; if (same) for (uint16_t v : s.cells) if (v != s.cells[0]) { same = false; break; }
+    if (same) { s.kind = s.cells[0] ? 1 : 0; s.uni = s.cells[0]; s.cells.clear(); s.cells.shrink_to_fit(); s.fill.clear(); s.fill.shrink_to_fit(); }
     else {
         s.kind = 2;
-        auto halve = [&](const std::vector<uint16_t>& a, int n, std::vector<uint16_t>& out) {   // n a side -> n/2 a side (the same merge as the far groups)
-            int h = n / 2; out.resize((size_t)h * h * h);
+        auto halve = [&](const std::vector<uint16_t>& a, const std::vector<uint16_t>& af, int n, std::vector<uint16_t>& out, std::vector<uint16_t>& outF) {   // n a side -> n/2 a side (the same merge as the far groups)
+            int h = n / 2; out.resize((size_t)h * h * h); outF.resize(out.size());
             for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) {
-                uint16_t c[8];
-                for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++)
-                    c[dy * 4 + dz * 2 + dx] = a[((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx)];
-                out[((size_t)y * h + z) * h + x] = merge8(c, kind);
+                uint16_t c[8], f[8];
+                for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++) {
+                    size_t j = ((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx);
+                    c[dy * 4 + dz * 2 + dx] = a[j]; f[dy * 4 + dz * 2 + dx] = af.empty() ? 0 : af[j];
+                }
+                size_t i = ((size_t)y * h + z) * h + x;
+                merge8(c, f, kind, out[i], outF[i]);
             }
         };
-        halve(s.cells, 8, s.mip4); halve(s.mip4, 4, s.mip2);
+        if (!anyFill) s.fill.clear();
+        std::vector<uint16_t> f4, f2;
+        halve(s.cells, s.fill, 8, s.mip4, f4); halve(s.mip4, f4, 4, s.mip2, f2);
+        bool any = anyFill; for (uint16_t v : f4) any = any || v; for (uint16_t v : f2) any = any || v;
+        if (any) { if (s.fill.empty()) s.fill.assign(512, 0); s.fill4 = std::move(f4); s.fill2 = std::move(f2); }
     }
     return s;
 }
 
-void lodGroupCells(const BlockRegistry& reg, int k, I3 group, const std::function<const LodSummary*(I3)>& get, std::vector<uint16_t>& out) {
+void lodGroupCells(const BlockRegistry& reg, int k, I3 group, const std::function<const LodSummary*(I3)>& get, std::vector<uint16_t>& out, std::vector<uint16_t>* fillOut) {
     (void)reg;
     // each chunk's summary already holds its cells at every level (lodSummarize): the group's 18^3 cells are read straight from them.
     // (It used to gather the finest cells of all the group's chunks - 72^3 for the biggest groups, each through a table - and halve them
@@ -78,19 +116,25 @@ void lodGroupCells(const BlockRegistry& reg, int k, I3 group, const std::functio
     for (int y = 0; y < span; y++) for (int z = 0; z < span; z++) for (int x = 0; x < span; x++)
         sums[((size_t)y * span + z) * span + x] = get({ c0.x + x, c0.y + y, c0.z + z });
     out.assign(18 * 18 * 18, LOD_UNKNOWN);
+    if (fillOut) fillOut->assign(18 * 18 * 18, 0);
     const I3 o{ group.x * 16 - 1, group.y * 16 - 1, group.z * 16 - 1 };   // (in this level's cells: a group is 16)
     for (int y = 0; y < 18; y++) for (int z = 0; z < 18; z++) for (int x = 0; x < 18; x++) {
         int gx = o.x + x, gy = o.y + y, gz = o.z + z;
         int cx = floorDiv(gx, cpc) - c0.x, cy = floorDiv(gy, cpc) - c0.y, cz = floorDiv(gz, cpc) - c0.z;
         const LodSummary* s = sums[((size_t)cy * span + cz) * span + cx];
-        if (s) out[((size_t)y * 18 + z) * 18 + x] = s->atLevel(k, floorMod(gx, cpc), floorMod(gy, cpc), floorMod(gz, cpc));
+        if (!s) continue;
+        size_t i = ((size_t)y * 18 + z) * 18 + x; int lx = floorMod(gx, cpc), ly = floorMod(gy, cpc), lz = floorMod(gz, cpc);
+        out[i] = s->atLevel(k, lx, ly, lz);
+        if (fillOut) (*fillOut)[i] = s->fillAtLevel(k, lx, ly, lz);
     }
 }
 
-bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells, MeshData& out) {
+bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells, MeshData& out, const std::vector<uint16_t>* fill) {
     Kinds kind(reg);
     const float f = (float)(1 << k);
     auto at = [&](int x, int y, int z) { return cells[lodCellIdx(x, y, z)]; };
+    auto fillAt = [&](int x, int y, int z) -> uint16_t { return fill ? (*fill)[lodCellIdx(x, y, z)] : 0; };
+    auto whole = [&](int x, int y, int z) { return kind(at(x, y, z)) == 1 && !fillAt(x, y, z); };   // (a solid cell that fills all of itself: hides its neighbours' sides)
     auto quad = [&](const float p[4][3], int face, int layer, uint32_t lit) {
         int n[3] = { 0, 0, 0 }; n[face / 2] = (face % 2 == 0) ? 1 : -1;
         uint32_t base = (uint32_t)out.v.size();
@@ -126,7 +170,7 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
         scls.resize(18 * 18 * 18);
         for (int y = -1; y <= 16; y++) for (int z = -1; z <= 16; z++) for (int x = -1; x <= 16; x++) {
             uint16_t c = at(x, y, z); uint8_t kd = kind(c);
-            uint8_t s = kd == 3 ? SC_FIXED : kd == 0 || kd == 2 ? SC_OPEN : (reg.get((BlockId)c).smooth && reg.get((BlockId)c).render == Render::Opaque) ? SC_SMOOTH : SC_FIXED;
+            uint8_t s = kd == 3 ? SC_FIXED : kd == 0 || kd == 2 || fillAt(x, y, z) ? SC_OPEN : (reg.get((BlockId)c).smooth && reg.get((BlockId)c).render == Render::Opaque) ? SC_SMOOTH : SC_FIXED;
             scls[lodCellIdx(x, y, z)] = s; anySmooth = anySmooth || s == SC_SMOOTH;
         }
     }
@@ -165,19 +209,46 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
         uint16_t t = at(x, y, z); uint8_t kd = kind(t); if (kd == 0 || kd == 3) continue;
         const BlockDef& d = reg.get((BlockId)t);
         if (kd == 2) {   // a liquid: its flat top, where nothing is above it
-            uint8_t up = kind(at(x, y + 1, z)); if (up == 1 || up == 2) continue;
+            uint8_t up = kind(at(x, y + 1, z)); if (whole(x, y + 1, z) || up == 2) continue;
             bool lava = d.liquid == 2;
             face(x, y, z, F_PY, 0.9f, (int)(d.tex[F_PY] + (lava ? 16384 * 4 : 0)), packLit(1.f, none, lava, lava ? 0.f : 0.6f));
             continue;
         }
         uint32_t lit = packLit(1.f, none, d.light > 0, 0.f);
-        uint8_t above = kind(at(x, y + 1, z));
+        if (uint16_t fl = fillAt(x, y, z)) {   // partly full (thin-aware far copies): a smaller box - as tall as what's in it, as wide as its amount allows
+            if (d.smooth && d.render == Render::Opaque && anySmooth) continue;   // (smooth ground: its rounding already follows the slope)
+            float lo = lodFillLo(fl), hi = lodFillHi(fl), h = std::max(hi - lo, 1.f / 16), w = std::sqrt(std::min(1.f, lodFillAmount(fl) / h));
+            if (w >= 0.7f) w = 1;              // (nearly the whole width: a lower step of ground, a thin floor - edge to edge, no gaps)
+            else if (d.render != Render::Cutout) {   // thin and solid: only something tall standing free (a trunk, a pole, a pillar) - not a bump
+                bool freeStanding = h >= 0.6f;          //  on a hill or the edge of a cliff (those were little studs all over the far hills)
+                for (int fc : { F_PX, F_NX, F_PZ, F_NZ }) if (whole(x + D[fc][0], y, z + D[fc][2])) freeStanding = false;
+                if (!freeStanding) continue;
+            }
+            if (w * f < 0.75f) w = 0.75f / f;  // (never thinner than about a block)
+            float x0 = x * f + (1 - w) * 0.5f * f, x1 = x0 + w * f, z0 = z * f + (1 - w) * 0.5f * f, z1 = z0 + w * f, y0 = (y + lo) * f, y1 = (y + hi) * f;
+            for (int fc = 0; fc < 6; fc++) {
+                bool atEdge = fc == F_PY ? hi >= 1 : fc == F_NY ? lo <= 0 : w >= 1;   // (does this side lie on the cell's own side?)
+                if (atEdge && whole(x + D[fc][0], y + D[fc][1], z + D[fc][2])) continue;
+                float p[4][3];
+                switch (fc) {
+                case F_PX: { float q[4][3] = { { x1, y0, z0 }, { x1, y0, z1 }, { x1, y1, z1 }, { x1, y1, z0 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                case F_NX: { float q[4][3] = { { x0, y0, z0 }, { x0, y0, z1 }, { x0, y1, z1 }, { x0, y1, z0 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                case F_PY: { float q[4][3] = { { x0, y1, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x0, y1, z1 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                case F_NY: { float q[4][3] = { { x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                case F_PZ: { float q[4][3] = { { x0, y0, z1 }, { x1, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                default:   { float q[4][3] = { { x0, y0, z0 }, { x1, y0, z0 }, { x1, y1, z0 }, { x0, y1, z0 } }; std::copy(&q[0][0], &q[0][0] + 12, &p[0][0]); break; }
+                }
+                quad(p, fc, d.tex[fc], lit);
+            }
+            continue;
+        }
+        bool aboveWhole = whole(x, y + 1, z);
         for (int fc = 0; fc < 6; fc++) {
             int nx = x + D[fc][0], ny = y + D[fc][1], nz = z + D[fc][2];
-            uint8_t nk = kind(at(nx, ny, nz));
+            bool nWhole = whole(nx, ny, nz);
             bool border = nx < 0 || ny < 0 || nz < 0 || nx > 15 || ny > 15 || nz > 15;
-            bool show = nk != 1 || (border && fc != F_PY && fc != F_NY && above != 1);   // (at the group's edge, its outer sides hang down: no gaps next to a finer or coarser group)
-            if (show && anySmooth && sclsAt(x, y, z) == SC_SMOOTH && nk != 1) smoothFace(x, y, z, fc, d, lit);
+            bool show = !nWhole || (border && fc != F_PY && fc != F_NY && !aboveWhole);   // (at the group's edge, its outer sides hang down: no gaps next to a finer or coarser group)
+            if (show && anySmooth && sclsAt(x, y, z) == SC_SMOOTH && !nWhole) smoothFace(x, y, z, fc, d, lit);
             else if (show) face(x, y, z, fc, 1.f, d.tex[fc], lit);
         }
     }

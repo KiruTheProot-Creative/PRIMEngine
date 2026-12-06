@@ -213,29 +213,55 @@ int main() {
         }
         std::vector<uint16_t> unk; lodGroupCells(reg, 1, I3{ 20, 0, 20 }, get, unk);
         CHECK(unk[lodCellIdx(3, 3, 3)] == LOD_UNKNOWN, "chunks not boiled down yet: unknown");
+        {   // thin-aware far copies: a lone trunk stays (thin) at every level, plants vanish, a small bump on the ground doesn't become a stud
+            World tw(reg); tw.gen.kind = Generator::Void;
+            for (int cy = -1; cy <= 2; cy++) for (int cz = -1; cz <= 8; cz++) for (int cx = -1; cx <= 8; cx++) tw.loadChunk({ cx, cy, cz });
+            BlockId logB = reg.find("log"), plant = 0;
+            for (int t = 1; t < 400 && !plant; t++) if (!reg.get((BlockId)t).name.empty() && resolveShape((BlockId)t, reg.get((BlockId)t)) == Shapes::CROSS) plant = (BlockId)t;
+            for (int z = -16; z < 144; z++) for (int x = -16; x < 144; x++) { tw.set(x, 0, z, grass); tw.set(x, -1, z, stone); }
+            for (int y = 1; y <= 20; y++) tw.set(37, y, 45, logB);                 // a trunk, twenty high
+            tw.set(90, 1, 90, stone);                                               // a one-block bump
+            if (plant) for (int z = 100; z < 128; z++) for (int x = 0; x < 30; x += 2) tw.set(x, 1, z, plant);   // a field of plants
+            std::unordered_map<I3, LodSummary, I3Hash> ts; for (auto& kv : tw.chunks) ts[kv.first] = lodSummarize(reg, *kv.second);
+            auto tget = [&](I3 c) -> const LodSummary* { auto it = ts.find(c); return it == ts.end() ? nullptr : &it->second; };
+            bool trunkAll = true, bumpNone = true, plantsNone = true; std::string widths;
+            for (int k = 1; k <= 3; k++) {
+                int gs = 16 << k; float tMinX = 1e9, tMaxX = -1e9, tTop = -1e9;
+                for (int gz = 0; gz < 128 / gs; gz++) for (int gx = 0; gx < 128 / gs; gx++) for (int gy = -1; gy <= 1; gy++) {
+                    std::vector<uint16_t> cells, fl; lodGroupCells(reg, k, { gx, gy, gz }, tget, cells, &fl);
+                    MeshData md; lodMesh(reg, k, cells, md, &fl);
+                    for (const Vtx& v : md.v) {
+                        double wx = v.x + gx * (double)gs, wy = v.y + gy * (double)gs, wz = v.z + gz * (double)gs;
+                        if (wy <= (1 << k) + 0.01) continue;   // (the ground's own top: far away at the top of its cell - 2, 4, 8)
+                        if (std::fabs(wx - 37.5) < 6 && std::fabs(wz - 45.5) < 6) { tMinX = std::min(tMinX, (float)wx); tMaxX = std::max(tMaxX, (float)wx); tTop = std::max(tTop, (float)wy); }
+                        else if (std::fabs(wx - 90.5) < 9 && std::fabs(wz - 90.5) < 9) bumpNone = false;
+                        else if (wz >= 98 && wx < 34) plantsNone = false;
+                    }
+                }
+                widths += " " + std::to_string(k) + ": " + std::to_string((int)std::lround(tMaxX - tMinX)) + " wide, " + std::to_string((int)std::lround(tTop)) + " high;";
+                if (!(tTop >= 16 && tMaxX - tMinX <= 2.01f)) trunkAll = false;
+            }
+            CHECK(trunkAll, "far away, a lone trunk stays a thin trunk at every level (%s)", widths.c_str());
+            CHECK(bumpNone, "a single block bump on the ground: no stud far away");
+            CHECK(plantsNone || !plant, "a field of flowers / plants: nothing far away (not little cubes)");
+        }
         {   // building a far group from each chunk's own boiled-down levels gives exactly what halving all its cells did (the old, slow way)
-            auto kindOf = [&](uint16_t t) -> int { if (t == LOD_UNKNOWN) return 3; if (!t) return 0; const BlockDef& d = reg.get((BlockId)t); return d.liquid ? 2 : (d.render == Render::Opaque || d.render == Render::Cutout) ? 1 : 0; };
-            auto merge = [&](const uint16_t c[8]) -> uint16_t {   // (lod.cpp's merge8, copied: the reference)
-                int so = 0, li = 0, un = 0; for (int i = 0; i < 8; i++) { int k = kindOf(c[i]); so += k == 1; li += k == 2; un += k == 3; }
-                auto common = [&](int want, int from, int to) -> uint16_t { uint16_t best = 0; int bn = 0; for (int i = from; i < to; i++) { if (kindOf(c[i]) != want) continue; int n = 0; for (int j = from; j < to; j++) n += c[j] == c[i]; if (n > bn) { bn = n; best = c[i]; } } return best; };
-                if (so >= 4) { uint16_t t = common(1, 4, 8); return t ? t : common(1, 0, 4); }
-                if (un > 0) return LOD_UNKNOWN;
-                if (li >= 4) { uint16_t t = common(2, 4, 8); return t ? t : common(2, 0, 4); }
-                return 0;
-            };
-            auto oldWay = [&](int k, I3 group, const std::function<const LodSummary*(I3)>& g2, std::vector<uint16_t>& out) {
+            auto merge = [&](const uint16_t c[8], const uint16_t f8[8], uint16_t& t, uint16_t& fo) { lodMerge8(reg, c, f8, t, fo); };
+            auto oldWay = [&](int k, I3 group, const std::function<const LodSummary*(I3)>& g2, std::vector<uint16_t>& out, std::vector<uint16_t>& outF) {
                 const int m = 1 << (k - 1), S = 18 * m; const I3 o{ group.x * 8 * (1 << k) - m, group.y * 8 * (1 << k) - m, group.z * 8 * (1 << k) - m };
-                std::vector<uint16_t> a((size_t)S * S * S);
+                std::vector<uint16_t> a((size_t)S * S * S), af(a.size());
                 for (int y = 0; y < S; y++) for (int z = 0; z < S; z++) for (int x = 0; x < S; x++) {
                     int gx = o.x + x, gy = o.y + y, gz = o.z + z; const LodSummary* sm = g2({ floorDiv(gx, 8), floorDiv(gy, 8), floorDiv(gz, 8) });
-                    a[((size_t)y * S + z) * S + x] = sm ? sm->at(floorMod(gx, 8), floorMod(gy, 8), floorMod(gz, 8)) : LOD_UNKNOWN;
+                    size_t i = ((size_t)y * S + z) * S + x;
+                    a[i] = sm ? sm->at(floorMod(gx, 8), floorMod(gy, 8), floorMod(gz, 8)) : LOD_UNKNOWN;
+                    af[i] = sm ? sm->fillAtLevel(1, floorMod(gx, 8), floorMod(gy, 8), floorMod(gz, 8)) : 0;
                 }
-                for (int n = S; n > 18; n /= 2) { int h = n / 2; std::vector<uint16_t> bb((size_t)h * h * h);
-                    for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) { uint16_t c[8];
-                        for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++) c[dy * 4 + dz * 2 + dx] = a[((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx)];
-                        bb[((size_t)y * h + z) * h + x] = merge(c); }
-                    a.swap(bb); }
-                out.swap(a);
+                for (int n = S; n > 18; n /= 2) { int h = n / 2; std::vector<uint16_t> bb((size_t)h * h * h), bf(bb.size());
+                    for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) { uint16_t c[8], c8[8];
+                        for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++) { size_t j = ((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx); c[dy * 4 + dz * 2 + dx] = a[j]; c8[dy * 4 + dz * 2 + dx] = af[j]; }
+                        size_t i = ((size_t)y * h + z) * h + x; merge(c, c8, bb[i], bf[i]); }
+                    a.swap(bb); af.swap(bf); }
+                out.swap(a); outF.swap(af);
             };
             World rw(reg); rw.gen.kind = Generator::Void;
             BlockId pal[] = { AIR, stone, grass, reg.find("leaves"), reg.find("log"), reg.find("glass"), makeLiquid(water, 16) };
@@ -257,14 +283,14 @@ int main() {
             int groups = 0, same = 0;
             for (int k = 1; k <= 3; k++) { int gn = 8 >> k;
                 for (int gy = -gn; gy < gn; gy++) for (int gz = -gn; gz < gn; gz++) for (int gx = -gn; gx < gn; gx++) {
-                    std::vector<uint16_t> a1, b1; lodGroupCells(reg, k, { gx, gy, gz }, rget, a1); oldWay(k, { gx, gy, gz }, rget, b1);
-                    groups++; same += a1 == b1;
+                    std::vector<uint16_t> a1, b1, af1, bf1; lodGroupCells(reg, k, { gx, gy, gz }, rget, a1, &af1); oldWay(k, { gx, gy, gz }, rget, b1, bf1);
+                    groups++; same += a1 == b1 && af1 == bf1;
                 } }
-            CHECK(groups > 50 && same == groups, "far groups built from each chunk's own levels match the old way exactly (%d of %d groups, levels 1-3, with land, noise, blobs and unknown chunks)", same, groups);
+            CHECK(groups > 50 && same == groups, "far groups built from each chunk's own levels (and their fill) match the old way exactly (%d of %d groups, levels 1-3, with land, noise, blobs and unknown chunks)", same, groups);
             ;
             std::vector<uint16_t> tmp; auto t0 = std::chrono::steady_clock::now(); for (int i = 0; i < 20; i++) lodGroupCells(reg, 3, { 0, 0, 0 }, rget, tmp);
             double nw = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
-            t0 = std::chrono::steady_clock::now(); oldWay(3, { 0, 0, 0 }, rget, tmp); double od = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            t0 = std::chrono::steady_clock::now(); { std::vector<uint16_t> tf; oldWay(3, { 0, 0, 0 }, rget, tmp, tf); } double od = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             CHECK(nw < od * 0.2, "the biggest far group: %.3f ms now, %.1f ms the old way", nw, od);
         }
     }
