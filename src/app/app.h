@@ -1251,6 +1251,7 @@ struct App {
     struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; bool built = false; UINT inst = 0; bool fadeShown = false, fading = false, inSel = false; double fadeT0 = 0; };
     std::unordered_map<I3, LodGroup, I3Hash> lodGroups[4];   // [level]
     std::unordered_set<I3, I3Hash> lodDirty[4];             // groups to build (again)
+    std::unordered_map<I3, I3, I3Hash> lodWaitOn[4]; I3 lodBuildScanAt{ INT_MIN, 0, 0 };   // a group not ready yet: the chunk it was missing (looked at first next time); where the build list was last looked through
     std::unordered_set<I3, I3Hash> chunkMeshed;             // chunks whose mesh has arrived (empty or not)
     std::vector<I3> lodQueue; size_t lodQueuePos = 0; I3 lodQueueAt{ INT_MIN, 0, 0 }; int lodQueueR = -1;   // lodQueue: every offset around you, nearest first (made once per reach); lodQueuePos: how far through it this round is
     I3 lodCleanAt{ INT_MIN, 0, 0 }; bool lodRoundMoved = false; bool lodCleaning = false; size_t lodCleanBucket = 0;   // lodCleaning: forgetting far summaries, a slice of the table a frame

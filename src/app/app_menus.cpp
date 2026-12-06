@@ -1295,7 +1295,7 @@ void App::HizCull() {   // this frame: the chunks and far copies that are hidden
 
 void App::LodClear() {
         for (int k = 0; k < 4; k++) for (auto& kv : lodGroups[k]) InstFree(kv.second.inst);
-        lodSum.clear(); lodGenMemo.clear(); for (int k = 0; k < 4; k++) { lodGroups[k].clear(); lodDirty[k].clear(); lodBuildBusy[k].clear(); }
+        lodSum.clear(); lodGenMemo.clear(); for (int k = 0; k < 4; k++) { lodGroups[k].clear(); lodDirty[k].clear(); lodWaitOn[k].clear(); lodBuildBusy[k].clear(); } lodBuildScanAt = { INT_MIN, 0, 0 };
         lodEpoch++; lodSumBusy.clear(); lodResults.clear(); if (lodWorkers) lodWorkers->drop();   // (what the workers still finish is from before: dropped by its era)
         if (gpu.empty()) InstReset();   // (nothing left: start the list over)
         lodQueue.clear(); lodQueuePos = 0; lodQueueAt = { INT_MIN, 0, 0 }; lodQueueR = -1; lodDraw.clear(); lodCovered.clear(); lodCleanAt = { INT_MIN, 0, 0 }; lodRoundMoved = false; lodPending.clear(); lodCleaning = false; lodCleanBucket = 0; lodSelGen++; lodSelForce = true;
@@ -1349,16 +1349,27 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         if (!(cc == lodQueueAt)) {   // moved to another chunk
             I3 old = lodQueueAt; lodQueueAt = cc;
             bool shortHop = old.x != INT_MIN && std::abs(cc.x - old.x) <= 4 && std::abs(cc.z - old.z) <= 4 && std::abs(cc.y - old.y) <= 4;
-            if (lodQueuePos < lodQueue.size() || !shortHop) { lodRoundMoved = true; lodPending.clear(); }   // (a round still going, or a jump: the whole round again after it)
-            else {   // only what just came into reach: the new edge of the circle (and new layers above/below)
-                int R1 = R + 1;
-                auto inOld = [&](int x, int y, int z) { int dx = x - old.x, dz = z - old.z, dy = y - old.y; return dx * dx + dz * dz <= R1 * R1 && std::abs(dy) <= V; };
+            if (!shortHop) { lodRoundMoved = true; lodPending.clear(); }   // (a jump: the whole round again after this one)
+            else {   // what the round has passed around you now but hadn't around where you were: pending (the new edge of the circle when the round is done).
+                     // (A round going on while you moved started over every time: hundreds of thousands of lookups a frame, ~1 ms, the whole flight long)
+                const bool done = lodQueuePos >= lodQueue.size(); const int R1 = R + 1;
+                long long lim = 0; if (!done) { const I3& q = lodQueue[lodQueuePos]; lim = (long long)q.x * q.x + (long long)q.z * q.z + 4ll * q.y * q.y; }
+                auto ymax = [&](long long h2, bool strict) -> int {   // the highest |dy| passed in a column this far out (-1: none)
+                    if (h2 > (long long)R1 * R1) return -1;
+                    if (done) return V;
+                    long long rem = lim - h2; if (strict ? rem <= 0 : rem < 0) return -1;
+                    int dy = (int)std::sqrt((double)rem / 4.0) + 1;
+                    while (dy >= 0 && !(strict ? 4ll * dy * dy < rem : 4ll * dy * dy <= rem)) dy--;
+                    return std::min(dy, V);
+                };
                 for (int dz = -R1; dz <= R1; dz++) {
                     int w = (int)std::floor(std::sqrt((double)(R1 * R1 - dz * dz))); int z = cc.z + dz;
                     for (int dx = -w; dx <= w; dx++) {
-                        int x = cc.x + dx; int ox = x - old.x, oz = z - old.z; bool colOld = ox * ox + oz * oz <= R1 * R1;
-                        if (colOld && cc.y == old.y) continue;   // (an old column, same layers: nothing new)
-                        for (int dy = -V; dy <= V; dy++) if (!colOld || !inOld(x, cc.y + dy, z)) lodPending.push_back({ x, cc.y + dy, z });
+                        int x = cc.x + dx, ox = x - old.x, oz = z - old.z;
+                        int a = ymax((long long)dx * dx + (long long)dz * dz, false); if (a < 0) continue;
+                        int b = ymax((long long)ox * ox + (long long)oz * oz, true);
+                        if (b == a && cc.y == old.y) continue;   // (passed the same way around both: nothing new)
+                        for (int y = cc.y - a; y <= cc.y + a; y++) if (b < 0 || std::abs(y - old.y) > b) lodPending.push_back({ x, y, z });
                     }
                 }
             }
@@ -1411,15 +1422,14 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             if (ms() >= sumMs || lodSumBusy.size() >= SUM_BUSY_MAX) break;
             lodPending.pop_back(); boil(c);
         }
-        auto get = [&](I3 c) -> const LodSummary* {
-            if (std::abs(c.y - cc.y) > V) return &lodAir;
-            { int dx = c.x - cc.x, dz = c.z - cc.z; if (dx * dx + dz * dz > (R + 1) * (R + 1)) return &lodAir; }   // (past the far copies' reach: nothing - the edge
-            auto it = lodSum.find(c); return it == lodSum.end() ? nullptr : it->second.get();                  //  groups poke out of the circle; they waited for those forever)
-        };
         // build: only where each level is shown (level k up to about the render distance x 2^k, the coarsest out to the reach; a group a little
         // past its level's band too, for the moment you move), the nearest first across all levels. (Every level was built out to the reach,
         // the finest first: thousands of fine groups nobody sees - 6688 built for 97 shown - while the horizon's coarse groups waited.)
         CpuMark("far copies: handing out groups to build");
+        const size_t BUILD_BUSY_MAX = loadingOn ? 2048 : 96;
+        size_t buildBusy = 0; for (int k = 1; k <= 3; k++) buildBusy += lodBuildBusy[k].size();
+        if (buildBusy >= BUILD_BUSY_MAX && cc == lodBuildScanAt) { lodMore = true; return; }   // (the background is full: nothing to hand out - no need to look through the list)
+        lodBuildScanAt = cc;
         lodMore = false; lodWaiting = 0;
         struct Todo { double d; int k; I3 g; };
         std::vector<Todo> todo;
@@ -1428,35 +1438,42 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             for (auto it = lodDirty[k].begin(); it != lodDirty[k].end();) {
                 double x = (it->x + 0.5) * sz - cc.x, z = (it->z + 0.5) * sz - cc.z, y = (it->y + 0.5) * sz - cc.y;
                 bool tooFar = x * x + z * z > (R + 2.0 * sz) * (R + 2.0 * sz) || std::abs(y) > V + sz;
-                if (tooFar) { it = lodDirty[k].erase(it); continue; }
+                if (tooFar) { lodWaitOn[k].erase(*it); it = lodDirty[k].erase(it); continue; }
                 if (x * x + z * z > band * band) {   // out of its band: off the list - the selection asks for it again when it is needed (kept waiting here,
                     auto gi = lodGroups[k].find(*it);  //  hundreds of thousands were looked through every frame at a long reach: 6 ms)
                     if (gi != lodGroups[k].end()) { InstFree(gi->second.inst); lodGroups[k].erase(gi); lodSelForce = true; }   // (built but changed since: built fresh then)
-                    it = lodDirty[k].erase(it); continue;
+                    lodWaitOn[k].erase(*it); it = lodDirty[k].erase(it); continue;
                 }
                 todo.push_back({ x * x + z * z + y * y * 4, k, *it }); lodWaiting++;
                 ++it;
             }
         }
         std::sort(todo.begin(), todo.end(), [](const Todo& a, const Todo& b) { return a.d < b.d; });
-        const size_t BUILD_BUSY_MAX = loadingOn ? 2048 : 96;
-        size_t buildBusy = 0; for (int k = 1; k <= 3; k++) buildBusy += lodBuildBusy[k].size();
+        auto sumAt = [&](I3 c, bool& missing) -> std::shared_ptr<const LodSummary> {   // (as `get`: past the reach, above / below - air; not boiled down yet: missing)
+            int dx = c.x - cc.x, dz = c.z - cc.z;
+            if (std::abs(c.y - cc.y) > V || dx * dx + dz * dz > (R + 1) * (R + 1)) return lodAirPtr;
+            auto it = lodSum.find(c); if (it == lodSum.end()) { missing = true; return nullptr; }
+            return it->second;
+        };
         for (const Todo& td : todo) {   // hand the ready ones to the background (what they read: shared, never changed - an edit makes a new summary)
             const int k = td.k, sz = 1 << k; const I3 g = td.g;
             if (lodBuildBusy[k].count(g)) continue;   // (already being built: once it's done, it is built again if it changed meanwhile)
             if (ms() >= buildMs || buildBusy >= BUILD_BUSY_MAX) { lodMore = true; break; }
-            bool ready = true;
-            for (int y = 0; y < sz && ready; y++) for (int z = 0; z < sz && ready; z++) for (int x = 0; x < sz && ready; x++) ready = get({ g.x * sz + x, g.y * sz + y, g.z * sz + z }) != nullptr;
-            if (!ready) continue;   // (its chunks aren't all boiled down yet)
+            {   // (still waiting for the chunk it waited for last time: one lookup, not hundreds)
+                auto w = lodWaitOn[k].find(g);
+                if (w != lodWaitOn[k].end()) { bool miss = false; sumAt(w->second, miss); if (miss) continue; lodWaitOn[k].erase(w); }
+            }
+            // ready when its chunks AND the ring around it are boiled down: built once, not again for every neighbour chunk that comes in
+            // after it (its border shows its neighbours' faces - while flying, groups were built several times over: ~20 a frame)
             LodJob j; j.type = 1; j.epoch = lodEpoch; j.k = k; j.c = g; j.span = sz + 2; j.c0 = { g.x * sz - 1, g.y * sz - 1, g.z * sz - 1 };
             j.sums.resize((size_t)j.span * j.span * j.span);
-            for (int y = 0; y < j.span; y++) for (int z = 0; z < j.span; z++) for (int x = 0; x < j.span; x++) {
-                I3 c{ j.c0.x + x, j.c0.y + y, j.c0.z + z }; std::shared_ptr<const LodSummary> sp;
-                int dx = c.x - cc.x, dz = c.z - cc.z;
-                if (std::abs(c.y - cc.y) > V || dx * dx + dz * dz > (R + 1) * (R + 1)) sp = lodAirPtr;   // (as `get`: past the reach, above / below - air)
-                else { auto it = lodSum.find(c); if (it != lodSum.end()) sp = it->second; }
-                j.sums[((size_t)y * j.span + z) * j.span + x] = std::move(sp);
+            bool missing = false; I3 miss{};
+            for (int y = 0; y < j.span && !missing; y++) for (int z = 0; z < j.span && !missing; z++) for (int x = 0; x < j.span && !missing; x++) {
+                I3 c{ j.c0.x + x, j.c0.y + y, j.c0.z + z };
+                j.sums[((size_t)y * j.span + z) * j.span + x] = sumAt(c, missing);
+                if (missing) miss = c;
             }
+            if (missing) { lodWaitOn[k][g] = miss; continue; }   // (its chunks or its ring aren't all boiled down yet)
             lodWorkers->submit(std::move(j)); lodBuildBusy[k].insert(g); buildBusy++;
             lodDirty[k].erase(g);
         }
