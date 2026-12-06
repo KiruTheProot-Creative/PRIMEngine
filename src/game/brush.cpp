@@ -242,6 +242,23 @@ std::vector<Edit> floodEdits(const World& w, const FloodResult& f, int kind) {
     std::vector<Edit> e; BlockId full = makeLiquid(w.reg.liquidBlock(kind), 16);
     if (!w.reg.liquidBlock(kind)) return e;
     for (const I3& p : f.cells) e.push_back({ p.x, p.y, p.z, w.get(p.x, p.y, p.z), full });
+    // the blocks beside and below it that water can stand in (smooth ground's shore and floor, slopes, slabs...): standing in it at once, in the same
+    // undo step (else the flowing water soaked them a moment later - smooth ground couldn't: the water stopped short of its sunken surface)
+    std::unordered_set<I3, I3Hash> wet; const BlockId flag = WET | (kind == 2 ? HOT : 0);
+    for (const I3& p : f.cells) {
+        const I3 nb[5] = { { p.x + 1, p.y, p.z }, { p.x - 1, p.y, p.z }, { p.x, p.y, p.z + 1 }, { p.x, p.y, p.z - 1 }, { p.x, p.y - 1, p.z } };
+        for (const I3& n : nb) {
+            if (!w.loaded(n.x, n.y, n.z) || wet.count(n)) continue;
+            BlockId v = w.get(n.x, n.y, n.z); if (!w.canSoak(v)) continue;
+            wet.insert(n); e.push_back({ n.x, n.y, n.z, v, v | flag });
+        }
+        for (int k = 0; k < 4; k++) {   // smooth ground touching it at a corner: its surface sinks toward that corner too
+            I3 n{ p.x + (k & 1 ? 1 : -1), p.y, p.z + (k & 2 ? 1 : -1) };
+            if (!w.loaded(n.x, n.y, n.z) || wet.count(n)) continue;
+            BlockId v = w.get(n.x, n.y, n.z); if (!w.canSoak(v) || !w.reg.get(v).smooth) continue;
+            wet.insert(n); e.push_back({ n.x, n.y, n.z, v, v | flag });
+        }
+    }
     return e;
 }
 
@@ -251,7 +268,7 @@ void BrushStroke::apply(World& w, const std::vector<Edit>& dab) {
         auto it = index.find(p);
         if (it == index.end()) { index.emplace(p, edits.size()); edits.push_back(e); }
         else edits[it->second].after = e.after;   // keeps the very first "before"
-        w.set(e.x, e.y, e.z, e.after);
+        w.keepWet = wetOf(e.after); w.set(e.x, e.y, e.z, e.after); w.keepWet = false;   // (standing in water / lava: as it says - set() would dry it, it isn't in water yet)
     }
 }
 std::vector<Edit> BrushStroke::finish() {

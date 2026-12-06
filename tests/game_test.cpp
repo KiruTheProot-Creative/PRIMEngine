@@ -261,6 +261,30 @@ int main() {
             FloodResult l = floodBasin(w, { 23, y0 + 2, 23 }, 1, 250000, 40);
             CHECK(l.leaked && l.cells.empty(), "a hole that would run out is not filled (it got out at %d %d %d)", l.leakAt.x, l.leakAt.y, l.leakAt.z);
         }
+        {   // water in a hole in smooth ground: the ground's surface sinks inside its blocks, so the water fills them too (the shore and the floor stand in
+            // water) - before, the water stopped at the blocks and left a dark gap down to the sunken ground (the developer's screenshot)
+            BlockRegistry r2; registerBuiltinBlocks(r2); BlockId sd = r2.find("dirt"); { BlockDef d = r2.get(sd); d.smooth = true; r2.put(sd, d); }
+            World w2(r2); w2.gen.kind = Generator::Void; w2.stream({ 0, 0, 0 }, 2, 1, 100000);
+            for (int x = -10; x <= 10; x++) for (int z = -10; z <= 10; z++) {
+                double dd = std::sqrt((double)x * x + (double)z * z); int floorY = dd < 6 ? 2 + (int)(dd / 2.5) : 5;   // a bowl: floor at 2, sides rising to 5
+                for (int y = 0; y < floorY; y++) w2.set(x, y, z, sd);
+            }
+            FloodResult f = floodBasin(w2, { 0, 4, 0 }, 1);
+            BrushStroke st2; st2.apply(w2, floodEdits(w2, f, 1));
+            int wet = 0, rimDry = 0;
+            for (const I3& c : f.cells) {
+                const I3 nb[5] = { { c.x + 1, c.y, c.z }, { c.x - 1, c.y, c.z }, { c.x, c.y, c.z + 1 }, { c.x, c.y, c.z - 1 }, { c.x, c.y - 1, c.z } };
+                for (const I3& n : nb) { BlockId v = w2.get(n.x, n.y, n.z); if (typeOf(v) == typeOf(sd)) { if (soakOf(v) == 1) wet++; else rimDry++; } }
+            }
+            int changed = 0; for (int i = 0; i < 20; i++) changed += w2.tickLiquids();
+            bool full = true; for (const I3& c : f.cells) full = full && r2.get(w2.get(c.x, c.y, c.z)).liquid == 1 && liquidLevel(w2.get(c.x, c.y, c.z)) == 16;
+            CHECK(!f.leaked && !f.cells.empty() && wet > 0 && rimDry == 0 && full && changed == 0,
+                  "water in smooth ground: its shore and floor stand in the water, and it stays still and full (%zu water, %d sides standing in it, %d dry, %d moved)", f.cells.size(), wet, rimDry, changed);
+            auto undo = st2.finish(); EditHistory h2; h2.push(std::move(undo)); h2.undo(w2);
+            for (int i = 0; i < 5; i++) w2.tickLiquids();
+            int left = 0; for (int x = -10; x <= 10; x++) for (int z = -10; z <= 10; z++) for (int y = 0; y <= 6; y++) { BlockId v = w2.get(x, y, z); if (v != AIR && (soakOf(v) || r2.get(v).liquid)) left++; }
+            CHECK(left == 0, "undoing it leaves no water and nothing wet (%d left)", left);
+        }
         BrushStroke st; b = BrushSettings{}; b.op = BrushOp::Add; b.radius = 3;
         st.apply(w, brushEdits(w, b, { 0, g + 5, 0 }, stone, 0)); st.apply(w, brushEdits(w, b, { 0, g + 5, 0 }, stone, 0));
         CHECK(w.get(0, g + 5, 0) == stone && w.get(0, g + 8, 0) == stone && w.get(0, g + 9, 0) == AIR, "add fills a ball of stone");

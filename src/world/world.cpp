@@ -141,7 +141,7 @@ int World::liquidAt(V3 p) const {
 bool World::canSoak(BlockId v) const {
     if (v == AIR || (v & WET)) return false;
     const BlockDef& d = reg.get(v); if (d.liquid || d.render == Render::Air) return false;
-    return resolveShape(v, d) != Shapes::FULL;
+    return resolveShape(v, d) != Shapes::FULL || d.smooth;   // (smooth ground: its surface pulls back from the water inside its block - the water fills the rest)
 }
 int World::tickLiquids() {
     liquidTick++;
@@ -157,6 +157,8 @@ int World::tickLiquids() {
             int sk = soakOf(v); bool water = false;
             I3 nb[5] = { { p.x + 1, p.y, p.z }, { p.x - 1, p.y, p.z }, { p.x, p.y, p.z + 1 }, { p.x, p.y, p.z - 1 }, { p.x, p.y + 1, p.z } };
             for (int k = 0; k < 5 && !water; k++) { if (!loaded(nb[k].x, nb[k].y, nb[k].z)) { water = true; break; } BlockId n = get(nb[k].x, nb[k].y, nb[k].z); water = (n != AIR && reg.get(n).liquid == sk) || (k == 4 && soakOf(n) == sk); }
+            if (!water && reg.get(v).smooth)   // (smooth ground: water touching it at a corner too - its surface sinks toward that corner)
+                for (int k = 0; k < 4 && !water; k++) { int ox = k & 1 ? 1 : -1, oz = k & 2 ? 1 : -1; if (!loaded(p.x + ox, p.y, p.z + oz)) { water = true; break; } BlockId n = get(p.x + ox, p.y, p.z + oz); water = n != AIR && reg.get(n).liquid == sk; }
             if (water && sk == 2) for (int k = 0; k < 6; k++) { int o[3] = { 0, 0, 0 }; o[k / 2] = k % 2 ? -1 : 1; BlockId n = get(p.x + o[0], p.y + o[1], p.z + o[2]); if ((n != AIR && reg.get(n).liquid == 1) || soakOf(n) == 1) { water = false; break; } }
             if (!water) { keepWet = true; set(p.x, p.y, p.z, v & ~SOAK); keepWet = false; changed++; }
             continue;
@@ -188,7 +190,12 @@ int World::tickLiquids() {
                 if (!loaded(nb[k].x, nb[k].y, nb[k].z)) continue;
                 BlockId nv = get(nb[k].x, nb[k].y, nb[k].z); if (!canSoak(nv)) continue;
                 keepWet = true; set(nb[k].x, nb[k].y, nb[k].z, nv | WET | (kind == 2 ? HOT : 0)); keepWet = false; changed++;
-                if (!spring) L -= std::min(L, 2);
+                if (!spring && !reg.get(nv).smooth) L -= std::min(L, 2);   // (smooth ground's shore and floor: free - a lake would sink and stir all over)
+            }
+            if (L >= 8) for (int k = 0; k < 4; k++) {   // smooth ground touching it at a corner (free, like its shore)
+                int ox = k & 1 ? 1 : -1, oz = k & 2 ? 1 : -1; if (!loaded(p.x + ox, p.y, p.z + oz)) continue;
+                BlockId nv = get(p.x + ox, p.y, p.z + oz); if (!canSoak(nv) || !reg.get(nv).smooth) continue;
+                keepWet = true; set(p.x + ox, p.y, p.z + oz, nv | WET | (kind == 2 ? HOT : 0)); keepWet = false; changed++;
             }
         }
         if (spring) L = 16;

@@ -288,13 +288,13 @@ void EditHistory::push(std::vector<Edit>&& g) {
 bool EditHistory::undo(World& w) {
     if (undos.empty()) return false;
     auto g = std::move(undos.back()); undos.pop_back();
-    for (auto it = g.rbegin(); it != g.rend(); ++it) w.set(it->x, it->y, it->z, it->before);
+    for (auto it = g.rbegin(); it != g.rend(); ++it) { w.keepWet = wetOf(it->before); w.set(it->x, it->y, it->z, it->before); w.keepWet = false; }
     redos.push_back(std::move(g)); return true;
 }
 bool EditHistory::redo(World& w) {
     if (redos.empty()) return false;
     auto g = std::move(redos.back()); redos.pop_back();
-    for (auto& e : g) w.set(e.x, e.y, e.z, e.after);
+    for (auto& e : g) { w.keepWet = wetOf(e.after); w.set(e.x, e.y, e.z, e.after); w.keepWet = false; }
     undos.push_back(std::move(g)); return true;
 }
 
