@@ -118,6 +118,26 @@ int App::RunQuickLook() {
                 }
                 DemoShot rolling{ "rolling_rain", { rx + 0.5, 9.0, rz - 15.0 }, { rx + 0.5, 1.0, (double)rz + 2 }, 15.0f }; rolling.weather = "rain";
                 shotPuddles = 1; take(rolling, "rain_rolling_ground", LightStyle::Classic, false); shotPuddles = -1;
+                {   // the map hologram: the hill (cave mouth, brick wall) and the rolling ground with a few trees, charted as if Samus had looked all around
+                    // from above them; seen from above at an angle. Should show: surfaces lit from above, lines only at bends (the wall, the cave mouth,
+                    // the cliff), smooth slopes as slopes, no trees
+                    BlockId LG = reg.find("log"), LV = reg.find("leaves");
+                    if (LG && LV) for (int t = 0; t < 4; t++) { int tx = rx - 10 + t * 6, tz = rz - 8; int h = rh(tx, tz);
+                        for (int y = h; y < h + 4; y++) world->set(tx, y, tz, LG); for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) world->set(tx + dx, h + 4, tz + dz, LV); }
+                    waitLoaded();
+                    SeenMap& sm = Seen(); sm.clear(); uint32_t sq = 0;
+                    for (V3 e : { V3{ -34.5, 14, 6 }, V3{ -34.5, 14, 30 }, V3{ -80.5, 16, 10 }, V3{ -80.5, 16, 30 }, V3{ -57, 18, 20 } }) mapSight(*world, sm, e, { 0, -1, 0 }, -1, 48, 65536, sq, uiClock, true, 65536);
+                    uiClock += 5; mapOpenT = uiClock - 20; mapGpu.clear(); mapGpuWorld.clear();
+                    mapWant = ImVec2((float)rw, (float)rh); mapCenter = { -57, 2, 24 }; mapYaw = 3.3f; mapPitch = 0.75f; mapDist = 70;
+                    V3 keepFeet = player.feet; player.feet = { -57, 4, 14 };
+                    for (int k = 0; k < 80 && !(sm.dirty.empty() && k > 2); k++) RenderMap();
+                    RenderMapScreen(backRTV.Get());
+                    char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "map_hologram");
+                    Pic pm; pm.name = "map_hologram"; pm.night = false; pm.loose = true; SaveShot(path, &pm.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(pm)); Log(path);
+                    { size_t tris = 0, lines = 0; for (auto& kv : mapGpu) { tris += kv.second.count / 3; lines += kv.second.lineCount / 2; }
+                      Log("map hologram: " + std::to_string(sm.total) + " blocks charted, " + std::to_string(tris) + " triangles, " + std::to_string(lines) + " lines, " + std::to_string(mapGpu.size()) + " chunks"); }
+                    player.feet = keepFeet; sm.clear(); mapGpu.clear(); mapGpuWorld.clear(); mapWant = ImVec2(0, 0);
+                }
             }
         }
         {   // connected textures: grass (connecting, 8 wide) creeping over a stone patch, cobblestone and grass both creeping - seen from just above
