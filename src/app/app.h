@@ -1260,7 +1260,7 @@ struct App {
     void InstW(UINT i, float w);  // a chunk's / far group's w in the origins list (1, or how it fades)
     int lodK = 0, lodDrawn = 0, lodDrawnShown = 0; std::unique_ptr<Chunk> lodTmp;
     LodSummary lodAir;   // (above and below the far copies' heights: nothing)
-    std::unordered_map<int, LodSummary> lodGenMemo; bool lodMore = false;   // lodMore: far groups that could be built are still waiting (this frame's time ran out)   // untouched chunks boiled down, by height (the generator makes the same at every x, z: once per height)
+    std::unordered_map<int, LodSummary> lodGenMemo; bool lodMore = false; int lodWaiting = 0;   // lodMore: far groups that could be built are still waiting (this frame's time ran out); lodWaiting: how many (where they are shown)   // untouched chunks boiled down, by height (the generator makes the same at every x, z: once per height)
     int LodReach() const { return lodK > 0 ? settings.renderDistance << lodK : settings.renderDistance; }   // chunks, sideways
     int LodVert() const { return settings.verticalDistance * 2 + 2; }                                        // chunks up and down
     void LodClear();

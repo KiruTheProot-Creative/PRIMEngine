@@ -1357,7 +1357,9 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                 lodCleaning = false;
                 for (int k = 1; k <= 3; k++) for (auto it = lodGroups[k].begin(); it != lodGroups[k].end();) {
                     int sz = 1 << k; double x = (it->first.x + 0.5) * sz - cc.x, z = (it->first.z + 0.5) * sz - cc.z;
-                    if (x * x + z * z > (R + 2.0 * sz + 8) * (R + 2.0 * sz + 8)) { InstFree(it->second.inst); it = lodGroups[k].erase(it); lodSelForce = true; } else ++it;
+                    double band = (k < lodK ? (double)(settings.renderDistance << k) : (double)R) + 4.0 * sz + 4;   // (well past where its level is shown)
+                    bool gone = x * x + z * z > (R + 2.0 * sz + 8) * (R + 2.0 * sz + 8), unused = !gone && x * x + z * z > band * band;
+                    if (gone || unused) { InstFree(it->second.inst); if (unused) lodDirty[k].insert(it->first); it = lodGroups[k].erase(it); lodSelForce = true; } else ++it;   // (unused: built again when it is needed)
                 }
             }
         }
@@ -1391,32 +1393,37 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
         }
         auto get = [&](I3 c) -> const LodSummary* {
             if (std::abs(c.y - cc.y) > V) return &lodAir;
-            auto it = lodSum.find(c); return it == lodSum.end() ? nullptr : &it->second;
+            { int dx = c.x - cc.x, dz = c.z - cc.z; if (dx * dx + dz * dz > (R + 1) * (R + 1)) return &lodAir; }   // (past the far copies' reach: nothing - the edge
+            auto it = lodSum.find(c); return it == lodSum.end() ? nullptr : &it->second;                       //  groups poke out of the circle; they waited for those forever)
         };
-        lodMore = false;
-        for (int k = 1; k <= lodK; k++) {   // build: the nearest groups first
-            if (ms() >= buildMs) { if (!lodDirty[k].empty()) lodMore = true; continue; }
-            if (lodDirty[k].empty()) continue;
-            int sz = 1 << k; std::vector<std::pair<double, I3>> todo;
+        // build: only where each level is shown (level k up to about the render distance x 2^k, the coarsest out to the reach; a group a little
+        // past its level's band too, for the moment you move), the nearest first across all levels. (Every level was built out to the reach,
+        // the finest first: thousands of fine groups nobody sees - 6688 built for 97 shown - while the horizon's coarse groups waited.)
+        lodMore = false; lodWaiting = 0;
+        struct Todo { double d; int k; I3 g; };
+        std::vector<Todo> todo;
+        for (int k = 1; k <= lodK; k++) {
+            int sz = 1 << k; double band = (k < lodK ? (double)(settings.renderDistance << k) : (double)R) + 2.0 * sz;
             for (auto it = lodDirty[k].begin(); it != lodDirty[k].end();) {
                 double x = (it->x + 0.5) * sz - cc.x, z = (it->z + 0.5) * sz - cc.z, y = (it->y + 0.5) * sz - cc.y;
                 bool tooFar = x * x + z * z > (R + 2.0 * sz) * (R + 2.0 * sz) || std::abs(y) > V + sz;
                 if (tooFar) { it = lodDirty[k].erase(it); continue; }
-                todo.push_back({ x * x + z * z + y * y * 4, *it }); ++it;
+                if (x * x + z * z <= band * band) { todo.push_back({ x * x + z * z + y * y * 4, k, *it }); lodWaiting++; }   // (out of its band: stays waiting, built when it comes into it)
+                ++it;
             }
-            std::sort(todo.begin(), todo.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-            std::vector<uint16_t> cells, cellFill;
-            for (auto& td : todo) {
-                if (ms() >= buildMs) { lodMore = true; break; }
-                const I3 g = td.second; bool ready = true;
-                for (int y = 0; y < sz && ready; y++) for (int z = 0; z < sz && ready; z++) for (int x = 0; x < sz && ready; x++) ready = get({ g.x * sz + x, g.y * sz + y, g.z * sz + z }) != nullptr;
-                if (!ready) continue;   // (its chunks aren't all boiled down yet)
-                lodGroupCells(reg, k, g, get, cells, &cellFill);
-                MeshData md; lodMesh(reg, k, cells, md, &cellFill);
-                auto li = lodGroups[k].try_emplace(g); LodGroup& lg = li.first->second;
-                if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << k); InstSet(lg.inst, g.x * gs, g.y * gs, g.z * gs); } Upload(md, lg.vb, lg.ib, lg.n); lg.built = true; lodSelGen++;
-                lodDirty[k].erase(g);
-            }
+        }
+        std::sort(todo.begin(), todo.end(), [](const Todo& a, const Todo& b) { return a.d < b.d; });
+        std::vector<uint16_t> cells, cellFill;
+        for (const Todo& td : todo) {
+            if (ms() >= buildMs) { lodMore = true; break; }
+            const int k = td.k, sz = 1 << k; const I3 g = td.g; bool ready = true;
+            for (int y = 0; y < sz && ready; y++) for (int z = 0; z < sz && ready; z++) for (int x = 0; x < sz && ready; x++) ready = get({ g.x * sz + x, g.y * sz + y, g.z * sz + z }) != nullptr;
+            if (!ready) continue;   // (its chunks aren't all boiled down yet)
+            lodGroupCells(reg, k, g, get, cells, &cellFill);
+            MeshData md; lodMesh(reg, k, cells, md, &cellFill);
+            auto li = lodGroups[k].try_emplace(g); LodGroup& lg = li.first->second;
+            if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << k); InstSet(lg.inst, g.x * gs, g.y * gs, g.z * gs); } Upload(md, lg.vb, lg.ib, lg.n); lg.built = true; lodSelGen++;
+            lodDirty[k].erase(g); lodWaiting--;
         }
     }
 
@@ -1843,7 +1850,7 @@ void App::UpdateLoading(double dt) {
             if (settings.distantDetail <= 0) { NextLoadStep(); break; }
             loadWhat = "Distant detail"; loadFrac = 0.32f + 0.1f * ease(loadStepT);
             { bool built = !lodMore;
-              size_t left = lodQueue.size() - std::min(lodQueuePos, lodQueue.size()), dirty = 0; for (int k = 1; k <= lodK; k++) dirty += lodDirty[k].size();
+              size_t left = lodQueue.size() - std::min(lodQueuePos, lodQueue.size()), dirty = (size_t)std::max(0, lodWaiting);
               loadWhat = "Distant detail: " + std::to_string(left) + " chunks, " + std::to_string(dirty) + " groups to go";
               if (lodQueuePos >= lodQueue.size() && lodPending.empty() && built) loadStable++; else loadStable = 0; }
             if (loadStable > 5 || loadStepT > 60) NextLoadStep();
