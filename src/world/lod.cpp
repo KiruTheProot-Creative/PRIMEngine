@@ -49,34 +49,42 @@ LodSummary lodSummarize(const BlockRegistry& reg, const Chunk& ch) {
     }
     bool same = true; for (uint16_t v : s.cells) if (v != s.cells[0]) { same = false; break; }
     if (same) { s.kind = s.cells[0] ? 1 : 0; s.uni = s.cells[0]; s.cells.clear(); s.cells.shrink_to_fit(); }
-    else s.kind = 2;
+    else {
+        s.kind = 2;
+        auto halve = [&](const std::vector<uint16_t>& a, int n, std::vector<uint16_t>& out) {   // n a side -> n/2 a side (the same merge as the far groups)
+            int h = n / 2; out.resize((size_t)h * h * h);
+            for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) {
+                uint16_t c[8];
+                for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++)
+                    c[dy * 4 + dz * 2 + dx] = a[((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx)];
+                out[((size_t)y * h + z) * h + x] = merge8(c, kind);
+            }
+        };
+        halve(s.cells, 8, s.mip4); halve(s.mip4, 4, s.mip2);
+    }
     return s;
 }
 
 void lodGroupCells(const BlockRegistry& reg, int k, I3 group, const std::function<const LodSummary*(I3)>& get, std::vector<uint16_t>& out) {
-    Kinds kind(reg);
-    const int m = 1 << (k - 1);            // level-1 cells per cell, a side
-    const int S = 18 * m;                   // the level-1 cells of the group and its border, a side
-    const I3 o{ group.x * 8 * (1 << k) - m, group.y * 8 * (1 << k) - m, group.z * 8 * (1 << k) - m };   // (in level-1 cells: a chunk is 8)
-    std::vector<uint16_t> a((size_t)S * S * S);
-    std::unordered_map<I3, const LodSummary*, I3Hash> seen;
-    auto sum = [&](I3 c) -> const LodSummary* { auto it = seen.find(c); if (it != seen.end()) return it->second; const LodSummary* s = get(c); seen[c] = s; return s; };
-    for (int y = 0; y < S; y++) for (int z = 0; z < S; z++) for (int x = 0; x < S; x++) {
+    (void)reg;
+    // each chunk's summary already holds its cells at every level (lodSummarize): the group's 18^3 cells are read straight from them.
+    // (It used to gather the finest cells of all the group's chunks - 72^3 for the biggest groups, each through a table - and halve them
+    //  level by level: up to ~50 ms for one group, all in one frame. The result is the same: the halving lines up with the chunks.)
+    const int cpc = 8 >> (k - 1);            // this level's cells per chunk, a side: 8, 4, 2
+    const int gc = 1 << k;                   // chunks per group, a side
+    const I3 c0{ group.x * gc - 1, group.y * gc - 1, group.z * gc - 1 };
+    const int span = gc + 2;                 // the group's chunks and one round it (the border cells come from those)
+    std::vector<const LodSummary*> sums((size_t)span * span * span);
+    for (int y = 0; y < span; y++) for (int z = 0; z < span; z++) for (int x = 0; x < span; x++)
+        sums[((size_t)y * span + z) * span + x] = get({ c0.x + x, c0.y + y, c0.z + z });
+    out.assign(18 * 18 * 18, LOD_UNKNOWN);
+    const I3 o{ group.x * 16 - 1, group.y * 16 - 1, group.z * 16 - 1 };   // (in this level's cells: a group is 16)
+    for (int y = 0; y < 18; y++) for (int z = 0; z < 18; z++) for (int x = 0; x < 18; x++) {
         int gx = o.x + x, gy = o.y + y, gz = o.z + z;
-        const LodSummary* s = sum({ floorDiv(gx, 8), floorDiv(gy, 8), floorDiv(gz, 8) });
-        a[((size_t)y * S + z) * S + x] = s ? s->at(floorMod(gx, 8), floorMod(gy, 8), floorMod(gz, 8)) : LOD_UNKNOWN;
+        int cx = floorDiv(gx, cpc) - c0.x, cy = floorDiv(gy, cpc) - c0.y, cz = floorDiv(gz, cpc) - c0.z;
+        const LodSummary* s = sums[((size_t)cy * span + cz) * span + cx];
+        if (s) out[((size_t)y * 18 + z) * 18 + x] = s->atLevel(k, floorMod(gx, cpc), floorMod(gy, cpc), floorMod(gz, cpc));
     }
-    for (int n = S; n > 18; n /= 2) {   // halve, level by level
-        int h = n / 2; std::vector<uint16_t> b((size_t)h * h * h);
-        for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) {
-            uint16_t c[8];
-            for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++)
-                c[dy * 4 + dz * 2 + dx] = a[((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx)];
-            b[((size_t)y * h + z) * h + x] = merge8(c, kind);
-        }
-        a.swap(b);
-    }
-    out.swap(a);
 }
 
 bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells, MeshData& out) {

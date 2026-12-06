@@ -213,6 +213,60 @@ int main() {
         }
         std::vector<uint16_t> unk; lodGroupCells(reg, 1, I3{ 20, 0, 20 }, get, unk);
         CHECK(unk[lodCellIdx(3, 3, 3)] == LOD_UNKNOWN, "chunks not boiled down yet: unknown");
+        {   // building a far group from each chunk's own boiled-down levels gives exactly what halving all its cells did (the old, slow way)
+            auto kindOf = [&](uint16_t t) -> int { if (t == LOD_UNKNOWN) return 3; if (!t) return 0; const BlockDef& d = reg.get((BlockId)t); return d.liquid ? 2 : (d.render == Render::Opaque || d.render == Render::Cutout) ? 1 : 0; };
+            auto merge = [&](const uint16_t c[8]) -> uint16_t {   // (lod.cpp's merge8, copied: the reference)
+                int so = 0, li = 0, un = 0; for (int i = 0; i < 8; i++) { int k = kindOf(c[i]); so += k == 1; li += k == 2; un += k == 3; }
+                auto common = [&](int want, int from, int to) -> uint16_t { uint16_t best = 0; int bn = 0; for (int i = from; i < to; i++) { if (kindOf(c[i]) != want) continue; int n = 0; for (int j = from; j < to; j++) n += c[j] == c[i]; if (n > bn) { bn = n; best = c[i]; } } return best; };
+                if (so >= 4) { uint16_t t = common(1, 4, 8); return t ? t : common(1, 0, 4); }
+                if (un > 0) return LOD_UNKNOWN;
+                if (li >= 4) { uint16_t t = common(2, 4, 8); return t ? t : common(2, 0, 4); }
+                return 0;
+            };
+            auto oldWay = [&](int k, I3 group, const std::function<const LodSummary*(I3)>& g2, std::vector<uint16_t>& out) {
+                const int m = 1 << (k - 1), S = 18 * m; const I3 o{ group.x * 8 * (1 << k) - m, group.y * 8 * (1 << k) - m, group.z * 8 * (1 << k) - m };
+                std::vector<uint16_t> a((size_t)S * S * S);
+                for (int y = 0; y < S; y++) for (int z = 0; z < S; z++) for (int x = 0; x < S; x++) {
+                    int gx = o.x + x, gy = o.y + y, gz = o.z + z; const LodSummary* sm = g2({ floorDiv(gx, 8), floorDiv(gy, 8), floorDiv(gz, 8) });
+                    a[((size_t)y * S + z) * S + x] = sm ? sm->at(floorMod(gx, 8), floorMod(gy, 8), floorMod(gz, 8)) : LOD_UNKNOWN;
+                }
+                for (int n = S; n > 18; n /= 2) { int h = n / 2; std::vector<uint16_t> bb((size_t)h * h * h);
+                    for (int y = 0; y < h; y++) for (int z = 0; z < h; z++) for (int x = 0; x < h; x++) { uint16_t c[8];
+                        for (int dy = 0; dy < 2; dy++) for (int dz = 0; dz < 2; dz++) for (int dx = 0; dx < 2; dx++) c[dy * 4 + dz * 2 + dx] = a[((size_t)(y * 2 + dy) * n + (z * 2 + dz)) * n + (x * 2 + dx)];
+                        bb[((size_t)y * h + z) * h + x] = merge(c); }
+                    a.swap(bb); }
+                out.swap(a);
+            };
+            World rw(reg); rw.gen.kind = Generator::Void;
+            BlockId pal[] = { AIR, stone, grass, reg.find("leaves"), reg.find("log"), reg.find("glass"), makeLiquid(water, 16) };
+            uint32_t rs = 12345; auto rnd = [&]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; };
+            std::unordered_map<I3, LodSummary, I3Hash> rsum;
+            for (int cy = -9; cy <= 8; cy++) for (int cz = -9; cz <= 8; cz++) for (int cx = -9; cx <= 8; cx++) {
+                if (rnd() % 23 == 0) continue;   // (some never boiled down: unknown)
+                Chunk ch; ch.pos = { cx, cy, cz }; int style = rnd() % 4;
+                for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                    BlockId b = AIR;
+                    if (style == 1) b = (cy * 16 + y) < ((x + z + cx * 3) % 11) - 4 ? stone : AIR;   // (some land)
+                    else if (style == 2) b = pal[(rnd() >> 8) % 7];                                     // (noise)
+                    else if (style == 3) b = ((x / 3 + y / 2 + z / 5) % 3 == 0) ? pal[1 + (x + y) % 6] : AIR;   // (blobs)
+                    ch.set(x, y, z, b);
+                }
+                rsum[{ cx, cy, cz }] = lodSummarize(reg, ch);
+            }
+            auto rget = [&](I3 c) -> const LodSummary* { auto it = rsum.find(c); return it == rsum.end() ? nullptr : &it->second; };
+            int groups = 0, same = 0;
+            for (int k = 1; k <= 3; k++) { int gn = 8 >> k;
+                for (int gy = -gn; gy < gn; gy++) for (int gz = -gn; gz < gn; gz++) for (int gx = -gn; gx < gn; gx++) {
+                    std::vector<uint16_t> a1, b1; lodGroupCells(reg, k, { gx, gy, gz }, rget, a1); oldWay(k, { gx, gy, gz }, rget, b1);
+                    groups++; same += a1 == b1;
+                } }
+            CHECK(groups > 50 && same == groups, "far groups built from each chunk's own levels match the old way exactly (%d of %d groups, levels 1-3, with land, noise, blobs and unknown chunks)", same, groups);
+            ;
+            std::vector<uint16_t> tmp; auto t0 = std::chrono::steady_clock::now(); for (int i = 0; i < 20; i++) lodGroupCells(reg, 3, { 0, 0, 0 }, rget, tmp);
+            double nw = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20;
+            t0 = std::chrono::steady_clock::now(); oldWay(3, { 0, 0, 0 }, rget, tmp); double od = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            CHECK(nw < od * 0.2, "the biggest far group: %.3f ms now, %.1f ms the old way", nw, od);
+        }
     }
     {   // connected textures: a connecting block creeps over its neighbours' faces on the same surface; grass blades: where they grow
         printf("\nconnected textures, grass blades\n");

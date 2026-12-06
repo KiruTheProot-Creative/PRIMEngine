@@ -13,7 +13,16 @@ struct LodSummary {
     uint8_t kind = 0;               // 0 all air, 1 every cell is `uni`, 2 `cells`
     uint16_t uni = 0;
     std::vector<uint16_t> cells;    // 8^3 block types (0 air), x fastest, then z, then y
+    std::vector<uint16_t> mip4, mip2;   // the same boiled down again: 4^3 cells of 4 blocks, 2^3 cells of 8 (for the coarser far copies - made once here,
+                                        // so building a far group reads a few thousand cells instead of halving hundreds of thousands each time)
     uint16_t at(int x, int y, int z) const { return kind == 0 ? 0 : kind == 1 ? uni : cells[((size_t)y * 8 + z) * 8 + x]; }
+    // level 1: 8 cells a side (cells of 2 blocks), level 2: 4 (of 4), level 3: 2 (of 8)
+    uint16_t atLevel(int k, int x, int y, int z) const {
+        if (kind != 2) return kind == 0 ? 0 : uni;
+        if (k <= 1) return cells[((size_t)y * 8 + z) * 8 + x];
+        if (k == 2) return mip4[((size_t)y * 4 + z) * 4 + x];
+        return mip2[((size_t)y * 2 + z) * 2 + x];
+    }
 };
 constexpr uint16_t LOD_UNKNOWN = 0xFFFF;   // not summarized (yet)
 LodSummary lodSummarize(const BlockRegistry& reg, const Chunk& c);
