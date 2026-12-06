@@ -93,8 +93,10 @@ void World::set(int x, int y, int z, BlockId id) {
         int reach = (MULTI_REACH + CS - 1) / CS;
         for (int k = -reach; k <= reach; k++) for (int a = 0; a < 3; a++) { I3 n = cp; (a == 0 ? n.x : a == 1 ? n.y : n.z) += k; if (chunk(n)) dirty.insert(n); }
     }
-    // this chunk, plus every neighbour whose border (and corner shading) touches the block
-    int ax[2] = { 0, lx == 0 ? -1 : lx == CS - 1 ? 1 : 0 }, ay[2] = { 0, ly == 0 ? -1 : ly == CS - 1 ? 1 : 0 }, az[2] = { 0, lz == 0 ? -1 : lz == CS - 1 ? 1 : 0 };
+    // this chunk, plus every neighbour whose border (and corner shading) touches the block - with smooth ground, two blocks in: its corners read
+    // two blocks out, so a block one in from the border moves the corners the two chunks share (only this one was drawn again: a crack along the border)
+    const int m = reg.smoothUsed ? 2 : 1;
+    int ax[2] = { 0, lx < m ? -1 : lx >= CS - m ? 1 : 0 }, ay[2] = { 0, ly < m ? -1 : ly >= CS - m ? 1 : 0 }, az[2] = { 0, lz < m ? -1 : lz >= CS - m ? 1 : 0 };
     for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) for (int k = 0; k < 2; k++) {
         I3 n{ cp.x + ax[i], cp.y + ay[j], cp.z + az[k] }; if (chunk(n)) dirty.insert(n);
     }

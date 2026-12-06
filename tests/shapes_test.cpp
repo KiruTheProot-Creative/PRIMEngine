@@ -314,6 +314,31 @@ int main() {
         w->set(8, 9, 8, AIR);
         setSmoothFaceted(false);
 
+        {   // a block one in from a chunk's border moves corners the two chunks share: both drawn again (only one was: a crack along the border - the dev's
+            // "terrain tears up a bit"). Built and dug one and two blocks in from x = 0 on smooth ground, the chunks marked drawn again; the ground stays closed
+            auto hill = [](int x, int z) { return 5 + (int)std::floor(3 * std::sin(x * 0.3) * std::cos(z * 0.25)); };
+            for (int x = -12; x < 12; x++) for (int z = -12; z < 12; z++) for (int y = 4; y <= hill(x, z); y++) w->set(x, y, z, dirt);   // (a hill across the border)
+            typedef std::tuple<int, int, int> CK; std::map<CK, ChunkMesh> ms; auto mesh = [&](I3 c) { ms[CK{ c.x, c.y, c.z }] = meshChunk(c); };
+            for (int cx = -1; cx <= 0; cx++) for (int cz = -1; cz <= 0; cz++) for (int cy = 0; cy <= 0; cy++) mesh({ cx, cy, cz });
+            w->dirty.clear();
+            for (int z = -6; z < 6; z++) w->set(1, hill(1, z), z, AIR);              // dug one block in from x = 0
+            for (int x = -6; x < 6; x++) w->set(x, hill(x, -2) + 1, -2, dirt);        // built two blocks in from z = 0
+            for (I3 c : std::vector<I3>(w->dirty.begin(), w->dirty.end())) if (ms.count(CK{ c.x, c.y, c.z })) mesh(c);
+            w->dirty.clear();
+            std::map<std::pair<std::tuple<long, long, long>, std::tuple<long, long, long>>, int> edges;
+            for (auto& kv : ms) { const MeshData& md = kv.second.opaque; int ox = std::get<0>(kv.first) * CS, oy = std::get<1>(kv.first) * CS, oz = std::get<2>(kv.first) * CS;
+                for (size_t i = 0; i < md.i.size(); i += 3) for (int e = 0; e < 3; e++) {
+                    Vtx a = md.v[md.i[i + e]], b = md.v[md.i[i + (e + 1) % 3]]; a.x += ox; b.x += ox; a.y += oy; b.y += oy; a.z += oz; b.z += oz;
+                    auto A = key(a), Bk = key(b); edges[{ std::min(A, Bk), std::max(A, Bk) }]++;
+                } }
+            int open = 0;   // (an odd count: a crack - near the shared borders, away from the test chunks' outer sides)
+            for (auto& kv : edges) if (kv.second % 2) { double x0 = std::get<0>(kv.first.first) / 1024.0, z0 = std::get<2>(kv.first.first) / 1024.0, y0 = std::get<1>(kv.first.first) / 1024.0;
+                if (std::fabs(x0) < 10 && std::fabs(z0) < 10 && y0 > 0.5 && y0 < 14) open++; }
+            CHECK(open == 0, "smooth ground: building or digging one or two blocks in from a chunk border draws both chunks again - no crack along the border (%d open edges)", open);
+            for (int x = -12; x < 12; x++) for (int z = -12; z < 12; z++) for (int y = 4; y <= 9; y++) w->set(x, y, z, AIR);
+            w->dirty.clear();
+        }
+
         // a square block on smooth ground: its corners never move sideways and its top stays put (only its foot may go up or down with the
         // ground beside it - no gaps); smooth blocks next to it round off
         w->set(4, 0, 4, stone); w->set(5, 0, 4, dirt);
