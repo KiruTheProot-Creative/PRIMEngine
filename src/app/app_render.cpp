@@ -412,7 +412,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 bool sunMoved = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z < 0.99998;
                 bool shareEye = vrEye == 1 && cascValid[c] && cascSize == shadowSize && cascR0[c] == R && !sunMoved;   // (VR: the second eye sees the first eye's maps - drawn once)
                 bool mustMove = !cascValid[c] || cascSize != shadowSize || cascR0[c] != R || moved > R * 0.2;   // (the map itself: drawn again where you are now)
-                bool timer = (int)(shadowTick % (uint64_t)period[c]) == phase[c];
+                bool timer = noFades || (int)(shadowTick % (uint64_t)period[c]) == phase[c];   // (pictures: every map on time - a far map's new chunks wait for its beat, up to 8 frames)
                 if (!cascStatic) {   // (no room for kept maps: all of each map on its beat)
                     cascUpd[c] = !shareEye && (mustMove || sunMoved || timer); cascRedo[c] = cascUpd[c];
                 } else {   // every map's blocks kept (the near one too: it was drawn whole every frame) - drawn whole again only when you moved far, the sun moved or
