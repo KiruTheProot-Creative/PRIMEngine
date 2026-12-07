@@ -480,7 +480,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 int S = settings.probes >= 2 ? 2 : 4; EnsureProbes(S);
                 int bx = (int)std::floor(camPos.x / S) - 16, by = (int)std::floor(camPos.y / S) - 8, bz = (int)std::floor(camPos.z / S) - 16;
                 auto md = [](int a, int m) { return ((a % m) + m) % m; };
-                int K = settings.probes >= 2 ? 12 : 16;   // (frames for a full round: bounce light changes slowly, half the work a frame)
+                int K = settings.probes >= 2 ? 24 : 32;   // (frames for a full round: bounce light changes slowly - and each probe blends in its new rays softly anyway)
                 fc.probeO[0] = (float)(bx * (double)S - camPos.x); fc.probeO[1] = (float)(by * (double)S - camPos.y); fc.probeO[2] = (float)(bz * (double)S - camPos.z); fc.probeO[3] = (float)S;
                 fc.probeB[0] = (float)bx; fc.probeB[1] = (float)by; fc.probeB[2] = (float)bz;
                 fc.probeM[0] = (float)md(bx, 32); fc.probeM[1] = (float)md(by, 16); fc.probeM[2] = (float)md(bz, 32); fc.probeM[3] = (float)(frameNo % K);
@@ -503,22 +503,32 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey)
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
         bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
-        XMMATRIX skyvp = XMMatrixIdentity();
-        if (skyMap) {
-            const float R = 64; double texel = 2.0 * R / 512, px = camPos.x, pz = camPos.z;
-            float mx = (float)(px - std::floor(px / texel) * texel), mz = (float)(pz - std::floor(pz / texel) * texel);
-            skyvp = XMMatrixLookToLH(XMVectorSet(0, 300, 0, 1), XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0)) * XMMatrixTranslation(mx, mz, 0) * XMMatrixOrthographicLH(2 * R, 2 * R, 1, 700);
-        }
+        XMMATRIX skyvp = XMMatrixIdentity(); bool skyRender = false;
+        if (skyMap) {   // (redrawn every 4 frames or after moving 8 blocks; in between the last one, shifted to the camera - what's above barely changes)
+            V3 dm = camPos - skyCam; skyAge++;
+            if (skyAge >= 4 || std::fabs(dm.x) > 8 || std::fabs(dm.z) > 8 || std::fabs(dm.y) > 32 || !meshesEdited.empty()) {
+                const float R = 64; double texel = 2.0 * R / 512, px = camPos.x, pz = camPos.z;
+                float mx = (float)(px - std::floor(px / texel) * texel), mz = (float)(pz - std::floor(pz / texel) * texel);
+                skyBase = XMMatrixLookToLH(XMVectorSet(0, 300, 0, 1), XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0)) * XMMatrixTranslation(mx, mz, 0) * XMMatrixOrthographicLH(2 * R, 2 * R, 1, 700);
+                skyCam = camPos; skyAge = 0; skyRender = true; dm = { 0, 0, 0 };
+            }
+            skyvp = XMMatrixTranslation((float)dm.x, (float)dm.y, (float)dm.z) * skyBase;
+        } else skyAge = 1000;
         XMStoreFloat4x4(&fc.skyVP, skyvp);
         // the water map (water's tops from above, 128 x 128 blocks around you): caustics under and above the water, light shafts under it
         bool underWater = fc.envPart[2] > 0.5f && fc.envPart[2] < 1.5f;
         bool waterMap = settings.waterCaustics > 0 || (settings.waterShafts && underWater);
-        XMMATRIX watervp = XMMatrixIdentity();
-        if (waterMap) {
-            const float R = 64; double texel = 2.0 * R / 512, px = camPos.x, pz = camPos.z;
-            float mx = (float)(px - std::floor(px / texel) * texel), mz = (float)(pz - std::floor(pz / texel) * texel);
-            watervp = XMMatrixLookToLH(XMVectorSet(0, 300, 0, 1), XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0)) * XMMatrixTranslation(mx, mz, 0) * XMMatrixOrthographicLH(2 * R, 2 * R, 1, 700);
-        }
+        XMMATRIX watervp = XMMatrixIdentity(); bool waterRender = false;
+        if (waterMap) {   // (the same: every 4 frames or after moving)
+            V3 dm = camPos - waterCam; waterAge++;
+            if (waterAge >= 4 || std::fabs(dm.x) > 8 || std::fabs(dm.z) > 8 || std::fabs(dm.y) > 32 || !meshesEdited.empty()) {
+                const float R = 64; double texel = 2.0 * R / 512, px = camPos.x, pz = camPos.z;
+                float mx = (float)(px - std::floor(px / texel) * texel), mz = (float)(pz - std::floor(pz / texel) * texel);
+                waterBase = XMMatrixLookToLH(XMVectorSet(0, 300, 0, 1), XMVectorSet(0, -1, 0, 0), XMVectorSet(0, 0, 1, 0)) * XMMatrixTranslation(mx, mz, 0) * XMMatrixOrthographicLH(2 * R, 2 * R, 1, 700);
+                waterCam = camPos; waterAge = 0; waterRender = true; dm = { 0, 0, 0 };
+            }
+            watervp = XMMatrixTranslation((float)dm.x, (float)dm.y, (float)dm.z) * waterBase;
+        } else waterAge = 1000;
         XMStoreFloat4x4(&fc.waterVP, watervp);
         fc.water[0] = (float)settings.waterCaustics; fc.water[1] = settings.waterCausticsAbove ? 1.f : 0.f; fc.water[2] = waterMap ? 1.f : 0.f; fc.water[3] = settings.waterShafts ? 1.f : 0.f;
         {   // the visor's glass (Play mode)
@@ -770,7 +780,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
           ID3D11ShaderResourceView* sv = info.trueDark && skyVolValid ? skyVolSRV.Get() : nullptr; ctx->PSSetShaderResources(26, 1, &sv);
           if (sampSkyVol) ctx->PSSetSamplers(4, 1, sampSkyVol.GetAddressOf()); }
 
-        if (skyMap) {
+        if (skyMap && skyRender) {
             ctx->OMSetRenderTargets(0, nullptr, skyMapDSV.Get()); ctx->ClearDepthStencilView(skyMapDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
             D3D11_VIEWPORT sv{ 0, 0, 512, 512, 0, 1 }; ctx->RSSetViewports(1, &sv);
             ctx->RSSetState(rsShadow.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsSkyMap.Get(), nullptr, 0);
@@ -782,14 +792,14 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         {   // the water map: only the water's tops, from straight above (the world's own shaders read it at t43)
             ID3D11ShaderResourceView* n1[1] = {}; ctx->PSSetShaderResources(43, 1, n1);
-            if (waterMap) {
+            if (waterMap && waterRender) {
                 ctx->OMSetRenderTargets(0, nullptr, waterMapDSV.Get()); ctx->ClearDepthStencilView(waterMapDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
                 D3D11_VIEWPORT sv{ 0, 0, 512, 512, 0, 1 }; ctx->RSSetViewports(1, &sv);
                 ctx->RSSetState(rsShadow.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsWaterMap.Get(), nullptr, 0);
                 ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(watervp, 2, false);
                 ctx->OMSetRenderTargets(0, nullptr, nullptr);
-                ctx->PSSetShaderResources(43, 1, waterMapSRV.GetAddressOf());
             }
+            if (waterMap) ctx->PSSetShaderResources(43, 1, waterMapSRV.GetAddressOf());   // (kept from the last time it was drawn)
         }
 
         GpuMark("mirror view");

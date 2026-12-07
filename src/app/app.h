@@ -1744,6 +1744,7 @@ struct App {
     struct MapLook { V3 eye{ 0, 0, 0 }; double range = 48; uint32_t seq = 0; int left = 0; };   // a map camera looking all around (a Map Station fired it)
     static constexpr uint32_t MAP_LOOK_DIRS = 65536;   // (its rays: enough that walls 48 blocks off are hit about every block)
     std::deque<MapLook> mapLooks; uint32_t sightSeq = 0, nearSeq = 0;
+    XMMATRIX skyBase = XMMatrixIdentity(), waterBase = XMMatrixIdentity(); V3 skyCam{ 0, 0, 0 }, waterCam{ 0, 0, 0 }; int skyAge = 1000, waterAge = 1000;   // the rain's and the water's maps from above: kept a few frames, shifted to the camera
     MapPulse mapPulse; I3 mapChunkIn{ INT_MIN, 0, 0 };   // mapPulse: only its list of chunks already on the map (the radar pulse itself is off); mapChunkIn: the chunk Samus is in (entering one maps the chunks around it)   // the radar pulse in play: every few seconds a ring from Samus puts what it reaches on the map (map.h)   // sightSeq, nearSeq: where your own looking's rays carry on
     void UpdateMapLooks();
     double uiClock = 0;   // seconds since the start, also while paused (the map's fade-ins)

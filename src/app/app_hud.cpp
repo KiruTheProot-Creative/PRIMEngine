@@ -392,6 +392,7 @@ void App::DrawHudScene(const XMMATRIX& vp, const HudSway& sw, bool editor, ID3D1
 void App::DrawHudPartsLit(const FrameCB& fc, V3 f, V3 r, V3 u, ID3D11ShaderResourceView* const* srvs, ID3D11SamplerState* const* samps) {
         FrameCB hc = fc; XMStoreFloat4x4(&hc.viewProj, view * HudProj((float)rw / std::max(1, rh)) * jitM);   // (PrimeScaler's shift too)
         hc.clipPlane[0] = hc.clipPlane[1] = hc.clipPlane[2] = 0; hc.clipPlane[3] = 1;
+        hc.wet2[0] = 0; hc.weather[0] = 0;   // (wet in the rain, yes - but no puddles and drop rings on the arm cannon: costly on every pixel of it, and wrong)
         ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &hc, 0, 0);
         ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), dsv.Get());
         D3D11_VIEWPORT v{ 0, 0, (float)rw, (float)rh, 0, 0.002f }; ctx->RSSetViewports(1, &v);

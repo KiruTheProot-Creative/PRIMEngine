@@ -3574,7 +3574,7 @@ float4 PS_GI(SkyOut i) : SV_Target   // half size
     float3 n = normalize(gSurface.Load(int3(fp, 0)).xyz * 2 - 1);
     float rot = ign(i.pos.xy + gAA.z * float2(5.588238, 3.137)) * 6.2832;   // (a different pattern each frame: the memory averages the dots away)
     float rpx = clamp(gGI.y / max(dist, 0.5) * gDepth.w / (2 * gProj.x), 4, gDepth.w * 0.15);   // the reach, in pixels at this distance
-    float3 sum = 0; const int N = 16;
+    float3 sum = 0; const int N = 8;   // (8 a frame, a new pattern each frame: the memory averages many frames of them)
     [loop] for (int k = 0; k < N; k++)
     {
         float a = rot + k * 2.39996, r = rpx * sqrt((k + 0.5) / N);

@@ -117,7 +117,7 @@ void App::UpdateMapGpu() {
         if (mapGpuWorld != CurrentWorld()) { mapGpu.clear(); mapGpuWorld = CurrentWorld(); for (auto& kv : m.chunks) m.dirty.insert(kv.first); }
         int built = 0; auto t0 = std::chrono::steady_clock::now();
         for (auto it = m.dirty.begin(); it != m.dirty.end() && built < 24;) {   // build the panels of what changed (only chunks that are loaded: their open faces need the blocks around); a millisecond and a half a frame at most
-            if (built > 0 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > (mapOpen ? 6.0 : 1.5)) break;
+            if (built > 0 && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > (mapOpen ? 6.0 : 0.75)) break;   // (in play: the minimap catches up over a few more frames instead)
             if (world->loaded(it->x * CS, it->y * CS, it->z * CS)) { BuildMapChunk(*it, m); it = m.dirty.erase(it); built++; } else ++it;
         }
     }
