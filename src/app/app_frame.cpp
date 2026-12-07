@@ -1588,11 +1588,13 @@ std::vector<App::CostItem> App::CostItems() {   // what the cost check turns off
 
 void App::CostStep() {   // a frame of the cost check: settle, measure, next
         BenchPlace();   // (bench.t stays 0: the start's view, standing still)
-        const int SETTLE = 24, MEASURE = 40;
+        // settle: 120 frames and at least 0.8 s - switching an effect makes work for a while (the kept sun maps redrawn, the far land
+        // rebuilt...), and 24 frames was too short: the last one's switching back landed in the next one's measuring (costs below zero)
+        const int SETTLE = 120, MEASURE = 60;
         static const std::vector<CostItem> items = CostItems();
-        bench.frame++;
-        if (bench.frame == SETTLE) { bench.measuring = true; bench.gAcc = bench.cAcc = 0; bench.gN = bench.cN = 0; }
-        if (bench.frame < SETTLE + MEASURE) return;
+        bench.frame++; if (bench.frame == 1) bench.costWait = 0; bench.costWait += ImGui::GetIO().DeltaTime;
+        if (!bench.measuring && bench.frame >= SETTLE && bench.costWait >= 0.8) { bench.measuring = true; bench.gAcc = bench.cAcc = 0; bench.gN = bench.cN = 0; bench.frame = SETTLE; }
+        if (!bench.measuring || bench.frame < SETTLE + MEASURE) return;
         bench.measuring = false;
         double g = bench.gN ? bench.gAcc / bench.gN : 0, c = bench.cN ? bench.cAcc / bench.cN : 0;
         std::string nm = bench.item < 0 ? "(everything on, at the start)" : bench.item >= (int)items.size() ? "(everything on, at the end)" : items[bench.item].name;

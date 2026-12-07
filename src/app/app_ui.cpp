@@ -1137,7 +1137,7 @@ void App::Toolbar() {
                 for (int i = 0; i < 4; i++) { char b[32]; snprintf(b, sizeof b, "%d x %d", BENCH_RES[i][0], BENCH_RES[i][1]); if (i) ImGui::SameLine(); ImGui::RadioButton(b, &benchRes, i); }
                 if (ImGui::Button("Start")) { ImGui::CloseCurrentPopup(); StartBench(); }
                 ImGui::SameLine(); if (ImGui::Button("Cost check")) { ImGui::CloseCurrentPopup(); StartBench(false, true); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs: standing at the start, every effect turned off in turn\n(about half a minute) - what the graphics card and the processor save. Your settings stay as they are.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs: standing at the start, every effect turned off in turn\n(about a minute) - what the graphics card and the processor save. Your settings stay as they are.");
                 ImGui::SeparatorText("Replays: your own play, played back");
                 if (ImGui::Button("Record a replay")) { ImGui::CloseCurrentPopup(); StartRecording(); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game starts at the spawn; play as usual (walk, shoot, roll, open the map...).\nF8 ends the recording (stopping play does too) and keeps it in the project's replays folder.\nThe weather stays as it is while recording, and a replay plays back with the same weather.");
