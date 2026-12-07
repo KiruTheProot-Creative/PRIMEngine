@@ -386,6 +386,11 @@ MirrorPlane App::FloorMirror() {
                     if (it == shineOf.end()) { int L = d.tex[F_PY]; float sh = std::max(d.shine, d.mirror ? 1.f : 0.f); if (L > 0 && L < (int)reg.textureCount()) sh = std::max(sh, materials.of(reg.image(L).name).shine); it = shineOf.emplace(b, sh).first; }
                     s = it->second >= 0.4f ? it->second : wet ? 0.5f : 0.f;
                     if (resolveShape(b, d) != Shapes::FULL) s = 0;   // (slabs, stairs: not a floor)
+                    if (s > 0 && d.smooth) {   // smooth ground is only flat where its neighbours are as high (else its top is a slope, not at y + 1: no mirror)
+                        for (int k = 0; k < 4 && s > 0; k++) { int nx = x + (k == 0) - (k == 1), nz = z + (k == 2) - (k == 3);
+                            BlockId nb = world->get(nx, y, nz), na = world->get(nx, y + 1, nz);
+                            if (nb == AIR || nb == UNKNOWN || reg.get(nb).render != Render::Opaque || (na != AIR && na != UNKNOWN && reg.get(na).render == Render::Opaque)) s = 0; }
+                    }
                 }
                 if (s > 0 && (above == AIR || reg.get(above).render != Render::Opaque)) score[(int)std::lround((y + top) * 16)] += s / (1 + hd / 10);
                 break;   // only the topmost thing in this column below you

@@ -839,6 +839,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             {   // (the mirror: this many chunks around - at the render distance or more, all that is drawn, and the far land too if set)
                 bool all = settings.reflectChunks >= settings.renderDistance;
                 drawMaxDist = all ? 0.f : settings.reflectChunks * (float)CS; mirrorFar = all && settings.reflectFar;
+                if (fc.planar[0] > 0.5f && reflRain > 0.3f) {   // wet ground in the rain: its picture is blurred by the ripples and the rain hides the far land - 6 chunks, no far copies
+                    drawMaxDist = drawMaxDist > 0 ? std::min(drawMaxDist, 96.f) : 96.f; mirrorFar = false; }
             }
             mirrorCullAxis = lastMirror.axis; mirrorCullSign = (float)lastMirror.sign; mirrorCullW = fc.mirror[3];   // (what's behind the mirror: not drawn at all)
             ctx->PSSetShader(nullptr, nullptr, 0); fadeDepthPass = true; drawChunks(mvp, 0, false); fadeDepthPass = false;   // its depth first (cheap), so the lighting runs once a pixel - not for every wall behind it (as the main view does)
