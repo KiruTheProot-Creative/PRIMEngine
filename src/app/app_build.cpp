@@ -1232,6 +1232,7 @@ void App::PlaceScreenCamera(const mc::Screen& sc) {   // a world background: loo
     }
 
 void App::ShowScreen(int idx, bool remember) {
+        SlowTimer st{ this, "showing a screen (" + std::to_string(idx) + ")" };
         diveOn = false;
         if (idx < 0 || idx >= (int)screens.screens.size()) return;
         if (remember && curScreen >= 0 && curScreen != idx) screenBack.push_back(curScreen);

@@ -834,6 +834,7 @@ void App::ShutdownAudio() {
 std::shared_ptr<WavData> App::LoadSound(const std::string& file) {
         if (file.empty()) return nullptr;
         auto it = soundCache.find(file); if (it != soundCache.end()) return it->second;
+        SlowTimer st{ this, "a sound read from disk and decoded: " + file };
         std::shared_ptr<WavData>& w = soundCache[file];
         auto d = std::make_shared<WavData>(); std::string err;
         if (Lower(fs::u8path(file).extension().u8string()) != ".wav") {   // MP3, M4A, WMA, FLAC...: through Windows

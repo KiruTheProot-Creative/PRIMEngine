@@ -1436,6 +1436,12 @@ void App::FinishBench() {
             if (ns > 0) res += "in a spike frame, on average (" + std::to_string(ns) + " spikes):\n" + top(inSpikes, 8, (double)ns);
             if (worst < bench.frames.size()) { std::map<std::string, double> w; for (auto& st : bench.frames[worst]) w[*st.first] += st.second; res += "the slowest frame:\n" + top(w, 6, 1.0); }
         }
+        if (!bench.slow.empty()) {   // single things that took 8 ms or more: the hitches' names
+            std::vector<std::pair<std::string, std::pair<int, double>>> v(bench.slow.begin(), bench.slow.end());
+            std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.second > b.second.second; });
+            res += "slow single things (8 ms or more):\n";
+            for (size_t i = 0; i < v.size() && i < 10; i++) { snprintf(b, sizeof b, "  %8.2f ms  %s%s\n", v[i].second.second, v[i].first.c_str(), v[i].second.first > 1 ? (" (" + std::to_string(v[i].second.first) + " times)").c_str() : ""); res += b; }
+        }
         if (!bench.gpuSum.empty()) res += "graphics card, per frame:\n" + top(bench.gpuSum, 10, (double)std::max<size_t>(1, bench.gms.size()));
         if (bench.noteN > 0) { snprintf(b, sizeof b, "sun shadow maps drawn: %.2f a frame (of 4), chunk meshes taken in: %.2f a frame\n", bench.cascSum / bench.noteN, bench.upSum / bench.noteN); res += b; }
         if (bench.noteN > 0) { snprintf(b, sizeof b, "triangles a frame: %.2f million in the view (depth pass and lit pass together), %.2f million into the sun's maps\n", bench.triViewSum / bench.noteN / 1e6, bench.triSunSum / bench.noteN / 1e6); res += b;

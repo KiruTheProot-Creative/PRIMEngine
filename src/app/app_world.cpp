@@ -127,8 +127,8 @@ void App::RunAction(const EventDo& d) {
 void App::UpdateHelpers(double dt) {
         animTime += dt;
         if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } return; }
-        UpdateBreakables(dt);
-        UpdateBody(dt);
+        { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
+        { SlowTimer st{ this, "Samus's body (UpdateBody)" }; UpdateBody(dt); }
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
@@ -142,10 +142,10 @@ void App::UpdateHelpers(double dt) {
             if (!Overlaps(b, player.feet, player.halfW, player.height, o.kind == ObjKind::Trigger ? 0.0 : 0.15)) continue;
             now.insert(o.id); bool entered = !insideNow.count(o.id);
             switch (o.kind) {
-            case ObjKind::Pickup: { std::string said; if (!play.dead() && inv.collect(o, play.health, playRules.maxHealth, said)) {
+            case ObjKind::Pickup: { SlowTimer st{ this, "picking up " + (o.pickup.name.empty() ? std::string("a pickup") : o.pickup.name) + " (all of it)" }; std::string said; if (!play.dead() && inv.collect(o, play.health, playRules.maxHealth, said)) {
                 if (o.pickup.type == PickupType::Health) { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
-                else { ItemPicked(o.pickup.name); if (!o.coords.empty() && GiveCoords(o.coords, "From " + (o.pickup.name.empty() ? std::string("a data disc") : o.pickup.name))) {} else ItemGetShow(o); }   // the item pop-up (or a banner) - or, carrying coordinates, theirs
-                Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } break; }
+                else { { SlowTimer s2{ this, "picking up: what the item does (ItemPicked " + o.pickup.name + ")" }; ItemPicked(o.pickup.name); } if (!o.coords.empty() && GiveCoords(o.coords, "From " + (o.pickup.name.empty() ? std::string("a data disc") : o.pickup.name))) {} else ItemGetShow(o); }   // the item pop-up (or a banner) - or, carrying coordinates, theirs
+                { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
             case ObjKind::Checkpoint:
                 if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; Toast("Checkpoint"); }
                 break;

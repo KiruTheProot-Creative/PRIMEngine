@@ -833,7 +833,10 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 drawMaxDist = all ? 0.f : settings.reflectChunks * (float)CS; mirrorFar = all && settings.reflectFar;
             }
             mirrorCullAxis = lastMirror.axis; mirrorCullSign = (float)lastMirror.sign; mirrorCullW = fc.mirror[3];   // (what's behind the mirror: not drawn at all)
+            ctx->PSSetShader(nullptr, nullptr, 0); fadeDepthPass = true; drawChunks(mvp, 0, false); fadeDepthPass = false;   // its depth first (cheap), so the lighting runs once a pixel - not for every wall behind it (as the main view does)
+            ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
             ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(mvp, 0, false);
+            ctx->OMSetDepthStencilState(dsOn.Get(), 0);
             ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(mvp, 1, false);
             drawMaxDist = 0; mirrorFar = false; mirrorCullAxis = -1;
             ctx->PSSetShaderResources(0, 5, none);

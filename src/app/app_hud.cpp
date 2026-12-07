@@ -1084,7 +1084,7 @@ int App::PopupHintOf(const std::string& n, int pickupType) const {
     }
 
 void App::ItemGetShow(const WorldObject& o) {   // a pickup was taken: its pop-up, banner or just the sound
-        const std::string& n = o.pickup.name;
+        const std::string& n = o.pickup.name; SlowTimer st{ this, "picking up: the pop-up / banner / sound (ItemGetShow " + n + ")" };
         if (!poppedIds.insert(o.id).second) return;   // (never twice for the same pickup)
         if (CurScreen() && CurScreen()->role == ScreenRole::ItemGet) return;   // (one is showing already)
         GetPopup p = popupFor(items, n, PopupHintOf(n, (int)o.pickup.type));
