@@ -405,6 +405,7 @@ void App::ProjectManager() {
     }
 
 void App::StartPlay(bool grabMouse) {
+        mapChunkIn = { INT_MIN, 0, 0 }; mapPulse.t0 = -1e9;   // (the chunk you start in goes on the map; a pulse right away)
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false;

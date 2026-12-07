@@ -48,6 +48,8 @@ struct MapPulse {
     uint32_t seq = 0;                           // where the spiral of directions carries on
     double duration() const { return reach / speed; }
 };
+// entering a chunk: all of it goes on the map at once - every block that shows on the map and has an open face (seen or not: no holes)
+int mapChunk(const World& w, SeenMap& m, I3 cp, double now, bool own = true);   // returns the blocks put on the map that weren't on it
 int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap = 600);   // each frame in play; returns the rays cast
 
 // nothing solid between the eye and that point (within range): it can be seen (doors are checked this way)

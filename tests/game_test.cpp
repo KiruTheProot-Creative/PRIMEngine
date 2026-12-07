@@ -1357,6 +1357,21 @@ int main() {
             bool wallThrough = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) wallThrough |= shut.seen(10, y, z);
             CHECK(!wallThrough, "a shut door: nothing behind it goes on the map");
             w.sightBlockers.clear();
+            {   // entering a chunk: all of it on the map at once - its open faces, even behind walls; nothing outside it, nothing buried
+                SeenMap cm; I3 cp = chunkOf((int)std::floor(eye.x), (int)std::floor(eye.y), (int)std::floor(eye.z));
+                int added = mapChunk(w, cm, cp, 1.0);
+                bool allIn = true, allOpen = true;
+                for (auto& kv : cm.chunks) allIn &= kv.first == cp;
+                int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS, should = 0, has = 0;
+                for (int y = by; y < by + CS; y++) for (int z = bz; z < bz + CS; z++) for (int x = bx; x < bx + CS; x++) {
+                    BlockId v = w.get(x, y, z); bool solid = v != AIR && w.reg.get(v).solid;
+                    bool open = false; for (auto d : { I3{ 1, 0, 0 }, I3{ -1, 0, 0 }, I3{ 0, 1, 0 }, I3{ 0, -1, 0 }, I3{ 0, 0, 1 }, I3{ 0, 0, -1 } }) { BlockId n = w.get(x + d.x, y + d.y, z + d.z); open |= w.loaded(x + d.x, y + d.y, z + d.z) && (n == AIR || !w.reg.get(n).solid); }
+                    if (solid && open) { should++; has += cm.seen(x, y, z); }
+                    if (cm.seen(x, y, z)) allOpen &= solid && open;
+                }
+                CHECK(added > 0 && added == has && has == should && allIn && allOpen && cm.mineTotal == (size_t)added && mapChunk(w, cm, cp, 2.0) == 0,
+                      "entering a chunk maps all of it (%d blocks with an open face, of %d), nothing outside it or buried; again: nothing new", has, should);
+            }
             {   // the map pulse: all around, only what can be seen, spread over the ring's run, a new one every few seconds
                 SeenMap pm; MapPulse p; int cast = 0, firstFrame = 0;
                 for (int f = 0; f <= 60 * 4; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); cast += n; if (f == 0) firstFrame = n; }

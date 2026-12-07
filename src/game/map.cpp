@@ -77,6 +77,17 @@ int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double 
     return added;
 }
 
+int mapChunk(const World& w, SeenMap& m, I3 cp, double now, bool own) {
+    if (!w.chunk(cp)) return 0;
+    int added = 0; const int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS;
+    for (int y = by; y < by + CS; y++) for (int z = bz; z < bz + CS; z++) for (int x = bx; x < bx + CS; x++) {
+        if (!mappable(w, x, y, z)) continue;
+        if (!(openAt(w, x + 1, y, z) || openAt(w, x - 1, y, z) || openAt(w, x, y + 1, z) || openAt(w, x, y - 1, z) || openAt(w, x, y, z + 1) || openAt(w, x, y, z - 1))) continue;   // (buried: no face shows)
+        if (m.mark(x, y, z, now, own)) added++;
+    }
+    return added;
+}
+
 int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap) {
     p.started = false;
     if (now - p.t0 >= p.every || now < p.t0) { p.eye = eye; p.t0 = now; p.done = 0; p.started = true; }   // (a new pulse from where Samus is now)
