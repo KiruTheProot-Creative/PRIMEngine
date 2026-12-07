@@ -183,9 +183,12 @@ void App::UpdateHelpers(double dt) {
             }
             touchNow = touching;
         }
-        UpdateMapSight(); UpdateScan(dt); UpdateEnemies(dt);
-        { EvHost h(*this); evRun.tick(events, dt, h); NoteFired(); }
-        if (evSolids) { evSolids = false; RebuildSolids(); }
+        CpuMark("game: map (chunks you walk into)"); UpdateMapSight();
+        CpuMark("game: scan visor"); UpdateScan(dt);
+        CpuMark("game: enemies"); UpdateEnemies(dt);
+        CpuMark("game: events"); { EvHost h(*this); evRun.tick(events, dt, h); NoteFired(); }
+        CpuMark("game: solid objects rebuilt"); if (evSolids) { evSolids = false; RebuildSolids(); }
+        CpuMark("game: objects touched, helpers (rest)");
         if (travel) { (void)from; pending = [this, travelWorld, travelTarget] { TravelTo(travelWorld, travelTarget); }; }
     }
 

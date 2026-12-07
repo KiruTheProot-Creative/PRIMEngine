@@ -816,6 +816,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             refl3(mc.camF); refl3(mc.camR); refl3(mc.camU);                // the sky seen in the mirror
             for (int i = 0; i < 4; i++) mc.clipPlane[i] = fc.mirror[i];    // nothing behind the mirror
             mc.refl[3] = 0;
+            mc.wet2[0] = 0; mc.weather[0] = 0;   // (no puddles or drop rings in it: the floor that would have them is the mirror itself)
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &mc, 0, 0);
             SetClusterMode(false, 0, std::min(frameLightCount, 16));   // the clusters fit the camera's view, not the mirror's: the nearest lights instead (16: a half-size, blurred reflection - the far ones don't show in it)
             const float black[4] = { 0, 0, 0, 1 };

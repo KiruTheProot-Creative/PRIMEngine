@@ -44,11 +44,16 @@ void App::UpdateGame(double dt) {
             if (playMode) hoverValid = false; else if (toolMode) ToolInteract(dt); else Interact(dt);
         } else { lPrev = rPrev = mPrev = true; if (stroking) EndStroke(); }
         toolValid = toolMode && !playMode && world->raycast(player.eye(), player.forward(), 160.0, toolHit);   // where the brush is (shown even with the mouse free)
+        CpuMark("game: platforms, physics, cables");   // (the game's update split up: which part a hitch is in)
         if (!paused && !frozen) UpdatePlatforms(std::min(dt, 0.05));
         if (!paused && !frozen && playMode) { UpdatePhysics(std::min(dt, 0.05)); UpdateCables(std::min(dt, 0.05)); }
+        CpuMark("game: objects touched, helpers");
         if (!paused && !frozen) UpdateHelpers(std::min(dt, 0.05));
+        CpuMark("game: particles (moving them)");
         if (!paused && !frozen) UpdateParticles(std::min(dt, 0.05));
+        CpuMark("game: Morph Ball, spheres");
         if (playMode && !paused && !frozen) { UpdateBall(std::min(dt, 0.05)); UpdateSpheres(std::min(dt, 0.05)); }
+        CpuMark("game: doors, health, cutscenes");
         if (!playMode && !spheres.empty()) spheres.clear();
         UpdateHudSway(std::min(dt, 0.05));
         {   // paused (the pause menu, a scan's text, saving, options): the world blurs behind it; not on the map

@@ -1254,8 +1254,9 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
         PollTextures(dt);
         if (screen == Screen::Game) {
-            CpuMark("game: player, objects");
+            CpuMark("game: replay's keys");
             if (bench.replay && bench.on) ReplayStep(dt);   // (a replay: this moment's keys and presses, before the game sees them)
+            CpuMark("game: player, objects");
             float slow = DeathNow().slow; double gdt = dt * slow; UpdateGame(gdt);
             RecordFrame(dt);   // (recording a replay: this frame)
             if (bench.loading) { if (bench.replay) ReplayPlace(); else BenchPlace();
