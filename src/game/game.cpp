@@ -226,6 +226,9 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
             else if (bbCharging) {
                 bbCharging = false;
                 if (bbCharge >= 0.15f) {   // (a tap is too little to boost)
+                    // KEEP: the "boost fling" - a ball stuck in the geometry that boosts gets flung upwards (the push out of the blocks meets the boost).
+                    // Not a bug to fix: the game's designer wants it kept as a sequence break (Metroid style). Changes here or to the ball's
+                    // collision must keep it working.
                     hs = std::sqrt(vel.x * vel.x + vel.z * vel.z);
                     V3 d = hs > 0.5 ? V3{ vel.x / hs, 0, vel.z / hs } : length(mv) > 0 ? normalize(mv) : V3{ std::sin(yaw), 0, std::cos(yaw) };
                     double s = std::max(hs, (double)r.ballSpeed) + r.bbSpeed * bbCharge;
