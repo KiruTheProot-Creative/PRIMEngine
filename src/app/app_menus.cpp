@@ -1814,10 +1814,9 @@ void App::UpdateRooms(double dt) {
         if (roomPeek.size() > 6000 && !rooms.busy()) roomPeek.clear();   // (between searches only: a search may be looking at them)
         roomCheckT += dt; bool check = roomCheckT > 0.5; if (check) roomCheckT = 0;
         RoomWorld w = RoomWorldNow();
-        // rooms find themselves: from where you are (you, or the editor's camera), beside every door in the editor (so the Room Manager lists
-        // them to name before you walk in), and where map cameras stand. (Rooms came from map cameras only: every room needed one placed)
-        std::vector<I3> seeds = CameraSeeds(); seeds.insert(seeds.begin(), RoomProbe());
-        if (!playMode) { std::vector<I3> ds = RoomSet::doorSeeds(w.doors); seeds.insert(seeds.end(), ds.begin(), ds.end()); }
+        // rooms come from map cameras only (and the rooms already in the list): searching around you and beside every door found hundreds
+        // of rooms nobody wanted, and took ages. (The map needs no rooms: walking into chunks puts them on the map.)
+        std::vector<I3> seeds = CameraSeeds();
         World* wp = world.get();
         rooms.maxMs = loadingOn ? 60.0 : BgLimit(1.0);   // (in play and in the editor: a millisecond a frame at most - it was up to 16)
         auto rt0 = std::chrono::steady_clock::now();
@@ -2083,13 +2082,24 @@ void App::RoomsWindow() {
         if (!ImGui::Begin("Rooms", &roomsOpenW)) { ImGui::End(); return; }
         if (!world) { ImGui::TextDisabled("Open a world first."); ImGui::End(); return; }
         bool ch = false;
-        Hint("Rooms find themselves: the air closed in by walls and doors (a door is where a room ends) around where you are, and beside every door. A room without a roof goes by its floor, up to the top of its walls. Each room has a name, its own ambient light and music. The map needs no rooms: what Samus looks at goes on it by itself; walking into a room puts all of it on at once.");
+        Hint("Rooms come from map cameras: the air closed in by walls and doors (a door is where a room ends) around each map camera. A room without a roof goes by its floor, up to the top of its walls. Each room has a name, its own ambient light and music. The map needs no rooms: walking into chunks puts them on the map.");
         { int n = 0; for (const RoomDef& d : rooms.list.rooms) { const RoomSet::Live* L = rooms.liveOf(d.id); if (L && !L->shape.empty()) n++; }
           ImGui::Text("%d room%s", n, n == 1 ? "" : "s"); if (rooms.busy()) { ImGui::SameLine(); ImGui::TextDisabled("   %s", rooms.busyText().c_str()); } }
         { uint32_t here = RoomHere(); const RoomDef* h = rooms.list.find(here); ImGui::TextDisabled("You are in: %s", h ? h->label().c_str() : "no room (the outside)");
           if (h) { ImGui::SameLine(); if (ImGui::SmallButton("Pick it")) for (int i = 0; i < (int)rooms.list.rooms.size(); i++) if (rooms.list.rooms[i].id == here) roomSel = i; } }
         ImGui::Checkbox("Show the rooms in the world", &showRooms);
         ImGui::SameLine(); if (ImGui::Button("Search again")) rooms.researchAll();
+        {   // rooms found by themselves before (around you, beside doors): the ones nobody touched can go - a map camera's room comes back by itself
+            auto untouched = [](const RoomDef& d) { return d.name.empty() && !d.marked() && !d.ambOn && d.musicMode == 0 && !d.open; };
+            int n = 0; for (const RoomDef& d : rooms.list.rooms) n += untouched(d);
+            if (n > 0) {
+                if (ImGui::Button(("Remove " + std::to_string(n) + " unnamed room" + (n == 1 ? "" : "s")).c_str())) {
+                    rooms.list.rooms.erase(std::remove_if(rooms.list.rooms.begin(), rooms.list.rooms.end(), untouched), rooms.list.rooms.end());
+                    rooms.forget(); roomPeek.clear(); roomSel = -1; SaveRooms(); Toast("Removed " + std::to_string(n) + " unnamed rooms - rooms with a map camera come back by themselves");
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rooms with no name, no boxes, no ambient light, no music and not \"open\" - the ones found by themselves around you and beside doors.\nRooms only come from map cameras now; a room with a map camera in it is found again by itself (as a new room).");
+            }
+        }
         if (ImGui::Button("Add a room edge")) {   // an invisible wall only rooms see, in front of you
             WorldObject o; o.id = nextObjId++; o.model = "@zone"; ApplyPreset(o); o.trigger.action = TriggerAction::RoomEdge; o.trigger.text.clear(); o.trigger.once = false;
             o.name = UniqueObjectName("Room edge"); o.folder = "Room edges"; o.size = { 8, 8, 1 };
