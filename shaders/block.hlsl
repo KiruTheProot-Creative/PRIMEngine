@@ -1843,6 +1843,18 @@ float4 PS_Reflect(SkyOut i) : SV_Target
     float3 P = dir * dist;                                   // the surface, relative to the camera
     float3 r = reflect(dir, n);
     bool mirror = shine > 0.999;
+    float2 suv = (float2(px) + 0.5) / gDepth.zw;
+    float NdotV = saturate(dot(n, -dir));
+    float f0 = mirror ? 0.9 : 0.02 + 0.6 * shine;
+    float F = f0 + (1 - f0) * pow(1 - NdotV, 5);
+    float amount = mirror ? 1 : saturate(shine * 1.2);
+    if ((mirror || gPlanar.x > 0.5) && gRefl.w > 0.5 && abs(dot(P, gMirror.xyz) + gMirror.w) < 0.08 && dot(n, gMirror.xyz) > 0.9)
+    {   // a mirror, or the shiny floor drawn as its own reflected view: everything, even animated things and what is behind you - no rays needed (they'd be thrown away)
+        float2 wob = mirror ? 0 : (n - gMirror.xyz).xz * float2(0.06, -0.06);   // bumps and ripples bend it a little
+        float3 mv = gMirrorView.SampleLevel(gClamp, saturate(suv + wob), 0).rgb;
+        if (small) return float4(mv * F * amount, F * amount * 0.5);
+        return float4(scene * (1 - F * amount * 0.5) + mv * F * amount, 1);
+    }
     sReach = gRefl.z * lerp(0.3, 1, shine * shine);   // (rough: blurred anyway, so near things are what shows - the rays stop sooner)
 
     float2 huv = 0; float travelled = 0;
@@ -1880,18 +1892,7 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         }
     }
     float3 refl = fallback;
-    float2 suv = (float2(px) + 0.5) / gDepth.zw;
-    if ((mirror || gPlanar.x > 0.5) && gRefl.w > 0.5 && abs(dot(P, gMirror.xyz) + gMirror.w) < 0.08 && dot(n, gMirror.xyz) > 0.9)
-    {   // a mirror, or the shiny floor drawn as its own reflected view: everything, even animated things and what is behind you
-        float2 wob = mirror ? 0 : (n - gMirror.xyz).xz * float2(0.06, -0.06);   // bumps and ripples bend it a little
-        refl = gMirrorView.SampleLevel(gClamp, saturate(suv + wob), 0).rgb;
-        hit = false;
-    }
-    else if (hit) refl = lerp(fallback, gHdr.SampleLevel(gClamp, huv, 0).rgb, edge);
-    float NdotV = saturate(dot(n, -dir));
-    float f0 = mirror ? 0.9 : 0.02 + 0.6 * shine;
-    float F = f0 + (1 - f0) * pow(1 - NdotV, 5);
-    float amount = mirror ? 1 : saturate(shine * 1.2);
+    if (hit) refl = lerp(fallback, gHdr.SampleLevel(gClamp, huv, 0).rgb, edge);
     if (small) return float4(refl * F * amount, F * amount * 0.5);
     return float4(scene * (1 - F * amount * 0.5) + refl * F * amount, 1);
 }
