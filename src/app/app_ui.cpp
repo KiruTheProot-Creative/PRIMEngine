@@ -405,6 +405,8 @@ void App::ProjectManager() {
     }
 
 void App::StartPlay(bool grabMouse) {
+        {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
+            std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0) fs_.push_back(f); SoundsInBackground(fs_, false); }
         mapChunkIn = { INT_MIN, 0, 0 }; mapPulse.t0 = -1e9; mapPulse.mapped.clear();   // (the chunk you start in goes on the map; a pulse right away)
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }

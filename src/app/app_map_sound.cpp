@@ -826,14 +826,49 @@ void App::UpdateMuffle(double dt, bool under) {   // under water: a low-pass fil
     }
 
 void App::ShutdownAudio() {
+        StopSoundBackground();
         for (Voice& v : voices) if (v.v) v.v->DestroyVoice(); voices.clear();
         if (gameMix) gameMix->DestroyVoice(); gameMix = nullptr;
         if (master) master->DestroyVoice(); master = nullptr; if (xa) xa->Release(); xa = nullptr; audioOk = false;
     }
 
+void App::SoundsInBackground(const std::vector<std::string>& files, bool first) {
+        std::lock_guard<std::mutex> lk(sndBg.mx);
+        for (const std::string& f : files) {
+            if (soundCache.count(f) || sndBg.done.count(f) || Lower(fs::u8path(f).extension().u8string()) != ".wav") continue;   // (other kinds go through Windows: read when played)
+            if (!sndBg.asked.insert(f).second) { if (!first) continue; for (auto it = sndBg.todo.begin(); it != sndBg.todo.end(); ++it) if (it->first == f) { auto j = *it; sndBg.todo.erase(it); sndBg.todo.push_front(j); break; } continue; }
+            std::pair<std::string, std::string> j{ f, SoundsDir() + "/" + f };
+            if (first) sndBg.todo.push_front(j); else sndBg.todo.push_back(j);
+        }
+        if (!sndBg.th.joinable()) sndBg.th = std::thread([this] {
+            for (;;) {
+                std::pair<std::string, std::string> j;
+                { std::unique_lock<std::mutex> lk(sndBg.mx); sndBg.cv.wait(lk, [this] { return sndBg.quit || !sndBg.todo.empty(); }); if (sndBg.quit) return; j = sndBg.todo.front(); sndBg.todo.pop_front(); }
+                auto d = std::make_shared<WavData>(); std::string raw, err;
+                bool ok = vfsRead(j.second, raw);
+                if (ok) { std::vector<uint8_t> bytes(raw.begin(), raw.end()); std::string().swap(raw); ok = readWav(bytes, *d, err); }
+                std::lock_guard<std::mutex> lk(sndBg.mx); sndBg.done[j.first] = ok ? d : nullptr;
+            }
+        });
+        sndBg.cv.notify_one();
+    }
+
+bool App::SoundReady(const std::string& file) {
+        if (soundCache.count(file)) return true;
+        { std::lock_guard<std::mutex> lk(sndBg.mx); auto it = sndBg.done.find(file); if (it != sndBg.done.end()) { if (it->second) soundCache[file] = it->second; sndBg.done.erase(it); return true; } }   // (failed: LoadSound says why)
+        if (Lower(fs::u8path(file).extension().u8string()) != ".wav") return true;   // (read right away when played)
+        SoundsInBackground({ file }, true); return false;
+    }
+
+void App::StopSoundBackground() {
+        { std::lock_guard<std::mutex> lk(sndBg.mx); sndBg.quit = true; } sndBg.cv.notify_all();
+        if (sndBg.th.joinable()) sndBg.th.join();
+    }
+
 std::shared_ptr<WavData> App::LoadSound(const std::string& file) {
         if (file.empty()) return nullptr;
         auto it = soundCache.find(file); if (it != soundCache.end()) return it->second;
+        { std::lock_guard<std::mutex> lk(sndBg.mx); auto d = sndBg.done.find(file); if (d != sndBg.done.end() && d->second) { soundCache[file] = d->second; auto r = d->second; sndBg.done.erase(d); return r; } }   // (read in the background already)
         SlowTimer st{ this, "a sound read from disk and decoded: " + file };
         std::shared_ptr<WavData>& w = soundCache[file];
         auto d = std::make_shared<WavData>(); std::string err;
@@ -1649,7 +1684,9 @@ void App::StopVoice(IXAudio2SourceVoice* v) { for (Voice& x : voices) if (x.v ==
 
 void App::PlayMusic(const SoundUse& m, float fade) {
         if (m.empty()) return;
-        if (musicV && m.file == musicUse.file) { musicUse = m; return; }   // already playing: it goes on
+        if (musicV && m.file == musicUse.file) { musicUse = m; musicWaiting = false; return; }   // already playing: it goes on
+        if (!SoundReady(m.file)) { musicPending = m; musicPendingFade = fade; musicWaiting = true; StopMusic(fade); return; }   // (still being read in the background: it starts once it is in - no hitch)
+        musicWaiting = false;
         StopMusic(fade);
         musicUse = m; musicFadeS = std::max(0.f, fade); musicLevel = musicFadeS > 0.01f ? 0.f : 1.f;
         musicV = PlaySoundIn(SND_MUSIC, m, 1, nullptr, TAG_MUSIC, true);
@@ -1657,11 +1694,13 @@ void App::PlayMusic(const SoundUse& m, float fade) {
     }
 
 void App::StopMusic(float fade) {
+        musicWaiting = false;
         if (!musicV) return;
         musicOut.push_back({ musicV, musicLevel, std::max(0.01f, fade), musicUse.volume }); musicV = nullptr; musicUse = SoundUse{};
     }
 
 void App::UpdateMusic(double dt) {
+        if (musicWaiting && SoundReady(musicPending.file)) { SoundUse m = musicPending; musicWaiting = false; PlayMusic(m, musicPendingFade); }   // (read now: it starts)
         float base = CatVolume(SND_MUSIC);
         {   // the item pop-up: the music goes quiet while it shows (the fanfare plays)
             float want = CurScreen() && CurScreen()->role == ScreenRole::ItemGet ? std::clamp(items.musicDuck, 0.f, 1.f) : 1.f;

@@ -57,6 +57,7 @@
 #include <tuple>
 #include <thread>
 #include <mutex>
+#include <condition_variable>
 #include <atomic>
 #include <fstream>
 #include <unordered_map>
@@ -1795,6 +1796,15 @@ struct App {
     // ================================================================== sounds (WAV, played with XAudio2, built into Windows)
     IXAudio2* xa = nullptr; IXAudio2MasteringVoice* master = nullptr; bool audioOk = false; int masterChannels = 2;
     std::map<std::string, std::shared_ptr<WavData>> soundCache;
+    // sounds read and decoded in the background (a long music file took 290 ms, each footstep ~10 ms - a hitch the first time each played):
+    // play starts them all except music; music is read when it is wanted and starts once it is ready
+    struct SndBg { std::mutex mx; std::condition_variable cv; std::deque<std::pair<std::string, std::string>> todo; std::map<std::string, std::shared_ptr<WavData>> done;
+                   std::set<std::string> asked; bool quit = false; std::thread th;
+                   ~SndBg() { { std::lock_guard<std::mutex> lk(mx); quit = true; } cv.notify_all(); if (th.joinable()) th.join(); } } sndBg;   // (the reader only touches this: safe to stop here at the latest)
+    void SoundsInBackground(const std::vector<std::string>& files, bool first);   // (first: ahead of the rest)
+    bool SoundReady(const std::string& file);   // in memory now (else asked for in the background)
+    void StopSoundBackground();
+    SoundUse musicPending; float musicPendingFade = 0; bool musicWaiting = false;   // music asked for, still being read
     struct Voice { IXAudio2SourceVoice* v = nullptr; std::shared_ptr<WavData> keep; int tag = 0; std::shared_ptr<WavData> keep2; };   // keep2: a music loop's baked copy
     std::vector<Voice> voices; uint32_t soundSeed = 12345;
     PlayerSounds playerSounds; float stepDist = 0;
