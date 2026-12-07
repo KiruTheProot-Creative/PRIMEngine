@@ -1685,7 +1685,7 @@ void App::StopVoice(IXAudio2SourceVoice* v) { for (Voice& x : voices) if (x.v ==
 void App::PlayMusic(const SoundUse& m, float fade) {
         if (m.empty()) return;
         if (musicV && m.file == musicUse.file) { musicUse = m; musicWaiting = false; return; }   // already playing: it goes on
-        if (!SoundReady(m.file)) { musicPending = m; musicPendingFade = fade; musicWaiting = true; StopMusic(fade); return; }   // (still being read in the background: it starts once it is in - no hitch)
+        if (!SoundReady(m.file)) { StopMusic(fade); musicPending = m; musicPendingFade = fade; musicWaiting = true; return; }   // (StopMusic first: it forgets what waits)   // (still being read in the background: it starts once it is in - no hitch)
         musicWaiting = false;
         StopMusic(fade);
         musicUse = m; musicFadeS = std::max(0.f, fade); musicLevel = musicFadeS > 0.01f ? 0.f : 1.f;
