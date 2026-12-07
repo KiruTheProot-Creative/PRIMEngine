@@ -14,8 +14,6 @@ void App::UpdateMapSight() {   // every frame in play: what you look at goes on 
         SeenMap& m = Seen(); double now = MapClock();
         { I3 cp = chunkOf((int)std::floor(player.feet.x), (int)std::floor(player.feet.y + 0.5), (int)std::floor(player.feet.z));   // entering a chunk: it and the chunks around it (3 x 3, a layer above and below) on the map whole
           if (!(cp == mapChunkIn)) { mapChunkIn = cp; for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) mapChunkOnce(*world, m, mapPulse, { cp.x + x, cp.y + y, cp.z + z }, now); } }
-        mapPulse.speed = PULSE_SPEED; mapPulseStep(*world, m, mapPulse, player.eye(), now);                          // and the radar pulse: the chunks it reaches, ~5.5 chunks, every few seconds
-        if (mapPulse.started && now >= pulseEnd) { pulseFrom = mapPulse.eye; pulseT0 = now; pulseEnd = now + mapPulse.reach / PULSE_SPEED + 0.6; }   // (its ring on the map - not over a Map Station's)
         UpdateMapLooks();
     }
 
