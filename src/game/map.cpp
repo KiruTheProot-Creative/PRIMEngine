@@ -78,24 +78,54 @@ int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double 
 }
 
 int mapChunk(const World& w, SeenMap& m, I3 cp, double now, bool own) {
-    if (!w.chunk(cp)) return 0;
-    int added = 0; const int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS;
-    for (int y = by; y < by + CS; y++) for (int z = bz; z < bz + CS; z++) for (int x = bx; x < bx + CS; x++) {
-        if (!mappable(w, x, y, z)) continue;
-        if (!(openAt(w, x + 1, y, z) || openAt(w, x - 1, y, z) || openAt(w, x, y + 1, z) || openAt(w, x, y - 1, z) || openAt(w, x, y, z + 1) || openAt(w, x, y, z - 1))) continue;   // (buried: no face shows)
-        if (m.mark(x, y, z, now, own)) added++;
+    const Chunk* ch = w.chunk(cp); if (!ch || ch->nonAir == 0) return 0;
+    // the chunk and one block around it, read once: shows on the map (2), open - loaded, and not on the map (1), or neither (0: not loaded)
+    const int N = CS + 2; std::vector<uint8_t> k((size_t)N * N * N);
+    const int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS;
+    auto kind = [&](BlockId v) -> uint8_t { if (v == AIR) return 1; const BlockDef& d = w.reg.get(v); return d.solid && shownOnMap(d) ? 2 : 1; };
+    I3 lastC{ INT_MIN, 0, 0 }; const Chunk* nc = nullptr;
+    for (int y = 0; y < N; y++) for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
+        size_t i = ((size_t)y * N + z) * N + x;
+        bool inside = x > 0 && y > 0 && z > 0 && x <= CS && y <= CS && z <= CS;
+        if (inside) { k[i] = kind(ch->get(x - 1, y - 1, z - 1)); continue; }
+        int wx = bx + x - 1, wy = by + y - 1, wz = bz + z - 1; I3 c = chunkOf(wx, wy, wz);
+        if (!(c == lastC)) { lastC = c; nc = w.chunk(c); }
+        k[i] = nc ? kind(nc->get(floorMod(wx, CS), floorMod(wy, CS), floorMod(wz, CS))) : 0;
+    }
+    int added = 0;
+    for (int y = 1; y <= CS; y++) for (int z = 1; z <= CS; z++) for (int x = 1; x <= CS; x++) {
+        size_t i = ((size_t)y * N + z) * N + x; if (k[i] != 2) continue;
+        const size_t sY = (size_t)N * N, sZ = N;
+        if (!(k[i + 1] == 1 || k[i - 1] == 1 || k[i + sZ] == 1 || k[i - sZ] == 1 || k[i + sY] == 1 || k[i - sY] == 1)) continue;   // (buried: no face shows)
+        if (m.mark(bx + x - 1, by + y - 1, bz + z - 1, now, own)) added++;
     }
     return added;
 }
 
+bool mapChunkOnce(const World& w, SeenMap& m, MapPulse& p, I3 cp, double now) {
+    const Chunk* ch = w.chunk(cp); if (!ch) return false;   // (not loaded: tried again later)
+    auto it = p.mapped.find(cp); if (it != p.mapped.end() && it->second == ch->version) return false;
+    p.mapped[cp] = ch->version; mapChunk(w, m, cp, now); return true;
+}
+
 int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap) {
     p.started = false;
-    if (now - p.t0 >= p.every || now < p.t0) { p.eye = eye; p.t0 = now; p.done = 0; p.started = true; }   // (a new pulse from where Samus is now)
-    double f = std::min(1.0, std::max(0.0, (now - p.t0) / std::max(1e-3, p.duration())));
-    int want = (int)std::ceil(p.rays * f), n = std::min(cap, want - p.done);
-    if (n <= 0) return 0;
-    mapSight(w, m, p.eye, { 0, 0, 1 }, -1, p.reach, n, p.seq, now, true, 65536);
-    p.done += n; return n;
+    if (p.orderReach != p.reach) {   // the chunks within reach, nearest first (made once)
+        p.order.clear(); p.orderReach = p.reach; int R = (int)std::ceil(p.reach / CS) + 1;
+        for (int y = -R; y <= R; y++) for (int z = -R; z <= R; z++) for (int x = -R; x <= R; x++) if ((x * x + y * y + z * z) * (double)CS * CS <= (p.reach + CS) * (p.reach + CS)) p.order.push_back({ x, y, z });
+        std::sort(p.order.begin(), p.order.end(), [](I3 a, I3 b) { return a.x * a.x + a.y * a.y + a.z * a.z < b.x * b.x + b.y * b.y + b.z * b.z; });
+    }
+    if (now - p.t0 >= p.every || now < p.t0) { p.eye = eye; p.at = chunkOf((int)std::floor(eye.x), (int)std::floor(eye.y), (int)std::floor(eye.z)); p.t0 = now; p.next = 0; p.started = true; }   // (a new pulse from where Samus is now)
+    double ring = (now - p.t0) * p.speed; int done = 0;
+    while (p.next < p.order.size() && done < cap) {
+        I3 o = p.order[p.next], cp{ p.at.x + o.x, p.at.y + o.y, p.at.z + o.z };
+        double cx = (cp.x + 0.5) * CS - p.eye.x, cy = (cp.y + 0.5) * CS - p.eye.y, cz = (cp.z + 0.5) * CS - p.eye.z, d = std::sqrt(cx * cx + cy * cy + cz * cz);
+        if (d - CS * 0.87 > ring) break;                       // (the ring hasn't reached it yet - nor any after it, roughly)
+        p.next++;
+        if (d - CS * 0.87 > p.reach) continue;                  // (only partly in reach: its nearest corner beyond it)
+        if (mapChunkOnce(w, m, p, cp, now)) done++;
+    }
+    return done;
 }
 
 bool canSee(const World& w, V3 eye, V3 target, double range) {

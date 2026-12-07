@@ -1372,20 +1372,19 @@ int main() {
                 CHECK(added > 0 && added == has && has == should && allIn && allOpen && cm.mineTotal == (size_t)added && mapChunk(w, cm, cp, 2.0) == 0,
                       "entering a chunk maps all of it (%d blocks with an open face, of %d), nothing outside it or buried; again: nothing new", has, should);
             }
-            {   // the map pulse: all around, only what can be seen, spread over the ring's run, a new one every few seconds
-                SeenMap pm; MapPulse p; int cast = 0, firstFrame = 0;
-                for (int f = 0; f <= 60 * 4; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); cast += n; if (f == 0) firstFrame = n; }
-                bool westP = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) westP |= pm.mine(x, -1, z);
-                bool behindP = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) behindP |= pm.seen(11, y, z);
-                int wallP = 0; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) wallP += pm.mine(10, y, z);
-                CHECK(westP && !behindP && wallP >= 50 && cast == p.rays && firstFrame < 100,
-                      "the pulse: behind you too, the wall (%d of 65), nothing behind the wall; all %d rays spread out (%d in the first frame)", wallP, cast, firstFrame);
-                int again = mapPulseStep(w, pm, p, eye + V3{ 3, 0, 0 }, 10.0 + p.every + 0.01);
-                CHECK(p.started && p.eye.x == eye.x + 3 && again < 100, "a few seconds later: the next pulse, from where Samus is now");
-                auto tp = std::chrono::steady_clock::now(); SeenMap pm2; MapPulse p2; uint32_t dummy = 0; (void)dummy;
-                for (int f = 0; f <= 204; f++) mapPulseStep(w, pm2, p2, eye, f / 60.0);
-                double pms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count() / 205;
-                CHECK(pms < 0.2, "the pulse costs little (%.3f ms a frame)", pms);
+            {   // the map pulse: the chunks the ring reaches go on the map whole, nearest first; nothing past its reach; unchanged ones only once
+                SeenMap pm; MapPulse p; p.reach = 30; int chunks = 0, firstFrame = 0;
+                for (int f = 0; f <= 60 * 3; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); chunks += n; if (f == 0) firstFrame = n; }
+                bool westP = pm.mine(-20, -1, 0), eastP = pm.mine(20, -1, 0), behindWall = pm.mine(11, 4, 0) || pm.mine(11, 5, 0), farP = pm.seen(55, -1, 0) || !w.loaded(55, -1, 0);
+                CHECK(westP && eastP && !farP && chunks > 4 && firstFrame <= 2, "the pulse: the chunks around, behind you too (%d chunks, %d at once), none past its reach", chunks, firstFrame);
+                (void)behindWall;
+                int again = 0; for (int f = 0; f <= 60 * 6; f++) again += mapPulseStep(w, pm, p, eye, 20.0 + f / 60.0);
+                CHECK(again == 0, "the next pulses: nothing again while nothing changed (%d)", again);
+                w.set(20, -1, 0, AIR); int changed = 0; for (int f = 0; f <= 60 * 6; f++) changed += mapPulseStep(w, pm, p, eye, 30.0 + f / 60.0);
+                CHECK(changed == 1 && pm.seen(20, -2, 0), "a chunk that changed: on the map again (the hole's floor too)");
+                auto tp = std::chrono::steady_clock::now(); SeenMap pm2; int nn = 0; for (int r = 0; r < 20; r++) for (auto& kv : w.chunks) nn += mapChunk(w, pm2, kv.first, 1.0) >= 0;
+                double cms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count() / std::max(1, nn);
+                CHECK(cms < 0.15, "a chunk whole costs little (%.3f ms)", cms);
             }
             auto t0 = std::chrono::steady_clock::now(); SeenMap tm; uint32_t s4 = 0; for (int f = 0; f < 100; f++) mapSight(w, tm, eye, { 0.7, -0.3, 0.6 }, std::cos(0.9), 48, 160, s4, 0, true);
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;

@@ -38,19 +38,21 @@ struct SeenMap {
 // that, frame after frame, every direction gets looked along. Returns how many blocks were new (or newly yours).
 int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double range, int rays, uint32_t& seq, double now, bool own, uint32_t dirs = 8192);   // dirs: how fine the spread (a power of two)
 
-// the map pulse (like a radar): every few seconds a ring goes out from Samus and puts what it reaches on the map - all around, but only
-// what can be seen from where it started (never through walls). Its rays are spread over the time the ring takes to run out (cheap:
-// a few dozen a frame), and each pulse carries on the spiral of directions where the last stopped, so the map's holes fill in over time.
-struct MapPulse {
-    double every = 5, reach = 88, speed = 26;   // seconds between pulses; how far (blocks, ~5.5 chunks); how fast the ring runs (blocks a second)
-    int rays = 8192;                            // rays a pulse (all around)
-    V3 eye{ 0, 0, 0 }; double t0 = -1e9; int done = 0; bool started = false;   // the pulse now: where, when, rays cast so far; started: a new one this step
-    uint32_t seq = 0;                           // where the spiral of directions carries on
-    double duration() const { return reach / speed; }
-};
 // entering a chunk: all of it goes on the map at once - every block that shows on the map and has an open face (seen or not: no holes)
 int mapChunk(const World& w, SeenMap& m, I3 cp, double now, bool own = true);   // returns the blocks put on the map that weren't on it
-int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap = 600);   // each frame in play; returns the rays cast
+
+// the map pulse (like a radar): every few seconds a ring goes out from Samus, and every chunk it reaches goes on the map whole
+// (like walking into it: mapChunk). Chunks are taken nearest first as the ring passes them, a few a frame; a chunk already put on the
+// map is only done again once it has changed (a wall shot open), and one not loaded yet is tried again by the next pulse.
+struct MapPulse {
+    double every = 5, reach = 88, speed = 26;   // seconds between pulses; how far (blocks, ~5.5 chunks); how fast the ring runs (blocks a second)
+    V3 eye{ 0, 0, 0 }; I3 at{ 0, 0, 0 }; double t0 = -1e9; size_t next = 0; bool started = false;   // the pulse now: where, its chunk, when, how far through its chunks; started: a new one this step
+    std::vector<I3> order; double orderReach = -1;          // the chunks around (offsets), nearest first
+    std::unordered_map<I3, uint32_t, I3Hash> mapped;         // chunks put on the map whole, and their version then
+    double duration() const { return reach / speed; }
+};
+int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap = 12);   // each frame in play; returns the chunks put on the map
+bool mapChunkOnce(const World& w, SeenMap& m, MapPulse& p, I3 cp, double now);   // a chunk whole, unless it's on the map already as it is now (walking into it uses this too)
 
 // nothing solid between the eye and that point (within range): it can be seen (doors are checked this way)
 bool canSee(const World& w, V3 eye, V3 target, double range);
