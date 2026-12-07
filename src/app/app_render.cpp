@@ -451,6 +451,11 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.camPos[0] = (float)(camPos.x - std::round(camPos.x / wrapP) * wrapP); fc.camPos[1] = (float)camPos.y; fc.camPos[2] = (float)(camPos.z - std::round(camPos.z / wrapP) * wrapP);
         float hr = settings.timeOfDay, morning = std::exp(-std::pow((hr - 6.8f) / 1.5f, 2.f)), evening = std::exp(-std::pow((hr - 20.f) / 2.f, 2.f));
         const WeatherLook W = EffWeather(); const EnvLook& E = envState.now;
+        {   // rain where you are: open sky above you (no roof within 48 blocks)
+            bool open = true; int cx = (int)std::floor(camPos.x), cy = (int)std::floor(camPos.y), cz = (int)std::floor(camPos.z);
+            for (int y = cy + 2; y < cy + 48 && open; y++) { BlockId b = world->get(cx, y, cz); if (b != AIR && b != UNKNOWN && world->reg.get(b).render == Render::Opaque) open = false; }
+            reflRain = open ? std::clamp(W.rain, 0.f, 1.f) : 0.f;
+        }
         fc.volume[0] = settings.cloudCover <= 0 ? 0.f : std::min(1.f, W.cover * settings.cloudCover / 0.5f);
         fc.volume[1] = settings.groundFog * ((0.002f + 0.009f * morning + 0.003f * evening) * W.fog + 0.004f * (W.rain + W.snow)) * E.atmosphere;
         fc.env[0] = E.atmosphere; fc.env[1] = E.shimmer; fc.env[2] = E.planet; fc.env[3] = E.haze * std::max(0.f, settings.groundFog);
@@ -488,7 +493,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             }
             fc.minLight[0] = (float)mc.x * ml * 0.45f; fc.minLight[1] = (float)mc.y * ml * 0.45f; fc.minLight[2] = (float)mc.z * ml * 0.45f; fc.minLight[3] = ReflScale();
         }
-        if (!lastMirror.valid && settings.reflections > 0 && settings.planarFloors) { lastMirror = FloorMirror(); fc.planar[0] = lastMirror.valid ? 1.f : 0.f; }   // no mirror block: the shiny floor or water near you
+        if (!lastMirror.valid && settings.reflections > 0 && settings.planarFloors) { lastMirror = FloorMirror(); fc.planar[0] = lastMirror.valid ? 1.f : 0.f; }
+        fc.planar[2] = reflRain > 0.3f ? 0.5f : 1.f;   // the mirror view's size (of its half-size picture): a quarter in the rain - the ripples blur it anyway   // no mirror block: the shiny floor or water near you
         if (lastMirror.valid) {
             float n[3] = { 0, 0, 0 }; n[lastMirror.axis] = (float)lastMirror.sign;
             double camA = lastMirror.axis == 0 ? camPos.x : lastMirror.axis == 1 ? camPos.y : camPos.z;
@@ -500,6 +506,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.ao[0] = settings.ambientOcclusion > 0 ? 1.f : 0.f; fc.ao[1] = settings.ambientOcclusion >= 2 ? 3.0f : 2.0f;
         fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f); fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;   // (UE: deeper corners)
         fc.refl[0] = settings.reflections > 0 ? 1.f : 0.f; fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
+        {   // in the rain: the rays reach half as far (ripples blur them, the rain hides what's far) - and never past the fog
+            float rk = 1 - 0.5f * reflRain; fc.refl[1] = std::max(16.f, fc.refl[1] * rk); fc.refl[2] = std::min(fc.refl[2] * rk, fc.fogRange[1]); }
         fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey)
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
         bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
@@ -563,7 +571,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             {   // reflection rays' blocks
                 auto md = [](int a, int m) { return ((a % m) + m) % m; };
                 fc.voxO[0] = (float)(voxC0.x * (double)CS - camPos.x); fc.voxO[1] = (float)(voxC0.y * (double)CS - camPos.y); fc.voxO[2] = (float)(voxC0.z * (double)CS - camPos.z);
-                fc.voxO[3] = settings.reflections >= 2 ? 300.f : 130.f;
+                fc.voxO[3] = std::min((settings.reflections >= 2 ? 300.f : 130.f) * (1 - 0.5f * reflRain), std::max(64.f, fc.fogRange[1]));   // (the rain and the fog: see above)
                 fc.voxM[0] = (float)md(voxC0.x * CS, VCX * CS); fc.voxM[1] = (float)md(voxC0.y * CS, VCY * CS); fc.voxM[2] = (float)md(voxC0.z * CS, VCZ * CS);
                 fc.voxM[3] = voxReady ? (float)(1 + (settings.rtReflect ? 2 : 0) + (settings.rtShadows ? 4 : 0)) : 0.f;   // what may step through it: 1 the copy is there, 2 reflections, 4 lamp shadows
             CpuMark("setup: object copies for rays");
@@ -821,7 +829,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             SetClusterMode(false, 0, std::min(frameLightCount, 16));   // the clusters fit the camera's view, not the mirror's: the nearest lights instead (16: a half-size, blurred reflection - the far ones don't show in it)
             const float black[4] = { 0, 0, 0, 1 };
             ctx->OMSetRenderTargets(1, mirRTV.GetAddressOf(), mirDSV.Get()); ctx->ClearRenderTargetView(mirRTV.Get(), black); ctx->ClearDepthStencilView(mirDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
-            D3D11_VIEWPORT mv{ 0, 0, (float)std::max(1, rw / 2), (float)std::max(1, rh / 2), 0, 1 }; ctx->RSSetViewports(1, &mv);
+            D3D11_VIEWPORT mv{ 0, 0, (float)std::max(1, (int)(rw / 2 * fc.planar[2])), (float)std::max(1, (int)(rh / 2 * fc.planar[2])), 0, 1 }; ctx->RSSetViewports(1, &mv);
             ctx->RSSetState(rsNoCull.Get()); ctx->OMSetDepthStencilState(dsOff.Get(), 0); ctx->IASetInputLayout(nullptr);
             ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf()); ctx->PSSetSamplers(2, 1, sampLinear.GetAddressOf());
             ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psSky.Get(), nullptr, 0); ctx->Draw(3, 0);

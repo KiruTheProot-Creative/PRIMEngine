@@ -45,7 +45,7 @@ cbuffer Frame : register(b0)
     float4 gVoxO;                   // the blocks around you for reflection rays (256 x 96 x 256): xyz its corner relative to the camera, w most steps
     float4 gVoxM;                   // xyz where that corner sits in the (wrapping) 3D texture, w 1 = ready
     float4 gSplash[8];              // splashes on water: xyz where (relative to the camera), w how long ago (s; < 0: none)
-    float4 gPlanar;                 // x 1: the mirror view is a shiny floor / water (every shiny pixel on that plane uses it), 0: only mirror blocks; y objects for reflection rays
+    float4 gPlanar;                 // x 1: the mirror view is a shiny floor / water (every shiny pixel on that plane uses it), 0: only mirror blocks; y objects for reflection rays; z how much of its picture the mirror view filled (1, or 0.5 in the rain)
     float4 gMinLight;               // rgb: the least light in closed spaces (true darkness); w: the reflection rays' resolution (1 full .. 0.25)
     float4 gAA;                     // anti-aliasing: x how far along an edge it looks (pixels), y how strong; z a frame number (0..63: noise that changes each frame)
     row_major float4x4 gHistVP;     // the frame before: camera-relative (then) -> its screen (bounce light's memory)
@@ -1851,7 +1851,8 @@ float4 PS_Reflect(SkyOut i) : SV_Target
     if ((mirror || gPlanar.x > 0.5) && gRefl.w > 0.5 && abs(dot(P, gMirror.xyz) + gMirror.w) < 0.08 && dot(n, gMirror.xyz) > 0.9)
     {   // a mirror, or the shiny floor drawn as its own reflected view: everything, even animated things and what is behind you - no rays needed (they'd be thrown away)
         float2 wob = mirror ? 0 : (n - gMirror.xyz).xz * float2(0.06, -0.06);   // bumps and ripples bend it a little
-        float3 mv = gMirrorView.SampleLevel(gClamp, saturate(suv + wob), 0).rgb;
+        float ms = gPlanar.z > 0 ? gPlanar.z : 1;   // (drawn smaller in the rain: only that corner of its picture)
+        float3 mv = gMirrorView.SampleLevel(gClamp, min(saturate(suv + wob), 0.998) * ms, 0).rgb;
         if (small) return float4(mv * F * amount, F * amount * 0.5);
         return float4(scene * (1 - F * amount * 0.5) + mv * F * amount, 1);
     }
@@ -1971,7 +1972,7 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     if (front && gRefl.w > 0.5 && gPlanar.x > 0.5 && abs(dot(i.rel, gMirror.xyz) + gMirror.w) < 0.2 && gMirror.y > 0.9)   // this water is the reflected floor: everything mirrored
     {
         float2 suvw = (i.pos.xy) / gDepth.zw + (n.xz - gMirror.xz) * float2(0.05, -0.05);
-        refl = gMirrorView.SampleLevel(gClamp, saturate(suvw), 0).rgb;
+        refl = gMirrorView.SampleLevel(gClamp, min(saturate(suvw), 0.998) * (gPlanar.z > 0 ? gPlanar.z : 1), 0).rgb;
     }
     float NdotV = saturate(abs(dot(n, v)));
     float F = front ? 0.02 + 0.98 * pow(1 - NdotV, 5) : 0.08;
