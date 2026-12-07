@@ -77,6 +77,16 @@ int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double 
     return added;
 }
 
+int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap) {
+    p.started = false;
+    if (now - p.t0 >= p.every || now < p.t0) { p.eye = eye; p.t0 = now; p.done = 0; p.started = true; }   // (a new pulse from where Samus is now)
+    double f = std::min(1.0, std::max(0.0, (now - p.t0) / std::max(1e-3, p.duration())));
+    int want = (int)std::ceil(p.rays * f), n = std::min(cap, want - p.done);
+    if (n <= 0) return 0;
+    mapSight(w, m, p.eye, { 0, 0, 1 }, -1, p.reach, n, p.seq, now, true, 65536);
+    p.done += n; return n;
+}
+
 bool canSee(const World& w, V3 eye, V3 target, double range) {
     V3 d = target - eye; double len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
     if (len > range) return false; if (len < 1e-6) return true;

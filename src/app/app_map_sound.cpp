@@ -14,6 +14,8 @@ void App::UpdateMapSight() {   // every frame in play: what you look at goes on 
         SeenMap& m = Seen(); double now = MapClock();
         mapSight(*world, m, player.eye(), player.forward(), 0.6, 48, 160, sightSeq, now, true);                   // what is in front of you (a cone of ~53 degrees, 48 blocks)
         mapSight(*world, m, player.feet + V3{ 0, 0.4, 0 }, { 0, -1, 0 }, -1, 6, 24, nearSeq, now, true);           // and right around you (the floor under you, behind you)
+        mapPulse.speed = PULSE_SPEED; mapPulseStep(*world, m, mapPulse, player.eye(), now);                          // and the radar pulse: all around, ~5.5 chunks, every few seconds
+        if (mapPulse.started && now >= pulseEnd) { pulseFrom = mapPulse.eye; pulseT0 = now; pulseEnd = now + mapPulse.reach / PULSE_SPEED + 0.6; }   // (its ring on the map - not over a Map Station's)
         UpdateMapLooks();
     }
 

@@ -1357,6 +1357,21 @@ int main() {
             bool wallThrough = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) wallThrough |= shut.seen(10, y, z);
             CHECK(!wallThrough, "a shut door: nothing behind it goes on the map");
             w.sightBlockers.clear();
+            {   // the map pulse: all around, only what can be seen, spread over the ring's run, a new one every few seconds
+                SeenMap pm; MapPulse p; int cast = 0, firstFrame = 0;
+                for (int f = 0; f <= 60 * 4; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); cast += n; if (f == 0) firstFrame = n; }
+                bool westP = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) westP |= pm.mine(x, -1, z);
+                bool behindP = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) behindP |= pm.seen(11, y, z);
+                int wallP = 0; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) wallP += pm.mine(10, y, z);
+                CHECK(westP && !behindP && wallP >= 50 && cast == p.rays && firstFrame < 100,
+                      "the pulse: behind you too, the wall (%d of 65), nothing behind the wall; all %d rays spread out (%d in the first frame)", wallP, cast, firstFrame);
+                int again = mapPulseStep(w, pm, p, eye + V3{ 3, 0, 0 }, 10.0 + p.every + 0.01);
+                CHECK(p.started && p.eye.x == eye.x + 3 && again < 100, "a few seconds later: the next pulse, from where Samus is now");
+                auto tp = std::chrono::steady_clock::now(); SeenMap pm2; MapPulse p2; uint32_t dummy = 0; (void)dummy;
+                for (int f = 0; f <= 204; f++) mapPulseStep(w, pm2, p2, eye, f / 60.0);
+                double pms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count() / 205;
+                CHECK(pms < 0.2, "the pulse costs little (%.3f ms a frame)", pms);
+            }
             auto t0 = std::chrono::steady_clock::now(); SeenMap tm; uint32_t s4 = 0; for (int f = 0; f < 100; f++) mapSight(w, tm, eye, { 0.7, -0.3, 0.6 }, std::cos(0.9), 48, 160, s4, 0, true);
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;
             CHECK(ms < 0.5, "looking costs little (%.3f ms a frame for 160 rays)", ms);

@@ -1743,7 +1743,8 @@ struct App {
     SeenMap& Seen() { return seenMaps[CurrentWorld()]; }
     struct MapLook { V3 eye{ 0, 0, 0 }; double range = 48; uint32_t seq = 0; int left = 0; };   // a map camera looking all around (a Map Station fired it)
     static constexpr uint32_t MAP_LOOK_DIRS = 65536;   // (its rays: enough that walls 48 blocks off are hit about every block)
-    std::deque<MapLook> mapLooks; uint32_t sightSeq = 0, nearSeq = 0;   // sightSeq, nearSeq: where your own looking's rays carry on
+    std::deque<MapLook> mapLooks; uint32_t sightSeq = 0, nearSeq = 0;
+    MapPulse mapPulse;   // the radar pulse in play: every few seconds a ring from Samus puts what it reaches on the map (map.h)   // sightSeq, nearSeq: where your own looking's rays carry on
     void UpdateMapLooks();
     double uiClock = 0;   // seconds since the start, also while paused (the map's fade-ins)
     double MapClock() const { return uiClock; }

@@ -38,6 +38,18 @@ struct SeenMap {
 // that, frame after frame, every direction gets looked along. Returns how many blocks were new (or newly yours).
 int mapSight(const World& w, SeenMap& m, V3 eye, V3 fwd, double coneCos, double range, int rays, uint32_t& seq, double now, bool own, uint32_t dirs = 8192);   // dirs: how fine the spread (a power of two)
 
+// the map pulse (like a radar): every few seconds a ring goes out from Samus and puts what it reaches on the map - all around, but only
+// what can be seen from where it started (never through walls). Its rays are spread over the time the ring takes to run out (cheap:
+// a few dozen a frame), and each pulse carries on the spiral of directions where the last stopped, so the map's holes fill in over time.
+struct MapPulse {
+    double every = 5, reach = 88, speed = 26;   // seconds between pulses; how far (blocks, ~5.5 chunks); how fast the ring runs (blocks a second)
+    int rays = 8192;                            // rays a pulse (all around)
+    V3 eye{ 0, 0, 0 }; double t0 = -1e9; int done = 0; bool started = false;   // the pulse now: where, when, rays cast so far; started: a new one this step
+    uint32_t seq = 0;                           // where the spiral of directions carries on
+    double duration() const { return reach / speed; }
+};
+int mapPulseStep(const World& w, SeenMap& m, MapPulse& p, V3 eye, double now, int cap = 600);   // each frame in play; returns the rays cast
+
 // nothing solid between the eye and that point (within range): it can be seen (doors are checked this way)
 bool canSee(const World& w, V3 eye, V3 target, double range);
 
