@@ -1055,6 +1055,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, nullptr);
             }
         }
+        GpuMark("scan outlines, hit flashes");
         DrawEnemyFlashes();   // hit enemies flash
         bool scanMaskOn = DrawScanMask();   // the Scan Visor: what can be scanned, for the outlines
 

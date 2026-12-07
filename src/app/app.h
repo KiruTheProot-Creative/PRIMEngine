@@ -2399,7 +2399,7 @@ struct App {
                    bool cost = false, measuring = false; int item = -1, frame = 0; Settings keepS; double gAcc = 0, cAcc = 0; int gN = 0, cN = 0;
                    std::vector<std::pair<std::string, std::pair<double, double>>> costRes;
                    double cascSum = 0, upSum = 0, triViewSum = 0, triSunSum = 0; int noteN = 0;
-                   bool replay = false; std::string replayPath, replayName; } bench;   // replay: a recorded play session played back instead of the flight
+                   bool replay = false; std::string replayPath, replayName; double chunkSum = 0, lodSum = 0, partSum = 0; } bench;   // replay: a recorded play session played back instead of the flight
     // ---- replays (like Source's demo files): your own play, recorded, played back as a benchmark - the same route and actions every run
     Replay recRep; bool recOn = false; float recT = 0; bool recWeatherAuto = false;
     Replay playRep; double playClock = 0; size_t playIdx = 0, playEv = 0; bool playWeatherAuto = false;
