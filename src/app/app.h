@@ -2381,6 +2381,9 @@ struct App {
 
     // ================================================================== frame
     float dynScale = 1.f; double dynT = 0;
+    int mirrorCullAxis = -1; float mirrorCullSign = 0, mirrorCullW = 0;   // drawing the mirror view: chunks wholly behind the mirror's plane are left out (they'd only be clipped away)
+    bool BehindMirror(float ox, float oy, float oz, float size) const { if (mirrorCullAxis < 0) return false; float o = mirrorCullAxis == 0 ? ox : mirrorCullAxis == 1 ? oy : oz;
+        return (mirrorCullSign > 0 ? o + size + 1 : -(o - 1)) + mirrorCullW <= 0; }   // (a block of room: smooth ground's corners move a little)
     float drawMaxDist = 0; bool mirrorFar = false; int lshFacesDrawn = 0, lshFacesShown = 0;   // (drawing chunks: only this near, 0 all)
     ComPtr<ID3D11Texture2D> cascStatic; ComPtr<ID3D11DepthStencilView> cascStaticDSV[4]; bool cascStaticOk[4] = { false, false, false, false };   // every map's blocks and still things, kept (slice c for map c)
     std::vector<I3> cascAdd[4]; bool cascEdit[4] = { false, false, false, false }; uint64_t cascFullAt[4] = { 0, 0, 0, 0 }; uint64_t cascHidSig = 0;   // per map: chunks to draw on top of the kept part at its next beat; blocks changed in it (taken away?) - all again soon; when it was last drawn whole

@@ -601,7 +601,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 // chunk origin relative to the camera, computed in double: no jitter however far you go
                 float ox = (float)(kv.first.x * (double)CS - camPos.x), oy = (float)(kv.first.y * (double)CS - camPos.y), oz = (float)(kv.first.z * (double)CS - camPos.z);
                 if (drawMaxDist > 0 && (ox + 8) * (ox + 8) + (oy + 8) * (oy + 8) + (oz + 8) * (oz + 8) > drawMaxDist * drawMaxDist) continue;
-                if (!BoxVisible(m, ox, oy, oz, (float)CS)) continue;
+                if (!BoxVisible(m, ox, oy, oz, (float)CS) || BehindMirror(ox, oy, oz, (float)CS)) continue;
                 if (fadeDepthPass && pass == 0) { bool f = instCpu[(size_t)g.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }   // (the depth pass: a fading chunk leaves out its faded pixels)
                 UINT stride = sizeof(Vtx), off = 0;
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : pass == 1 ? g.vbC.GetAddressOf() : g.vbW.GetAddressOf(), &stride, &off);
@@ -615,7 +615,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     if (goingOnly && (it->second.fadeShown || !it->second.fading)) return;   // (the fading list: only the ones going out - the rest are in lodDraw)
                     double sz = (double)(CS << d.k);
                     float ox = (float)(d.g.x * sz - camPos.x), oy = (float)(d.g.y * sz - camPos.y), oz = (float)(d.g.z * sz - camPos.z);
-                    if (!BoxVisible(m, ox, oy, oz, (float)sz)) return;
+                    if (!BoxVisible(m, ox, oy, oz, (float)sz) || BehindMirror(ox, oy, oz, (float)sz)) return;
                     if (fadeDepthPass) { bool f = instCpu[(size_t)it->second.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
                     UINT stride = sizeof(Vtx), off = 0;
                     ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
@@ -807,7 +807,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             for (int i = 0; i < 4; i++) mc.clipPlane[i] = fc.mirror[i];    // nothing behind the mirror
             mc.refl[3] = 0;
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &mc, 0, 0);
-            SetClusterMode(false, 0, std::min(frameLightCount, 64));   // the clusters fit the camera's view, not the mirror's: the nearest lights instead
+            SetClusterMode(false, 0, std::min(frameLightCount, 16));   // the clusters fit the camera's view, not the mirror's: the nearest lights instead (16: a half-size, blurred reflection - the far ones don't show in it)
             const float black[4] = { 0, 0, 0, 1 };
             ctx->OMSetRenderTargets(1, mirRTV.GetAddressOf(), mirDSV.Get()); ctx->ClearRenderTargetView(mirRTV.Get(), black); ctx->ClearDepthStencilView(mirDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
             D3D11_VIEWPORT mv{ 0, 0, (float)std::max(1, rw / 2), (float)std::max(1, rh / 2), 0, 1 }; ctx->RSSetViewports(1, &mv);
@@ -821,9 +821,10 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 bool all = settings.reflectChunks >= settings.renderDistance;
                 drawMaxDist = all ? 0.f : settings.reflectChunks * (float)CS; mirrorFar = all && settings.reflectFar;
             }
+            mirrorCullAxis = lastMirror.axis; mirrorCullSign = (float)lastMirror.sign; mirrorCullW = fc.mirror[3];   // (what's behind the mirror: not drawn at all)
             ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(mvp, 0, false);
             ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(mvp, 1, false);
-            drawMaxDist = 0; mirrorFar = false;
+            drawMaxDist = 0; mirrorFar = false; mirrorCullAxis = -1;
             ctx->PSSetShaderResources(0, 5, none);
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
             SetClusterMode(true, 0, std::min(frameLightCount, 32));
