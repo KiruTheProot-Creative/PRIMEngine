@@ -974,14 +974,15 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             // eyes, one memory), a room's reflection picture or the checked pictures (each must be exact on its own)
             bool reuse = settings.reflectReuse && psReflTemp && vrEye < 0 && !cookBake.on && !noFades;
             {   double moved = std::sqrt((double)fc.histCam[0] * fc.histCam[0] + (double)fc.histCam[1] * fc.histCam[1] + (double)fc.histCam[2] * fc.histCam[2]);
-                ChunkCB rc{ { reuse && reflHistOk && moved < 8 ? 1.f : 0.f, (float)(frameNo & 1), reuse ? 1.f : 0.f, 0 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &rc, 0, 0); }
+                ChunkCB rc{ { reuse && reflHistOk && moved < 8 ? 1.f : 0.f, (float)(frameNo & 1), reuse ? 1.f : 0.f, (float)lw } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &rc, 0, 0); }
             const float clr[4] = { 0, 0, 0, 0 }; ctx->OMSetRenderTargets(1, reflLowRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(reflLowRTV.Get(), clr);
-            D3D11_VIEWPORT sv{ 0, 0, (float)lw, (float)lh, 0, 1 }; ctx->RSSetViewports(1, &sv);
+            D3D11_VIEWPORT sv{ 0, 0, (float)(reuse ? (lw + 1) / 2 : lw), (float)lh, 0, 1 }; ctx->RSSetViewports(1, &sv);   // (reused: the traced half packed into half the width)
             ctx->Draw(3, 0);
             ID3D11ShaderResourceView* reflSrc = reflLowSRV.Get();
             if (reuse) {   // the untraced half filled in (and this frame's result kept for the next)
                 int nx = 1 - reflHistCur;
                 ID3D11RenderTargetView* two[2] = { reflHistRTV[nx].Get(), reflHistZRTV[nx].Get() }; ctx->OMSetRenderTargets(2, two, nullptr);
+                GpuMark("reflections: filling in"); sv.Width = (float)lw; ctx->RSSetViewports(1, &sv);
                 ctx->PSSetShader(psReflTemp.Get(), nullptr, 0);
                 ctx->PSSetShaderResources(34, 1, reflLowSRV.GetAddressOf());
                 ID3D11ShaderResourceView* h2[2] = { reflHistSRV[reflHistCur].Get(), reflHistZSRV[reflHistCur].Get() }; ctx->PSSetShaderResources(58, 2, h2);
@@ -991,6 +992,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->OMSetRenderTargets(0, nullptr, nullptr);
                 reflHistCur = nx; reflHistOk = true; reflSrc = reflHistSRV[nx].Get();
             } else reflHistOk = false;
+            GpuMark("reflections: laid over");
             D3D11_VIEWPORT fv{ 0, 0, (float)rw, (float)rh, 0, 1 }; ctx->RSSetViewports(1, &fv);
             ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), nullptr); ctx->PSSetShader(psReflComp.Get(), nullptr, 0);
             ctx->PSSetShaderResources(34, 1, &reflSrc); ctx->PSSetShaderResources(25, 1, albSRV.GetAddressOf());

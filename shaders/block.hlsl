@@ -1846,13 +1846,23 @@ float4 PS_ProbeUpdate(SkyOut i) : SV_Target
 float4 PS_Reflect(SkyOut i) : SV_Target
 {
     float rs = gMinLight.w > 0.01 ? gMinLight.w : 1; bool small = true;   // (always into its own picture: PS_ReflComp lays it over, blurred as rough as each surface is)
-    int2 px = int2(min(i.pos.xy / rs, gDepth.zw - 1));
+    // reusing reflections (ChunkCB here: gOffset.z 1 = on, y which colour of the checkerboard this frame, w the picture's width): only one colour
+    // is traced, packed side by side into a picture half as wide, so every thread of the card traces (a checkerboard skipped in place leaves half
+    // of each group waiting on the other half). PS_ReflTemp unpacks it and fills the other colour from the frame before (or its traced neighbours)
+    float2 ppos = i.pos.xy, pndc = i.ndc;
+    if (gOffset.z > 0.5)
+    {
+        float x = floor(i.pos.x) * 2 + ((int(i.pos.y) + int(gOffset.y)) & 1);
+        if (x >= gOffset.w) return 0;
+        ppos.x = x + 0.5; pndc.x = ppos.x / gOffset.w * 2 - 1;
+    }
+    int2 px = int2(min(ppos / rs, gDepth.zw - 1));
     float3 scene = gHdr.Load(int3(px, 0)).rgb;
     float4 g = gSurface.Load(int3(px, 0));
     float shine = g.a;
     if (shine < 0.02 || gRefl.x < 0.5) return small ? float4(0, 0, 0, 0) : float4(scene, 1);
     float3 n = normalize(g.xyz * 2 - 1);
-    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (i.ndc.x * gProj.x * gProj.y) + gCamU.xyz * (i.ndc.y * gProj.x));
+    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (pndc.x * gProj.x * gProj.y) + gCamU.xyz * (pndc.y * gProj.x));
     float zb = gSceneDepth.Load(int3(px, 0));
     float dist = linDepth(zb) / max(dot(dir, gCamF.xyz), 1e-3);
     float3 P = dir * dist;                                   // the surface, relative to the camera
@@ -1871,14 +1881,11 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         if (small) return float4(mv * F * amount, F * amount * 0.5);
         return float4(scene * (1 - F * amount * 0.5) + mv * F * amount, 1);
     }
-    // reusing reflections (ChunkCB here: gOffset.z 1 = on, y which colour of the checkerboard is traced this frame): the other colour is
-    // not traced - alpha -1 tells PS_ReflTemp to fill it from the frame before (or its traced neighbours). Mirrors above: always, they're cheap
-    if (small && gOffset.z > 0.5 && ((int(i.pos.x) + int(i.pos.y) + int(gOffset.y)) & 1) != 0) return float4(0, 0, 0, -1);
     sReach = gRefl.z * lerp(0.3, 1, shine * shine);   // (rough: blurred anyway, so near things are what shows - the rays stop sooner)
 
     float2 huv = 0; float travelled = 0;
     bool rtOn = (((uint)gVoxM.w) & 3u) == 3u;   // ray traced reflections: the blocks first; the screen only where they find nothing (models, enemies...)
-    bool hit = rtOn ? false : traceScreen(P, n, r, dist, i.pos.xy, huv, travelled);
+    bool hit = rtOn ? false : traceScreen(P, n, r, dist, ppos, huv, travelled);
 
     // where the ray finds nothing on screen: the sky (only if this spot is under the open sky, else a dim guess)
     float open = skyExposed(P + n * 0.3);
@@ -1901,12 +1908,12 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         if (dot(ng, -dir) < 0) ng = -ng;
         if (dot(ng, n) < 0.3 || length(Pr - P) > dist * 0.05 || length(Pd - P) > dist * 0.05) ng = n;   // (an edge next to it: trust the surface's own)
         float3 rv = r; float rn = dot(rv, ng); if (rn < 0.03) rv = normalize(rv + ng * (0.03 - rn));   // never into the surface
-        float3 vc; bool vh = voxelTrace(P + ng * 0.03, ng, rv, i.pos.xy, vc); float vt = sVoxT;
+        float3 vc; bool vh = voxelTrace(P + ng * 0.03, ng, rv, ppos, vc); float vt = sVoxT;
         if (vh) fallback = lerp(vc, fallback, farK);
         if (rtOn)   // the screen too: where it finds something nearer than the blocks (objects, enemies - they aren't in the blocks), or the blocks found nothing
         {
             float keepReach = sReach; if (vh) sReach = min(reflReach(), vt + 1.6);   // (the screen walk stops where the blocks were hit: what it finds past that is thrown away)
-            hit = traceScreen(P, n, r, dist, i.pos.xy, huv, travelled);
+            hit = traceScreen(P, n, r, dist, ppos, huv, travelled);
             sReach = keepReach;
             if (hit && vh && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) hit = false;   // (smooth ground: the screen's own, true surface - the cube copy reaches up to a block nearer)
             if (hit) { float2 e = min(huv, 1 - huv); edge = saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / reflReach()); }
@@ -3652,15 +3659,16 @@ ReflTempOut PS_ReflTemp(SkyOut i)
     int2 fp = int2(min(i.pos.xy / rs, gDepth.zw - 1));                   // (the full-size pixel PS_Reflect read)
     float zb = gSceneDepth.Load(int3(fp, 0));
     o.z = zb < 1 ? linDepth(zb) : -1;
-    float4 cur = gReflLow.Load(int3(lp, 0));
-    o.c = cur;
-    if (cur.a >= 0) return o;                                            // traced this frame
+    // PS_Reflect traced one colour of the checkerboard, packed into the left half of its picture: pixel x of a row is at x / 2 there
+    o.c = gReflLow.Load(int3(lp.x >> 1, lp.y, 0));
+    if (((lp.x + lp.y + int(gOffset.y)) & 1) == 0) return o;            // traced this frame
+    o.c = 0; if (gSurface.Load(int3(fp, 0)).a < 0.02) return o;         // (dull: nothing to reflect)
     float4 sum = 0, lo = 1e9, hi = -1e9; float n = 0;
     static const int2 nb4[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
     [unroll] for (int k = 0; k < 4; k++)
     {
-        int2 q = clamp(lp + nb4[k], int2(0, 0), int2(w, h) - 1);
-        float4 s = gReflLow.Load(int3(q, 0)); if (s.a <= 0) continue;    // (only traced, shiny neighbours: a dull one beside a shiny edge would hold this one to black)
+        int2 q = clamp(lp + nb4[k], int2(0, 0), int2(w, h) - 1); if (all(q == lp)) continue;   // (past the picture's edge)
+        float4 s = gReflLow.Load(int3(q.x >> 1, q.y, 0)); if (s.a <= 0) continue;   // (only traced, shiny neighbours: a dull one beside a shiny edge would hold this one to black)
         sum += s; n += 1; lo = min(lo, s); hi = max(hi, s);
     }
     o.c = n > 0 ? sum / n : float4(0, 0, 0, 0);
