@@ -443,9 +443,13 @@ void App::DrawHudPartsLit(const FrameCB& fc, V3 f, V3 r, V3 u, ID3D11ShaderResou
             }
         }
         };
+        // depth first, the cut-out parts too (only their holes): then every pixel of them is lit once, the front-most - the helmet sits at your
+        // eyes and its cut-out parts cover much of the screen, layer over layer (each layer was lit in full: over a millisecond)
         ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->PSSetShader(nullptr, nullptr, 0); drawParts(0);
+        ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); drawParts(2);
         ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), dsv.Get()); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawParts(1);
-        ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawParts(2);
+        ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawParts(2);
+        ctx->OMSetDepthStencilState(dsOn.Get(), 0);
         ID3D11ShaderResourceView* none = nullptr; ctx->PSSetShaderResources(9, 1, &none);
         BindLightBuffers(false); SetClusterMode(true, 0, std::min(frameLightCount, 32));   // the world's own lights again
         D3D11_VIEWPORT full{ 0, 0, (float)rw, (float)rh, 0, 1 }; ctx->RSSetViewports(1, &full);
