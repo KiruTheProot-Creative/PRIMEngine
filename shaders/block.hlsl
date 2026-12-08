@@ -1526,6 +1526,14 @@ StructuredBuffer<VoxType> gVoxPal : register(t31);
 Texture2DArray gVoxTex : register(t29);            // the block textures (the same array as t0 in the world pass)
 static const int3 VOXN = int3(256, 96, 256);   // (main.cpp VCX, VCY, VCZ x 16: the same)
 uint voxAt(int3 q) { int3 s = q + int3(gVoxM.xyz); s -= VOXN * int3(s >= VOXN); s += VOXN * int3(s < 0); return gVox.Load(int4(s, 0)); }   // (the ring's wrap without a division: 96 isn't a power of two - every step of every ray walk paid for one)
+// empty space: 4 x 4 x 4 blocks to a cell, 1 where all of them are empty (app.h VOXG). The walks below still step block by block (the same
+// blocks, the same edges and corners), they only skip reading the blocks inside an empty cell - each read waits on memory, the stepping doesn't
+Texture3D<uint> gVoxEmpty : register(t57);
+bool voxEmptyAt(int3 q) { int3 s = q + int3(gVoxM.xyz); s -= VOXN * int3(s >= VOXN); s += VOXN * int3(s < 0); return gVoxEmpty.Load(int4(s >> 2, 0)) != 0; }   // (not bound: 0 - nothing skipped)
+// a ray walk's memory of the cell it is in (read once per cell, not once per block)
+struct VoxSkip { int3 g; bool empty; };
+VoxSkip voxSkipNew() { VoxSkip v; v.g = int3(-1, -1, -1); v.empty = false; return v; }
+uint voxAtSkip(int3 cell, inout VoxSkip v) { int3 g = cell >> 2; if (any(g != v.g)) { v.g = g; v.empty = voxEmptyAt(cell); } return v.empty ? 0u : voxAt(cell); }   // (cell inside the copy: checked by the walk first)
 // objects (props, doors, platforms, pickups ...): a small voxel copy of each model (32 x 32 x 32, its colours), placed where it is
 Texture3D gObjBricks : register(t32);              // 8 x 8 copies side by side (256 x 256 x 32)
 struct ObjVox { float4 r0, r1, r2; float4 info; }; // camera-relative position -> 0..1 inside the copy (three rows); info.x which copy
@@ -1615,10 +1623,11 @@ float voxShadow(float3 P, float3 lp, bool face, bool far)
     float3 inv = 1 / max(abs(r), 1e-6) * sign(r + 1e-9);
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float stopAt = len - 0.05;   // (a lamp's light sits in front of its open faces, so every block on the way counts: no light leaking through walls)
+    VoxSkip vsk = voxSkipNew();
     [loop] for (int k = 0; k < 64; k++)
     {
         if (any(cell < 0) || any(cell >= VOXN) || all(cell == goal)) return 1;
-        uint id = voxAt(cell);
+        uint id = voxAtSkip(cell, vsk);
         if (id != 0)
         {
             uint kind = gVoxPal[id].info.x;
@@ -1653,10 +1662,11 @@ bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float t = 0; int axis = 1; int steps = (int)gVoxO.w;
     bool found = false; uint hitId = 0, hitLayer = 0; float2 hitUV = 0; float3 hitN = 0, hitP = 0; float hitT = reflReach() * 1.5;
+    VoxSkip vsk = voxSkipNew();
     [loop] for (int k = 0; k < steps; k++)
     {
         if (any(cell < 0) || any(cell >= VOXN) || t > reflReach() * 1.5) break;
-        uint id = k > 0 ? voxAt(cell) : 0;                              // (the first block: where the ray starts)
+        uint id = k > 0 ? voxAtSkip(cell, vsk) : 0;                     // (the first block: where the ray starts)
         if (id != 0)
         {
             float3 hpv = o + r * t;
@@ -1704,10 +1714,11 @@ bool voxLineBlocked(float3 a, float3 b)   // is there a solid block on the strai
     int3 cell = int3(floor(o)), goal = int3(floor(e)), stp = int3(sign(r));
     float3 inv = 1 / max(abs(r), 1e-6) * sign(r + 1e-9);
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
+    VoxSkip vsk = voxSkipNew();
     [loop] for (int k = 0; k < 24; k++)
     {
         if (any(cell < 0) || any(cell >= VOXN)) return false;
-        uint id = voxAt(cell); if (id != 0 && gVoxPal[id].info.x == 1) return true;
+        uint id = voxAtSkip(cell, vsk); if (id != 0 && gVoxPal[id].info.x == 1) return true;
         if (all(cell == goal)) return false;
         float t = min(tMax.x, min(tMax.y, tMax.z)); if (t > len) return false;
         const float tie = 0.02;
@@ -1755,10 +1766,11 @@ float3 probeRay(float3 P, float3 r)
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float t = 0; int axis = 1; float range = gProbeP.w;
     bool found = false; uint hitId = 0, hitLayer = 0; float2 hitUV = 0; float3 hitN = 0;
+    VoxSkip vsk = voxSkipNew();
     [loop] for (int k = 0; k < 96; k++)
     {
         if (any(cell < 0) || any(cell >= VOXN) || t > range) break;
-        uint id = voxAt(cell);
+        uint id = voxAtSkip(cell, vsk);
         if (id != 0)
         {
             float3 hpv = o + r * t;

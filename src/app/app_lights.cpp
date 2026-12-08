@@ -339,6 +339,9 @@ void App::UpdateVoxels() {
             std::vector<uint16_t> zero((size_t)d.Width * d.Height * d.Depth, 0); D3D11_SUBRESOURCE_DATA sd{ zero.data(), d.Width * 2, d.Width * d.Height * 2 };
             HR(dev->CreateTexture3D(&d, &sd, &voxTex)); HR(dev->CreateShaderResourceView(voxTex.Get(), nullptr, &voxSRV));
             voxSlots.assign(VCX * VCY * VCZ, VoxSlot{});
+            D3D11_TEXTURE3D_DESC e = d; e.Width /= VOXG; e.Height /= VOXG; e.Depth /= VOXG; e.Format = DXGI_FORMAT_R8_UINT;
+            std::vector<uint8_t> none((size_t)e.Width * e.Height * e.Depth, 0); D3D11_SUBRESOURCE_DATA se{ none.data(), e.Width, e.Width * e.Height };   // (0: not known to be empty - every slot is sent anyway)
+            HR(dev->CreateTexture3D(&e, &se, &voxEmptyTex)); HR(dev->CreateShaderResourceView(voxEmptyTex.Get(), nullptr, &voxEmptySRV));
         }
         I3 cc = chunkOf(ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z)); voxC0 = { cc.x - VCX / 2, cc.y - VCY / 2, cc.z - VCZ / 2 };
         struct Stale { int slot; I3 k; int d; }; std::vector<Stale> stale;
@@ -357,6 +360,17 @@ void App::UpdateVoxels() {
             int sx = md(st.k.x, VCX) * CS, sy = md(st.k.y, VCY) * CS, sz = md(st.k.z, VCZ) * CS;
             D3D11_BOX box{ (UINT)sx, (UINT)sy, (UINT)sz, (UINT)(sx + CS), (UINT)(sy + CS), (UINT)(sz + CS) };
             ctx->UpdateSubresource(voxTex.Get(), 0, &box, buf.data(), CS * 2, CS * CS * 2);
+            {   // its empty-space cells
+                constexpr int G = CS / VOXG; uint8_t emp[G * G * G];
+                for (int gz = 0; gz < G; gz++) for (int gy = 0; gy < G; gy++) for (int gx = 0; gx < G; gx++) {
+                    bool any = false;
+                    for (int z = gz * VOXG; z < gz * VOXG + VOXG && !any; z++) for (int y = gy * VOXG; y < gy * VOXG + VOXG && !any; y++) for (int x = gx * VOXG; x < gx * VOXG + VOXG; x++)
+                        if (buf[(z * CS + y) * CS + x]) { any = true; break; }
+                    emp[(gz * G + gy) * G + gx] = any ? 0 : 1;
+                }
+                D3D11_BOX eb{ (UINT)(sx / VOXG), (UINT)(sy / VOXG), (UINT)(sz / VOXG), (UINT)(sx / VOXG + G), (UINT)(sy / VOXG + G), (UINT)(sz / VOXG + G) };
+                ctx->UpdateSubresource(voxEmptyTex.Get(), 0, &eb, emp, G, G * G);
+            }
             voxSlots[st.slot].key = st.k; voxSlots[st.slot].ver = c ? c->version : 0xFFFFFFFEu;
         }
         if (voxPalDirty && !voxPal.empty()) {

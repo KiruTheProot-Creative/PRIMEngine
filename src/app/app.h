@@ -568,6 +568,10 @@ struct App {
     std::unordered_map<BlockId, uint16_t> voxIdx; std::vector<VoxGpuType> voxPal;
     struct VoxSlot { I3 key{ INT32_MIN, 0, 0 }; uint32_t ver = 0xFFFFFFFFu; };
     std::vector<VoxSlot> voxSlots; I3 voxC0{ 0, 0, 0 }; bool voxReady = false;
+    // beside it, 4 x 4 x 4 blocks to a cell: 1 where all 64 are empty (the ray walks skip the reading there). 1 = empty, so the map missing
+    // (reads 0) only means no skipping - never a ray that walks through walls
+    static constexpr int VOXG = 4;
+    ComPtr<ID3D11Texture3D> voxEmptyTex; ComPtr<ID3D11ShaderResourceView> voxEmptySRV;
     uint16_t VoxIndex(BlockId b);
     // ---- objects in reflection rays: a 32 x 32 x 32 voxel copy of each model (its colours), up to 64 models, and where
     // the nearest objects are (as a transform from camera-relative positions into their copy)

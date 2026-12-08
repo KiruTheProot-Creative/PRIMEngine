@@ -588,7 +588,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
         ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
         ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
-        { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx); }   // reflection rays' blocks and objects
+        { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx);
+          ID3D11ShaderResourceView* ve = voxReady ? voxEmptySRV.Get() : nullptr; ctx->PSSetShaderResources(57, 1, &ve); }   // reflection rays' blocks and objects (57: where they are all empty)
         CpuMark("setup: choosing far copies");
         LodSelect();   // far copies: which groups (and which chunks they stand in for)
         CpuMark("setup: fading far copies and chunks");
