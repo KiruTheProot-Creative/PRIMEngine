@@ -31,6 +31,13 @@ void App::EnsureReflLow(int w, int h) {
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         reflLowTex.Reset(); reflLowRTV.Reset(); reflLowSRV.Reset();
         HR(dev->CreateTexture2D(&d, nullptr, &reflLowTex)); HR(dev->CreateRenderTargetView(reflLowTex.Get(), nullptr, &reflLowRTV)); HR(dev->CreateShaderResourceView(reflLowTex.Get(), nullptr, &reflLowSRV));
+        D3D11_TEXTURE2D_DESC dz = d; dz.Format = DXGI_FORMAT_R32_FLOAT;
+        for (int k = 0; k < 2; k++) {   // (the memory for reusing them: the same size)
+            reflHistTex[k].Reset(); reflHistRTV[k].Reset(); reflHistSRV[k].Reset(); reflHistZTex[k].Reset(); reflHistZRTV[k].Reset(); reflHistZSRV[k].Reset();
+            HR(dev->CreateTexture2D(&d, nullptr, &reflHistTex[k])); HR(dev->CreateRenderTargetView(reflHistTex[k].Get(), nullptr, &reflHistRTV[k])); HR(dev->CreateShaderResourceView(reflHistTex[k].Get(), nullptr, &reflHistSRV[k]));
+            HR(dev->CreateTexture2D(&dz, nullptr, &reflHistZTex[k])); HR(dev->CreateRenderTargetView(reflHistZTex[k].Get(), nullptr, &reflHistZRTV[k])); HR(dev->CreateShaderResourceView(reflHistZTex[k].Get(), nullptr, &reflHistZSRV[k]));
+        }
+        reflHistOk = false;
         reflLowW = w; reflLowH = h;
     }
 
@@ -250,6 +257,7 @@ void App::Init() {
           g = Compile(src, "PS_Grass", "ps_5_0"); HR(dev->CreatePixelShader(g->GetBufferPointer(), g->GetBufferSize(), nullptr, &psGrass)); }
         b = Compile(src, "PS_Reflect", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psReflect));
         b = Compile(src, "PS_ReflComp", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psReflComp));
+        b = Compile(src, "PS_ReflTemp", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psReflTemp));
         b = Compile(src, "PS_AA", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psAA));
         b = Compile(src, "PS_Upscale", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psUpscale));
         b = Compile(src, "PS_UpscalePoint", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psUpscalePoint));

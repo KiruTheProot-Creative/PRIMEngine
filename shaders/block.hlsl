@@ -1871,6 +1871,9 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         if (small) return float4(mv * F * amount, F * amount * 0.5);
         return float4(scene * (1 - F * amount * 0.5) + mv * F * amount, 1);
     }
+    // reusing reflections (ChunkCB here: gOffset.z 1 = on, y which colour of the checkerboard is traced this frame): the other colour is
+    // not traced - alpha -1 tells PS_ReflTemp to fill it from the frame before (or its traced neighbours). Mirrors above: always, they're cheap
+    if (small && gOffset.z > 0.5 && ((int(i.pos.x) + int(i.pos.y) + int(gOffset.y)) & 1) != 0) return float4(0, 0, 0, -1);
     sReach = gRefl.z * lerp(0.3, 1, shine * shine);   // (rough: blurred anyway, so near things are what shows - the rays stop sooner)
 
     float2 huv = 0; float travelled = 0;
@@ -3633,6 +3636,46 @@ float4 PS_GITemp(SkyOut i) : SV_Target
     float3 pad = (hi - lo) * 0.5 + 0.02;
     float3 old = clamp(h.rgb, lo - pad, hi + pad);
     return float4(lerp(old, cur, 0.1), lz);
+}
+// reusing reflections (the reflection's own size): the pixels PS_Reflect traced this frame as they are; the others (alpha -1) from where the
+// same spot was a frame ago - traced then, the checkerboard swaps each frame - held near their traced neighbours; else those neighbours' average.
+// No pixel is older than one frame (no long memory: nothing smears). Target 1: each pixel's distance, to check against next frame.
+// ChunkCB: gOffset.x 1 = the frame before can be used
+Texture2D gReflHist : register(t58);
+Texture2D<float> gReflHistZ : register(t59);
+struct ReflTempOut { float4 c : SV_Target0; float z : SV_Target1; };
+ReflTempOut PS_ReflTemp(SkyOut i)
+{
+    ReflTempOut o;
+    int2 lp = int2(i.pos.xy); uint w, h; gReflLow.GetDimensions(w, h);
+    float rs = gMinLight.w > 0.01 ? gMinLight.w : 1;
+    int2 fp = int2(min(i.pos.xy / rs, gDepth.zw - 1));                   // (the full-size pixel PS_Reflect read)
+    float zb = gSceneDepth.Load(int3(fp, 0));
+    o.z = zb < 1 ? linDepth(zb) : -1;
+    float4 cur = gReflLow.Load(int3(lp, 0));
+    o.c = cur;
+    if (cur.a >= 0) return o;                                            // traced this frame
+    float4 sum = 0, lo = 1e9, hi = -1e9; float n = 0;
+    static const int2 nb4[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        int2 q = clamp(lp + nb4[k], int2(0, 0), int2(w, h) - 1);
+        float4 s = gReflLow.Load(int3(q, 0)); if (s.a <= 0) continue;    // (only traced, shiny neighbours: a dull one beside a shiny edge would hold this one to black)
+        sum += s; n += 1; lo = min(lo, s); hi = max(hi, s);
+    }
+    o.c = n > 0 ? sum / n : float4(0, 0, 0, 0);
+    if (gOffset.x < 0.5 || zb >= 1) return o;
+    float4 c = mul(float4(relAt(fp, zb) + gHistCam.xyz, 1), gHistVP);     // where this spot was on the screen a frame ago
+    if (c.w <= 0.05) return o;
+    float2 puv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
+    if (any(puv < 0.001) || any(puv > 0.999)) return o;
+    int2 hp = min(int2(puv * float2(w, h)), int2(w, h) - 1);
+    float hz = gReflHistZ.Load(int3(hp, 0));
+    if (hz < 0 || abs(hz - c.w) > max(c.w * 0.05, 0.12)) return o;      // something else was there
+    float4 old = gReflHist.Load(int3(hp, 0));
+    if (n > 0) { float4 pad = (hi - lo) * 0.5 + 0.02; old = clamp(old, lo - pad, hi + pad); }   // (held near what its neighbours see now: a light going out goes out)
+    o.c = old;
+    return o;
 }
 float4 PS_GIApply(SkyOut i) : SV_Target   // full size: the smaller picture brought back up (only across similar distances), times the surface's colour
 {
