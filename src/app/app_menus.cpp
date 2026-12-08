@@ -1345,6 +1345,7 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
                 for (int dy = -V; dy <= V; dy++) lodQueue.push_back({ dx, dy, dz });
             }
             std::sort(lodQueue.begin(), lodQueue.end(), [](const I3& a, const I3& b) { return a.x * a.x + a.z * a.z + a.y * a.y * 4 < b.x * b.x + b.z * b.z + b.y * b.y * 4; });
+            lodSum.reserve((size_t)(3.2 * (R + 9) * (R + 9) * (2 * V + 9)));   // room for all it keeps (out to R + 8, V + 4) made now, once: the table growing on its own while you play was one 35-40 ms frame each time
         }
         if (!(cc == lodQueueAt)) {   // moved to another chunk
             I3 old = lodQueueAt; lodQueueAt = cc;
@@ -1415,7 +1416,8 @@ void App::UpdateLod() {   // each frame: boil down far chunks and build far grou
             if (ms() >= sumMs || lodSumBusy.size() >= SUM_BUSY_MAX) break;   // (the clock after every chunk handed out; and not too much waiting in the background)
             lodQueuePos++; boil(c);
         }
-        while (!lodPending.empty()) {   // the new edge (cheap: only a ring of chunks per move)
+        for (int skips = 0; !lodPending.empty();) {   // the new edge (a ring of chunks per move - but a move up or down a chunk puts a whole layer of the circle here)
+            if ((++skips & 1023) == 0 && ms() >= sumMs) break;   // (the clock on the ones skipped too: tens of thousands already boiled down, two table looks each, were one 40 ms frame)
             I3 c = lodPending.back();
             { int dx = c.x - cc.x, dz = c.z - cc.z; if (dx * dx + dz * dz > (R + 1) * (R + 1) || std::abs(c.y - cc.y) > V) { lodPending.pop_back(); continue; } }   // (out of reach again)
             if (lodSum.count(c) || lodSumBusy.count(c)) { lodPending.pop_back(); continue; }
