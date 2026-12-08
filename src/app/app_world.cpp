@@ -982,7 +982,8 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
                 V3 cs[8]; boxCorners(org, ax * (double)CS, ay * (double)CS, az * (double)CS, cs);
                 V3 mid = org + (ax + ay + az) * (CS * 0.5); double r = length(ax + ay + az) * CS * 0.5;
                 if ((cullFar > 0 && length(mid) - r > cullFar) || !cornersVisible(cullVP, cs)
-                    || (cullCave && o.kind != ObjKind::Door && !CaveSeen(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))) { if (cullCount) partsCulled++; continue; }   // (and inside rock / behind walls; not doors: they sit in walls)
+                    || (cullCave && o.kind != ObjKind::Door && !CaveSeen(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))
+                    || (cullCave && settings.hideHidden && hizHave && !cookBake.on && !HizVisible(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))) { if (cullCount) partsCulled++; continue; }   // (behind walls: the hidden-things check, as for chunks)   // (and inside rock / behind walls; not doors: they sit in walls)
                 if (cullCount) partsDrawn++;
             }
             ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { (float)ax.x, (float)ax.y, (float)ax.z, 0 }, { (float)ay.x, (float)ay.y, (float)ay.z, 0 }, { (float)az.x, (float)az.y, (float)az.z, 0 } };

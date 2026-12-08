@@ -1525,7 +1525,7 @@ struct VoxType { uint4 faces; uint4 info; };      // faces: texture layer per fa
 StructuredBuffer<VoxType> gVoxPal : register(t31);
 Texture2DArray gVoxTex : register(t29);            // the block textures (the same array as t0 in the world pass)
 static const int3 VOXN = int3(256, 96, 256);   // (main.cpp VCX, VCY, VCZ x 16: the same)
-uint voxAt(int3 q) { uint3 s = uint3(q + int3(gVoxM.xyz)) % uint3(VOXN); return gVox.Load(int4(int3(s), 0)); }
+uint voxAt(int3 q) { int3 s = q + int3(gVoxM.xyz); s -= VOXN * int3(s >= VOXN); s += VOXN * int3(s < 0); return gVox.Load(int4(s, 0)); }   // (the ring's wrap without a division: 96 isn't a power of two - every step of every ray walk paid for one)
 // objects (props, doors, platforms, pickups ...): a small voxel copy of each model (32 x 32 x 32, its colours), placed where it is
 Texture3D gObjBricks : register(t32);              // 8 x 8 copies side by side (256 x 256 x 32)
 struct ObjVox { float4 r0, r1, r2; float4 info; }; // camera-relative position -> 0..1 inside the copy (three rows); info.x which copy
@@ -1538,8 +1538,8 @@ float3 reflLight(float3 hp, float3 hn, float2 pixel, out float sv)   // light at
     float farOut = gSunDir.w < 0.5 ? 1 : saturate((length(hp) - gCascR.w * 0.92) / max(gCascR.w * 0.08, 1)); sh *= lerp(1, sv, farOut);
     float3 light = gSunColor.rgb * ndl * sh + gAmbient.rgb * (0.55 + 0.45 * hn.y) * sv;
     light = max(light, gMinLight.rgb * (0.55 + 0.45 * hn.y) * (1 - sv));
-    float3 dif = 0, sp = 0; uint nl = (uint)gCl1.y;                 // the nearest lights (glowing blocks around you too)
-    [loop] for (uint k = 0; k < nl; k++) evalLight(gLightBuf[k], hp, hn, -normalize(hp), 16, true, dif, sp);
+    float3 dif = 0, sp = 0; uint nl = min((uint)gCl1.y, 8u);        // the 8 nearest lights (glowing blocks around you too): the reflection is small and blurred
+    [loop] for (uint k = 0; k < nl; k++) evalLight(gLightBuf[k], hp, hn, -normalize(hp), 16, k < 2, dif, sp);   // (shadows through the blocks only for the 2 nearest; the rest have their shadow maps)
     return light + dif;
 }
 float3 reflFog(float3 c, float3 hp, float sv)
@@ -1887,7 +1887,9 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         if (vh) fallback = lerp(vc, fallback, farK);
         if (rtOn)   // the screen too: where it finds something nearer than the blocks (objects, enemies - they aren't in the blocks), or the blocks found nothing
         {
+            float keepReach = sReach; if (vh) sReach = min(reflReach(), vt + 1.6);   // (the screen walk stops where the blocks were hit: what it finds past that is thrown away)
             hit = traceScreen(P, n, r, dist, i.pos.xy, huv, travelled);
+            sReach = keepReach;
             if (hit && vh && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) hit = false;   // (smooth ground: the screen's own, true surface - the cube copy reaches up to a block nearer)
             if (hit) { float2 e = min(huv, 1 - huv); edge = saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / reflReach()); }
         }
