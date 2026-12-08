@@ -1743,16 +1743,19 @@ float3 probeLight(float3 rel, float3 n, bool leakCheck, out float wsum)
     {
         int3 o = int3(c & 1, (c >> 1) & 1, c >> 2), k = b + o;
         if (any(k < 0) || any(k >= PRN)) continue;
-        int3 sl = probeSlot(k); int2 base = int2(sl.x * 6, sl.y + sl.z * 16); float key = probeKey(k);
-        float4 fx = gProbes.Load(int3(base.x + sideOf.x, base.y, 0));
-        if (abs(fx.a - key) > 0.5) continue;
-        float4 fy = gProbes.Load(int3(base.x + sideOf.y, base.y, 0)), fz = gProbes.Load(int3(base.x + sideOf.z, base.y, 0));
-        float3 L = n.x * n.x * fx.rgb + n.y * n.y * fy.rgb + n.z * n.z * fz.rgb;
+        // its weight first (no memory needed): a probe that would count for almost nothing is left out before its reads and its leak walk
+        // (left out, never let in unchecked: a skipped probe can't bring light through a wall)
         float3 pp = gProbeO.xyz + (float3(k) + 0.5) * S, to = pp - rel; float dist = max(length(to), 1e-3);
         float3 tri = lerp(1 - f, f, float3(o));
         float wt = tri.x * tri.y * tri.z;
         float face = (dot(n, to / dist) + 1) * 0.5; wt *= face * face + 0.05;   // probes behind the surface count little
+        if (wt < 0.004) continue;
+        int3 sl = probeSlot(k); int2 base = int2(sl.x * 6, sl.y + sl.z * 16); float key = probeKey(k);
+        float4 fx = gProbes.Load(int3(base.x + sideOf.x, base.y, 0));
+        if (abs(fx.a - key) > 0.5) continue;
         if (leakCheck && gVoxM.w > 0.5 && voxLineBlocked(rel + n * 0.03, pp)) continue;   // a block between the surface and the probe: it can't see this spot (no light through walls or the seams of corners)
+        float4 fy = gProbes.Load(int3(base.x + sideOf.y, base.y, 0)), fz = gProbes.Load(int3(base.x + sideOf.z, base.y, 0));
+        float3 L = n.x * n.x * fx.rgb + n.y * n.y * fy.rgb + n.z * n.z * fz.rgb;
         acc += L * wt; wsum += wt;
     }
     return wsum > 1e-5 ? acc / wsum : 0;
