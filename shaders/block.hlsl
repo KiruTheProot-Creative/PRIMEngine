@@ -1538,8 +1538,8 @@ float3 reflLight(float3 hp, float3 hn, float2 pixel, out float sv)   // light at
     float farOut = gSunDir.w < 0.5 ? 1 : saturate((length(hp) - gCascR.w * 0.92) / max(gCascR.w * 0.08, 1)); sh *= lerp(1, sv, farOut);
     float3 light = gSunColor.rgb * ndl * sh + gAmbient.rgb * (0.55 + 0.45 * hn.y) * sv;
     light = max(light, gMinLight.rgb * (0.55 + 0.45 * hn.y) * (1 - sv));
-    float3 dif = 0, sp = 0; uint nl = min((uint)gCl1.y, 8u);        // the 8 nearest lights (glowing blocks around you too): the reflection is small and blurred
-    [loop] for (uint k = 0; k < nl; k++) evalLight(gLightBuf[k], hp, hn, -normalize(hp), 16, k < 2, dif, sp);   // (shadows through the blocks only for the 2 nearest; the rest have their shadow maps)
+    float3 dif = 0, sp = 0; uint nl = (uint)gCl1.y;                 // every one of the nearest lights (glowing blocks around you too), each with its shadows: PRIME leans on real-time lights
+    [loop] for (uint k = 0; k < nl; k++) evalLight(gLightBuf[k], hp, hn, -normalize(hp), 16, true, dif, sp);
     return light + dif;
 }
 float3 reflFog(float3 c, float3 hp, float sv)
