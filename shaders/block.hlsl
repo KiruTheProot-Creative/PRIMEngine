@@ -193,6 +193,7 @@ void evalLight(LightData L, float3 rel, float3 n, float3 v, float pw, bool objec
     float att = 1 - d / range; att *= att;
     if (type == 1) { float c = dot(-Lv, L.dir.xyz), c0 = L.dir.w; att *= smoothstep(c0, c0 + (1 - c0) * 0.35, c); }
     if (att <= 0.002) return;   // (too faint to see: no shadow lookups for it)
+    if (dot(n, Lv) < -0.18) return;   // (turned away from it: the light below is 0 there - the wrap ends at -0.176, the highlight at 0 - so no shadow lookups either)
     float3 nf = any(sFlatN != 0) ? sFlatN : n;   // shadows ask with the flat face: bumps near an edge would push the test round the corner (a thin line of light)
     if (any(sFlatN != 0) && dot(nf, Lv) < 0.02) return;   // behind the face itself: none (no light wrapping round a wall's edge)
     if (L.ext.w >= 0)   // (a little off the surface: no shadow speckles where the light grazes it)

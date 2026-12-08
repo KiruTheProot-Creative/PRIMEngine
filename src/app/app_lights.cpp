@@ -699,17 +699,24 @@ void App::PrepareLights(const FrameCB& fc) {
             float vy = g.pos[0] * fc.camU[0] + g.pos[1] * fc.camU[1] + g.pos[2] * fc.camU[2];
             float vz = g.pos[0] * fc.camF[0] + g.pos[1] * fc.camF[1] + g.pos[2] * fc.camF[2];
             if (vz + r <= 0) continue;
-            int s0 = slice(vz - r), s1 = slice(vz + r), x0 = 0, x1 = CLX - 1, y0 = 0, y1 = CLY - 1;
-            float zmin = vz - r, zmax = vz + r;
-            if (zmin > 0.05f) {
-                auto lo = [&](float a) { return a < 0 ? a / zmin : a / zmax; }; auto hi = [&](float a) { return a > 0 ? a / zmin : a / zmax; };
-                float nx0 = lo(vx - r) / (th * asp), nx1 = hi(vx + r) / (th * asp), ny0 = lo(vy - r) / th, ny1 = hi(vy + r) / th;
-                if (nx1 < -1 || nx0 > 1 || ny1 < -1 || ny0 > 1) continue;
-                x0 = std::clamp((int)std::floor((nx0 * 0.5f + 0.5f) * CLX), 0, CLX - 1); x1 = std::clamp((int)std::floor((nx1 * 0.5f + 0.5f) * CLX), 0, CLX - 1);
-                y0 = std::clamp((int)std::floor((-ny1 * 0.5f + 0.5f) * CLY), 0, CLY - 1); y1 = std::clamp((int)std::floor((-ny0 * 0.5f + 0.5f) * CLY), 0, CLY - 1);
-            }
-            for (int z = s0; z <= s1; z++) for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-                int c = (z * CLY + y) * CLX + x; if (cnt[c] < (uint32_t)CLMAX) lists[(size_t)c * CLMAX + cnt[c]++] = (uint32_t)i;
+            int s0 = slice(vz - r), s1 = slice(vz + r);
+            // slice by slice: only the part of the light's sphere inside that slice's depths, and the screen cells that part covers
+            // (the whole sphere's box in every slice put each light in many cells it never reaches - every pixel there looped over it for nothing)
+            for (int z = s0; z <= s1; z++) {
+                float za = z == 0 ? -1e30f : CL_NEAR * std::exp(lz * z / CLZ), zb = z == CLZ - 1 ? 1e30f : CL_NEAR * std::exp(lz * (z + 1) / CLZ);
+                float zmin = std::max(za, vz - r), zmax = std::min(zb, vz + r); if (zmin > zmax) continue;
+                float dz = vz < zmin ? zmin - vz : vz > zmax ? vz - zmax : 0.f, rr = std::sqrt(std::max(r * r - dz * dz, 0.f));   // (its widest there)
+                int x0 = 0, x1 = CLX - 1, y0 = 0, y1 = CLY - 1;
+                if (zmin > 0.05f) {
+                    auto lo = [&](float a) { return a < 0 ? a / zmin : a / zmax; }; auto hi = [&](float a) { return a > 0 ? a / zmin : a / zmax; };
+                    float nx0 = lo(vx - rr) / (th * asp), nx1 = hi(vx + rr) / (th * asp), ny0 = lo(vy - rr) / th, ny1 = hi(vy + rr) / th;
+                    if (nx1 < -1 || nx0 > 1 || ny1 < -1 || ny0 > 1) continue;
+                    x0 = std::clamp((int)std::floor((nx0 * 0.5f + 0.5f) * CLX), 0, CLX - 1); x1 = std::clamp((int)std::floor((nx1 * 0.5f + 0.5f) * CLX), 0, CLX - 1);
+                    y0 = std::clamp((int)std::floor((-ny1 * 0.5f + 0.5f) * CLY), 0, CLY - 1); y1 = std::clamp((int)std::floor((-ny0 * 0.5f + 0.5f) * CLY), 0, CLY - 1);
+                }
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+                    int c = (z * CLY + y) * CLX + x; if (cnt[c] < (uint32_t)CLMAX) lists[(size_t)c * CLMAX + cnt[c]++] = (uint32_t)i;
+                }
             }
         }
         ranges.assign((size_t)CLN * 2, 0); flat.clear();
