@@ -18,6 +18,8 @@ struct MeshPart {
     int parentPart = -1;                              // the nearest moving part above it (it moves along with that one), -1: none
     int order = 0;                                    // FBX rotation order (0 XYZ ...)
 };
+// an IK chain (Blockbench): the limb root -> mid -> end bends so the end reaches the target part's place, its bend toward the pole (parts; -1: no pole)
+struct MeshIK { int root = -1, mid = -1, end = -1, target = -1, pole = -1; };
 struct AnimTrack { int part = 0, prop = 0, axis = 0; std::vector<float> time, value; };   // prop: 0 move, 1 turn, 2 size
 struct AnimClip { std::string name; float length = 0; std::vector<AnimTrack> tracks; };
 
@@ -29,6 +31,7 @@ struct MeshModel {
     double unitScale = 1;                             // blocks per file unit (Blockbench: 1/16)
     std::vector<MeshPart> parts; std::vector<uint16_t> vpart;   // vpart: per vertex, 0xFFFF = does not move
     std::vector<AnimClip> clips;                      // e.g. "open" and "close" of a door
+    std::vector<MeshIK> ik;                           // IK chains: a clip that moves a chain's target bends that limb to it
     // worked out by update()
     V3 lo{ 0, 0, 0 }, hi{ 0, 0, 0 }; double sx = 0, sy = 0, sz = 0; V3 pivot{ 0, 0, 0 }; bool transparent = false;
     void update();
@@ -40,7 +43,9 @@ struct MeshModel {
     // the same in two steps, so poses can be blended: each moving part's 9 numbers (move xyz, turn xyz in degrees, size xyz)
     // where the clip has them (no clip: at rest), then the corners for such a pose
     std::vector<double> pose(int clip, float time) const;
-    std::vector<MeshVert> posedFrom(const std::vector<double>& pose) const;
+    std::vector<MeshVert> posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn = nullptr) const;   // ikOn: per IK chain, bend it (none: no IK)
+    std::vector<char> ikUsedBy(int clip) const;      // per IK chain: does the clip move its target (then the limb follows it)
+    V3 partPoint(const std::vector<double>& pose, int part) const;   // where a part's turning point is in that pose (a socket, a grip, an IK target)
     int findClip(const std::string& name) const;   // not case-sensitive; -1 if there is none
     bool save(const std::string& path) const;
     bool load(const std::string& path);

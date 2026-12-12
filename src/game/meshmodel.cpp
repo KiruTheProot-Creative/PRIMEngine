@@ -40,7 +40,7 @@ static bool getStr(std::istream& f, std::string& s) { uint32_t n; if (!get(f, n)
 
 bool MeshModel::save(const std::string& path) const {
     std::ofstream f(fs::u8path(path), std::ios::binary); if (!f) return false;
-    f.write("PMSH", 4); put(f, (uint32_t)3); putStr(f, name); putStr(f, source); put(f, unitScale);
+    f.write("PMSH", 4); put(f, (uint32_t)4); putStr(f, name); putStr(f, source); put(f, unitScale);
     put(f, (uint32_t)raw.size()); f.write((const char*)raw.data(), raw.size() * sizeof(MeshVert));
     put(f, (uint32_t)idx.size()); f.write((const char*)idx.data(), idx.size() * 4);
     put(f, (int32_t)tw); put(f, (int32_t)th); f.write((const char*)tex.data(), tex.size());
@@ -52,12 +52,13 @@ bool MeshModel::save(const std::string& path) const {
         for (const AnimTrack& t : c.tracks) { put(f, (int32_t)t.part); put(f, (int32_t)t.prop); put(f, (int32_t)t.axis); put(f, (uint32_t)t.time.size()); f.write((const char*)t.time.data(), t.time.size() * 4); f.write((const char*)t.value.data(), t.value.size() * 4); }
     }
     for (const MeshPart& p : parts) { put(f, (int32_t)p.parentPart); put(f, (int32_t)p.order); }   // v3: parts inside moving parts
+    put(f, (uint32_t)ik.size()); for (const MeshIK& k : ik) for (int v : { k.root, k.mid, k.end, k.target, k.pole }) put(f, (int32_t)v);   // v4: IK chains
     return (bool)f;
 }
 bool MeshModel::load(const std::string& path) {
     VIn f(path, std::ios::binary); if (!f) return false;
     char m[4]; uint32_t ver = 0, nv = 0, ni = 0; int32_t w = 0, h = 0;
-    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 3) return false;
+    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 4) return false;
     if (!getStr(f, name) || !getStr(f, source) || !get(f, unitScale) || !get(f, nv) || nv > (1u << 24)) return false;
     raw.resize(nv); if (!f.read((char*)raw.data(), nv * sizeof(MeshVert))) return false;
     if (!get(f, ni) || ni > (1u << 26)) return false;
@@ -65,7 +66,7 @@ bool MeshModel::load(const std::string& path) {
     if (!get(f, w) || !get(f, h) || w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
     tw = w; th = h; tex.resize((size_t)w * h * 4); if (!f.read((char*)tex.data(), tex.size())) return false;
     for (uint32_t i : idx) if (i >= nv) return false;
-    parts.clear(); vpart.clear(); clips.clear();
+    parts.clear(); vpart.clear(); clips.clear(); ik.clear();
     if (ver >= 2) {
         uint32_t np = 0; if (!get(f, np) || np > 65535) return false;
         parts.resize(np);
@@ -81,6 +82,9 @@ bool MeshModel::load(const std::string& path) {
             }
         }
         if (ver >= 3) for (MeshPart& p : parts) { int32_t a = -1, b = 0; if (!get(f, a) || !get(f, b)) return false; p.parentPart = a >= 0 && a < (int)parts.size() ? a : -1; p.order = std::clamp((int)b, 0, 5); }
+        if (ver >= 4) { uint32_t nk = 0; if (!get(f, nk) || nk > 4096) return false; ik.resize(nk);
+            for (MeshIK& k : ik) { int32_t v[5]; for (int32_t& q : v) if (!get(f, q)) return false;
+                k.root = v[0]; k.mid = v[1]; k.end = v[2]; k.target = v[3]; k.pole = v[4]; } }
     }
     update(); return true;
 }
@@ -149,73 +153,6 @@ void eulerZYX(const double deg[3], double m[9]) {
     double ZY[9]; mul(Z, Y, ZY); mul(ZY, X, m);   // Three.js order "ZYX": matrix = Rz * Ry * Rx
 }
 } // namespace
-
-// ------------------------------------------------------------------ Blockbench (.bbmodel): cubes with six textured faces
-static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) {
-    Json j; if (!parseJson(readFile(path), j, &err)) { err = "This Blockbench file could not be read (" + err + ")."; return false; }
-    Builder B;
-    double resW = j["resolution"]["width"].num(16), resH = j["resolution"]["height"].num(16);
-    std::vector<std::pair<double, double>> uvSize;   // per texture: the size its face coordinates are counted in
-    for (size_t t = 0; t < j["textures"].size(); t++) {
-        const Json& tx = j["textures"][t]; Img im;
-        if (tx["source"].str().rfind("data:", 0) == 0) imageFrom(dataUri(tx["source"].str()), im);
-        else if (!tx["path"].str().empty()) { std::string bytes = readFile(fs::u8path(tx["path"].str())); imageFrom(std::vector<uint8_t>(bytes.begin(), bytes.end()), im); }
-        B.imgs.push_back(im);
-        uvSize.push_back({ tx["uv_width"].num(resW), tx["uv_height"].num(resH) });
-    }
-    int cubes = 0, skipped = 0;
-    for (size_t e = 0; e < j["elements"].size(); e++) {
-        const Json& el = j["elements"][e];
-        if (el.has("type") && el["type"].str() != "cube") { skipped++; continue; }
-        if (el.has("visibility") && el["visibility"].type == Json::Bool && !el["visibility"].b) continue;
-        double inf = el["inflate"].num(0);
-        double f[3], t[3], o[3], rot[3] = { 0, 0, 0 };
-        for (int k = 0; k < 3; k++) { f[k] = el["from"][k].num() - inf; t[k] = el["to"][k].num() + inf; o[k] = el["origin"][k].num(); }
-        if (el["rotation"].type == Json::Array) for (int k = 0; k < 3; k++) rot[k] = el["rotation"][k].num();
-        else if (el["rotation"].type == Json::Object) {   // older files: one angle around one axis
-            std::string ax = el["rotation"]["axis"].str(); int k = ax == "x" ? 0 : ax == "z" ? 2 : 1; rot[k] = el["rotation"]["angle"].num();
-            for (int q = 0; q < 3; q++) o[q] = el["rotation"]["origin"][q].num(o[q]);
-        }
-        double R[9]; eulerZYX(rot, R);
-        auto P = [&](double x, double y, double z) {
-            double d[3] = { x - o[0], y - o[1], z - o[2] }, r[3];
-            for (int a = 0; a < 3; a++) r[a] = R[a * 3] * d[0] + R[a * 3 + 1] * d[1] + R[a * 3 + 2] * d[2];
-            return std::array<float, 3>{ (float)(r[0] + o[0]), (float)(r[1] + o[1]), (float)(r[2] + o[2]) };
-        };
-        auto N = [&](double x, double y, double z) { return std::array<float, 3>{ (float)(R[0] * x + R[1] * y + R[2] * z), (float)(R[3] * x + R[4] * y + R[5] * z), (float)(R[6] * x + R[7] * y + R[8] * z) }; };
-        // corners of each side seen from outside: top-left, top-right, bottom-right, bottom-left
-        struct Side { const char* name; double c[4][3]; double n[3]; };
-        const Side sides[6] = {
-            { "north", { { t[0], t[1], f[2] }, { f[0], t[1], f[2] }, { f[0], f[1], f[2] }, { t[0], f[1], f[2] } }, { 0, 0, -1 } },
-            { "south", { { f[0], t[1], t[2] }, { t[0], t[1], t[2] }, { t[0], f[1], t[2] }, { f[0], f[1], t[2] } }, { 0, 0, 1 } },
-            { "east", { { t[0], t[1], t[2] }, { t[0], t[1], f[2] }, { t[0], f[1], f[2] }, { t[0], f[1], t[2] } }, { 1, 0, 0 } },
-            { "west", { { f[0], t[1], f[2] }, { f[0], t[1], t[2] }, { f[0], f[1], t[2] }, { f[0], f[1], f[2] } }, { -1, 0, 0 } },
-            { "up", { { f[0], t[1], f[2] }, { t[0], t[1], f[2] }, { t[0], t[1], t[2] }, { f[0], t[1], t[2] } }, { 0, 1, 0 } },
-            { "down", { { f[0], f[1], t[2] }, { t[0], f[1], t[2] }, { t[0], f[1], f[2] }, { f[0], f[1], f[2] } }, { 0, -1, 0 } },
-        };
-        for (const Side& sd : sides) {
-            const Json& face = el["faces"][sd.name];
-            if (face.isNull() || face["texture"].isNull() || face["texture"].type == Json::Bool) continue;
-            int ti = (int)face["texture"].num(0);
-            std::pair<double, double> us = ti >= 0 && ti < (int)uvSize.size() ? uvSize[ti] : std::make_pair(resW, resH);
-            double u1 = face["uv"][0].num() / us.first, v1 = face["uv"][1].num() / us.second, u2 = face["uv"][2].num() / us.first, v2 = face["uv"][3].num() / us.second;
-            double uv[4][2] = { { u1, v1 }, { u2, v1 }, { u2, v2 }, { u1, v2 } };
-            int k = ((int)std::lround(face["rotation"].num(0) / 90) % 4 + 4) % 4;
-            auto nn = N(sd.n[0], sd.n[1], sd.n[2]);
-            MeshVert q[4];
-            for (int c = 0; c < 4; c++) {
-                auto p = P(sd.c[c][0], sd.c[c][1], sd.c[c][2]); const double* w = uv[(c - k + 4) % 4];
-                q[c] = { { p[0], p[1], p[2] }, { (float)w[0], (float)w[1] }, { nn[0], nn[1], nn[2] } };
-            }
-            float ref[3] = { nn[0], nn[1], nn[2] };
-            B.tri(q[0], q[3], q[2], ti, ref); B.tri(q[0], q[2], q[1], ti, ref);
-        }
-        cubes++;
-    }
-    if (!cubes) { err = skipped ? "This Blockbench model only has \"mesh\" parts. Only cube models can be imported so far." : "This Blockbench file has no cubes in it."; return false; }
-    B.finish(m); m.unitScale = 1.0 / 16; m.update();
-    return true;
-}
 
 // ------------------------------------------------------------------ Wavefront .obj (+ .mtl)
 static bool importObj(const fs::path& path, MeshModel& m, std::string& err) {
@@ -430,12 +367,20 @@ std::vector<double> MeshModel::pose(int clip, float time) const {
 }
 std::vector<MeshVert> MeshModel::posed(int clip, float time) const {
     if (clip < 0 || clip >= (int)clips.size()) return raw;
-    return posedFrom(pose(clip, time));
+    std::vector<char> on = ikUsedBy(clip);
+    return posedFrom(pose(clip, time), &on);
 }
-std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose) const {
-    std::vector<MeshVert> out = raw;
-    if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;
-    std::vector<fbx::M4> moveBy(parts.size()); std::vector<char> done(parts.size(), 0);
+std::vector<char> MeshModel::ikUsedBy(int clip) const {
+    std::vector<char> on(ik.size(), 0);
+    if (clip < 0 || clip >= (int)clips.size()) return on;
+    for (size_t k = 0; k < ik.size(); k++) for (const AnimTrack& t : clips[clip].tracks) if (t.part == ik[k].target) { on[k] = 1; break; }
+    return on;
+}
+// how each part is moved from where it is at rest (model space), for a pose; IK chains that are on bend their limbs
+static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<double>& pose, const std::vector<char>* ikOn) {
+    const auto& parts = M.parts;
+    std::vector<fbx::M4> moveBy(parts.size(), fbx::ident()); std::vector<char> done(parts.size(), 0);
+    if (pose.size() != parts.size() * 9) return moveBy;
     std::function<void(size_t, int)> solve = [&](size_t p, int depth) {   // a part moves by its own animation, on top of the part it hangs from
         if (done[p]) return;
         const MeshPart& mp = parts[p];
@@ -453,12 +398,259 @@ std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose) cons
         moveBy[p] = fbx::mul(at, inverseAffine(rest)); done[p] = 1;
     };
     for (size_t p = 0; p < parts.size(); p++) solve(p, 0);
+    if (!ikOn) return moveBy;
+    // IK: two bones. Shoulder S, elbow E, wrist W where the animation has them; the wrist should reach the target T, the elbow bend toward the pole
+    auto pivotOf = [&](int p) { const double* q = parts[p].pivot; return fbx::point(moveBy[p], { q[0], q[1], q[2] }); };
+    auto under = [&](int top, int p) { for (int d = 0; p >= 0 && d < 64; d++, p = parts[p].parentPart) if (p == top) return true; return false; };
+    auto turnAbout = [&](V3 c, V3 from, V3 to) {   // the shortest turn taking direction `from` to `to`, about point c
+        double lf = std::sqrt(dot(from, from)), lt = std::sqrt(dot(to, to)); if (lf < 1e-9 || lt < 1e-9) return fbx::ident();
+        from = from * (1 / lf); to = to * (1 / lt);
+        V3 ax = cross(from, to); double s = std::sqrt(dot(ax, ax)), c2 = std::clamp(dot(from, to), -1.0, 1.0);
+        if (s < 1e-9) { if (c2 > 0) return fbx::ident(); V3 any = std::fabs(from.x) < 0.9 ? V3{ 1, 0, 0 } : V3{ 0, 1, 0 }; ax = cross(from, any); s = std::sqrt(dot(ax, ax)); }
+        ax = ax * (1 / s); double ang = std::atan2(s, c2), ca = std::cos(ang), sa = std::sin(ang), t = 1 - ca;
+        fbx::M4 R = fbx::ident();   // (column-major)
+        R[0] = t * ax.x * ax.x + ca;        R[4] = t * ax.x * ax.y - sa * ax.z; R[8] = t * ax.x * ax.z + sa * ax.y;
+        R[1] = t * ax.x * ax.y + sa * ax.z; R[5] = t * ax.y * ax.y + ca;        R[9] = t * ax.y * ax.z - sa * ax.x;
+        R[2] = t * ax.x * ax.z - sa * ax.y; R[6] = t * ax.y * ax.z + sa * ax.x; R[10] = t * ax.z * ax.z + ca;
+        return fbx::mul(fbx::trans(c), fbx::mul(R, fbx::trans(c * -1)));
+    };
+    for (size_t k = 0; k < M.ik.size() && k < ikOn->size(); k++) {
+        const MeshIK& c = M.ik[k]; if (!(*ikOn)[k]) continue;
+        int n = (int)parts.size(); if (c.root < 0 || c.mid < 0 || c.end < 0 || c.target < 0 || c.root >= n || c.mid >= n || c.end >= n || c.target >= n) continue;
+        V3 S = pivotOf(c.root), E = pivotOf(c.mid), W = pivotOf(c.end), T = pivotOf(c.target);
+        double a = std::sqrt(dot(E - S, E - S)), b = std::sqrt(dot(W - E, W - E)); if (a < 1e-6 || b < 1e-6) continue;
+        V3 d = T - S; double L = std::sqrt(dot(d, d)); if (L < 1e-6) continue;
+        V3 dir = d * (1 / L); L = std::clamp(L, std::fabs(a - b) + 1e-4, a + b - 1e-4);   // (out of reach: as far as it goes, straight at it)
+        V3 bend = c.pole >= 0 && c.pole < n ? pivotOf(c.pole) - S : E - S;      // where the elbow points: the pole, else where the animation had it
+        bend = bend - dir * dot(bend, dir); double bl = std::sqrt(dot(bend, bend));
+        if (bl < 1e-6) { bend = cross(dir, std::fabs(dir.y) < 0.9 ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }); bl = std::sqrt(dot(bend, bend)); }
+        bend = bend * (1 / bl);
+        double cosA = std::clamp((a * a + L * L - b * b) / (2 * a * L), -1.0, 1.0), sinA = std::sqrt(1 - cosA * cosA);
+        V3 E2 = S + dir * (a * cosA) + bend * (a * sinA), W2 = S + dir * L;
+        fbx::M4 r1 = turnAbout(S, E - S, E2 - S);
+        V3 W1 = fbx::point(r1, W);
+        fbx::M4 r2 = turnAbout(E2, W1 - E2, W2 - E2), r21 = fbx::mul(r2, r1);
+        for (int p = 0; p < n; p++) {
+            if (under(c.mid, p)) moveBy[p] = fbx::mul(r21, moveBy[p]);
+            else if (under(c.root, p)) moveBy[p] = fbx::mul(r1, moveBy[p]);
+        }
+    }
+    return moveBy;
+}
+V3 MeshModel::partPoint(const std::vector<double>& pose, int part) const {
+    if (part < 0 || part >= (int)parts.size()) return { 0, 0, 0 };
+    std::vector<fbx::M4> mv = partMoves(*this, pose, nullptr); const double* q = parts[part].pivot;
+    return fbx::point(mv[part], { q[0], q[1], q[2] });
+}
+std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn) const {
+    std::vector<MeshVert> out = raw;
+    if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;
+    std::vector<fbx::M4> moveBy = partMoves(*this, pose, ikOn);
     for (size_t v = 0; v < out.size(); v++) {
         uint16_t p = vpart[v]; if (p >= parts.size()) continue;
         V3 q = fbx::point(moveBy[p], { out[v].p[0], out[v].p[1], out[v].p[2] }); V3 n = fbx::dir(moveBy[p], { out[v].n[0], out[v].n[1], out[v].n[2] });
         out[v].p[0] = (float)q.x; out[v].p[1] = (float)q.y; out[v].p[2] = (float)q.z; out[v].n[0] = (float)n.x; out[v].n[1] = (float)n.y; out[v].n[2] = (float)n.z;
     }
     return out;
+}
+
+// ------------------------------------------------------------------ Blockbench (.bbmodel): cubes and meshes, bones (groups), null objects,
+// IK chains and animations. Groups become moving parts (their elements move with them, a group inside a group hangs from it), null objects become
+// parts without corners (IK targets, poles, sockets), an IK chain bends a limb so its end reaches its target (two bones: upper and lower).
+static double bbNum(const Json& j, double def = 0) {   // a keyframe value: a number, or a number in a string (Molang: other expressions count as 0)
+    if (j.type == Json::Number) return j.num(def);
+    if (j.type == Json::String) { const std::string& t = j.str(); char* e = nullptr; double v = std::strtod(t.c_str(), &e); return e && e != t.c_str() ? v : def; }
+    return def;
+}
+static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) {
+    Json j; if (!parseJson(readFile(path), j, &err)) { err = "This Blockbench file could not be read (" + err + ")."; return false; }
+    Builder B;
+    double resW = j["resolution"]["width"].num(16), resH = j["resolution"]["height"].num(16);
+    std::vector<std::pair<double, double>> uvSize;   // per texture: the size its face coordinates are counted in
+    for (size_t t = 0; t < j["textures"].size(); t++) {
+        const Json& tx = j["textures"][t]; Img im;
+        if (tx["source"].str().rfind("data:", 0) == 0) imageFrom(dataUri(tx["source"].str()), im);
+        else if (!tx["path"].str().empty()) { std::string bytes = readFile(fs::u8path(tx["path"].str())); imageFrom(std::vector<uint8_t>(bytes.begin(), bytes.end()), im); }
+        B.imgs.push_back(im);
+        uvSize.push_back({ tx["uv_width"].num(resW), tx["uv_height"].num(resH) });
+    }
+    // ---- the bones: groups (from the outliner: who hangs from whom) and null objects
+    std::map<std::string, const Json*> elemOf, groupOf;
+    for (size_t e = 0; e < j["elements"].size(); e++) elemOf[j["elements"][e]["uuid"].str()] = &j["elements"][e];
+    for (size_t g = 0; g < j["groups"].size(); g++) groupOf[j["groups"][g]["uuid"].str()] = &j["groups"][g];
+    std::map<std::string, int> partOf;                 // uuid (group or null object) -> part
+    std::map<std::string, int> elemPart;               // element uuid -> the part it moves with (-1: none)
+    std::vector<fbx::M4> restW;                        // per part: where it is at rest (model space)
+    auto addPart = [&](const std::string& name, V3 pivot, const double rot[3], int parent) {
+        MeshPart p{}; p.name = name; fbx::M4 pw = parent >= 0 ? restW[parent] : fbx::ident(); std::copy(pw.begin(), pw.end(), p.parent);
+        for (int k = 0; k < 3; k++) { p.t[k] = 0; p.r[k] = rot[k]; p.s[k] = 1; p.pre[k] = 0; }
+        p.pivot[0] = pivot.x; p.pivot[1] = pivot.y; p.pivot[2] = pivot.z; p.parentPart = parent; p.order = 0;   // (order 0: Rz * Ry * Rx, as Blockbench)
+        fbx::M4 local = fbx::mul(fbx::trans(pivot), fbx::mul(fbx::euler({ rot[0], rot[1], rot[2] }, 0), fbx::trans(pivot * -1)));
+        restW.push_back(fbx::mul(pw, local)); m.parts.push_back(p); return (int)m.parts.size() - 1;
+    };
+    std::function<void(const Json&, int)> walk = [&](const Json& list, int parent) {
+        for (size_t i = 0; i < list.size(); i++) {
+            const Json& c = list[i];
+            if (c.type == Json::String) {   // an element (or a null object) in this group
+                std::string id = c.str(); auto it = elemOf.find(id); if (it == elemOf.end()) continue;
+                const Json& el = *it->second;
+                if (el["type"].str() == "null_object") {
+                    double z[3] = { 0, 0, 0 }; V3 at{ el["position"][0].num(), el["position"][1].num(), el["position"][2].num() };
+                    if (parent >= 0) at = fbx::point(restW[parent], at);   // (its position is given at rest; parts hold it unturned - the same at rest)
+                    partOf[id] = addPart(el["name"].str(), at, z, parent);
+                } else elemPart[id] = parent;
+                continue;
+            }
+            std::string id = c["uuid"].str(); auto g = groupOf.find(id); if (g == groupOf.end()) continue;
+            const Json& gr = *g->second;
+            if (gr.has("export") && gr["export"].type == Json::Bool && !gr["export"].b) continue;
+            double rot[3] = { 0, 0, 0 }; if (gr["rotation"].type == Json::Array) for (int k = 0; k < 3; k++) rot[k] = gr["rotation"][k].num();
+            V3 o{ gr["origin"][0].num(), gr["origin"][1].num(), gr["origin"][2].num() };
+            int me = addPart(gr["name"].str(), o, rot, parent); partOf[id] = me;
+            walk(c["children"], me);
+        }
+    };
+    if (j["outliner"].type == Json::Array) walk(j["outliner"], -1);
+    for (auto& kv : elemOf) if (!partOf.count(kv.first) && !elemPart.count(kv.first)) {   // not in the outliner: null objects still count (at the root)
+        const Json& el = *kv.second;
+        if (el["type"].str() == "null_object") { double z[3] = { 0, 0, 0 }; partOf[kv.first] = addPart(el["name"].str(), { el["position"][0].num(), el["position"][1].num(), el["position"][2].num() }, z, -1); }
+    }
+    // ---- the shapes: cubes and meshes, each placed where its group has it at rest
+    int shapes = 0;
+    std::vector<uint16_t> vp;   // per corner: its part
+    for (size_t e = 0; e < j["elements"].size(); e++) {
+        const Json& el = j["elements"][e]; std::string type = el.has("type") ? el["type"].str() : "cube";
+        if (type != "cube" && type != "mesh") continue;
+        if (el.has("visibility") && el["visibility"].type == Json::Bool && !el["visibility"].b) continue;
+        if (el.has("export") && el["export"].type == Json::Bool && !el["export"].b) continue;
+        auto ep = elemPart.find(el["uuid"].str()); int part = ep == elemPart.end() ? -1 : ep->second;
+        fbx::M4 W = part >= 0 ? restW[part] : fbx::ident();
+        double rot[3] = { 0, 0, 0 }, o[3];
+        for (int k = 0; k < 3; k++) o[k] = el["origin"][k].num();
+        if (el["rotation"].type == Json::Array) for (int k = 0; k < 3; k++) rot[k] = el["rotation"][k].num();
+        else if (el["rotation"].type == Json::Object) {   // older files: one angle around one axis
+            std::string ax = el["rotation"]["axis"].str(); int k = ax == "x" ? 0 : ax == "z" ? 2 : 1; rot[k] = el["rotation"]["angle"].num();
+            for (int q = 0; q < 3; q++) o[q] = el["rotation"]["origin"][q].num(o[q]);
+        }
+        double R[9]; eulerZYX(rot, R);
+        size_t before = B.v.size();
+        if (type == "cube") {
+            double inf = el["inflate"].num(0), f[3], t[3];
+            for (int k = 0; k < 3; k++) { f[k] = el["from"][k].num() - inf; t[k] = el["to"][k].num() + inf; }
+            auto P = [&](double x, double y, double z) {   // its own turn around its origin, then its group's place
+                double d[3] = { x - o[0], y - o[1], z - o[2] }, r[3];
+                for (int a = 0; a < 3; a++) r[a] = R[a * 3] * d[0] + R[a * 3 + 1] * d[1] + R[a * 3 + 2] * d[2];
+                V3 q = fbx::point(W, { r[0] + o[0], r[1] + o[1], r[2] + o[2] });
+                return std::array<float, 3>{ (float)q.x, (float)q.y, (float)q.z };
+            };
+            auto N = [&](double x, double y, double z) { V3 q = fbx::dir(W, { R[0] * x + R[1] * y + R[2] * z, R[3] * x + R[4] * y + R[5] * z, R[6] * x + R[7] * y + R[8] * z }); return std::array<float, 3>{ (float)q.x, (float)q.y, (float)q.z }; };
+            struct Side { const char* name; double c[4][3]; double n[3]; };
+            const Side sides[6] = {
+                { "north", { { t[0], t[1], f[2] }, { f[0], t[1], f[2] }, { f[0], f[1], f[2] }, { t[0], f[1], f[2] } }, { 0, 0, -1 } },
+                { "south", { { f[0], t[1], t[2] }, { t[0], t[1], t[2] }, { t[0], f[1], t[2] }, { f[0], f[1], t[2] } }, { 0, 0, 1 } },
+                { "east", { { t[0], t[1], t[2] }, { t[0], t[1], f[2] }, { t[0], f[1], f[2] }, { t[0], f[1], t[2] } }, { 1, 0, 0 } },
+                { "west", { { f[0], t[1], f[2] }, { f[0], t[1], t[2] }, { f[0], f[1], t[2] }, { f[0], f[1], f[2] } }, { -1, 0, 0 } },
+                { "up", { { f[0], t[1], f[2] }, { t[0], t[1], f[2] }, { t[0], t[1], t[2] }, { f[0], t[1], t[2] } }, { 0, 1, 0 } },
+                { "down", { { f[0], f[1], t[2] }, { t[0], f[1], t[2] }, { t[0], f[1], f[2] }, { f[0], f[1], f[2] } }, { 0, -1, 0 } },
+            };
+            for (const Side& sd : sides) {
+                const Json& face = el["faces"][sd.name];
+                if (face.isNull() || face["texture"].isNull() || face["texture"].type == Json::Bool) continue;
+                int ti = (int)face["texture"].num(0);
+                std::pair<double, double> us = ti >= 0 && ti < (int)uvSize.size() ? uvSize[ti] : std::make_pair(resW, resH);
+                double u1 = face["uv"][0].num() / us.first, v1 = face["uv"][1].num() / us.second, u2 = face["uv"][2].num() / us.first, v2 = face["uv"][3].num() / us.second;
+                double uv[4][2] = { { u1, v1 }, { u2, v1 }, { u2, v2 }, { u1, v2 } };
+                int k = ((int)std::lround(face["rotation"].num(0) / 90) % 4 + 4) % 4;
+                auto nn = N(sd.n[0], sd.n[1], sd.n[2]);
+                MeshVert q[4];
+                for (int c = 0; c < 4; c++) {
+                    auto pp = P(sd.c[c][0], sd.c[c][1], sd.c[c][2]); const double* w = uv[(c - k + 4) % 4];
+                    q[c] = { { pp[0], pp[1], pp[2] }, { (float)w[0], (float)w[1] }, { nn[0], nn[1], nn[2] } };
+                }
+                float ref[3] = { nn[0], nn[1], nn[2] };
+                B.tri(q[0], q[3], q[2], ti, ref); B.tri(q[0], q[2], q[1], ti, ref);
+            }
+        } else {   // a mesh: corners by name (from its origin, turned with it), faces of 3 or 4 corners, each corner with its own texture spot
+            std::map<std::string, V3> at; V3 mid{ 0, 0, 0 };
+            const Json& vs = el["vertices"];
+            for (const auto& kvv : vs.o) {
+                const std::string& key = kvv.first; const Json& c = kvv.second;
+                double d[3] = { c[0].num(), c[1].num(), c[2].num() }, r[3];
+                for (int a = 0; a < 3; a++) r[a] = R[a * 3] * d[0] + R[a * 3 + 1] * d[1] + R[a * 3 + 2] * d[2];
+                V3 q = fbx::point(W, { r[0] + o[0], r[1] + o[1], r[2] + o[2] }); at[key] = q; mid = mid + q;
+            }
+            if (!at.empty()) mid = mid * (1.0 / at.size());
+            const Json& fs_ = el["faces"];
+            for (const auto& kvf : fs_.o) {
+                const Json& face = kvf.second;
+                if (face["texture"].isNull() || face["texture"].type == Json::Bool) continue;
+                int ti = (int)face["texture"].num(0);
+                std::pair<double, double> us = ti >= 0 && ti < (int)uvSize.size() ? uvSize[ti] : std::make_pair(resW, resH);
+                std::vector<std::string> ids; for (size_t c = 0; c < face["vertices"].size(); c++) ids.push_back(face["vertices"][c].str());
+                if (ids.size() < 3 || ids.size() > 4) continue;
+                bool ok = true; for (auto& id : ids) ok &= at.count(id) > 0; if (!ok) continue;
+                auto vert = [&](const std::string& id) { V3 q = at[id]; const Json& uvj = face["uv"][id]; return MeshVert{ { (float)q.x, (float)q.y, (float)q.z }, { (float)(uvj[0].num() / us.first), (float)(uvj[1].num() / us.second) }, { 0, 0, 0 } }; };
+                if (ids.size() == 4) {   // Blockbench lists a quad's corners in any order: the order whose two halves face the same way goes round its edge
+                    static const int orders[3][4] = { { 0, 1, 2, 3 }, { 0, 1, 3, 2 }, { 0, 2, 1, 3 } };
+                    double best = -1e30; int pick = 0;
+                    for (int oi = 0; oi < 3; oi++) {
+                        V3 a = at[ids[orders[oi][0]]], b = at[ids[orders[oi][1]]], c = at[ids[orders[oi][2]]], d = at[ids[orders[oi][3]]];
+                        V3 n1 = cross(b - a, c - a), n2 = cross(c - a, d - a); double s = dot(n1, n2);
+                        if (s > best) { best = s; pick = oi; }
+                    }
+                    std::vector<std::string> o4(4); for (int c = 0; c < 4; c++) o4[c] = ids[orders[pick][c]]; ids = o4;
+                }
+                V3 a = at[ids[0]], b = at[ids[1]], c = at[ids[2]], n = cross(b - a, c - a);
+                if (ids.size() == 4) n = n + cross(c - a, at[ids[3]] - a);
+                V3 fc = (a + b + c) * (1.0 / 3); if (dot(n, fc - mid) < 0) n = n * -1;   // (outwards: away from the mesh's middle)
+                float ref[3] = { (float)n.x, (float)n.y, (float)n.z };
+                B.tri(vert(ids[0]), vert(ids[1]), vert(ids[2]), ti, ref);
+                if (ids.size() == 4) B.tri(vert(ids[0]), vert(ids[2]), vert(ids[3]), ti, ref);
+            }
+        }
+        vp.resize(B.v.size(), part >= 0 ? (uint16_t)part : (uint16_t)0xFFFF); (void)before;
+        shapes++;
+    }
+    if (!shapes) { err = "This Blockbench file has no cubes or meshes in it."; return false; }
+    // ---- IK chains: a null object pulls the end of a limb (its "ik_target" group) from its "ik_source" group, bending toward the "ik_pole" null
+    for (size_t e = 0; e < j["elements"].size(); e++) {
+        const Json& el = j["elements"][e]; if (el["type"].str() != "null_object" || el["ik_target"].str().empty()) continue;
+        auto tg = partOf.find(el["uuid"].str()), end = partOf.find(el["ik_target"].str()), src = partOf.find(el["ik_source"].str()), pole = partOf.find(el["ik_pole"].str());
+        if (tg == partOf.end() || end == partOf.end() || src == partOf.end()) continue;
+        MeshIK ik; ik.target = tg->second; ik.end = end->second; ik.root = src->second; ik.pole = pole == partOf.end() ? -1 : pole->second;
+        int mid = m.parts[ik.end].parentPart; if (mid < 0 || m.parts[mid].parentPart != ik.root) continue;   // (two bones: root -> middle -> end)
+        ik.mid = mid; m.ik.push_back(ik);
+    }
+    // ---- animations: per bone (or null object) its turn, move and size over time; a turn adds to the bone's own
+    for (size_t a = 0; a < j["animations"].size(); a++) {
+        const Json& an = j["animations"][a]; AnimClip clip; clip.name = an["name"].str(); clip.length = (float)an["length"].num(0);
+        const Json& ams = an["animators"];
+        for (const auto& kva : ams.o) {
+            auto pi = partOf.find(kva.first); if (pi == partOf.end()) continue;
+            int part = pi->second; const Json& kfs = kva.second["keyframes"];
+            for (int prop = 0; prop < 3; prop++) {
+                const char* ch = prop == 0 ? "position" : prop == 1 ? "rotation" : "scale";
+                std::vector<std::pair<float, std::array<double, 3>>> keys;
+                for (size_t q = 0; q < kfs.size(); q++) {
+                    const Json& kf = kfs[q]; if (kf["channel"].str() != ch) continue;
+                    const Json& dp = kf["data_points"][0];
+                    keys.push_back({ (float)kf["time"].num(0), { bbNum(dp["x"], prop == 2), bbNum(dp["y"], prop == 2), bbNum(dp["z"], prop == 2) } });
+                }
+                if (keys.empty()) continue;
+                std::sort(keys.begin(), keys.end(), [](auto& x, auto& y) { return x.first < y.first; });
+                for (int axis = 0; axis < 3; axis++) {
+                    AnimTrack t; t.part = part; t.prop = prop; t.axis = axis;
+                    double base = prop == 1 ? m.parts[part].r[axis] : 0;
+                    for (auto& kq : keys) { t.time.push_back(kq.first); t.value.push_back((float)(base + kq.second[axis])); clip.length = std::max(clip.length, kq.first); }
+                    clip.tracks.push_back(t);
+                }
+            }
+        }
+        m.clips.push_back(clip);
+    }
+    B.finish(m); m.vpart = vp; if (m.parts.empty()) m.vpart.clear();
+    m.unitScale = 1.0 / 16; m.update();
+    return true;
 }
 
 bool importModel(const std::string& path, MeshModel& out, std::string& error) {

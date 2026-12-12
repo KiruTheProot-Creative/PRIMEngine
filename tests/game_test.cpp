@@ -1372,7 +1372,39 @@ int main() {
                 CHECK(added > 0 && added == has && has == should && allIn && allOpen && cm.mineTotal == (size_t)added && mapChunk(w, cm, cp, 2.0) == 0,
                       "entering a chunk maps all of it (%d blocks with an open face, of %d), nothing outside it or buried; again: nothing new", has, should);
             }
-            {   // the map pulse: the chunks the ring reaches go on the map whole, nearest first; nothing past its reach; unchanged ones only once
+        
+    {   // Blockbench bones, meshes, null objects, IK and animations (a made-up arm: shoulder -> elbow -> hand, a target and a pole)
+        std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],
+          "elements":[
+            {"name":"up","type":"cube","from":[0,8,0],"to":[1,16,1],"origin":[0,0,0],"faces":{"north":{"uv":[0,0,1,1],"texture":0},"south":{"uv":[0,0,1,1],"texture":0}},"uuid":"e1"},
+            {"name":"lo","type":"cube","from":[0,0,0],"to":[1,8,1],"origin":[0,0,0],"faces":{"north":{"uv":[0,0,1,1],"texture":0},"south":{"uv":[0,0,1,1],"texture":0}},"uuid":"e2"},
+            {"name":"tip","type":"mesh","origin":[0,0,0],"vertices":{"a":[0,-1,0],"b":[1,-1,0],"c":[1,0,0],"d":[0,0,0]},"faces":{"f":{"uv":{"a":[0,0],"b":[1,0],"c":[1,1],"d":[0,1]},"texture":0,"vertices":["a","c","b","d"]}},"uuid":"e3"},
+            {"name":"pole","type":"null_object","position":[0,8,-10],"uuid":"n2"},
+            {"name":"hand_ik","type":"null_object","position":[0.5,0,0.5],"uuid":"n1","ik_source":"g1","ik_target":"g3","ik_pole":"n2"}],
+          "groups":[{"name":"shoulder","uuid":"g1","origin":[0.5,16,0.5],"rotation":[0,0,0]},{"name":"elbow","uuid":"g2","origin":[0.5,8,0.5],"rotation":[0,0,0]},{"name":"hand","uuid":"g3","origin":[0.5,0,0.5],"rotation":[0,0,0]}],
+          "outliner":[{"uuid":"g1","children":["e1",{"uuid":"g2","children":["e2",{"uuid":"g3","children":["e3"]}]}]},"n1","n2"],
+          "animations":[{"name":"bend","length":1,"animators":{"g2":{"keyframes":[{"channel":"rotation","time":0,"data_points":[{"x":"90","y":"0","z":"0"}]}]}}},
+                        {"name":"reach","length":1,"animators":{"n1":{"keyframes":[{"channel":"position","time":0,"data_points":[{"x":0,"y":8,"z":-8}]}]}}}]})";
+        std::string fn = (std::filesystem::temp_directory_path() / "bb_arm_test.bbmodel").string(); { std::ofstream f(fn); f << bb; }
+        MeshModel m; std::string err; bool ok = importModel(fn, m, err);
+        CHECK(ok && m.parts.size() == 5 && m.ik.size() == 1 && m.clips.size() == 2 && m.parts[1].parentPart == 0 && m.parts[2].parentPart == 1,
+              "Blockbench: bones from groups (hanging from each other), null objects, an IK chain, two animations (%s)", err.c_str());
+        int tipCorners = 0; for (auto p : m.vpart) tipCorners += p == 2; CHECK(m.triangles() == 4 + 4 + 2 && tipCorners == 6, "Blockbench: cubes and a mesh (its quad in any corner order), each moving with its bone");
+        auto handMid = [&](const std::vector<MeshVert>& v) { V3 c{ 0, 0, 0 }; int n = 0; for (size_t i = 0; i < v.size(); i++) if (m.vpart[i] == 2) { c = c + V3{ v[i].p[0], v[i].p[1], v[i].p[2] }; n++; } return c * (1.0 / std::max(1, n)); };
+        auto bent = m.posed(m.findClip("bend"), 0); V3 hb = handMid(bent);
+        CHECK(std::fabs(hb.y - 8.5) < 0.6 && std::fabs(hb.z + 8) < 0.6, "Blockbench: an animation turns the elbow 90 degrees; the hand goes with it (y %.1f z %.1f)", hb.y, hb.z);
+        int rc = m.findClip("reach"); auto pose = m.pose(rc, 0); V3 tgt = m.partPoint(pose, m.ik[0].target);
+        auto on = m.ikUsedBy(rc); auto v = m.posedFrom(pose, &on);
+        std::vector<char> off(1, 0); auto stiff = m.posedFrom(pose, &off);
+        // the hand's turning point after IK: where the elbow's bone moved the corners at the hand's pivot - its mesh starts there
+        V3 top{ 0, 0, 0 }; int n = 0; for (size_t i = 0; i < v.size(); i++) if (m.vpart[i] == 1 && std::fabs(m.raw[i].p[1]) < 1e-3) { top = top + V3{ v[i].p[0], v[i].p[1], v[i].p[2] }; n++; } top = top * (1.0 / std::max(1, n));
+        V3 d = top - (tgt + V3{ 0, 0, 0 }); double miss = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        V3 elbow{ 0, 0, 0 }; n = 0; for (size_t i = 0; i < v.size(); i++) if (m.vpart[i] == 1 && std::fabs(m.raw[i].p[1] - 8) < 1e-3) { elbow = elbow + V3{ v[i].p[0], v[i].p[1], v[i].p[2] }; n++; } elbow = elbow * (1.0 / std::max(1, n));
+        CHECK(miss < 0.05 && elbow.z < 0 && std::fabs(handMid(stiff).y - (-0.5)) < 0.6, "Blockbench IK: the hand reaches its target (%.2f off), the elbow bends toward the pole (z %.1f); without IK the arm stays straight", miss, elbow.z);
+        m.save(fn + ".pmesh"); MeshModel l; bool lok = l.load(fn + ".pmesh");
+        CHECK(lok && l.ik.size() == 1 && l.ik[0].target == m.ik[0].target && l.ik[0].pole == m.ik[0].pole, "Blockbench: IK chains saved and loaded with the model");
+    }
+    {   // the map pulse: the chunks the ring reaches go on the map whole, nearest first; nothing past its reach; unchanged ones only once
                 SeenMap pm; MapPulse p; p.reach = 30; int chunks = 0, firstFrame = 0;
                 for (int f = 0; f <= 60 * 3; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); chunks += n; if (f == 0) firstFrame = n; }
                 bool westP = pm.mine(-20, -1, 0), eastP = pm.mine(20, -1, 0), behindWall = pm.mine(11, 4, 0) || pm.mine(11, 5, 0), farP = pm.seen(55, -1, 0) || !w.loaded(55, -1, 0);
