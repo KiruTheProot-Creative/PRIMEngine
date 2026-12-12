@@ -983,12 +983,12 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         if (saveSeqId) {}   // (a Save Station at work: nothing until it is done)
         else if (pressed(Act::Map)) { if (mapOpen) CloseMap(); else if (!showSettings) OpenMap(); }   // the map (also from the pause menu)
         else if (!paused) {
-            if (pressed(Act::Use) && ShipInReach()) BoardShip(*ShipInReach());   // the gunship: onto its lift, its menu
+            if (!kZS && pressed(Act::Use) && ShipInReach()) BoardShip(*ShipInReach());   // (ZS-Engine: no gunship)   // the gunship: onto its lift, its menu
             else if (pressed(Act::Use) && StationInReach()) { WorldObject* st = StationInReach(); if (st->kind == ObjKind::SaveStation) UseSaveStation(*st); else UseMapStation(*st); }   // use: a Map / Save Station
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
-            if (pressed(Act::Visor) && !player.ball) NextVisor();                                     // the visors
-            if (pressed(Act::Ball) && (!Down(VK_CONTROL) || settings.keys.uses(Act::Ball, VK_CONTROL))) ToggleBall();   // the morph ball
-            if (pressed(Act::NextMissile) && weapons.missileTypes.size() > 1 && !player.ball) { if (weapons.switchMode == 0) NextMissile(); else if (weapons.switchMode == 2) Toast("Pick missiles in the menu (Esc)"); }
+            if (!kZS && pressed(Act::Visor) && !player.ball) NextVisor();                                     // the visors (ZS-Engine: off)
+            if (!kZS && pressed(Act::Ball) && (!Down(VK_CONTROL) || settings.keys.uses(Act::Ball, VK_CONTROL))) ToggleBall();   // the morph ball (ZS-Engine: off)
+            if (!kZS && pressed(Act::NextMissile) && weapons.missileTypes.size() > 1 && !player.ball) { if (weapons.switchMode == 0) NextMissile(); else if (weapons.switchMode == 2) Toast("Pick missiles in the menu (Esc)"); }
         }
         std::memcpy(actPrev, now, sizeof now);
     }

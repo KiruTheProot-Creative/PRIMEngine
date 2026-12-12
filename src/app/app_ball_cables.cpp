@@ -141,7 +141,7 @@ void App::GrappleLetGo(bool fling) {
     }
 
 void App::UpdateGrapple(double dt, const Controls& c) {
-        bool can = playMode && Playing() && !play.dead() && !player.ball && HasItemType(ItemType::GrappleBeam);
+        bool can = !kZS && playMode && Playing() && !play.dead() && !player.ball && HasItemType(ItemType::GrappleBeam);   // (ZS-Engine: no grapple)
         bool held = can && ActDown(Act::Grapple), pressed = held && !grapPrev; grapPrev = held;
         bool jumpNow = c.jump && !grapJumpPrev; grapJumpPrev = c.jump;
         V3 from = GrappleFrom();
@@ -234,6 +234,7 @@ void App::UpdateGrapple(double dt, const Controls& c) {
     }
 
 void App::ToggleBall() {
+        if (kZS) return;   // (ZS-Engine: no morph ball)
         if (!playMode || play.dead()) return;
         if (!player.ball) {
             if (!HasMorphBall()) { Toast(game.player.morphBall == 0 ? "No morph ball in this game" : "You have not found the Morph Ball yet"); return; }

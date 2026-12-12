@@ -19,12 +19,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName",      "KiruTheProot-Creative"
-            VALUE "FileDescription",  "PRIMEngine - voxel game engine and editor"
+            VALUE "FileDescription",  "ZS-Engine - voxel action RPG engine and editor (made from PRIMEngine)"
             VALUE "FileVersion",      "0.1.0 (build " PRIM_BUILD ")"
             VALUE "InternalName",     "PRIMEngine"
             VALUE "LegalCopyright",   "KiruTheProot-Creative. Open source: github.com/KiruTheProot-Creative/PRIMEngine"
             VALUE "OriginalFilename", "PRIMEngine.exe"
-            VALUE "ProductName",      "PRIMEngine"
+            VALUE "ProductName",      "ZS-Engine"
             VALUE "ProductVersion",   "0.1.0 (build " PRIM_BUILD ")"
             VALUE "Comments",         "Built by GitHub Actions from the public repository."
         END

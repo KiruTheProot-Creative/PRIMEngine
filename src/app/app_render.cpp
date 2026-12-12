@@ -1090,7 +1090,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
 
         GpuMark("arm cannon, helmet");
         // ---- Play mode: the HUD's 3D parts, lit like the world (sun, its shadows, sky light, light objects), in front of everything
-        if (helmetView && (!hud.parts.empty() || !weapons.empty())) {
+        if (!kZS && helmetView && (!hud.parts.empty() || !weapons.empty())) {   // (ZS-Engine: no arm cannon or helmet)
             DrawHudPartsLit(fc, f, r, u, srvs, samps);
             if (waterNow && psHudDepth) {   // effects and fields test against the world's depth without the water: the helmet's parts go in there too
                 ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, depthCopyDSV.Get());

@@ -76,7 +76,7 @@ void App::DrawHud(ImDrawList* dl) {
         if ((playMode || bench.loading) && loadingOn) { DrawLoading(dl, vx, vy, cw, ch); return; }   // the loading screen over everything
         if (CutOverlay(dl, vx, vy, cw, ch)) return;   // a cutscene: its bars, texts and fades (a film camera: nothing else)
         if (playMode && bootOn && BootPhase(3) <= 0) return;   // (booting up: no crosshair, no messages until the HUD comes)
-        if (playMode && !paused && !mapOpen && !hideHud) if (WorldObject* sh = ShipInReach()) {   // "E: Board the gunship"
+        if (!kZS && playMode && !paused && !mapOpen && !hideHud) if (WorldObject* sh = ShipInReach()) {   // "E: Board the gunship"
             std::string t = "E   Board the gunship"; float ui = settings.uiScale; (void)sh;
             ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 c(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
             ImVec2 a(c.x - ts.x * 0.5f - pad.x, c.y - pad.y), b(c.x + ts.x * 0.5f + pad.x, c.y + ts.y + pad.y);
@@ -155,7 +155,7 @@ void App::DrawHud(ImDrawList* dl) {
             dl->AddText(ImVec2(m.x - ts.x * 0.5f, vy + 13), IM_COL32(255, 255, 255, 230), t);
         }
         if (FreeAiming()) m = ImVec2(vx + cw * (0.5f + 0.5f * freeAim.x), vy + ch * (0.5f - 0.5f * freeAim.y));   // free aim: the cursor
-        if (!(playMode && player.ball) && !(playMode && DrawPlayCrosshair(dl, m, ch))) {   // (no crosshair in the morph ball; play: the visor's own crosshair, if one is made)
+        if (!(playMode && (kZS || player.ball)) && !(playMode && DrawPlayCrosshair(dl, m, ch))) {   // (ZS-Engine: no crosshair in play - a third-person game)   // (no crosshair in the morph ball; play: the visor's own crosshair, if one is made)
             dl->AddRectFilled(ImVec2(m.x - 9, m.y - 1), ImVec2(m.x + 9, m.y + 1), IM_COL32(240, 240, 240, 220));
             dl->AddRectFilled(ImVec2(m.x - 1, m.y - 9), ImVec2(m.x + 1, m.y + 9), IM_COL32(240, 240, 240, 220));
         }
@@ -320,14 +320,14 @@ void App::OpenProject(const std::string& dir, int firstWorldType) {
         auto has = [&](const std::string& n) { return !n.empty() && std::find(worldList.begin(), worldList.end(), n) != worldList.end(); };
         std::string w = has(game.lastWorld) ? game.lastWorld : has(game.startWorld) ? game.startWorld : worldList.empty() ? "" : worldList[0];
         if (w.empty()) CreateWorld("Level 1", firstWorldType); else OpenWorld(w);
-        SetWindowTextA(hwnd, ("PRIMEngine - " + game.name).c_str());
+        SetWindowTextA(hwnd, (std::string(kEngineName) + " - " + game.name).c_str());
     }
 
 void App::CloseProject() {
         if (world) CloseWorld();
         if (!gamePath.empty()) { game.save(gamePath); SaveHud(); }
         screen = Screen::Title; Capture(false); editorOpen = false; sel = Sel::World; RefreshProjects();
-        SetWindowTextA(hwnd, "PRIMEngine");
+        SetWindowTextA(hwnd, kEngineName);
     }
 
 ImU32 App::NameColor(const std::string& s) {   // a steady colour per project name

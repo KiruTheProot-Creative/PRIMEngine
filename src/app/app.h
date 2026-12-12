@@ -482,6 +482,11 @@ struct App {
     // ================================================================== input
     void Capture(bool on);
     bool Playing() const;   // (saving: the station's animation first; a cutscene)
+    // ZS-Engine (Zelda Souls): the engine for a third-person action RPG, made from PRIMEngine. The Metroid parts are switched off with this
+    // (the arm cannon and helmet, the morph ball, beams and missiles, the grapple, switching visors) and stay in the code until ZS's own
+    // systems replace them; then they go. Kept as engine features: the map, lock-on, the scan visor (to become "examine"), doors with locks.
+    static constexpr bool kZS = true;
+    static constexpr const char* kEngineName = "ZS-Engine";
     static inline const ReplayFrame* replayHeld = nullptr;   // a replay playing back: the keys it held now (instead of the keyboard and mouse)
     static bool Down(int vk) { if (replayHeld) return replayHeld->held(vk); return (GetAsyncKeyState(vk) & 0x8000) != 0; }
     bool ActDown(Act a) const { return settings.keys.down(a, &App::Down); }   // the player's keys (Options > Controls)

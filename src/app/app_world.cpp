@@ -702,7 +702,8 @@ void App::UpdateDoors(double dt) {
         }
         if (changed) RebuildSolids();
         // the test beam: click to shoot (G5 brings real weapons)
-        if (!weapons.empty() || player.ball) FireWeapons(dt);   // the player's beams and missiles (and the morph ball's bombs)
+        if (kZS) {}   // (ZS-Engine: no beams, missiles or test shots - its own combat comes later)
+        else if (!weapons.empty() || player.ball) FireWeapons(dt);   // the player's beams and missiles (and the morph ball's bombs)
         else {
             bool L = ActDown(Act::Fire) && Playing() && !play.dead();
             if (L && !shootPrev) { Shot sh; sh.pos = player.eye() + player.forward() * 0.6; sh.dir = player.forward(); shots.push_back(sh); }
