@@ -1114,6 +1114,7 @@ void App::OnKey(WPARAM k, bool repeat) {
 
 void App::OnWheel(int delta) {
         if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 1, (int32_t)delta, 0 });
+        if (kZS && Playing() && playMode) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
         if (Playing() && playMode && weapons.beams.size() > 1) {   // Play mode: the next / previous beam you have (only when switching freely)
             if (weapons.switchMode != 0) return;
             int n = (int)weapons.beams.size();

@@ -323,6 +323,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         struct SpaceBack { bool& m; ~SpaceBack() { m = false; } } spaceBack{ spaceMode };
         if (cutOn) { camPos = cutCam.pos; f = poseForward(cutCam); }
         if (playMode && player.ball && !cutOn) BallCamera(camPos, f);   // the morph ball: seen from behind
+        else if (kZS && playMode && !cutOn && !player.flying) HeroCamera(camPos, f);   // ZS-Engine: the hero, seen from behind
         if (playMode && camShake > 0.001f && settings.screenShake > 0) {   // bosses, slams, roars: the view shakes
             double k = std::min(1.5, (double)camShake) * settings.screenShake, tt = animTime;
             camPos += V3{ std::sin(tt * 53.1) * 0.09 * k, std::sin(tt * 61.7 + 1.3) * 0.07 * k, std::sin(tt * 47.3 + 2.1) * 0.09 * k };

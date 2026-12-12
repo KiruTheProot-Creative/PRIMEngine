@@ -2027,6 +2027,10 @@ struct App {
     V3 BallPivotIn(const ModelFrame& m) const;
     // the third-person camera behind the ball (it does not go through walls)
     void BallCamera(V3& eye, V3& fwd);
+    // ZS-Engine: the third-person hero. The mouse turns the camera (player.yaw / pitch, as before); walking goes where the camera looks, and the
+    // hero turns to face the way he walks (heroYaw). The camera sits behind and above his head and comes in when a wall is in the way.
+    double heroYaw = 0; bool heroYawSet = false; V3 heroCamEye{ 0, 0, 0 }; bool heroCamSet = false; float heroCamDist = 3.6f;
+    void HeroCamera(V3& eye, V3& fwd);
     void DrawBall(int pass, V3 cam);
     // ---- the Morph Ball 3D editor: the ball rolls on the spot (the floor runs past), with handles for its axle, its turning point and the trail
     HudTarget ballEdView; ComPtr<ID3D11DepthStencilView> ballEdDSV; int beDW = 0, beDH = 0; int beWantW = 0, beWantH = 0; bool beShown = false;

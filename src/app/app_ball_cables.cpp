@@ -420,6 +420,23 @@ void App::BallCamera(V3& eye, V3& fwd) {
         eye = ballCamEye; fwd = Norm(c + V3{ 0, 0.25, 0 } - eye);
     }
 
+void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, looking where the mouse looks; a wall in between pulls it in
+        double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
+        V3 head = player.feet + V3{ 0, std::max(0.5f, game.player.eyeHeight) * 0.97, 0 };
+        double cp = std::clamp(player.pitch, -1.25, 1.1);
+        V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
+        V3 want = head - d * (double)heroCamDist + V3{ 0, 0.45, 0 };
+        V3 e = want - head; double L = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z); e = e * (1 / std::max(1e-6, L));
+        Hit h; if (world->raycast(head, e, L, h)) want = head + e * std::max(0.3, h.t - 0.3);
+        if (!heroCamSet) { heroCamEye = want; heroCamSet = true; }
+        V3 dv = want - heroCamEye; double dd = std::sqrt(dv.x * dv.x + dv.y * dv.y + dv.z * dv.z);
+        if (dd > 6) heroCamEye = want;                                        // (a teleport, a respawn: straight there)
+        else heroCamEye = heroCamEye + dv * std::min(1.0, dt * 16);           // (follows quickly, never jerky)
+        { V3 c = heroCamEye - head; double cl = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z);   // (and never stays behind a wall it slid past)
+          if (cl > 1e-3) { Hit h2; V3 cd = c * (1 / cl); if (world->raycast(head, cd, cl, h2)) heroCamEye = head + cd * std::max(0.3, h2.t - 0.3); } }
+        eye = heroCamEye; fwd = Norm(d);
+    }
+
 void App::DrawBall(int pass, V3 cam) {
         if (!playMode || !player.ball) return;
         const std::string& model = game.player.ballModel.empty() ? std::string("@morph-ball") : game.player.ballModel;

@@ -82,20 +82,31 @@ void App::UpdateBody(double dt) {
         double sinceIn = animTime - bodyMorphIn, sinceOut = animTime - bodyMorphOut; float morph = 0;
         if (player.ball) { if (sinceIn > 0.28) return; morph = (float)smooth(sinceIn / 0.28); }   // curling up into the ball, then only the ball
         else if (sinceOut < 0.32) morph = (float)(1 - smooth(sinceOut / 0.32));                    // unfolding out of it
-        V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }, rt{ fw.z, 0, -fw.x };
+        if (kZS) {   // the hero faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
+            double sp = std::hypot(player.vel.x, player.vel.z);
+            if (!heroYawSet) { heroYaw = player.yaw; heroYawSet = true; }
+            if (sp > 0.3) {
+                double want = std::atan2(player.vel.x, player.vel.z), dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979);
+                heroYaw += dyaw * std::min(1.0, dt * 12);
+            }
+        }
+        double faceYaw = kZS ? heroYaw : player.yaw;
+        V3 fw{ std::sin(faceYaw), 0, std::cos(faceYaw) }, rt{ fw.z, 0, -fw.x };
         BodyInput in; in.fwdSpeed = dot(player.vel, fw); in.sideSpeed = dot(player.vel, rt); in.vy = player.vel.y; in.onGround = player.onGround || player.ball;
         in.walkSpeed = r.walkSpeed; in.runSpeed = r.sprintSpeed; in.morph = morph; in.dt = (float)dt;
         BodyClips bc; bc.idle = r.bodyClips[0]; bc.walk = r.bodyClips[1]; bc.run = r.bodyClips[2]; bc.fall = r.bodyClips[3]; bc.land = r.bodyClips[4]; bc.look = r.bodyClips[5];
         std::vector<double> pose = bodyPose(m, bc, bodySt, in);
-        std::vector<MeshVert> v = m.posedFrom(pose);
+        std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
+        for (size_t k = 0; k < m.ik.size(); k++) { int tg = m.ik[k].target; if (tg >= 0 && (size_t)tg * 9 + 2 < pose.size()) ikOn[k] = std::fabs(pose[tg * 9]) + std::fabs(pose[tg * 9 + 1]) + std::fabs(pose[tg * 9 + 2]) > 1e-4; }
+        std::vector<MeshVert> v = m.posedFrom(pose, &ikOn);
         {   // strafing: her hips turn a little toward where she goes (her legs don't slide sideways)
             double sp = std::hypot(in.fwdSpeed, in.sideSpeed), want = 0;
-            if (sp > 0.6 && player.onGround && morph <= 0) want = std::clamp(std::atan2(in.sideSpeed, std::fabs(in.fwdSpeed)), -0.75, 0.75) * (in.fwdSpeed < -0.2 ? -1 : 1);
+            if (!kZS && sp > 0.6 && player.onGround && morph <= 0) want = std::clamp(std::atan2(in.sideSpeed, std::fabs(in.fwdSpeed)), -0.75, 0.75) * (in.fwdSpeed < -0.2 ? -1 : 1);
             bodyYawOff += (want - bodyYawOff) * std::min(1.0, dt * 8);
         }
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
-        WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = (player.yaw + bodyYawOff) * 180 / 3.14159265358979 + r.bodyTurn;
-        V3 base = player.feet - fw * (double)r.bodyBack;
+        WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = (faceYaw + bodyYawOff) * 180 / 3.14159265358979 + r.bodyTurn;
+        V3 base = player.feet - fw * (kZS ? 0.0 : (double)r.bodyBack);   // (first person: pushed back behind the eye; third person: where he stands)
         if (morph > 0) {   // morphing: she shrinks round the ball's middle as she curls
             double ballD = std::max(0.2f, r.ballSize), sm = 1 - morph * (1 - std::min(1.0, ballD / (standH * 0.62)));
             V3 ballMid = player.ball ? BallCentre() : player.feet + V3{ 0, ballD * 0.5, 0 };
@@ -104,7 +115,7 @@ void App::UpdateBody(double dt) {
         }
         at.pos = base; at.scale = k;
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
-        bodyFpView = !player.ball;   // (in the ball the camera is behind her: all of her)
+        bodyFpView = !kZS && !player.ball;   // (in the ball the camera is behind her: all of her; ZS-Engine: always all of him)
         if (bodyFpView) { std::vector<bool> hid = bodyHiddenParts(m, r.bodyHide); bodyHide(m, v, hid); UploadMeshVerts(bodyFp, m, v); bodyFp.mesh = true; bodyFp.tex = bodyFull.tex; }
         bodyAt = at; bodyReady = true;
     }
