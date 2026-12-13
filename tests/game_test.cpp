@@ -6,6 +6,7 @@
 #include "../src/game/objects.h"
 #include "../src/game/meshmodel.h"
 #include "../src/game/heroanim.h"
+#include "../src/game/ledge.h"
 #include "../src/core/json.h"
 #include "../src/game/events.h"
 #include "../src/game/breakable.h"
@@ -1019,6 +1020,31 @@ int main() {
     CHECK(breaksWith("Speed Booster", "Speed Booster", false, false) && !breaksWith("", "Speed Booster", false, false) && breaksWith("Power Bomb", "Power Bomb", false, false) && !breaksWith("Power Bomb", "Bomb", false, false),
           "Speed Booster blocks break when run into (plain ones do not); Power Bomb blocks only for Power Bombs");
 
+    {   // ledges: a wall in front of him whose top is near his head, with room to stand on top - and not otherwise
+        BlockRegistry lr; registerBuiltinBlocks(lr); World lw(lr); lw.gen.layers = { { lr.find("stone"), 3 } }; lw.stream({ 0, 0, 0 }, 3, 2, 100000);
+        BlockId st = lr.find("stone"); double gy = 0; { Hit g; if (lw.raycast({ 0.5, 10, 0.5 }, { 0, -1, 0 }, 40, g)) gy = g.py; }
+        auto wall = [&](int z, int h) { for (int x = -3; x <= 3; x++) for (int y = 0; y < h; y++) lw.set(x, (int)gy + y, z, st); };
+        wall(5, 2);
+        LedgeSpot a = findLedge(lw, { 0.5, gy + 0.3, 4.2 }, { 0, 0, 1 }, 0.3, 1.8);
+        CHECK(a.found && std::fabs(a.edge.y - (gy + 2)) < 1e-6 && std::fabs(a.edge.z - 5) < 1e-6 && a.normal.z == -1 && std::fabs(a.yaw) < 1e-9
+              && std::fabs(a.topFeet.z - 5.34) < 1e-6 && a.topFeet.y == a.edge.y && std::fabs(a.hangFeet.y - (gy + 0.2)) < 1e-6 && a.hangFeet.z < 5,
+              "ledge: a 2-block wall, his head just past its top: found (edge %.2f, he stands on top at z %.2f, hangs with his feet at %.2f)", a.edge.y - gy, a.topFeet.z, a.hangFeet.y - gy);
+        CHECK(!findLedge(lw, { 0.5, gy + 0.3, 4.2 }, { 0, 0, -1 }, 0.3, 1.8).found, "... not going away from it");
+        CHECK(!findLedge(lw, { 0.5, gy + 0.3, 2.5 }, { 0, 0, 1 }, 0.3, 1.8).found, "... not from too far away");
+        lw.set(0, (int)gy + 3, 5, st); lw.set(0, (int)gy + 3, 6, st);
+        CHECK(!findLedge(lw, { 0.5, gy + 0.3, 4.2 }, { 0, 0, 1 }, 0.3, 1.8).found, "... not with no room to stand on top (a block over it)");
+        lw.set(0, (int)gy + 3, 5, AIR); lw.set(0, (int)gy + 3, 6, AIR);
+        wall(9, 5); wall(8, 0);
+        CHECK(!findLedge(lw, { 0.5, gy + 0.3, 8.2 }, { 0, 0, 1 }, 0.3, 1.8).found, "... not a wall too tall (its top far above his reach)");
+        wall(12, 1);
+        CHECK(!findLedge(lw, { 0.5, gy + 0.3, 11.2 }, { 0, 0, 1 }, 0.3, 1.8).found, "... not a low wall (hanging, he would be in the ground)");
+        PlayerRules pr; Player cp; cp.applySize(pr); double tall = cp.height; cp.crouched = true; cp.applySize(pr);
+        CHECK(std::fabs(cp.height - tall * 0.83) < 1e-6 && cp.eyeH < tall * 0.83, "crouched he is 83 %% as tall (%.2f of %.2f)", cp.height, tall);
+        GameSettings g; g.player.crouchHeight = 0.7f; g.player.crouchSpeed = 1.1f; g.save("/tmp/prim_crouch.txt"); GameSettings gl; gl.load("/tmp/prim_crouch.txt");
+        CHECK(gl.player.crouchHeight == 0.7f && gl.player.crouchSpeed == 1.1f, "crouch height and speed save and load");
+        Settings ss; ss.crouchMode = 1; ss.save("/tmp/prim_settings_crouch.txt"); Settings sl; sl.load("/tmp/prim_settings_crouch.txt");
+        CHECK(sl.crouchMode == 1, "the crouch key's way (hold / press) saves and loads");
+    }
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
         auto clip = [&](const char* n, float len, float val, std::vector<std::pair<float, float>> keys = {}) {
@@ -1026,15 +1052,16 @@ int main() {
             if (keys.empty()) keys = { { 0, val }, { len, val } };
             for (auto& k : keys) { t.time.push_back(k.first); t.value.push_back(k.second); } c.tracks.push_back(t); m.clips.push_back(c);
         };
-        clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("sprint", 0.5f, 25); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
+        clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("sprint", 0.5f, 25); clip("crouch_enter", 0.375f, 65);
+        clip("ledge_grab", 0.417f, 110); clip("ledge_hang", 2, 120); clip("ledge_climb", 1.375f, 130); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
         clip("crouch_idle", 3, 60); clip("jump_start", 0.375f, 70); clip("jump_rise", 0.5f, 80); clip("jump_fall", 0.667f, 90); clip("jump_land", 0.458f, 100);
         clip("roll_forward", 0.792f, 0, { { 0, 0 }, { 0.25f, -150 }, { 0.2917f, 177 }, { 0.5417f, 0 }, { 0.792f, 0 } });
         HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 60.f;
         auto run = [&](float secs) { std::vector<double> p; for (int i = 0; i < (int)std::lround(secs * 60); i++) p = heroPose(m, hc, s, in); return p[3]; };
         double idle = run(1);
         in.fwd = 24 / 16.0; double walk = run(1.5);
-        in.fwd = 60 / 16.0; double runv = run(1.5);
-        float ph0 = s.phase; run(0.5); float adv = std::fmod(s.phase - ph0 + 1, 1.f);   // at 60 px/s the run's 40 px stride: 0.75 of a stride in 0.5 s
+        in.fwd = 45.3 / 16.0; double runv = run(1.5);
+        float ph0 = s.phase; run(0.5); float adv = std::fmod(s.phase - ph0 + 1, 1.f);   // at 45.3 px/s the jog's 30.2 px stride (but this test run is 0.667 s: 30.2 px over 0.667 of the clip): 0.75 of a stride in 0.5 s
         CHECK(std::fabs(idle) < 0.5 && std::fabs(walk - 10) < 0.5 && std::fabs(runv - 20) < 0.5 && std::fabs(adv - 0.75f) < 0.03,
               "hero: standing plays idle, walking speed the walk, running speed the run (%.1f %.1f %.1f); the stride keeps up with the feet (%.2f)", idle, walk, runv, adv);
         in.fwd = 90 / 16.0; double fast = run(1.5); in.sprinting = true; double spr = run(1.5);
@@ -1046,6 +1073,12 @@ int main() {
         CHECK(std::fabs(back - 30) < 1 && std::fabs(right - 50) < 1 && std::fabs(left - 40) < 1, "hero locked on: backwards, right and left play their own clips (%.1f %.1f %.1f)", back, right, left);
         in.side = 0; in.lockedOn = false; in.crouch = true; double cr = run(1); in.crouch = false; run(1);
         CHECK(std::fabs(cr - 60) < 0.5, "hero: crouching plays crouch_idle (%.1f)", cr);
+        in.crouch = true; double ce = run(0.15); in.crouch = false; run(1);
+        CHECK(std::fabs(ce - 65) < 1, "hero: crouching down on the spot plays crouch_enter first (%.1f)", ce);
+        in.ledge = 1; double grab = run(0.2), hang = run(1.0); in.ledge = 2; double climbMid = run(0.6); float midK = s.climbDone; double climbEnd = run(0.9); float endK = s.climbDone;
+        in.ledge = 0; run(0.02); double after = run(1);
+        CHECK(std::fabs(grab - 110) < 0.5 && std::fabs(hang - 120) < 0.5 && std::fabs(climbMid - 130) < 0.5 && midK > 0.4f && midK < 0.5f && endK == 1 && std::fabs(after) < 0.5,
+              "hero on a ledge: grabs (%.0f), hangs (%.0f), climbs (%.0f, %.2f then %.2f of the way), then stands again (%.1f)", grab, hang, climbMid, midK, endK, after);
         // the jump: the wind-up first, the push-off at 0.29 s, then rising and falling in the air, the landing on touching down
         bool started = heroJump(m, hc, s); float t = 0, pushAt = -1;
         for (int i = 0; i < 60 && pushAt < 0; i++) { heroPose(m, hc, s, in); t += in.dt; if (s.pushOffNow) { pushAt = t; s.pushOffNow = false; } }

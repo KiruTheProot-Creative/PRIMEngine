@@ -116,6 +116,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "volumes2") f >> volMenus >> volMusic;
         else if (k == "invert_y") { int v; f >> v; invertY = v != 0; }
         else if (k == "lock_mode") f >> lockMode;
+        else if (k == "crouch_mode") f >> crouchMode;
         else if (k == "cave_culling") { int v; f >> v; caveCulling = v != 0; }
         else if (k == "screen_shake") f >> screenShake;
         else if (k == "key") {
@@ -126,7 +127,7 @@ bool Settings::load(const std::string& path) {
     }
     if (!hadRes) shadowRes = shadowQuality == 1 ? 1536 : 2048;   // (older files: "normal" shadows were 1536, "high" 2048)
     shadowQuality = std::max(0, std::min(2, shadowQuality)); shadowRes = std::max(512, std::min(4096, shadowRes));
-    brightness = std::max(0.3f, std::min(2.5f, brightness)); screenShake = std::max(0.f, std::min(2.f, screenShake)); lockMode = std::max(0, std::min(2, lockMode));
+    brightness = std::max(0.3f, std::min(2.5f, brightness)); screenShake = std::max(0.f, std::min(2.f, screenShake)); lockMode = std::max(0, std::min(2, lockMode)); crouchMode = std::max(0, std::min(1, crouchMode));
     renderDistance = std::max(2, std::min(48, renderDistance)); verticalDistance = std::max(1, std::min(16, verticalDistance)); distantDetail = std::max(0, std::min(3, distantDetail));
     return true;
 }
@@ -140,7 +141,7 @@ bool Settings::save(const std::string& path) const {
       << "\nambient_occlusion " << ambientOcclusion << "\nao_strength " << aoStrength
       << "\nconnect_textures " << (connectTextures ? 1 : 0) << "\ngrass_distance " << grassDistance << "\nbumps " << bumps << "\ncoat " << coat << "\nmaterials " << (materials ? 1 : 0) << "\nhud_glow " << (hudGlow ? 1 : 0) << "\nguess_materials " << (guessMaterials ? 1 : 0)
       << "\nshadow_res " << shadowRes << "\nbrightness " << brightness << "\nfullscreen " << (fullscreen ? 1 : 0)
-      << "\nvolumes " << volWeapons << " " << volMovement << " " << volEnemies << " " << volWorld << "\nvolumes2 " << volMenus << " " << volMusic << "\ninvert_y " << (invertY ? 1 : 0) << "\nlock_mode " << lockMode << "\ncave_culling " << (caveCulling ? 1 : 0) << "\nscreen_shake " << screenShake << "\neye_adapt " << (eyeAdapt ? 1 : 0) << "\nfilm_fx " << (filmFx ? 1 : 0) << "\nlight_shadows " << lightShadows << "\nlight_shadow_distance " << lightShadowDist << "\nlight_shadow_res " << lightShadowRes << "\nlamp_distance " << lampDistance << "\nlight_fog " << (lightFog ? 1 : 0) << "\nfog_grid " << (fogGrid ? 1 : 0) << "\nlava_light " << lavaLight << "\nbounce " << bounce << "\nplanar_floors " << (planarFloors ? 1 : 0) << "\nreflect_reuse " << (reflectReuse ? 1 : 0) << "\nreflect_chunks " << reflectChunks << "\nreflect_far " << (reflectFar ? 1 : 0) << "\nlens_flares " << (lensFlares ? 1 : 0) << "\nmotion_blur " << motionBlur << "\nray_tracing " << (rayTracing ? 1 : 0) << "\nrt_reflections " << (rtReflect ? 1 : 0) << "\nrt_objects " << (rtObjects ? 1 : 0) << "\nrt_lamp_shadows " << (rtShadows ? 1 : 0) << "\nlamp_blocks " << lampBlocks << "\nlamp_fill " << lampFill << "\nwater " << waterCaustics << " " << (waterCausticsAbove ? 1 : 0) << " " << (waterShafts ? 1 : 0) << " " << (waterFoam ? 1 : 0) << " " << (visorDrops ? 1 : 0) << "\ncaustic_strength " << causticStrength << "\ngodrays " << godrays << "\n";
+      << "\nvolumes " << volWeapons << " " << volMovement << " " << volEnemies << " " << volWorld << "\nvolumes2 " << volMenus << " " << volMusic << "\ninvert_y " << (invertY ? 1 : 0) << "\nlock_mode " << lockMode << "\ncrouch_mode " << crouchMode << "\ncave_culling " << (caveCulling ? 1 : 0) << "\nscreen_shake " << screenShake << "\neye_adapt " << (eyeAdapt ? 1 : 0) << "\nfilm_fx " << (filmFx ? 1 : 0) << "\nlight_shadows " << lightShadows << "\nlight_shadow_distance " << lightShadowDist << "\nlight_shadow_res " << lightShadowRes << "\nlamp_distance " << lampDistance << "\nlight_fog " << (lightFog ? 1 : 0) << "\nfog_grid " << (fogGrid ? 1 : 0) << "\nlava_light " << lavaLight << "\nbounce " << bounce << "\nplanar_floors " << (planarFloors ? 1 : 0) << "\nreflect_reuse " << (reflectReuse ? 1 : 0) << "\nreflect_chunks " << reflectChunks << "\nreflect_far " << (reflectFar ? 1 : 0) << "\nlens_flares " << (lensFlares ? 1 : 0) << "\nmotion_blur " << motionBlur << "\nray_tracing " << (rayTracing ? 1 : 0) << "\nrt_reflections " << (rtReflect ? 1 : 0) << "\nrt_objects " << (rtObjects ? 1 : 0) << "\nrt_lamp_shadows " << (rtShadows ? 1 : 0) << "\nlamp_blocks " << lampBlocks << "\nlamp_fill " << lampFill << "\nwater " << waterCaustics << " " << (waterCausticsAbove ? 1 : 0) << " " << (waterShafts ? 1 : 0) << " " << (waterFoam ? 1 : 0) << " " << (visorDrops ? 1 : 0) << "\ncaustic_strength " << causticStrength << "\ngodrays " << godrays << "\n";
     for (int i = 0; i < (int)Act::COUNT; i++) f << "key " << actKey((Act)i) << " " << keys.key[i][0] << " " << keys.key[i][1] << "\n";
     return (bool)f;
 }
@@ -149,6 +150,7 @@ bool Settings::save(const std::string& path) const {
 void Player::applySize(const PlayerRules& r) {
     height = std::clamp((double)r.height, 0.2, 8.0); halfW = std::clamp((double)r.width, 0.1, 8.0) * 0.5;
     eyeH = std::clamp((double)r.eyeHeight, 0.05, height - 0.02); stepH = std::clamp((double)r.stepHeight, 0.0, height * 0.75);
+    if (crouched) { double k = std::clamp((double)r.crouchHeight, 0.3, 1.0); height *= k; eyeH *= k; stepH = std::min(stepH, height * 0.5); }
 }
 void Player::look(double dx, double dy) {
     yaw += dx; pitch = std::max(-1.55, std::min(1.55, pitch - dy));
@@ -160,7 +162,7 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     if (c.back) mv = mv - fw;
     if (c.right) mv += rt;
     if (c.left) mv = mv - rt;
-    double speed = flying ? (c.sprint ? 21.6 : 10.9) : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
+    double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
     bool jumpEdge = c.jump && !jumpPrev; jumpPrev = c.jump;
     jumpedOut = false;
     if (length(mv) > 0) mv = normalize(mv) * speed;
@@ -250,7 +252,7 @@ bool GameSettings::save(const std::string& path) const {
       << "\nplayer_width " << p.width << "\nplayer_height " << p.height << "\neye_height " << p.eyeHeight << "\nstep_height " << p.stepHeight
       << "\nwalk_speed " << p.walkSpeed << "\nsprint_speed " << p.sprintSpeed << "\nmove_feel " << p.accelTime << " " << p.stopTime << " " << p.airControl << "\njump_height " << p.jumpHeight << "\ngravity " << p.gravity
       << "\nmax_health " << p.maxHealth << "\nlava_damage " << p.lavaDamage << "\nvoid_depth " << p.voidDepth << "\nrespawn_delay " << p.respawnDelay
-      << "\nfall_damage " << p.fallDamage << "\ncan_sprint " << (p.canSprint ? 1 : 0)
+      << "\nfall_damage " << p.fallDamage << "\ncan_sprint " << (p.canSprint ? 1 : 0) << "\ncrouch " << p.crouchHeight << " " << p.crouchSpeed
       ;
     f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\n";
     return (bool)f;
@@ -269,6 +271,7 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "gravity") f >> p.gravity; else if (k == "max_health") f >> p.maxHealth; else if (k == "lava_damage") f >> p.lavaDamage;
         else if (k == "void_depth") f >> p.voidDepth; else if (k == "respawn_delay") f >> p.respawnDelay; else if (k == "fall_damage") f >> p.fallDamage;
         else if (k == "can_sprint") { int v; f >> v; p.canSprint = v != 0; }
+        else if (k == "crouch") { f >> p.crouchHeight >> p.crouchSpeed; p.crouchHeight = std::clamp(p.crouchHeight, 0.3f, 1.f); p.crouchSpeed = std::clamp(p.crouchSpeed, 0.05f, 20.f); }
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }
         else if (k == "body") { float back; f >> p.bodyScale >> back >> p.bodyTurn; }
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }

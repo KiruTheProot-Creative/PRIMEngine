@@ -176,6 +176,7 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
             RestoreBroken();
             travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
+            heroLedge = 0;
             inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);

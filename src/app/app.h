@@ -20,6 +20,7 @@
 #include "../game/folders.h"
 #include "../game/replay.h"
 #include "../game/heroanim.h"
+#include "../game/ledge.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -1281,6 +1282,8 @@ struct App {
     // the hero's own moves, played by his body model (heroanim.h): a jump that pushes off when the clip does, crouching, rolling
     HeroClips heroClips; HeroState heroSt; bool heroAnimOn = false;   // heroAnimOn: his body model plays this frame (else the plain jump)
     bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false, heroSprint = false;
+    bool heroCrouchOn = false, heroCrouchKeyPrev = false;   // the Crouch key's state (held, or toggled by presses - Options > Controls)
+    int heroLedge = 0; LedgeSpot heroLedgeAt; double heroLedgeCool = 0;   // on a ledge: 1 hanging, 2 climbing up (ledge.h); after letting go, a moment before the next grab
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
     void HeroControls(Controls& c, bool lockedOn);
     // the block editor: a face glowing on its own, a face varying from block to block

@@ -83,24 +83,61 @@ bool App::TryBreak(int x, int y, int z, const std::string& weapon, bool missile,
 
 
 
-void App::HeroControls(Controls& c, bool lockedOn) {   // ZS-Engine: what the keys make the hero do (with his body model; without one, the plain jump)
+void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         heroLocked = lockedOn;
-        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);
-        bool jumpDown = c.jump, dodgeDown = fg && Playing() && ActDown(Act::Dodge);
-        heroCrouch = fg && Playing() && ActDown(Act::Crouch) && !play.dead();
-        if (heroCrouch) c.sneak = true;
-        heroSprint = c.sprint && !heroCrouch;   // (the sprint clip: while Sprint is held)
+        double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead();
+        bool jumpDown = c.jump, dodgeDown = act && ActDown(Act::Dodge), crouchKey = act && ActDown(Act::Crouch);
+        bool jumpEdge = jumpDown && !heroJumpPrev, crouchPress = crouchKey && !heroCrouchKeyPrev;
         const MeshModel* m = nullptr;
         if (heroAnimOn) { auto mi = meshModels.find(game.player.bodyModel); if (mi != meshModels.end()) m = &mi->second; }
-        if (m) {
-            bool jumpEdge = jumpDown && !heroJumpPrev;
-            c.jump = heroSt.pushOffNow && player.onGround; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
+        V3 cf{ std::sin(player.yaw), 0, std::cos(player.yaw) }, cr{ cf.z, 0, -cf.x };   // where the keys point (the camera's way)
+        V3 keys = cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
+        { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
+
+        // ---- crouching: held or pressed (Options > Controls); standing up again only where there is room
+        if (settings.crouchMode == 1) { if (crouchPress && !heroLedge) heroCrouchOn = !heroCrouchOn; }
+        else heroCrouchOn = crouchKey;
+        bool crouchNow = heroCrouchOn && !player.flying && !heroLedge;
+        if (!crouchNow && player.crouched) {
+            Player t = player; t.crouched = false; t.applySize(game.player);
+            if (!world->boxFree(player.feet, t.halfW, t.height)) crouchNow = true;   // (a low ceiling: he stays down)
+        }
+        if (player.crouched != crouchNow) { player.crouched = crouchNow; player.applySize(game.player); }
+        heroCrouch = crouchNow;
+        if (heroCrouch) { c.crouch = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (no sprinting or jumping crouched)
+        heroSprint = c.sprint && !heroCrouch;   // (the sprint clip: while Sprint is held)
+
+        // ---- ledges: in the air, steering toward a wall whose top is near his head: he grabs it, hangs, climbs up or lets go
+        heroLedgeCool = std::max(0.0, heroLedgeCool - dt);
+        if (!heroLedge && m && heroCanLedge(*m, heroClips) && !player.onGround && !player.flying && !heroRollOn && heroLedgeCool <= 0 && player.vel.y < 2.5
+            && (keys.x != 0 || keys.z != 0)) {
+            const MeshModel& bm = *m; double k = game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, bm.sy);
+            LedgeReach lr; lr.standBack = 6 * k / 16.0;   // (the climb ends 6 px back from the edge)
+            LedgeSpot sp = findLedge(*world, player.feet, keys, player.halfW, player.height, lr);
+            if (sp.found) { heroLedge = 1; heroLedgeAt = sp; player.feet = sp.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true; heroCrouchOn = false; }
+        }
+        if (heroLedge == 1) {
+            double toward = -(keys.x * heroLedgeAt.normal.x + keys.z * heroLedgeAt.normal.z);
+            if (jumpEdge || toward > 0.5) heroLedge = 2;   // up
+            else if (toward < -0.5 || crouchPress) {   // let go: drops, a moment before he can grab again
+                heroLedge = 0; heroLedgeCool = 0.5; player.feet = heroLedgeAt.hangFeet + heroLedgeAt.normal * 0.05; player.vel = heroLedgeAt.normal * 1.0;
+            }
+        }
+        if (heroLedge == 2) {   // climbing: up first, then back over the edge (the camera follows his head, never through the wall)
+            float k = heroSt.climbDone; auto sm = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
+            const LedgeSpot& L = heroLedgeAt; double up = sm(k / 0.7), back = sm((k - 0.45) / 0.55);
+            player.feet = { L.hangFeet.x + (L.topFeet.x - L.hangFeet.x) * back, L.hangFeet.y + (L.topFeet.y - L.hangFeet.y) * up, L.hangFeet.z + (L.topFeet.z - L.hangFeet.z) * back };
+            if (k >= 1) { heroLedge = 0; player.feet = L.topFeet; player.vel = { 0, 0, 0 }; player.onGround = true; }
+        }
+        if (heroLedge) { c = Controls{}; player.vel = { 0, 0, 0 }; }
+
+        if (m && !heroLedge) {
+            c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
             if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
             if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead()) {   // a roll: the way the keys point (or the way he faces)
-                V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }, rt{ fw.z, 0, -fw.x };
-                V3 d = fw * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + rt * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
-                double dl = std::sqrt(d.x * d.x + d.z * d.z);
-                if (dl < 1e-6) d = { std::sin(heroYaw), 0, std::cos(heroYaw) }; else d = d * (1 / dl);
+                V3 d = keys;
+                if (d.x == 0 && d.z == 0) d = { std::sin(heroYaw), 0, std::cos(heroYaw) };
                 int dir = 0;
                 if (lockedOn) {   // locked on he keeps facing the target: sideways keys roll to the side
                     V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) }, hr{ hf.z, 0, -hf.x };
@@ -108,16 +145,17 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // ZS-Engine: what the ke
                     if (std::fabs(side) > std::fabs(fwd)) dir = side > 0 ? 1 : -1;
                     else if (fwd < 0) heroYaw = std::atan2(d.x, d.z);   // (backwards: he turns and rolls away)
                 } else heroYaw = std::atan2(d.x, d.z);   // (he turns at once and rolls that way)
-                if (heroRoll(*m, heroClips, heroSt, dir)) heroRollDir = d;
+                if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
+                if (!heroCrouch && heroRoll(*m, heroClips, heroSt, dir)) heroRollDir = d;
             }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
         }
-        heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown;
+        heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown; heroCrouchKeyPrev = crouchKey;
     }
 
 void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, looking where the mouse looks; a wall in between pulls it in
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        V3 head = player.feet + V3{ 0, std::max(0.5f, game.player.eyeHeight) * 0.97, 0 };
+        V3 head = player.feet + V3{ 0, std::max(0.3, player.eyeH) * 0.97, 0 };   // (crouched: lower)
         double cp = std::clamp(player.pitch, -1.25, 1.1);
         V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
         V3 want = head - d * (double)heroCamDist + V3{ 0, 0.45, 0 };

@@ -41,11 +41,13 @@ bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
     return true;
 }
 
+bool heroCanLedge(const MeshModel& m, const HeroClips& c) { return m.findClip(c.ledgeHang) >= 0 && m.findClip(c.ledgeClimb) >= 0; }
+
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
     const float dt = std::max(0.f, in.dt);
     const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cs = m.findClip(c.sprint), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
     const int cci = m.findClip(c.crouchIdle), ccw = m.findClip(c.crouchWalk), cjr = m.findClip(c.jumpRise), cjf = m.findClip(c.jumpFall), cjl = m.findClip(c.jumpLand);
-    s.rolling = false; s.invulnerable = false; s.rollMove = 0;
+    s.rolling = false; s.invulnerable = false; s.rollMove = 0; s.climbDone = 0;
     const double px = std::max(1e-6, in.pxBlocks);
     const float sp = (float)(std::hypot(in.fwd, in.side) / px);   // speed in model pixels a second (as the clips count it)
 
@@ -110,7 +112,16 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         mix(p, ap, s.wAir);
     }
 
-    // a one-off clip over everything: the jump's wind-up, the landing, a roll
+    // crouching down / standing up on the spot: their own clips (walking: just the blend)
+    if (in.crouch != s.crouchPrev) {
+        int ce = m.findClip(in.crouch ? c.crouchEnter : c.crouchExit);
+        if (ce >= 0 && in.onGround && sp < 3 && (s.shot == HeroShot::None || s.shot == HeroShot::Land || s.shot == HeroShot::CrouchEnter || s.shot == HeroShot::CrouchExit)) {
+            s.shot = in.crouch ? HeroShot::CrouchEnter : HeroShot::CrouchExit; s.shotClip = ce; s.shotT = 0;
+        }
+        s.crouchPrev = in.crouch;
+    }
+
+    // a one-off clip over everything: the jump's wind-up, the landing, a roll, crouching down or standing up
     if (s.shot != HeroShot::None) {
         float L = lenOf(m, s.shotClip);
         s.shotT += dt;
@@ -120,6 +131,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
             ending = s.shotT >= L || (s.pushed && s.wAir > 0.5f);
         } else if (s.shot == HeroShot::Land) {
             ending = s.shotT >= L - 0.12f || sp > c.walkPx * 0.8f || !in.onGround;   // (walking on cuts the landing short)
+        } else if (s.shot == HeroShot::CrouchEnter || s.shot == HeroShot::CrouchExit) {
+            ending = s.shotT >= L - 0.08f || sp > c.crouchPx * 0.6f || (s.shot == HeroShot::CrouchEnter) != in.crouch;   // (walking off, or changing his mind: the blend takes over)
         } else if (s.shot == HeroShot::Roll) {
             float before = heroRollDone(s.shotT - dt, L), now = heroRollDone(s.shotT, L);
             s.rolling = s.shotT < L; s.rollMove = (now - before) * c.rollPx * px;
@@ -130,6 +143,29 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         mix(p, at(m, s.shotClip, s.shotT, false), s.shotW);
         if (ending && s.shotW <= 0) { s.shot = HeroShot::None; s.shotClip = -1; }
     } else s.shotW = 0;
+
+    // on a ledge: its clips alone (they are posed from the edge, so nothing else mixes in); after a climb, its last pose fades into the normal ones
+    if (in.ledge) {
+        if (in.ledge != s.ledgeMode) { s.ledgeMode = in.ledge; s.ledgeT = 0; }
+        s.ledgeT += dt; s.shot = HeroShot::None; s.shotClip = -1; s.shotW = 0; s.air = 0; s.wAir = 0;
+        const int cg = m.findClip(c.ledgeGrab), ch = m.findClip(c.ledgeHang), cc = m.findClip(c.ledgeClimb);
+        std::vector<double> lp;
+        if (in.ledge == 1) {
+            float gl = cg >= 0 ? lenOf(m, cg) : 0.f;
+            lp = cg >= 0 && s.ledgeT < gl ? at(m, cg, s.ledgeT, false) : ch >= 0 ? at(m, ch, s.ledgeT - gl, true) : p;
+        } else {
+            float L = cc >= 0 ? lenOf(m, cc) : 1.f;
+            s.climbDone = std::min(1.f, s.ledgeT / L);
+            lp = cc >= 0 ? at(m, cc, s.ledgeT, false) : p;
+            s.ledgeEnd = lp; s.ledgeFade = 1;
+        }
+        return lp;
+    }
+    if (s.ledgeMode) { s.ledgeMode = 0; s.ledgeT = 0; }
+    if (s.ledgeFade > 0 && s.ledgeEnd.size() == p.size()) {   // (his posture only: where the parts sit stays the normal pose's - the climb's end is posed 6 px back from the edge)
+        std::vector<double> e = s.ledgeEnd; for (size_t i = 0; i < e.size(); i++) if (i % 9 < 3) e[i] = p[i];
+        mix(p, e, s.ledgeFade); s.ledgeFade = std::max(0.f, s.ledgeFade - dt / 0.18f);
+    }
     return p;
 }
 

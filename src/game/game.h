@@ -73,6 +73,7 @@ struct Settings {
     float volMenus = 1, volMusic = 0.8f;
     bool invertY = false;      // the mouse: up looks down
     int lockMode = 0;          // lock-on: 0 as the game says, 1 hold the button, 2 a press locks / the next lets go
+    int crouchMode = 0;        // the Crouch key: 0 hold it, 1 press to crouch / press again to stand
     bool caveCulling = true;   // chunks hidden behind walls / in rock are not drawn
     float screenShake = 1;     // bosses, slams, roars shake the view this much (0: never)
     bool eyeAdapt = true;      // the picture gets brighter in dark places and darker in bright ones (as the world's look says)
@@ -108,6 +109,7 @@ struct Settings {
 };
 
 struct Controls { bool forward = false, back = false, left = false, right = false, jump = false, sneak = false, sprint = false;
+                  bool crouch = false;                              // crouched: the crouch speed (the body's size: Player::crouched)
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
                   bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
 };
@@ -127,6 +129,8 @@ struct PlayerRules {
     bool canSprint = true;
     float width = 0.6f, height = 1.8f, eyeHeight = 1.62f;   // the player's size (blocks): it fits through gaps wider and taller than this
     float stepHeight = 0.6f;                          // walks up ledges this high by itself
+    float crouchHeight = 0.83f;                       // crouched: this much of his height (the crouch clips: 83 %)
+    float crouchSpeed = 0.64f;                        // crouched: this fast (blocks per second; the crouch_walk clip's own 11.3 px/s at 1.8 blocks tall)
     // the hero's body (an imported model with bones), posed by the hero animator (heroanim.h)
     std::string bodyModel;                            // "": none
     float bodyScale = 0;                              // 0: as tall as the hero
@@ -152,6 +156,7 @@ struct Player {
     double halfW = HALF_W, height = HEIGHT, eyeH = EYE, stepH = 0.6;   // this player's size (from the game's player rules)
     void applySize(const PlayerRules& r);
     bool jumpPrev = false;
+    bool crouched = false;                            // crouched: shorter (PlayerRules::crouchHeight) - set by the game, applied by applySize
     bool jumpedOut = false;                           // this update: jumped up out of water / lava (for the jump sound)
     V3 feet{ 0.5, 0, 0.5 }, vel{ 0, 0, 0 };
     double yaw = 0, pitch = 0;      // radians; yaw 0 looks toward +Z

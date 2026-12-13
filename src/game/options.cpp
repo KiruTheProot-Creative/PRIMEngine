@@ -26,7 +26,7 @@ Field field(Settings& s, const std::string& k) {
     else if (k == "connect_textures") r.b = &s.connectTextures; else if (k == "grass_distance") r.f = &s.grassDistance;
     else if (k == "bumps") r.f = &s.bumps; else if (k == "coat") r.f = &s.coat; else if (k == "materials") r.b = &s.materials; else if (k == "guess_materials") r.b = &s.guessMaterials;
     else if (k == "time_of_day") r.f = &s.timeOfDay; else if (k == "day_cycle") r.b = &s.dayCycle; else if (k == "block_preview") r.b = &s.blockPreview;
-    else if (k == "sensitivity") r.f = &s.mouseSensitivity; else if (k == "invert_y") r.b = &s.invertY; else if (k == "lock_mode") r.i = &s.lockMode; else if (k == "cave_culling") r.b = &s.caveCulling;
+    else if (k == "sensitivity") r.f = &s.mouseSensitivity; else if (k == "invert_y") r.b = &s.invertY; else if (k == "lock_mode") r.i = &s.lockMode; else if (k == "crouch_mode") r.i = &s.crouchMode; else if (k == "cave_culling") r.b = &s.caveCulling;
     return r;
 }
 float readField(const Field& f) { return f.f ? *f.f : f.i ? (float)*f.i : f.b ? (*f.b ? 1.f : 0.f) : 0.f; }
@@ -177,6 +177,7 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(slider("sensitivity", "Mouse sensitivity", C, "Mouse", 0.1f, 3, 0.05f, "%.2f"));
         v.push_back(toggle("invert_y", "Invert up / down", C, "Mouse", "Moving the mouse up looks down."));
         v.push_back(choice("lock_mode", "Lock-on button", C, "Mouse", { "As the game says", "Hold it", "Press to lock, press to let go" }));
+        v.push_back(choice("crouch_mode", "Crouch key", C, "Keys", { "Hold it", "Press to crouch, press again to stand" }));
         for (int a = 0; a < (int)Act::COUNT; a++) { OptionDef d; d.key = std::string("key_") + actKey((Act)a); d.label = actName((Act)a); d.group = C; d.section = "Keys"; d.type = OptType::Key; d.act = a; v.push_back(d); }
         v.push_back(reset(C));
         return v;
