@@ -146,6 +146,8 @@ void App::TitleFogDraw() {   // (inside ImGui's drawing: the state goes back to 
         ctx->VSSetShader(vsTitleFog.Get(), nullptr, 0); ctx->PSSetShader(psTitleFog.Get(), nullptr, 0);
         ctx->PSSetConstantBuffers(0, 1, cbTitle.GetAddressOf()); ctx->PSSetShaderResources(0, 1, titleTex[TitleArt::Noise].GetAddressOf()); ctx->PSSetSamplers(0, 1, sampLinear.GetAddressOf());
         const float f[4] = { 0, 0, 0, 0 }; ctx->OMSetBlendState(bsOff.Get(), f, 0xffffffff);
+        D3D11_RECT all{ 0, 0, cw, ch }; ctx->RSSetScissorRects(1, &all);   // (ImGui sets the scissor only for its own drawing: whatever it last was would cut the fog)
+        D3D11_VIEWPORT vp{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &vp);
         ctx->Draw(3, 0);
     }
 

@@ -231,7 +231,10 @@ int App::RunQuickLook() {
             double lum, sat, dark; stats(p.px, lum, sat, dark);
             char line[256]; snprintf(line, sizeof line, "%-16s brightness %6.1f   colour %.3f   black pixels %5.1f%%", p.name.c_str(), lum, sat, dark * 100); rep << line << "\n"; Log(line);
             if (p.px.empty()) fails.push_back(p.name + ": no picture");
-            else if (p.loose) { if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")"); }
+            else if (p.loose) {
+                if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")");
+                if (p.name == "title_screen" && lum < 18) fails.push_back(p.name + ": too dark (" + std::to_string((int)lum) + ") - the fog and its light didn't draw (about 30 expected)");
+            }
             else {
                 if (lum < (p.night ? 3 : 25)) fails.push_back(p.name + ": too dark (" + std::to_string((int)lum) + ")");
                 if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")");
