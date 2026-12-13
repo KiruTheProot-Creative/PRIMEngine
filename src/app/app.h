@@ -878,7 +878,6 @@ struct App {
     void MakeBlockFrom(const std::string& tex, ImportAs as);
     void EditBlock(BlockId id);
     void NewBlock();
-    void InventoryScreen();
 
     // ---- environment: the world's air and zones with their own (Inspector)
     void EnvCombo(const char* label, std::string& key);
@@ -1410,7 +1409,7 @@ struct App {
     const std::string* adoptInto = nullptr; std::map<AssetType, std::string> assetNextIn;   // where new assets go (now / the next of a kind)
     std::vector<std::string> assetAskDelete; std::vector<std::string> assetUses; std::string assetUsesOf;
     std::vector<std::string> assetPicImport; std::string assetPicImportDir;
-    std::string placingPrefab; int placingEnemy = 0;
+    std::string placingPrefab;
     std::map<std::string, std::vector<float>> waveCache; std::map<std::string, Prefab> prefabCache;
     std::map<std::string, long long> watchMt; double watchT = 0; bool watchPrimed = false;
     ImVec4 assetsRect{ 0, 0, 0, 0 };                        // where the panel is (files dropped from Explorer onto it are imported there)
@@ -1453,11 +1452,9 @@ struct App {
     bool RenameAsset(const std::string& what, const std::string& newName0);
     void DuplicateAsset(const std::string& what);
     bool DeleteAsset(const AssetId& a, std::string& why);
-    int EnemyUsesAll(int id);
     // ---- prefabs
     bool MakePrefab(const std::vector<WorldObject>& objs, const std::string& folder, std::string want = "");
     void StartPlacingPrefab(const std::string& n);
-    void StartPlacingEnemy(int type);
     std::vector<std::string> AssetPayload(const std::string& self);
     void DragAssets(const std::string& self, const std::string& label);
     static std::vector<std::string> PayloadLines(const ImGuiPayload* pl);

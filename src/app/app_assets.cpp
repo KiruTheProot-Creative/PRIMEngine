@@ -346,7 +346,7 @@ bool App::MakePrefab(const std::vector<WorldObject>& objs, const std::string& fo
 void App::StartPlacingPrefab(const std::string& n) {
         const Prefab* p = PrefabNamed(n); if (!p || p->objects.empty()) { Toast("The prefab is empty"); return; }
         if (playMode) return;
-        StartPlacing(p->objects[0].model); placingPrefab = n; placingEnemy = 0;
+        StartPlacing(p->objects[0].model); placingPrefab = n;
         Toast("Placing the prefab " + n + ": click to put it down, R turns it, right click stops");
     }
 
@@ -406,7 +406,6 @@ void App::ViewportDrop() {   // assets dropped into the viewport: models, enemie
             for (const std::string& s : PayloadLines(pl)) {
                 AssetId a; if (!AssetId::parse(s, a)) continue;
                 if (a.type == AssetType::Model) { StartPlacing(a.key); break; }
-                if (a.type == AssetType::Enemy || a.type == AssetType::Boss) { StartPlacingEnemy(std::atoi(a.key.c_str())); break; }
                 if (a.type == AssetType::Prefab) { StartPlacingPrefab(a.key); break; }
                 if (a.type == AssetType::Block) { BlockId id = (BlockId)std::atoi(a.key.c_str()); if (reg.has(id)) { hotbar[hotSel] = id; Toast("Building with " + reg.get(id).name); } break; }
             }

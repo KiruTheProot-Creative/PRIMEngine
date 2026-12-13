@@ -676,14 +676,14 @@ bool App::PlacePose(WorldObject& o) {
     }
 
 void App::StartPlacing(const std::string& model) {
-        placingPrefab.clear(); placingEnemy = 0;
+        placingPrefab.clear();
         placing = model; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
         Toast("Placing " + model + ": click to put it down, R turns it, right click stops");
     }
 
 void App::PickUpObject(int i) {   // move: the object follows the crosshair until you click again
         if (i < 0 || i >= (int)objects.size()) return;
-        placingPrefab.clear(); placingEnemy = 0;
+        placingPrefab.clear();
         placing = objects[i].model; placeYaw = objects[i].yaw; placeScale = objects[i].scale; movingObj = i; toolMode = true; toolSel = 2;
         RebuildSolids(); Toast("Moving " + objects[i].name + ": click to put it down, right click puts it back");
     }
@@ -696,7 +696,7 @@ void App::DeleteObject(int i) {
 
 void App::DuplicateObject(int i) {
         if (i < 0 || i >= (int)objects.size()) return;
-        placingPrefab.clear(); placingEnemy = 0;
+        placingPrefab.clear();
         placing = objects[i].model; placeYaw = objects[i].yaw; placeScale = objects[i].scale; movingObj = -1; dupFrom = i; toolMode = true; toolSel = 2;
         Toast("Placing a copy: click to put it down");
     }
@@ -744,7 +744,7 @@ void App::ObjectToolClick(bool left, bool right) {
         if (!placing.empty()) {
             if (right) {   // stop placing (a moved object goes back where it was)
                 if (movingObj >= 0) { int i = movingObj; movingObj = -1; sel = Sel::Object; selIndex = i; }
-                placing.clear(); dupFrom = -1; placingPrefab.clear(); placingEnemy = 0; RebuildSolids(); return;
+                placing.clear(); dupFrom = -1; placingPrefab.clear(); RebuildSolids(); return;
             }
             WorldObject o; if (!left || !PlacePose(o)) return;
             o.scale = placeScale;
