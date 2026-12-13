@@ -16,7 +16,7 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     std::string rollForward = "roll_forward", rollLeft = "roll_left", rollRight = "roll_right";
     std::string ledgeGrab = "ledge_grab", ledgeHang = "ledge_hang", ledgeClimb = "ledge_climb";   // (posed from the ledge's edge, not his feet)
     float walkPx = 24, runPx = 45.3f, sprintPx = 90, backPx = 15, strafePx = 10.4f, crouchPx = 11.3f;
-    float pushOff = 0.29f;            // seconds into jump_start: the feet leave the ground (0: the jump goes up at once)
+    float pushOff = 0.083f;           // seconds into jump_start: the feet leave the ground (v21: frame 2; 0: the jump goes up at once)
     float rollPx = 56;                // how far a roll goes (model pixels)
     float iFrom = 4 / 24.f, iTo = 12 / 24.f;   // a roll's frames where nothing hurts him (seconds into the roll)
 };

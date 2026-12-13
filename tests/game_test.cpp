@@ -1054,7 +1054,7 @@ int main() {
         };
         clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("sprint", 0.5f, 25); clip("crouch_enter", 0.375f, 65);
         clip("ledge_grab", 0.417f, 110); clip("ledge_hang", 2, 120); clip("ledge_climb", 1.375f, 130); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
-        clip("crouch_idle", 3, 60); clip("jump_start", 0.375f, 70); clip("jump_rise", 0.5f, 80); clip("jump_fall", 0.667f, 90); clip("jump_land", 0.458f, 100);
+        clip("crouch_idle", 3, 60); clip("jump_start", 0.167f, 70); clip("jump_rise", 0.5f, 80); clip("jump_fall", 0.667f, 90); clip("jump_land", 0.458f, 100);
         clip("roll_forward", 0.792f, 0, { { 0, 0 }, { 0.25f, -150 }, { 0.2917f, 177 }, { 0.5417f, 0 }, { 0.792f, 0 } });
         HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 60.f;
         auto run = [&](float secs) { std::vector<double> p; for (int i = 0; i < (int)std::lround(secs * 60); i++) p = heroPose(m, hc, s, in); return p[3]; };
@@ -1079,12 +1079,12 @@ int main() {
         in.ledge = 0; run(0.02); double after = run(1);
         CHECK(std::fabs(grab - 110) < 0.5 && std::fabs(hang - 120) < 0.5 && std::fabs(climbMid - 130) < 0.5 && midK > 0.4f && midK < 0.5f && endK == 1 && std::fabs(after) < 0.5,
               "hero on a ledge: grabs (%.0f), hangs (%.0f), climbs (%.0f, %.2f then %.2f of the way), then stands again (%.1f)", grab, hang, climbMid, midK, endK, after);
-        // the jump: the wind-up first, the push-off at 0.29 s, then rising and falling in the air, the landing on touching down
+        // the jump: the short dip first, the push-off at 0.083 s (v21), then rising and falling in the air, the landing on touching down
         bool started = heroJump(m, hc, s); float t = 0, pushAt = -1;
         for (int i = 0; i < 60 && pushAt < 0; i++) { heroPose(m, hc, s, in); t += in.dt; if (s.pushOffNow) { pushAt = t; s.pushOffNow = false; } }
         in.onGround = false; in.vy = 5; double rise = run(0.3); in.vy = -5; double fall = run(0.6);
         in.onGround = true; in.vy = 0; double land = run(0.12); run(1);
-        CHECK(started && std::fabs(pushAt - 0.29f) < 0.03 && std::fabs(rise - 80) < 1 && std::fabs(fall - 90) < 1 && land > 60,
+        CHECK(started && std::fabs(pushAt - 0.083f) < 0.03 && std::fabs(rise - 80) < 1 && std::fabs(fall - 90) < 1 && land > 60,
               "hero jump: pushes off at %.2f s, rises (%.0f), falls (%.0f), lands (%.0f)", pushAt, rise, fall, land);
         // the roll: its distance curve (56 px in all), frames 4 to 12 untouchable, its turn the short way round (no backwards spin)
         bool rolled = heroRoll(m, hc, s, 0); double dist = 0; int inv = 0, n = 0; double worst = 0, prev = 0; bool first = true;
