@@ -2,7 +2,6 @@
 #include "../core/vfs.h"
 #include "breakable.h"
 #include "../world/shapes.h"
-#include "visors.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -91,7 +90,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::MapCamera: return "Map camera"; case ObjKind::MapStation: return "Map Station"; case ObjKind::Enemy: return "Enemy"; case ObjKind::SaveStation: return "Save Station"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::GrapplePoint: return "Grapple point"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -108,10 +107,6 @@ bool PlayInventory::collect(const WorldObject& o, float& health, float maxHealth
 }
 void PlayInventory::tick(float dt) {
     for (auto it = taken.begin(); it != taken.end();) { if (it->second > 0 && (it->second -= dt) <= 0) it = taken.erase(it); else ++it; }
-}
-const char* areaKindName(AreaKind a) {
-    static const char* n[] = { "Plain", "Jungle", "Lava", "Ice", "Desert", "Ocean", "Ruins", "Cave" };
-    return n[std::clamp((int)a, 0, (int)AreaKind::COUNT - 1)];
 }
 void turnAxes(double yawDeg, double pitchDeg, double rollDeg, V3& ax, V3& ay, V3& az) {
     const double d = 3.14159265358979 / 180; double cy = std::cos(yawDeg * d), sy = std::sin(yawDeg * d), cp = std::cos(pitchDeg * d), sp = std::sin(pitchDeg * d), cr = std::cos(rollDeg * d), sr = std::sin(rollDeg * d);
@@ -189,11 +184,6 @@ Box3 fieldBox(const WorldObject& o, const ModelFrame& m, const Box3& op) {   // 
     return turnedBox(o, m, { { op.lo.x, op.lo.y, zm - half }, { op.hi.x, op.hi.y, zm + half } });
 }
 Box3 turnedBoxPublic(const WorldObject& o, const ModelFrame& m, const Box3& b) { return turnedBox(o, m, b); }
-bool doorOpensFor(const DoorSettings& d, const std::string& weapon, bool missile) {
-    if (d.openedBy.empty()) return true;                      // any shot
-    if (d.openedBy == "Missile") return missile;              // missile doors
-    return d.openedBy == weapon;                              // that beam only, or that kind of missile (shots from missiles carry the missile's name)
-}
 bool fieldPartOn(const DoorSettings& d, const std::string& n) {
     if (d.fieldParts.empty()) return true;
     std::string s = "," + d.fieldParts + ","; return s.find("," + n + ",") != std::string::npos;
@@ -268,10 +258,10 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
           << " " << P.speed << " " << P.speedVar << " " << P.gravity << " " << P.drag << " " << P.size0 << " " << P.size1 << " " << P.color0 << " " << P.color1 << " " << P.alpha0 << " " << P.alpha1
           << " " << P.glow << " " << (P.additive ? 1 : 0) << " " << (int)P.shape << " " << (int)P.area << " " << P.areaSize.x << " " << P.areaSize.y << " " << P.areaSize.z << " " << P.spin
           << " " << (P.collide ? 1 : 0) << " " << (P.bounce ? 1 : 0) << " " << (P.light ? 1 : 0) << " " << P.lightRange << " " << P.lightIntensity << " " << P.maxParticles;
-        f << " " << o.door.fieldSide << " " << o.door.fieldGap << " " << (o.door.fieldOnParts ? 1 : 0) << " " << esc(o.door.fieldParts) << " " << esc(o.door.openedBy) << " " << P.pull << " " << o.map.id << " " << o.map.range;
-        f << " " << (o.scan.on ? 1 : 0) << " " << o.scan.id << " " << o.enemyType << " " << (o.save.energy ? 1 : 0) << " " << (o.save.ammo ? 1 : 0) << " " << (o.save.anim == "-" ? std::string("%2D") : escText(o.save.anim)) << " " << (L.shadows ? 1 : 0) << " " << L.length
+        f << " " << o.door.fieldSide << " " << o.door.fieldGap << " " << (o.door.fieldOnParts ? 1 : 0) << " " << esc(o.door.fieldParts) << " " << "-" << " " << P.pull << " " << 1 << " " << 48;   // (- 1 48: what was the door's weapon and the map camera's ID and range)
+        f << " 0 0 0 1 1 -" << " " << (L.shadows ? 1 : 0) << " " << L.length   // (0 0 0 1 1 -: what were the scan, enemy and Save Station settings)
           << " " << escText(soundUseText(o.door.openSound)) << " " << escText(soundUseText(o.door.closeSound))
-          << " " << escText(o.save.title) << " " << escText(o.save.text) << " " << (o.save.ask ? 1 : 0);
+          << " - - 0";
         if (o.kind == ObjKind::Ambient) {
             const AmbientSettings& A = o.ambient;
             f << " amb " << A.up << " " << A.down << " " << A.north << " " << A.south << " " << A.east << " " << A.west << " " << A.strength << " " << A.mix
@@ -286,21 +276,14 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " brk " << escText(B.by) << " " << B.health << " " << B.pieces << " " << (int)B.look << " " << B.color << " " << B.shake << " " << escText(soundUseText(B.hitSound)) << " " << escText(soundUseText(B.breakSound))
               << " " << escText(B.hides) << " " << (int)B.back << " " << B.backAfter << " " << B.drops.size();
             for (const BreakDrop& d : B.drops) f << " " << escText(d.what) << " " << d.amount << " " << d.chance; }
-        if (!o.coords.empty()) f << " coords " << escText(o.coords);   // (newer files)
         if (o.pitch != 0 || o.roll != 0) f << " tilt " << o.pitch << " " << o.roll;
         if (o.phys.mode != 0) { const PhysSettings& P = o.phys;   // physics (newer files)
             f << " phys " << P.mode << " " << P.mass << " " << P.bounce << " " << P.friction << " " << P.water << " " << P.breakSpeed << " " << escText(soundUseText(P.hitSound)); }
-        if (o.kind == ObjKind::GrapplePoint) f << " grp " << o.grapple.mode << " " << o.grapple.length << " " << o.grapple.reach;
-        if (o.ship.site) { const ShipSettings& S = o.ship;
-            auto pts = [&](const std::vector<V3>& v) { f << " " << v.size(); for (const V3& p : v) f << " " << p.x << " " << p.y << " " << p.z; };
-            f << " ship " << escText(S.siteName) << " " << (int)S.area << " " << (S.open ? 1 : 0) << " " << S.mapX << " " << S.mapY << " " << S.lift.x << " " << S.lift.y << " " << S.lift.z
-              << " " << escText(S.landCut) << " " << escText(S.takeoffCut) << " " << escText(S.pilot); pts(S.thrusters); pts(S.landThrusters); f << " shipturn " << S.pilotTurn; }
         { const ParticleSettings& P2 = o.particles;   // particles: swaying, fogging the visor, only in water, an electric arc (newer files)
           if (P2.wobble > 0 || P2.fogsVisor > 0 || P2.stayIn || P2.arc)
               f << " pfx2 " << P2.wobble << " " << P2.fogsVisor << " " << P2.stayIn << " " << (P2.arc ? 1 : 0) << " " << P2.arcTo.x << " " << P2.arcTo.y << " " << P2.arcTo.z << " " << P2.arcBolts << " " << P2.arcJag; }
         if (L.anim.on() || L.matchGlow) f << " lanim " << glowAnimText(L.anim) << " " << (L.matchGlow ? 1 : 0);   // a light's animation (newer files)
         if (o.ownGlow) f << " glow " << glowAnimText(o.glowAnim);   // its own glow animation (else its model's)
-        if (o.kind == ObjKind::MapStation && !o.map.rooms.empty()) { f << " mrooms " << o.map.rooms.size(); for (uint32_t r : o.map.rooms) f << " " << r; }
         f << "\n";
     }
     return (bool)f;
@@ -315,7 +298,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
         if (!l) continue;
         o.name = unesc(n); o.folder = unesc(fo); o.model = unesc(mo); o.collide = (Collide)std::clamp(c, 0, 2);
         int kind = 0, fieldOn = 1;   // doors (older files end before this)
-        if (l >> kind >> o.door.w >> o.door.h >> o.door.color >> o.door.stayOpen >> fieldOn) { o.kind = (ObjKind)std::clamp(kind, 0, (int)ObjKind::COUNT - 1); o.door.field = fieldOn != 0; }
+        if (l >> kind >> o.door.w >> o.door.h >> o.door.color >> o.door.stayOpen >> fieldOn) { o.kind = objKindUsed(kind) ? (ObjKind)kind : ObjKind::Prop; o.door.field = fieldOn != 0; }
         PlatformSettings& p = o.platform; int mode, trig, se, sp; size_t np;
         if (l >> mode >> trig >> p.speed >> p.wait >> se >> p.comeBack >> p.copies >> sp >> p.every >> np) {
             p.mode = (PathMode)std::clamp(mode, 0, 2); p.trigger = (PathTrigger)std::clamp(trig, 0, 3); p.stopEvery = se != 0; p.spawner = sp != 0;
@@ -338,24 +321,16 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
             o.particles = P;
         }
         int fs = 0, fp = 0; float fg = 0; std::string fpn;   // forcefield placement (newer files)
-        if (l >> fs >> fg >> fp >> fpn) { o.door.fieldSide = std::clamp(fs, 0, 2); o.door.fieldGap = std::clamp(fg, 0.f, 2.f); o.door.fieldOnParts = fp != 0; o.door.fieldParts = unesc(fpn); std::string ob; if (l >> ob) o.door.openedBy = unesc(ob); float pl; if (l >> pl) o.particles.pull = std::max(0.f, pl); int mid; float mr; if (l >> mid >> mr) { o.map.id = mid; o.map.range = std::max(1.f, mr); } }
-        { int on = 0; std::string tok;   // can be scanned: on, the entry's ID (newer files); older ones kept the entry's text here
-          if (l >> on >> tok) {
-              o.scan.on = on != 0;
-              if (!tok.empty() && tok.find_first_not_of("0123456789") == std::string::npos) { o.scan.id = std::stoi(tok); int et; if (l >> et) { o.enemyType = et; int se, sa; if (l >> se >> sa) { o.save.energy = se != 0; o.save.ammo = sa != 0; std::string an; if (l >> an) { o.save.anim = unescText(an); int ls; float ll; if (l >> ls >> ll) { o.light.shadows = ls != 0; o.light.length = std::clamp(ll, 0.25f, 64.f); std::string so, sc; if (l >> so >> sc) { soundUseFrom(unescText(so), o.door.openSound); soundUseFrom(unescText(sc), o.door.closeSound); std::string stt, stx; int ask; if (l >> stt >> stx >> ask) { o.save.title = unescText(stt); o.save.text = unescText(stx); o.save.ask = ask != 0; } } } } } } }
-              else { std::string sc, st; int imp = 0; float tm = 0; o.scan.legacyName = unescText(tok); if (l >> sc >> st >> imp >> tm) { o.scan.legacyCategory = unescText(sc); o.scan.legacyText = unescText(st); o.scan.legacyImportant = imp != 0; o.scan.legacyTime = std::max(0.f, tm); } }
-          } }
-        for (std::string t; l >> t;) { if (t == "ship") { ShipSettings& S = o.ship; std::string sn, lc, tc, pm; int ar = 0, op = 1;
-                if (l >> sn >> ar >> op >> S.mapX >> S.mapY >> S.lift.x >> S.lift.y >> S.lift.z >> lc >> tc >> pm) { S.site = true; S.siteName = unescText(sn); S.area = (AreaKind)std::clamp(ar, 0, (int)AreaKind::COUNT - 1); S.open = op != 0; S.landCut = unescText(lc); S.takeoffCut = unescText(tc); S.pilot = unescText(pm);
-                    auto pts = [&](std::vector<V3>& v) { size_t n = 0; if (!(l >> n)) return; v.clear(); for (size_t i = 0; i < n && i < 64; i++) { V3 p; if (l >> p.x >> p.y >> p.z) v.push_back(p); } };
-                    pts(S.thrusters); pts(S.landThrusters); } continue; }
+        if (l >> fs >> fg >> fp >> fpn) { o.door.fieldSide = std::clamp(fs, 0, 2); o.door.fieldGap = std::clamp(fg, 0.f, 2.f); o.door.fieldOnParts = fp != 0; o.door.fieldParts = unesc(fpn); std::string ob; l >> ob; float pl; if (l >> pl) o.particles.pull = std::max(0.f, pl); int mid; float mr; l >> mid >> mr; }   // (ob, mid, mr: no longer used)
+        { int on = 0; std::string tok;   // (what was the scan, enemy and Save Station settings: skipped) then the light's shadows, its doors' sounds
+          if (l >> on >> tok && !tok.empty() && tok.find_first_not_of("0123456789") == std::string::npos) { int et, se, sa; std::string an; if (l >> et >> se >> sa >> an) { int ls; float ll; if (l >> ls >> ll) { o.light.shadows = ls != 0; o.light.length = std::clamp(ll, 0.25f, 64.f); std::string so, sc; if (l >> so >> sc) { soundUseFrom(unescText(so), o.door.openSound); soundUseFrom(unescText(sc), o.door.closeSound); std::string stt, stx; int ask; l >> stt >> stx >> ask; } } } } }
+        for (std::string t; l >> t;) { if (t == "ship") { std::string a; for (int k = 0; k < 11 && l >> a; k++) {} for (int r = 0; r < 2; r++) { size_t n = 0; if (l >> n) for (size_t q = 0; q < n * 3 && q < 192 && l >> a; q++) {} } continue; }   // (the gunship's landing site: skipped)
             if (t == "lift") { PlatformSettings& P = o.platform; int pe = 0, an = 1; size_t n = 0;
                 if (l >> pe >> an >> n) { P.pressE = pe != 0; P.announce = an != 0; P.levels.clear(); for (size_t i = 0; i < n && i < 256; i++) { std::string x; if (l >> x) P.levels.push_back(unescText(x)); }
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
-            if (t == "shipturn") { l >> o.ship.pilotTurn; continue; }
+            if (t == "shipturn" || t == "coords") { std::string a; l >> a; continue; }   // (no longer used)
             if (t == "tilt") { l >> o.pitch >> o.roll; continue; }
-            if (t == "coords") { std::string c; if (l >> c) o.coords = unescText(c); continue; }
             if (t == "phys") { PhysSettings& P = o.phys; std::string hs;
                 if (l >> P.mode >> P.mass >> P.bounce >> P.friction >> P.water >> P.breakSpeed >> hs) { P.mode = std::clamp(P.mode, 0, 1); P.mass = std::clamp(P.mass, 0.05f, 1000.f); P.bounce = std::clamp(P.bounce, 0.f, 1.f); P.friction = std::clamp(P.friction, 0.f, 2.f); P.water = std::clamp(P.water, 0, 1); soundUseFrom(unescText(hs), P.hitSound); }
                 continue; }
@@ -367,12 +342,12 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                 continue; }
             if (t == "lanim") { std::string a[4]; int mg = 0; if (l >> a[0] >> a[1] >> a[2] >> a[3] >> mg) { glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.light.anim); o.light.matchGlow = mg != 0; } }
           else if (t == "glow") { std::string a[4]; if (l >> a[0] >> a[1] >> a[2] >> a[3] && glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.glowAnim)) o.ownGlow = true; }
-          else if (t == "mrooms") { size_t n = 0; if (l >> n) for (size_t i = 0; i < n && i < 4096; i++) { uint32_t r; if (l >> r) o.map.rooms.push_back(r); } }
+          else if (t == "mrooms") { size_t n = 0; if (l >> n) for (size_t i = 0; i < n && i < 4096; i++) { uint32_t r; l >> r; } }   // (no longer used)
           else if (t == "pfx2") { ParticleSettings& P2 = o.particles; int si = 0, ar = 0;
               if (l >> P2.wobble >> P2.fogsVisor >> si >> ar >> P2.arcTo.x >> P2.arcTo.y >> P2.arcTo.z >> P2.arcBolts >> P2.arcJag) {
                   P2.wobble = std::clamp(P2.wobble, 0.f, 5.f); P2.fogsVisor = std::clamp(P2.fogsVisor, 0.f, 1.f); P2.stayIn = std::clamp(si, 0, 1); P2.arc = ar != 0;
                   P2.arcBolts = std::clamp(P2.arcBolts, 1, 6); P2.arcJag = std::clamp(P2.arcJag, 0.f, 1.f); } }
-          else if (t == "grp") { GrappleSettings& G = o.grapple; if (l >> G.mode >> G.length >> G.reach) { G.mode = std::clamp(G.mode, 0, 1); G.reach = std::clamp(G.reach, 2.f, 80.f); G.length = std::clamp(G.length, 0.f, 60.f); } }
+          else if (t == "grp") { float a, b, c; l >> a >> b >> c; }   // (no longer used)
           else if (t == "ambg") { int g = 0; if (l >> g) o.ambient.throughGlass = g != 0; }
           else if (t == "ambp") { std::string n; if (l >> n) o.ambient.preset = unescText(n); }
           else if (t == "amb") {   // an ambient light's settings (newer files)

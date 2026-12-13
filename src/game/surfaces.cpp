@@ -1,6 +1,6 @@
 #include "surfaces.h"
+#include "game.h"   // (escText / unescText)
 #include "../core/vfs.h"
-#include "visors.h"   // escText
 #include <fstream>
 #include <sstream>
 

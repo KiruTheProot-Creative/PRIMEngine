@@ -1,6 +1,6 @@
 #include "cook.h"
+#include "game.h"   // (escText / unescText)
 #include "../world/shapes.h"
-#include "visors.h"   // escText
 #include <algorithm>
 #include <fstream>
 #include <map>

@@ -33,16 +33,12 @@
 #include "../game/bosses.h"
 #include "../game/assets.h"
 #include "../game/looks.h"
-#include "../game/planets.h"
 #include "../game/cook.h"
 #include "../game/ambient.h"
 #include "../game/rooms.h"
 #include <deque>
 #include "../game/surfaces.h"
 #include "../game/buildmodes.h"
-#include "../game/cutscene.h"
-#include "../game/shipcuts.h"
-#include "../game/crosshair.h"
 #include "../game/physics.h"
 #include "../game/bodyanim.h"
 #include "../game/flicker.h"
@@ -1225,18 +1221,6 @@ struct App {
     // a picture of size iw x ih on a W x H screen: where it sits (u0, v0, u1, v1); fit 0 fill, 1 all of it, 2 stretch
     static void FitRect(int iw, int ih, int W, int H, int fit, float* r);
     // a screen into `out` (W x H): background, its items (ui: an ImDrawList at W x H), then the node graph; fade 0..1
-    // ---- planets: one shader draws the stars, a haze and the planet in its layers (Space backgrounds, the Planets editor's preview)
-    struct alignas(16) PlanetCB { float a[4], pos[4], sun[4], axis[4], neb[4], ocean[4], deep[4], land[4], band[8][4], ice[4], cloud[4], cloud2[4], atmo[4], atmo2[4], night[4], ring[4], ring2[4], ring3[4], cor[4], vein[4], cor2[4], tend[4], sp0[4], sp1[4], sp2[4]; };
-    ComPtr<ID3D11PixelShader> psPlanet, psHudDepth, psSkySpace; ComPtr<ID3D11Buffer> cbPlanet;
-    bool spaceMode = false;   // (RenderWorld: a cutscene is out in space this frame - the world hidden)
-    Planet PlanetFor(const std::string& name) const;
-    void DrawPlanet(ID3D11RenderTargetView* dst, int W, int H, const Planet& pl, const ScreenBg& v, double t);
-    // a cutscene out in space: the planet's numbers for the sky - where it hangs in the world (as seen from anywhere), lit by the world's sun
-    void SetSpaceSky(const CutSpace& s, const FrameCB& fc);
-    PlanetCB MakePlanetCB(const Planet& pl, const ScreenBg& v, double t, float aspectWH);
-    // the Planets editor
-    bool planetsEdOpen = false, focusPlanetsEd = false; int planetSel = 0; CompRT planetPreview; float planetPrevSpin = 12, planetPrevSun = -55;
-    void RenderPlanetPreview();
     // ---- cooking (for export): a top-down map of the world; pick the chunk columns; the engine finds the rooms (test-cook)
     std::vector<uint32_t> layerAvg;
     bool cookOpenW = false, focusCook = false, cookHave = false, cookMapDirty = true, cookLayerView = false, cookDragging = false;
@@ -1602,10 +1586,6 @@ struct App {
     void MenuTab();
     // ---- Player editor > Visors: each visor's look (over the world picture, never the HUD) and the Scan Visor's settings
     void VisorsTab();
-    // ---- coordinates: a landing site that needs them is hidden on the gunship's map until they come in (a terminal scanned, a data disc, a signal, an event card)
-    std::string coordSite, coordArea, coordHow;
-    bool GiveCoords(const std::string& site, const std::string& how);
-    void CoordsInspector(WorldObject& o, bool& ch_);
     void PhysicsInspector(WorldObject& o, bool& ch_);
     void BreakableInspector(WorldObject& o, bool& ch_);
     void ScanInspector(WorldObject& o);
@@ -2240,135 +2220,6 @@ struct App {
     void AssetPopups();
     // ---- the Inspector for an asset (the kinds without an inspector of their own)
     void AssetInspector();
-    // ================================================================== cutscenes (was cutscenes_app.inl)
-    // ================================================================== cutscenes (src/game/cutscene.h): playing them, their actors, the editor
-    // (included inside struct App)
-    std::vector<Cutscene> cutscenes; bool cutsDirty = false;
-    struct CutRun {
-        bool on = false; Cutscene c; double t = 0, prevT = -1;
-        bool ending = false; double endT = 0; CamPose endFrom;            // after the end: the view glides back to the player's
-        double skipHeld = 0; float lookYaw = 0, lookPitch = 0;              // holding skip; looking around (Visor)
-        std::map<int, size_t> typed;                                        // readouts: letters typed so far (a sound each)
-    } cutRun;
-    std::vector<ParticleEmitter> cutFx;                                    // the cutscene's effects (one emitter each), following their actors
-    std::vector<IXAudio2SourceVoice*> cutVoices;                           // sounds the cutscene started (stopped when it is skipped)
-    bool cutSpaceWas = false, cutEdSounding = false; std::string cutMovedWas;                                             // (the last frame was out in space)
-    std::string cutQueued, cutAfterLoad; bool cutBootAfter = false, cutHoldKeys = false;   // a cutscene asked for (after this one / once loaded); the HUD boots up after it; skip keys still held
-    struct CutActorRt { ModelGpu gpu; PoseBlender blend; bool posed = false; ActorPose pose; std::string model; };
-    std::vector<CutActorRt> cutRt;   // per actor of the cutscene the world shows
-
-    // ---- which cutscene the world shows now: the one playing, else the editor's (its window open)
-    bool CutEdValid() const { return cutEd >= 0 && cutEd < (int)cutscenes.size(); }
-    const Cutscene* CutShowing(float& t) const;
-    bool CutBlocksInput() const { return cutRun.on || cutHoldKeys; }
-    bool CutHidesHud() const { return cutRun.on && cutRun.c.view == CutView::Camera; }
-    CamPose PlayerPose() const;
-    CamPose CutPoseRaw() const;
-    bool CutLooking() const { return !playMode && cutLook && cutsEdOpen && CutEdValid() && !cutscenes[cutEd].cam.empty(); }
-    bool CutCamera(CamPose& out) const;
-    const CutSpace* CutSpaceNow() const { float t; const Cutscene* c = CutShowing(t); return c ? spaceAt(*c, t) : nullptr; }   // out in space now (the world hidden)
-    void StopCutVoices() { for (IXAudio2SourceVoice* v : cutVoices) StopVoice(v); cutVoices.clear(); }
-    I3 CutStreamCenter() const;
-
-    // ---- playing
-    bool PlayCutscene(const std::string& name);
-    bool PlayCutsceneData(const Cutscene& from);
-    void CutAction(const EventDo& d);
-    void EndCutscene();
-    void SkipCutscene();
-    void UpdateCutscene(double dt);
-
-    // ---- actors: posed every frame (the clip playing, blended when it changes)
-    std::string CutActorModel(const CutActor& a) const;
-    void UpdateCutActors(double dt);
-    // the effects: each an emitter following its actor (from a spot on it), making particles during its time
-    void UpdateCutEffects(const Cutscene& c, float t, double dt);
-    // a world object a cutscene moves: where it is now (false: draw it as it is)
-    const CutActorRt* CutObjectActor(const WorldObject& o, WorldObject& at, bool& hidden) const;
-    bool CutControls(const WorldObject& o) const { WorldObject at; bool h; return CutObjectActor(o, at, h) != nullptr; }
-    void DrawCutModels(int pass);
-
-    // ---- over the picture: black bars, texts, fades, "hold to skip". True: nothing else of the HUD (a film camera)
-    bool CutOverlay(ImDrawList* dl, float x0, float y0, float W, float H);
-
-    // ================================================================== the Cutscenes editor
-    bool cutsEdOpen = false, focusCutsEd = false, cutLook = false, cutPlaying = false, cutAudible = true;
-    int cutEd = 0; double cutT = 0, cutPrevT = -1;
-    int cutSelKind = 0, cutSelRow = 0, cutSelIdx = -1;   // 1 camera key, 2 actor key, 3 actor clip, 4 text, 5 sound, 6 fade, 7 action, 8 an actor (row: which actor)
-    float cutPps = 40, cutScroll = 0, cutRowScroll = 0; int cutDrag = 0; float cutGrabT = 0, cutOrigT = 0, cutOrigLen = 0;
-    void CutSelect(int kind, int row, int idx) { cutSelKind = kind; cutSelRow = row; cutSelIdx = idx; }
-    void SaveCutscenes();
-    void LoadCutscenesFile();
-    CamKey CamKeyFromView(float t) const;
-    bool PointedSpot(V3& at) const;
-    std::vector<std::string> CutsceneNames() const { std::vector<std::string> v; for (const Cutscene& c : cutscenes) v.push_back(c.name); return v; }
-    void CutsceneSettings(Cutscene& c, bool& ch);
-    void CutscenesEditor();
-    void CutTransport(Cutscene& c, bool& ch);
-    // the rows of the timeline: the camera, each actor (its keys, its clips), texts, sounds, fades, actions
-    struct CutRow { int kind; int actor; const char* label; };
-    std::vector<CutRow> CutRows(const Cutscene& c) const;
-    void CutTimeline(Cutscene& c, bool& ch, float height);
-    // the picked thing's settings
-    void CutPicked(Cutscene& c, bool& ch);
-    // the editor's guides in the viewport: the camera's path (and each actor's), the keys, the camera at the playhead
-    void CutGuides(ImDrawList* dl);
-    void UpdateCutEditor(double dt);
-    // ================================================================== ship (was ship_app.inl)
-    // ================================================================== the gunship: landing sites, boarding, the ship's menu, travel
-    // (included inside struct App)
-    // A landing site is a world object (the gunship) with "This is a landing site" ticked (ShipSettings). Interact with it: you step
-    // onto its lift (a short shot from outside), the ship's menu opens: Save, Travel, Leave. Leave: you are where you stood before.
-    // Travel: the sites of every world that are unlocked; the ship lifts you in, takes off, hops to the edge of space and lands there.
-    // The take-off and landing are made here (ready-made, fitted to each pad), unless the site names cutscenes of its own.
-    std::set<std::string> sitesOpen, sitesClosed, sitesVisited;   // (saved with the game)
-    struct SiteRef { std::string world, object, name; AreaKind area = AreaKind::Plain; float mapX = 0.5f, mapY = 0.5f; bool open = true, here = false; };
-    enum class ShipStep { None, Boarding, Menu, Leaving, Departing, Arriving };
-    struct ShipRun { ShipStep step = ShipStep::None; uint32_t id = 0; bool map = false; std::vector<SiteRef> sites; SiteRef dest; std::string arriveAt; bool arriveShort = false; } shipRun;
-    bool shipMenu = false;
-
-    static std::string SiteName(const WorldObject& o, const std::string& world) { return o.ship.siteName.empty() ? world : o.ship.siteName; }
-    bool SiteIsOpen(const std::string& name, bool byDefault) const { if (sitesClosed.count(name)) return false; return byDefault || sitesOpen.count(name); }
-    std::vector<SiteRef> AllSites();
-    V3 ShipSpot(const WorldObject& o, V3 local) const { return shipSpot(o, local); }
-    const MeshModel* ShipModel(const WorldObject& o) const { auto it = meshModels.find(o.model); return it == meshModels.end() ? nullptr : &it->second; }
-    SolidAt CamSolid() const;
-    WorldObject* ShipInReach();
-
-    // ---- the steps
-    void BoardShip(WorldObject& o);
-    void OpenShipMenu() { shipRun.step = ShipStep::Menu; shipRun.map = false; shipMenu = true; paused = true; menuSel = -2; Capture(false); }
-    void CloseShipMenu() { shipMenu = false; paused = false; Capture(true); }
-    void LeaveShip();
-    void DepartTo(const SiteRef& d);
-    void ArriveNow();
-    void UpdateShip();
-
-    // ---- the editor: a model that is the gunship at a landing site
-    void ShipInspector(WorldObject& o);
-    // ---- the ship's menu (a pane like the Save Station's question)
-    MenuPane ShipMenuPane();
-    bool ShipMenuDo(const std::string& tg);
-    // ================================================================== crosshair (was crosshair_app.inl)
-    // ================================================================== crosshairs (src/game/crosshair.h): drawing them in play, their editor
-    // (included inside struct App)
-    CrosshairSet xh; XhRun xhMain, xhLock, xhHint, xhPrev; uint32_t xhLockWas = 0, xhHintWas = 0;
-    bool xhEdOpen = false; int xhSel = 0, xhLayerSel = 0, xhPrevState = 0; float xhPrevCharge = 0, xhPrevKick = 0; bool xhPrevCharging = false;
-    void LoadCrosshairs() { xh = defaultCrosshairs(); loadCrosshairs(projectDir + "/crosshairs.txt", xh); xhMain = xhLock = xhHint = xhPrev = XhRun{}; }
-    void SaveCrosshairs() { saveCrosshairs(projectDir + "/crosshairs.txt", xh); }
-
-    // ---- one layer, its look now, round c
-    void DrawXhLayer(ImDrawList* dl, const XhLayer& L, const XhNow& n, float turnDeg, ImVec2 c, float ui);
-    void DrawXh(ImDrawList* dl, const Crosshair& c, const XhRun& run, ImVec2 at, float ui);
-    float XhUi(float screenH) const { return std::max(0.5f, screenH / 1080.f) * settings.uiScale; }
-
-    // ---- play: the crosshair of the visor in use, in its state now
-    bool DrawPlayCrosshair(ImDrawList* dl, ImVec2 m, float screenH);
-    // ---- the lock-on reticle on the target (true: drawn - else the built-in one)
-    bool DrawLockReticle(ImDrawList* dl, ImVec2 p, float screenH, bool hint);
-
-    // ---- the editor
-    void CrosshairEditor();
     // ================================================================== worldgen (was worldgen_app.inl)
     // ================================================================== the world generator (included inside struct App)
     // Its window: for a new world (then "Create the world") or the open one (then "Make the land again"). The settings on

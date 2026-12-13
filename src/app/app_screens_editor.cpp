@@ -1647,30 +1647,7 @@ void App::VisorsTab() {
         if (ch) SaveVisors();
     }
 
-bool App::GiveCoords(const std::string& site, const std::string& how) {   // false: known already (nothing shown)
-        if (site.empty() || sitesOpen.count(site)) return false;
-        std::vector<SiteRef> all = AllSites(); const SiteRef* r = nullptr; for (const SiteRef& x : all) if (x.name == site) r = &x;
-        if (r && r->open) return false;
-        sitesOpen.insert(site); sitesClosed.erase(site);
-        coordSite = site; coordArea = r ? areaKindName(r->area) : ""; coordHow = how;
-        GameSnd(&PlayerSounds::itemGet, SND_WORLD);
-        int scr = screens.byRole(ScreenRole::Coordinates);
-        if (scr >= 0) { itemGetKeyPrev = true; ShowScreen(scr, false); }
-        else { savedBannerAt = animTime; savedBannerTitle = "COORDINATES RECEIVED"; savedBannerText = site + (coordArea.empty() ? "" : "  -  " + coordArea) + "\nA new destination for the gunship"; }
-        return true;
-    }
 
-void App::CoordsInspector(WorldObject& o, bool& ch_) {
-        ImGui::SeparatorText("Coordinates");
-        Prop(o.kind == ObjKind::Pickup ? "Taking it gives" : o.kind == ObjKind::Trigger ? "A signal here gives" : "Scanning it gives");
-        if (ImGui::BeginCombo("##coords", o.coords.empty() ? "(no coordinates)" : o.coords.c_str())) {
-            if (ImGui::Selectable("(no coordinates)", o.coords.empty())) { o.coords.clear(); ch_ = true; }
-            for (const SiteRef& r : AllSites()) { std::string lab = r.name + (r.open ? "   (on the map from the start)" : ""); if (ImGui::Selectable(lab.c_str(), o.coords == r.name)) { o.coords = r.name; ch_ = true; } }
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The coordinates of a landing site that needs them: it shows up on the gunship's travel map, with the \"Coordinates received\" pop-up.\n(A landing site needs coordinates when \"On the map from the start\" is off.)");
-        if (o.kind == ObjKind::Prop && !o.scan.on && !o.coords.empty()) Hint("It gives them when scanned: turn on \"Can be scanned\" above.");
-    }
 
 void App::PhysicsInspector(WorldObject& o, bool& ch_) {
         PhysSettings& P = o.phys;

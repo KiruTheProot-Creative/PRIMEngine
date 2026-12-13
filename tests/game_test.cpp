@@ -8,37 +8,22 @@
 #include "../src/game/heroanim.h"
 #include "../src/core/json.h"
 #include "../src/game/events.h"
-#include "../src/game/hud.h"
-#include "../src/game/weapons.h"
 #include "../src/game/breakable.h"
 #include "../src/game/materials.h"
 #include "../src/game/anim.h"
 #include "../src/game/folders.h"
-#include "../src/game/items.h"
-#include "../src/game/map.h"
 #include "../src/game/replay.h"
 #include "../src/game/musicloop.h"
-#include "../src/game/visors.h"
-#include "../src/game/menu.h"
-#include "../src/game/enemies.h"
 #include "../src/game/options.h"
 #include "../src/game/cull.h"
-#include "../src/game/screens.h"
-#include "../src/game/planets.h"
 #include "../src/game/cook.h"
 #include "../src/game/ambient.h"
 #include "../src/world/shapes.h"
-#include "../src/game/savegame.h"
-#include "../src/game/bosses.h"
 #include "../src/game/assets.h"
 #include "../src/game/looks.h"
 #include "../src/game/surfaces.h"
 #include "../src/game/buildmodes.h"
-#include "../src/game/cutscene.h"
-#include "../src/game/shipcuts.h"
-#include "../src/game/crosshair.h"
 #include "../src/game/physics.h"
-#include "../src/game/bodyanim.h"
 #include "../src/game/flicker.h"
 #include "../src/game/cable.h"
 #include "../src/game/shadowplan.h"
@@ -53,7 +38,6 @@
 #include <functional>
 #include <fstream>
 #include "../src/game/weather.h"
-#include "../src/game/rooms.h"
 #include <cstdio>
 #include <filesystem>
 using namespace mc;
@@ -354,12 +338,6 @@ int main() {
         std::vector<WorldObject> os{ o }, os2; o.name = "Big crate"; o.id = 2; os.push_back(o);
         saveObjects("/tmp/prim_objs.txt", os); loadObjects("/tmp/prim_objs.txt", os2);
         CHECK(os2.size() == 2 && os2[1].name == "Big crate" && os2[0].yaw == 90 && os2[0].collide == Collide::None, "objects save and load");
-        { WorldObject g; g.id = 9; g.name = "Ship"; g.model = "Ship"; g.ship.site = true; g.ship.siteName = "Frozen Spires"; g.ship.area = AreaKind::Ice; g.ship.open = false; g.ship.mapX = 0.25f; g.ship.lift = { 0, 0.1, -2 };
-          g.ship.pilot = "Suit"; g.ship.landCut = "My landing"; g.ship.thrusters = { { 1, 2, 3 } }; g.ship.landThrusters.clear(); WorldObject plain; plain.id = 10; plain.name = "Box";
-          std::vector<WorldObject> v{ g, plain }, v2; saveObjects("/tmp/prim_ship.txt", v); loadObjects("/tmp/prim_ship.txt", v2);
-          const ShipSettings& S = v2[0].ship;
-          CHECK(v2.size() == 2 && S.site && S.siteName == "Frozen Spires" && S.area == AreaKind::Ice && !S.open && S.mapX == 0.25f && S.lift.z == -2 && S.pilot == "Suit" && S.landCut == "My landing" && S.takeoffCut.empty()
-                && S.thrusters.size() == 1 && S.thrusters[0].y == 2 && S.landThrusters.empty() && !v2[1].ship.site, "a landing site (the gunship) saves and loads"); }
         auto pe = pasteEdits(w, m, { 20, 0, 20 });
         CHECK(pe.size() == 28, "paste puts every block of the copy (%zu)", pe.size());
     }
@@ -649,85 +627,6 @@ int main() {
     }
 
     // weapons (Samus controls part 1)
-    {
-        WeaponPoint up; up.pitch = 90; V3 d = pointDir(up), f = pointDir(WeaponPoint{});
-        CHECK(std::fabs(d.y - 1) < 1e-9 && std::fabs(f.z - 1) < 1e-9, "points aim: 0 0 is forward (+Z), pitch 90 is up");
-        WeaponSet w = defaultWeapons(); Beam& b = w.beams[0];
-        MissileType mt; WeaponState st; int missiles = 2;
-        CHECK(st.fire(b, nullptr, 0.3f, missiles) && !st.fire(b, nullptr, 0.3f, missiles), "a beam shot, then the fire rate makes it wait");
-        st.tick(1.f / b.fireRate + 0.01f);
-        CHECK(st.fire(b, nullptr, 0.3f, missiles), "a beam may fire again during its animation (default)");
-        st = WeaponState{}; st.tick(1);
-        CHECK(st.fire(b, &mt, 1.2f, missiles) && missiles == 1, "a missile uses one up");
-        st.tick(1.f / mt.rate + 0.01f);
-        CHECK(!st.fire(b, &mt, 1.2f, missiles) && missiles == 1, "the next missile waits until the missile animation is done (default)");
-        st.tick(0.6f); CHECK(st.fire(b, &mt, 1.2f, missiles) && missiles == 0, "then it fires");
-        st.tick(5); CHECK(!st.fire(b, &mt, 1.2f, missiles), "no missiles left: none");
-        Beam nw = b; nw.missileWait = false; WeaponState s2; int m2 = 5; s2.fire(nw, &mt, 3, m2); s2.tick(1.f / mt.rate + 0.01f);
-        CHECK(s2.fire(nw, &mt, 3, m2), "with waiting off, it fires before the animation is done");
-        { WeaponState sx; int mm = 3; Beam bw = b; bw.waitForAnim = true; sx.fire(bw, nullptr, 2.0f, mm); sx.tick(1.f / bw.fireRate + 0.01f);
-          CHECK(sx.fire(bw, &mt, 1.0f, mm), "a missile does not wait for the beam's animation"); sx.tick(1.f / mt.rate + 0.01f);
-          Beam nb = b; nb.waitForAnim = false; CHECK(sx.fire(nb, nullptr, 0.3f, mm), "a beam that does not wait fires while the missile animation plays"); }
-        { MissileType sup; sup.cost = 5; WeaponState s3; int m3 = 7; CHECK(s3.fire(b, &sup, 0, m3) && m3 == 2, "a Super Missile uses five");
-          s3.tick(10); CHECK(!s3.fire(b, &sup, 0, m3) && m3 == 2, "not enough left for another: none (and none used up)"); }
-        CHECK(bestOwned({ 1, 0, 1, 0 }, 0) == 2 && bestOwned({ 0, 0 }, 0) == 0 && bestOwned({ 1, 1, 1 }, 0) == 2, "no switching: always the best beam you have (the last one owned in the list)");
-        CHECK(beamClip(b, Beam::Charged) == "charged shot" && beamClip(b, Beam::Charging) == "charging" && beamClip(b, Beam::MissileShot) == "missile", "each thing the beam does has its own cannon animation");
-        { Beam nb = b; nb.chargedShotClip.clear(); CHECK(beamClip(nb, Beam::Charged) == "fire", "no charged-shot animation: the normal firing one"); }
-        WeaponPose still, walking; WeaponMotion mo;
-        for (int k = 0; k < 120; k++) { still.update(mo, 1.0 / 60, 0, false, 0, 0); walking.update(mo, 1.0 / 60, 4.3f, false, 0, 0); }
-        double sx = 0, wx = 0; WeaponPose a = still, bw = walking;
-        for (int k = 0; k < 60; k++) { a.update(mo, 1.0 / 60, 0, false, 0, 0); bw.update(mo, 1.0 / 60, 4.3f, false, 0, 0); sx = std::max(sx, std::fabs(a.offset.x)); wx = std::max(wx, std::fabs(bw.offset.x)); }
-        CHECK(wx > 0.008 && sx < 1e-6, "walking sways the cannon side to side, standing only breathes (%.4f vs %.4f)", wx, sx);
-        WeaponPose k1; k1.update(mo, 1.0 / 60, 0, false, 0, 1); for (int k = 0; k < 3; k++) k1.update(mo, 1.0 / 60, 0, false, 0, 0);
-        CHECK(k1.offset.z < -0.005 && k1.pitch < -0.5f, "firing kicks it back and up (%.3f, %.2f deg)", k1.offset.z, k1.pitch);
-        for (int k = 0; k < 120; k++) k1.update(mo, 1.0 / 60, 0, false, 0, 0);
-        CHECK(std::fabs(k1.offset.z) < 1e-3, "and it settles again");
-        WeaponPose l1; l1.update(mo, 1.0 / 60, 0, true, 20, 0); for (int k = 0; k < 4; k++) l1.update(mo, 1.0 / 60, 0, false, 0, 0);
-        CHECK(l1.offset.y < -0.003, "landing dips it (%.4f)", l1.offset.y);
-        w.beams[1].muzzle.yaw = 12.5f; w.beams[1].missileWait = false; w.beams[0].name = "Power % Beam"; w.motion.recoil = 0.3f; w.missileMax = 99; w.cannonInFront = true; w.beams[1].chargeTime = 2.5f; w.beams[0].charge = false; w.missileTypes[1].sphere = 3.5f; w.switchMode = 2; w.beams[1].chargedClip = "glow loop"; w.beams[0].shotStyle = 0;
-        { SoundUse u; u.file = "done.wav"; w.beams[1].chargeDone.sounds = { u }; u.file = "hum.wav"; w.beams[1].chargedLoop.sounds = { u }; u.file = "zap hit.wav"; w.beams[0].hitSound.sounds = { u }; u.file = "boom.wav"; w.missileTypes[0].hit.sounds = { u }; u.file = "whoosh.wav"; w.missileTypes[1].launch.sounds = { u }; u.file = "pew.wav"; w.beams[0].fireSound.sounds = { u }; u.file = "hum up.wav"; w.beams[1].chargeUp.sounds = { u }; u.file = "big pew.wav"; w.beams[1].chargedShotSound.sounds = { u }; }
-        saveWeapons("/tmp/prim_weapons.txt", w); WeaponSet back; loadWeapons("/tmp/prim_weapons.txt", back);
-        CHECK(back.beams.size() == 2 && back.beams[0].name == "Power % Beam" && back.beams[1].muzzle.yaw == 12.5f && !back.beams[1].missileWait && back.beams[0].missileWait
-              && back.beams[1].shotLook == "Magic" && back.motion.recoil == 0.3f && back.missileMax == 99 && back.beams[0].model == "@arm-cannon" && back.cannonInFront && back.missileTypes.size() == 2 && back.missileTypes[1].sphere == 3.5f && back.missileTypes[1].name == "Super Missile" && back.missileTypes[1].cost == 5 && !back.missileTypes[1].startsOwned && back.missileTypes[0].adds == 5 && back.missileTypes[1].adds == 0
-              && back.switchMode == 2 && back.beams[1].chargedClip == "glow loop" && back.beams[0].shotStyle == 0 && back.beams[1].shotStyle == 1
-              && back.beams[1].chargeDone.sounds.size() == 1 && back.beams[1].chargedLoop.sounds[0].file == "hum.wav" && back.beams[0].hitSound.sounds[0].file == "zap hit.wav"
-              && back.missileTypes[0].hit.sounds[0].file == "boom.wav" && back.missileTypes[1].launch.sounds[0].file == "whoosh.wav" && back.beams[0].chargedHitSound.empty()
-              && back.beams[0].fireSound.sounds[0].file == "pew.wav" && back.beams[1].chargeUp.sounds[0].file == "hum up.wav" && back.beams[1].chargedShotSound.sounds[0].file == "big pew.wav" && back.beams[1].chargeTime == 2.5f && !back.beams[0].charge && back.beams[1].chargeLook == "Charge", "weapons save and load");
-        {   // an older file (missiles were set on each beam): the first beam's become the missile
-            std::ifstream in("/tmp/prim_weapons.txt"); std::ofstream out("/tmp/prim_weapons_old.txt"); std::string ln;
-            while (std::getline(in, ln)) if (ln.rfind("missile ", 0) != 0 && ln.rfind("msound ", 0) != 0) out << ln << "\n";
-        }
-        { WeaponSet ow; loadWeapons("/tmp/prim_weapons_old.txt", ow); CHECK(ow.missileTypes.size() == 1 && ow.missileTypes[0].name == "Missile" && ow.missileTypes[0].speed == 30, "older weapon files: one plain missile for all beams"); }
-        {   // the charge beam
-            Beam cb = defaultWeapons().beams[0]; WeaponState cs; bool was = false; int normal = 0, charged = 0;
-            auto step = [&](bool down, float dt) { auto r = cs.beamButton(cb, down, was, dt, 0.2f); was = down; cs.tick(dt); normal += r == WeaponState::Shot::Normal; charged += r == WeaponState::Shot::Charged; };
-            step(true, 0.016f); for (int k = 0; k < 5; k++) step(true, 0.016f); step(false, 0.016f);
-            CHECK(normal == 1 && charged == 0, "a tap fires one normal shot");
-            for (int k = 0; k < 30; k++) step(false, 0.016f);
-            step(true, 0.016f); for (int k = 0; k < 50; k++) step(true, 0.016f);
-            CHECK(cs.charging && cs.charge > 0.3f && cs.charge < 1, "holding fills the charge (%.2f)", cs.charge);
-            step(false, 0.016f); CHECK(charged == 0 && normal == 2 && cs.charge == 0, "letting go before it is full fires nothing more");
-            for (int k = 0; k < 30; k++) step(false, 0.016f);
-            step(true, 0.016f); for (int k = 0; k < 90; k++) step(true, 0.016f);
-            CHECK(cs.charge >= 1, "after the charge time it is full");
-            step(false, 0.016f); CHECK(charged == 1, "letting go when full fires the charged shot");
-            Beam pl = cb; pl.charge = false; pl.auto_ = true; WeaponState ps; int n = 0;
-            for (int k = 0; k < 60; k++) { if (ps.beamButton(pl, true, k > 0, 1.f / 60, 0) == WeaponState::Shot::Normal) n++; ps.tick(1.f / 60); }
-            CHECK(n >= 4 && n <= 6, "without charging, holding keeps firing at its rate (%d shots in 1 s)", n);
-            HudValues hv; hv.charge = 0.5f; HudElement he; he.value = HudValue::Charge; he.text = "{value}%";
-            CHECK(hudText(he, hv) == "50%" && hudMax(he, hv) == 100, "the HUD can show the charge");
-        }
-        {   // free aim
-            WeaponSet fw = defaultWeapons(); fw.aimMode = 1; FreeAim a; float ty, tp;
-            a.update(fw, 200, 0, 1000, 600, 1.0 / 60, ty, tp);
-            CHECK(std::fabs(a.x - 0.4f) < 1e-5 && ty == 0 && tp == 0, "free aim: the cursor moves, inside the dead zone the camera stays still");
-            a.update(fw, 250, -300, 1000, 600, 1.0 / 60, ty, tp);
-            CHECK(a.x > 0.85f && ty > 0 && a.y > 0.95f && tp > 0, "near the edge it turns (%.2f, %.2f deg)", ty, tp);
-            a.update(fw, 5000, 0, 1000, 600, 1.0 / 60, ty, tp);
-            CHECK(a.x == 1 && std::fabs(ty - fw.turnSpeed / 60.f) < 1e-3, "at the very edge: the full turning speed");
-            FreeAim c0; V3 d0 = c0.dir(70, 16.f / 9); FreeAim c1; c1.x = 1; c1.y = 0; V3 d1 = c1.dir(70, 1);
-            CHECK(std::fabs(d0.z - 1) < 1e-9 && std::fabs(std::atan2(d1.x, d1.z) * 180 / 3.14159265 - 35) < 0.01, "the aim goes through the cursor (edge of a square 70-degree view: 35 degrees)");
-        }
         {   // sounds: WAV files, timelines, the player's sounds
             WavData w; w.channels = 2; w.rate = 22050; for (int i = 0; i < 2205 * 2; i++) w.samples.push_back(std::sin(i * 0.05f) * 0.5f);
             WavData r; std::string err; CHECK(readWav(wavBytes(w), r, err) && r.channels == 2 && r.rate == 22050 && r.samples.size() == w.samples.size() && std::fabs(r.samples[11] - w.samples[11]) < 1e-3 && std::fabs(r.seconds() - 0.1f) < 1e-4,
@@ -760,21 +659,7 @@ int main() {
             { std::ofstream old("/tmp/prim_psounds_old.txt"); old << "sounds 1\nstep step.wav 1 1 0.05 0 0\njump - 1 1 0.05 0 0\nevery 1.7\n"; }
             PlayerSounds po; loadPlayerSounds("/tmp/prim_psounds_old.txt", po);
             CHECK(po.step.sounds.size() == 1 && po.step.sounds[0].file == "step.wav" && po.jump.empty(), "older files (one sound each) still load");
-            WeaponSet ws = defaultWeapons(); ws.beams[0].timelines[Beam::MissileShot] = tl; ws.aimMode = 1; ws.deadZone = 0.3f;
-            saveWeapons("/tmp/prim_wtl.txt", ws); WeaponSet wb; loadWeapons("/tmp/prim_wtl.txt", wb);
-            const Timeline& bt = wb.beams[0].timelines[Beam::MissileShot];
-            CHECK(bt.animSpeed == 2 && bt.shotAt == 0.1f && bt.sounds.size() == 2 && bt.sounds[1].sound.file == "clank.wav" && bt.sounds[1].at == 0.3f && wb.beams[1].timelines[Beam::MissileShot].sounds.empty()
-                  && wb.aimMode == 1 && wb.deadZone == 0.3f, "timelines and aiming save and load with the weapons");
         }
-        DoorSettings ds; CHECK(doorOpensFor(ds, "Wave Beam", false) && doorOpensFor(ds, "", true), "a plain door opens for any shot");
-        ds.openedBy = "Wave Beam"; CHECK(doorOpensFor(ds, "Wave Beam", false) && !doorOpensFor(ds, "Power Beam", false) && !doorOpensFor(ds, "Missile", true), "a Wave Beam door only for the Wave Beam");
-        { DoorSettings sd; sd.openedBy = "Super Missile"; CHECK(doorOpensFor(sd, "Super Missile", true) && !doorOpensFor(sd, "Missile", true) && !doorOpensFor(sd, "Power Beam", false), "a Super Missile door only for Super Missiles"); }
-        { DoorSettings md; md.openedBy = "Missile"; CHECK(doorOpensFor(md, "Super Missile", true), "a missile door opens for any kind of missile"); }
-        ds.openedBy = "Missile"; CHECK(doorOpensFor(ds, "Power Beam", true) && !doorOpensFor(ds, "Power Beam", false), "a missile door only for missiles");
-        { WorldObject d; d.kind = ObjKind::Door; d.door.openedBy = "Wave Beam"; std::vector<WorldObject> v{ d }, v2; saveObjects("/tmp/prim_dw.txt", v); loadObjects("/tmp/prim_dw.txt", v2);
-          CHECK(v2.size() == 1 && v2[0].door.openedBy == "Wave Beam", "what opens a door saves and loads"); }
-        MeshModel can; CHECK(builtinShape("@arm-cannon", can) && can.triangles() == 60 && can.sz > 0.85, "the built-in arm cannon builds (%.2f long)", can.sz);
-    }
 
     {   // objects turn every way: tilt and roll are saved; a particle emitter turned on its side sprays sideways
         WorldObject o; o.id = 8; o.pitch = 35; o.roll = -90; WorldObject p; p.id = 9;
@@ -785,12 +670,6 @@ int main() {
         V3 v{ 0, 0, 0 }; for (const Particle& q : e.ps) v = v + q.vel; v = v * (1.0 / std::max<size_t>(1, e.ps.size()));
         V3 ax, ay, az; turnAxes(0, 0, -90, ax, ay, az);
         CHECK(!e.ps.empty() && length(v - ay * 3.0) < 0.05 && std::fabs(v.y) < 0.05, "an emitter rolled on its side sprays sideways, along the object's own up (%.2f %.2f %.2f)", v.x, v.y, v.z);
-    }
-    {   // coordinates to a landing site: on any object, saved; the pop-up's screen role
-        WorldObject o; o.id = 5; o.kind = ObjKind::Pickup; o.coords = "Lava Station - Core"; WorldObject p; p.id = 6;
-        saveObjects("/tmp/prim_coords.txt", { o, p }); std::vector<WorldObject> b; loadObjects("/tmp/prim_coords.txt", b);
-        CHECK(b.size() == 2 && b[0].coords == "Lava Station - Core" && b[1].coords.empty() && std::string(screenRoleName(ScreenRole::Coordinates)).find("Coordinates") != std::string::npos,
-              "what gives coordinates survives saving; the \"Coordinates received\" pop-up role");
     }
     {   // lamp shadows: 60 lamps, the nearest 20 next to moving things (a platform, enemies) - every lamp still gets baked, quickly
         std::vector<LshNeed> n(60); for (int i = 0; i < 20; i++) n[i].moving = true; for (auto& x : n) x.baked = false;
@@ -927,28 +806,6 @@ int main() {
         const FlickerMark* bm = b.at(3, -4, 5);
         CHECK(b.marks.size() == 2 && bm && bm->style == LampFlicker::Strobe && bm->speed == 2 && bm->low == 0 && !b.at(1, 1, 1), "flickering lamps survive saving");
     }
-    {   // her body in first person: which parts the camera leaves out, the made poses (jump, curl), standing / walking by speed, saved settings
-        MeshModel m; const char* names[] = { "L_thigh", "L_lower-leg", "Main_Torso", "Head", "Shoulder_R", "R_upper-arm", "R_Hand", "Lower_torso" };
-        int parents[] = { 7, 0, 7, 2, 2, 4, 5, -1 };
-        for (int i = 0; i < 8; i++) { MeshPart p; p.name = names[i]; p.parentPart = parents[i]; for (int k = 0; k < 16; k++) p.parent[k] = (k % 5 == 0) ? 1 : 0; for (int k = 0; k < 3; k++) { p.t[k] = p.r[k] = p.pre[k] = p.pivot[k] = 0; p.s[k] = 1; } m.parts.push_back(p); }
-        for (int i = 0; i < 8; i++) { MeshVert v{}; v.p[0] = (float)i; v.p[1] = (float)i; v.p[2] = 1; m.raw.push_back(v); m.vpart.push_back((uint16_t)i); }
-        m.idx = { 0, 1, 2 }; m.update();
-        auto h = bodyHiddenParts(m, {});
-        CHECK(!h[0] && !h[1] && !h[2] && h[3] && h[4] && h[5] && h[6] && !h[7], "first person: head, shoulder, arm and hand left out by their names; legs and torso shown");
-        auto h2 = bodyHiddenParts(m, { "Shoulder_R" }); CHECK(!h2[3] && h2[4] && h2[5] && h2[6], "a part listed by hand: it and what hangs on it (the arm, the hand)");
-        std::vector<MeshVert> v = m.raw; bodyHide(m, v, h); CHECK(v[3].p[0] == 0 && v[3].p[1] == 0 && v[0].p[0] == 0 && v[2].p[0] == 2, "left-out parts are folded away");
-        std::vector<double> p0 = m.pose(-1, 0), p1 = p0; bodyTuck(m, p1, 1); std::vector<double> p2 = p0; bodyCurl(m, p2, 1);
-        CHECK(p1[0 * 9 + 3] > 40 && p1[1 * 9 + 3] < -60 && p2[7 * 9 + 3] < -20 && p2[2 * 9 + 3] < -20 && p2[0 * 9 + 3] > 90, "the jump tucks the legs; curling bends hips, chest and legs");
-        BodyClips bc; BodyState st; BodyInput in; in.dt = 1 / 60.f; in.fwdSpeed = 4.3;
-        for (int i = 0; i < 60; i++) bodyPose(m, bc, st, in);
-        float walking = st.wWalk; in.fwdSpeed = 0; for (int i = 0; i < 60; i++) bodyPose(m, bc, st, in);
-        in.onGround = false; in.vy = 6; for (int i = 0; i < 20; i++) bodyPose(m, bc, st, in);
-        CHECK(walking > 0.95f && st.wWalk < 0.05f && st.jumping && st.wJump > 0.9f && st.wAir > 0.9f, "walking, then standing, then a jump (legs tucked going up)");
-        GameSettings g; g.player.bodyModel = "Varia Suit"; g.player.bodyBack = 0.2f; g.player.bodyHide = { "Head", "R_lower arm" }; g.player.bodyClips[1] = "Walk cycle";
-        g.save(dir + "/g_body.txt"); GameSettings b; b.load(dir + "/g_body.txt");
-        CHECK(b.player.bodyModel == "Varia Suit" && b.player.bodyBack == 0.2f && b.player.bodyHide.size() == 2 && b.player.bodyHide[1] == "R_lower arm" && b.player.bodyClips[1] == "Walk cycle" && b.player.bodyClips[0] == "idle",
-              "the body model's settings survive saving");
-    }
     {   // physics: turning both ways, a crate falling and coming to rest, a tall box tipped over, floating, a stack
         double worst = 0;
         for (int i = 0; i < 40; i++) {
@@ -1017,86 +874,7 @@ int main() {
         CHECK(back.size() == 1 && back[0].platform.pressE && !back[0].platform.announce && back[0].platform.levels.size() == 2 && back[0].platform.levels[1] == "Reactor"
               && back[0].platform.moveSound.file == "sounds/lift hum.wav" && back[0].platform.startSound.file == "sounds/lift_start.wav" && back[0].platform.stopSound.empty(), "an elevator's E prompt, level names and sounds survive saving");
     }
-    {   // extrusion: any plane can have depth (by its alpha); slices back to front, darker toward the back, saved with the HUD
-        HudPlane p; CHECK(extrudeSlices(p).empty() && extrudeFront(p) == 0, "a plane is flat unless it is extruded");
-        p.extrude = true; p.extrudeDepth = 0.04f; p.extrudeLayers = 8; p.extrudeShade = 0.3f;
-        auto s = extrudeSlices(p);
-        CHECK(s.size() == 8 && std::fabs(s.front().offset - 0.04f) < 1e-6f && s.back().offset > 0 && s.back().offset < s.front().offset && s.front().shade < s.back().shade && s.back().shade < 1 && s.front().alphaMin == s.back().alphaMin,
-              "solid: 8 slices from the back (0.04 behind) forward, darker toward the back, all needing the same alpha");
-        p.extrudeMode = 1; s = extrudeSlices(p);
-        CHECK(s.front().alphaMin > 0.9f && s.back().alphaMin < 0.2f, "by alpha: the back slices only where the picture is solid, the front ones nearly everywhere");
-        p.extrudeDepth = -0.03f; s = extrudeSlices(p);
-        CHECK(std::fabs(extrudeFront(p) + 0.03f) < 1e-6f && std::fabs(s.front().offset) < 1e-6f && s.back().offset < 0, "a minus depth: the front comes toward you, the sides reach back to the plane");
-        HudLayout h; h.planes.push_back(p); h.planes.push_back(extrusionLayerPreset()); saveHud("/tmp/prim_hud_ext.txt", h); HudLayout b; loadHud("/tmp/prim_hud_ext.txt", b);
-        CHECK(b.planes.size() == 2 && b.planes[0].extrude && b.planes[0].extrudeDepth == -0.03f && b.planes[0].extrudeMode == 1 && b.planes[0].extrudeLayers == 8 && b.planes[1].extrude && b.planes[1].name == "Extrusion layer",
-              "extruded planes (and the extrusion layer) survive saving");
-    }
-    {   // the DS: a HUD plane shows less on a 4:3 screen; elements are moved in, keeping their size and their edge
-        HudPlane p; p.pos = { 0, 0, 1 }; p.width = 2.4f; p.height = 1.2f; p.bendX = 0.35f; p.bendY = 0.1f;
-        float a0, a1, b0, b1; planeVisibleU(p, 0.5f, 60, 16.f / 9, a0, a1); planeVisibleU(p, 0.5f, 60, 4.f / 3, b0, b1);
-        CHECK(a0 < b0 && a1 > b1 && std::fabs(a0 + a1 - 1) < 0.01f && std::fabs(b0 + b1 - 1) < 0.01f, "a 4:3 screen shows less of the visor than a wide one (%.2f..%.2f against %.2f..%.2f)", b0, b1, a0, a1);
-        float right = refitX(a1 - 0.1f, 0.1f, a0, a1, b0, b1), left = refitX(a0, 0.1f, a0, a1, b0, b1), mid = refitX(0.45f, 0.1f, a0, a1, b0, b1);
-        CHECK(std::fabs(right + 0.1f - b1) < 1e-4f && std::fabs(left - b0) < 1e-4f && std::fabs(mid - 0.45f) < 1e-4f && refitX(0.3f, 0.1f, 0, 1, 0, 1) == 0.3f,
-              "the radar in the corner stays in the corner, inside the 4:3 screen; the middle stays in the middle");
-    }
     // the HUD (Player editor part 1)
-    {
-        HudPlane p; p.pos = { 0, 0, 1 }; p.width = 2; p.height = 1; p.bendX = 0; p.bendY = 0;
-        V3 c = planePoint(p, 0.5f, 0.5f), tl = planePoint(p, 0, 0);
-        CHECK(std::fabs(c.z - 1) < 1e-9 && std::fabs(tl.x + 1) < 1e-9 && std::fabs(tl.y - 0.5) < 1e-9 && std::fabs(tl.z - 1) < 1e-9, "a flat plane: middle and corner where they should be");
-        p.bendX = 0.5f; V3 e = planePoint(p, 1, 0.5f), m = planePoint(p, 0.5f, 0.5f);
-        CHECK(e.z < 0.9 && std::fabs(m.z - 1) < 1e-9 && e.x < 1 && e.x > 0.8, "bent: the edges come toward the camera (edge z %.3f, x %.3f)", e.z, e.x);
-        p.yaw = 90; V3 t = planePoint(p, 0.5f, 0.5f);
-        CHECK(std::fabs(t.z - 1) < 1e-9, "turning the plane keeps its middle in place");
-        CHECK(rotateDeg({ 0, 0, 1 }, 90, 0, 0).x > 0.99, "yaw 90 turns forward to the right");
-        HudPart a; a.pos = { -0.5, -0.2, 0.6 }; a.roll = 15; a.yaw = -10; HudPart b = a; mirrorPart(b);
-        V3 ax, ay, az, bx, by, bz; partAxes(a, ax, ay, az); partAxes(b, bx, by, bz);
-        CHECK(b.pos.x == 0.5 && b.mirror && std::fabs(bx.x + ax.x) < 1e-9 && std::fabs(by.x + ay.x) < 1e-9 && std::fabs(by.y - ay.y) < 1e-9, "a mirrored part is the other side, flipped");
-        HudElement el; el.x = 0.1f; el.w = 0.2f; el.align = 0; mirrorElement(el);
-        CHECK(std::fabs(el.x - 0.7f) < 1e-6 && el.align == 2, "a mirrored element goes to the other side, its text to the other edge");
-        HudValues vals; vals.health = 73.4f; vals.counts["Missile"] = 12;
-        HudElement tx; tx.text = "ENERGY {value}"; tx.value = HudValue::Health;
-        HudElement mi; mi.text = "{value}/{max}"; mi.value = HudValue::Counter; mi.valueName = "Missile"; mi.max = 25;
-        CHECK(hudText(tx, vals) == "ENERGY 73" && hudText(mi, vals) == "12/25", "texts show their values (%s, %s)", hudText(tx, vals).c_str(), hudText(mi, vals).c_str());
-        // sway: turning leaves it behind, then it springs back
-        HudSwaySettings s; HudSway sw;
-        sw.update(s, 1.0 / 60, 20, 0, 0, false, 0);
-        CHECK(sw.yaw < -5, "turning right: the HUD stays behind to the left (%.1f deg)", sw.yaw);
-        for (int k = 0; k < 120; k++) sw.update(s, 1.0 / 60, 0, 0, 0, false, 0);
-        CHECK(std::fabs(sw.yaw) < 0.3f, "and comes back within 2 seconds (%.2f deg)", sw.yaw);
-        HudSwaySettings slow = s; slow.smoothness = 1; HudSway a1, a2;
-        a1.update(s, 1.0 / 60, 20, 0, 0, false, 0); a2.update(slow, 1.0 / 60, 20, 0, 0, false, 0);
-        for (int k = 0; k < 15; k++) { a1.update(s, 1.0 / 60, 0, 0, 0, false, 0); a2.update(slow, 1.0 / 60, 0, 0, 0, false, 0); }
-        CHECK(std::fabs(a2.yaw) > std::fabs(a1.yaw), "smoother: it takes longer to come back");
-        HudSwaySettings none = s; none.strength = 0; HudSway z; z.update(none, 1.0 / 60, 30, 10, 4, true, 10);
-        CHECK(std::fabs(z.yaw) < 1e-6 && std::fabs(z.pitch) < 1e-6, "strength 0: no sway");
-        HudSway land; land.update(s, 1.0 / 60, 0, 0, 0, true, 12); for (int k = 0; k < 4; k++) land.update(s, 1.0 / 60, 0, 0, 0, false, 0);
-        CHECK(land.offset.y < -0.001, "landing: the HUD dips (%.4f)", land.offset.y);
-        HudSway soft, hard; soft.update(s, 1.0 / 60, 0, 0, 0, true, 5); hard.update(s, 1.0 / 60, 0, 0, 0, true, 25);
-        for (int k = 0; k < 4; k++) { soft.update(s, 1.0 / 60, 0, 0, 0, false, 0); hard.update(s, 1.0 / 60, 0, 0, 0, false, 0); }
-        CHECK(hard.offset.y < soft.offset.y * 2 && hard.shake > 1 && soft.shake < 0.3f, "a hard landing dips more and shakes (shake %.2f vs %.2f deg)", hard.shake, soft.shake);
-        for (int k = 0; k < 90; k++) hard.update(s, 1.0 / 60, 0, 0, 0, false, 0);
-        CHECK(hard.shake < 0.01f, "and the shake dies down");
-        // save / load
-        HudLayout h = defaultHud(); h.sway.strength = 1.7f; h.sway.land = 0.4f; h.fov = 85; h.planes[0].elements[1].text = "E N E R G Y {value}"; h.parts[0].name = "Strut % left"; h.planes[0].elements[0].needs = "Power Bombs"; h.planes[0].elements[1].needs = "*";
-        saveHud("/tmp/prim_hud.txt", h); HudLayout back; loadHud("/tmp/prim_hud.txt", back);
-        CHECK(back.planes.size() == 1 && back.planes[0].elements.size() == h.planes[0].elements.size() && back.parts.size() == 2 && back.parts[1].mirror
-              && back.sway.strength == 1.7f && back.sway.land == 0.4f && back.fov == 85 && back.planes[0].elements[1].text == "E N E R G Y {value}" && back.parts[0].name == "Strut % left"
-              && back.planes[0].elements[3].valueName == "Missile" && back.planes[0].bendX == h.planes[0].bendX, "the HUD saves and loads");
-        CHECK(back.planes[0].elements[0].needs == "Power Bombs" && back.planes[0].elements[1].needs == "*" && back.planes[0].elements[2].needs.empty(), "what a HUD part waits for saves");
-        { HudLayout m = defaultHud(); HudElement* mm = nullptr; for (auto& e : m.planes[0].elements) if (e.kind == HudKind::Minimap) mm = &e;
-          CHECK(mm != nullptr, "the starter visor has a minimap");
-          CHECK(mm && !mm->onMap && mm->onPause && m.parts[0].onMap, "the starter minimap hides on the map screen; the helmet stays");
-          m.parts[1].onPause = false; m.planes[0].elements[0].onMap = false; m.planes[0].elements[1].visors = 0x2; m.parts[0].visors = 0x5;
-          if (mm) { mm->mapRange = 31; mm->mapTilt = 70; mm->mapTurns = false; saveHud("/tmp/prim_hudmm.txt", m); HudLayout mb; loadHud("/tmp/prim_hudmm.txt", mb); const HudElement* b2 = nullptr; for (auto& e : mb.planes[0].elements) if (e.kind == HudKind::Minimap) b2 = &e;
-            CHECK(b2 && b2->mapRange == 31 && b2->mapTilt == 70 && !b2->mapTurns && std::string(hudKindName(HudKind::Minimap)) == "Minimap", "the minimap saves and loads (range, tilt, turning)");
-            { std::ofstream of("/tmp/prim_hudold.txt"); of << "hud 1\nplane Visor 0 0 1 0 0 0 1.6 0.9 0.3 0.1 1 1 1 1\nel Mini 5 0.7 0.6 0.2 0.3 16777215 1 - - 0 - 100 1 1 0 1 2 1\n"; }
-            HudLayout old; loadHud("/tmp/prim_hudold.txt", old);
-            CHECK(old.planes.size() == 1 && old.planes[0].elements.size() == 1 && old.planes[0].elements[0].kind == HudKind::Minimap && !old.planes[0].elements[0].onMap, "a minimap from an older file hides on the map screen");
-            CHECK(mb.planes[0].elements[1].visors == 0x2 && mb.parts[0].visors == 0x5 && mb.planes[0].elements[0].visors == 0x0F, "which visors show an element / part: saved");
-            CHECK(!mb.parts[1].onPause && mb.parts[1].onMap && !mb.planes[0].elements[0].onMap && mb.planes[0].elements[0].onPause, "shown when paused / on the map: saved for elements and 3D parts"); } }
-        MeshModel strut; CHECK(builtinShape("@visor-strut", strut) && strut.triangles() == 48, "the visor strut model builds");
-    }
 
     // event cards (G3)
     {
@@ -1191,16 +969,6 @@ int main() {
         { Materials sp; TexMaterial a; a.glow = 0.5f; sp.put("my texture 2", a); saveMaterials("/tmp/prim_mats2.txt", sp); Materials b; loadMaterials("/tmp/prim_mats2.txt", b); CHECK(b.of("my texture 2").glow == 0.5f, "names with spaces save too"); }
     }
 
-    {   // a HUD plane's light on the helmet
-        HudPlane p; p.elements.clear(); CHECK(planeLight(p).x == 0, "an empty plane gives no light");
-        HudElement big; big.color = 0xFF0000; big.alpha = 1; big.w = 0.5f; big.h = 0.5f; p.elements.push_back(big);
-        V3 a = planeLight(p); CHECK(a.x > 0.2 && a.y == 0 && a.z == 0, "a red panel gives red light (%.2f)", a.x);
-        HudElement ring = big; ring.kind = HudKind::Circle; ring.filled = false; HudPlane q; q.elements = { ring };
-        CHECK(planeLight(q).x < a.x * 0.3, "an outline gives less than a filled panel");
-        p.opacity = 0.5f; CHECK(std::fabs(planeLight(p).x - a.x * 0.5) < 1e-6, "half see-through: half the light");
-        p.bloom = 0.2f; p.lightUp = 0.9f; HudLayout h; h.planes = { p }; saveHud("/tmp/prim_hudglow.txt", h); HudLayout hb; loadHud("/tmp/prim_hudglow.txt", hb);
-        CHECK(hb.planes.size() == 1 && hb.planes[0].bloom == 0.2f && hb.planes[0].lightUp == 0.9f, "a plane's glow and light save and load");
-    }
 
     {   // smooth changes between animations
         PartPose A(9, 0.0), B(9, 0.0); B[0] = 1; B[4] = 90;   // part 0: moved 1 along x, turned 90 degrees around y
@@ -1269,29 +1037,6 @@ int main() {
               "folders save and load (names with spaces, empty folders too)");
     }
 
-    {   // items
-        ItemSet is = defaultItems(); PlayerRules pr; std::map<std::string, int> got;
-        auto have = [&](const std::string& n) { auto it = got.find(n); return it == got.end() ? 0 : it->second; };
-        ItemEffects e0 = itemEffects(is, pr, have);
-        CHECK(e0.maxHealth == pr.maxHealth && e0.damageTaken == 1 && e0.airJumps == 0 && !e0.powerBombs && e0.canCharge && e0.suit < 0, "nothing found: plain Samus (the Charge Beam is had from the start)");
-        got["Energy Tank"] = 3; got["Missile Expansion"] = 2; got["Space Jump Boots"] = 1; got["Hi-Jump Boots"] = 1; got["Varia Suit"] = 1; got["Gravity Suit"] = 1; got["Power Bomb"] = 1;
-        ItemEffects e = itemEffects(is, pr, have);
-        CHECK(e.maxHealth == pr.maxHealth + 300 && e.missileBonus == 10 && e.airJumps == 1 && e.jumpHeight > pr.jumpHeight && e.powerBombs, "tanks add up; boots and Power Bombs work once found (%.0f energy)", e.maxHealth);
-        CHECK(e.suit >= 0 && is.items[e.suit].name == "Gravity Suit" && e.damageTaken == 0.25f && e.freeInLiquid, "the best suit you have counts (Gravity over Varia)");
-        { ItemSet c = is; for (auto& d : c.items) if (d.type == ItemType::ChargeBeam) d.startsOwned = false;
-          CHECK(!itemEffects(c, pr, have).canCharge, "a Charge Beam to be found: no charging until then");
-          got["Charge Beam"] = 1; CHECK(itemEffects(c, pr, have).canCharge, "found it: charging"); got.erase("Charge Beam");
-          for (auto& d : c.items) if (d.type == ItemType::ChargeBeam) d.used = false;
-          CHECK(itemEffects(c, pr, have).canCharge, "no Charge Beam in the game: beams charge as they are set"); }
-        { ItemSet u = is; for (auto& d : u.items) if (d.type == ItemType::SpaceJump) d.used = false; CHECK(itemEffects(u, pr, have).airJumps == 0, "an item not in the game does nothing, even if picked up"); }
-        CHECK(itemWorks(ItemType::SpaceJump) && !itemWorks(ItemType::ScrewAttack) && itemCounted(ItemType::EnergyTank) && !itemCounted(ItemType::Suit), "what works now / what is counted");
-        ItemSet sv = is; sv.items[0].v[0] = 50; sv.powerBombStart = 2; ItemDef extra; extra.type = ItemType::Suit; extra.name = "Fusion Suit"; extra.v[0] = 0.1f; sv.items.push_back(extra);
-        saveItems("/tmp/prim_items.txt", sv); ItemSet lb; loadItems("/tmp/prim_items.txt", lb);
-        CHECK(lb.items.size() == sv.items.size() && lb.items[0].v[0] == 50 && lb.powerBombStart == 2 && lb.items.back().name == "Fusion Suit", "items save and load (your own suits too)");
-        { std::ofstream old("/tmp/prim_items_old.txt"); old << "items 1\nitem energy_tank Energy%20Tank 1 0 100 0 0 16777215\n"; }
-        ItemSet ol; loadItems("/tmp/prim_items_old.txt", ol);
-        CHECK(ol.items.size() == defaultItems().items.size(), "an older list gets the newer kinds added (%zu)", ol.items.size());
-    }
 
     {   // the items' moves (Space Jump, Speed Booster, Spring Ball, Gravity Suit)
         BlockRegistry r2; registerBuiltinBlocks(r2); World w(r2); w.gen.layers = { { r2.find("stone"), 3 } }; w.stream({ 0, 0, 0 }, 4, 2, 100000);
@@ -1315,65 +1060,6 @@ int main() {
 
     CHECK(breaksWith("Speed Booster", "Speed Booster", false, false) && !breaksWith("", "Speed Booster", false, false) && breaksWith("Power Bomb", "Power Bomb", false, false) && !breaksWith("Power Bomb", "Bomb", false, false),
           "Speed Booster blocks break when run into (plain ones do not); Power Bomb blocks only for Power Bombs");
-
-    {   // the map: what has been seen
-        BlockRegistry rm; registerBuiltinBlocks(rm); World w(rm); w.gen.layers = { { rm.find("stone"), 3 } }; w.stream({ 0, 0, 0 }, 3, 2, 100000);
-        BlockId st = rm.find("stone"); for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) w.set(10, y, z, st);   // a wall 10 blocks east
-        V3 eye{ 0.5, 4.6, 0.5 };
-        SeenMap cam;   // (downloaded: the wall and the ground in front of it)
-        for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) cam.mark(10, y, z, 1.0, false);
-        for (int z = -3; z <= 3; z++) for (int x = 0; x <= 9; x++) cam.mark(x, -1, z, 1.0, false);
-        CHECK(cam.seen(10, 4, 0) && cam.seen(3, -1, 0) && !cam.seen(11, 4, 0) && cam.total == 65 + 70, "blocks put on the map are on it, others not (%zu)", cam.total);
-        std::vector<MapQuad> q = mapPanels(w, cam, chunkOf(10, 4, 0)); size_t faces = 0; for (auto& p : q) faces += (size_t)(p.w * p.h);
-        CHECK(!q.empty() && q.size() < faces, "panels: the seen faces, merged into bigger rectangles (%zu panels for %zu faces)", q.size(), faces);
-        bool openFaces = true; for (auto& p : q) { int x = (int)std::floor((p.p[0][0] + p.p[2][0]) / 2 - p.n[0] * 0.5), y = (int)std::floor((p.p[0][1] + p.p[2][1]) / 2 - p.n[1] * 0.5), z = (int)std::floor((p.p[0][2] + p.p[2][2]) / 2 - p.n[2] * 0.5); openFaces &= w.get(x + (int)p.n[0], y + (int)p.n[1], z + (int)p.n[2]) == AIR; }
-        CHECK(openFaces, "every panel faces the open air");
-        CHECK(canSee(w, eye, { 8.5, 4.5, 0.5 }, 40) && !canSee(w, eye, { 12.5, 4.5, 0.5 }, 40) && !canSee(w, eye, { 8.5, 4.5, 0.5 }, 5), "a door in front of the wall can be seen; one behind it (or too far) can not");
-        CHECK(cam.mineTotal == 0 && !cam.mine(10, 4, 0), "what a map camera sees is downloaded, not yours");
-        {   // a shut door in the way: you can't see through it
-            World& wd = w; wd.sightBlockers.push_back({ { 5.0, 3.0, -1.0 }, { 5.3, 8.0, 2.0 } });
-            CHECK(!canSee(wd, eye, { 8.5, 4.5, 0.5 }, 40) && canSee(wd, eye, { 5.15, 4.5, 0.5 }, 40), "a door behind a shut door can't be seen; the shut door itself can");
-            CHECK(wd.sightBlocked(eye, { 1, 0, 0 }, 40) > 4.4 && wd.sightBlocked(eye, { 1, 0, 0 }, 40) < 4.6 && wd.sightBlocked(eye, { -1, 0, 0 }, 40) == 40, "how far to the door");
-            wd.sightBlockers.clear(); CHECK(canSee(wd, eye, { 8.5, 4.5, 0.5 }, 40), "door open: seen again");
-        }
-        { bool allDown = true; for (auto& p : q) allDown &= !p.mine; CHECK(allDown, "its panels are all 'downloaded'"); }
-        SeenMap mix = cam; mix.dirty.clear(); size_t before = mix.total;
-        CHECK(mix.mark(10, 4, 0, 5.0) && mix.total == before && mix.mineTotal == 1 && mix.mine(10, 4, 0) && mix.dirty.count(chunkOf(10, 4, 0)), "seeing a downloaded block yourself makes it yours (not new, but the map changes)");
-        CHECK(!mix.mark(10, 4, 0, 6.0) && !mix.mark(10, 4, 0, 6.0, false), "marking it again changes nothing");
-        { std::vector<MapQuad> q2 = mapPanels(w, mix, chunkOf(10, 4, 0)); int mineQ = 0; float mineArea = 0; for (auto& p : q2) if (p.mine) { mineQ++; mineArea += p.w * p.h; }
-          CHECK(mineQ >= 1 && mineArea <= 2.01f, "panels keep yours and downloaded apart (%d of yours, %.0f faces)", mineQ, mineArea); }
-        {   // looking: what you look at goes on the map by itself (no cameras, no rooms set up) - only what you can see, within range
-            SeenMap me; uint32_t seq = 0; int added = 0;
-            for (int f = 0; f < 60; f++) added += mapSight(w, me, eye, { 1, 0, 0 }, std::cos(0.9), 40, 160, seq, f * 0.016, true);   // a second looking east
-            int wallSeen = 0; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) wallSeen += me.mine(10, y, z);
-            bool behind = false; for (int y = 3; y < 8; y++) for (int z = -6; z <= 6; z++) behind |= me.seen(11, y, z);
-            bool west = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) west |= me.seen(x, -1, z);
-            CHECK(wallSeen >= 50 && !behind && !west && me.mineTotal > 100 && added > 0,
-                  "looking east for a second puts the wall in front on the map (%d of 65 blocks), the ground before it, nothing behind it or behind you (%zu blocks)", wallSeen, me.mineTotal);
-            SeenMap around; uint32_t s2 = 0; mapSight(w, around, eye, { 1, 0, 0 }, -1, 40, 4000, s2, 0, false);
-            bool westNow = false; for (int x = -20; x < 0; x++) for (int z = -3; z <= 3; z++) westNow |= around.seen(x, -1, z);
-            CHECK(westNow && around.mineTotal == 0 && around.seen(10, 4, 0), "a map camera looking all around: every way, downloaded (not yours)");
-            w.sightBlockers.push_back({ { 5.0, 3.0, -8.0 }, { 5.3, 8.0, 8.0 } });   // a shut door across the way
-            SeenMap shut; uint32_t s3 = 0; for (int f = 0; f < 60; f++) mapSight(w, shut, eye, { 1, 0, 0 }, std::cos(0.9), 40, 160, s3, 0, true);
-            bool wallThrough = false; for (int y = 4; y < 8; y++) for (int z = -2; z <= 2; z++) wallThrough |= shut.seen(10, y, z);
-            CHECK(!wallThrough, "a shut door: nothing behind it goes on the map");
-            w.sightBlockers.clear();
-            {   // entering a chunk: all of it on the map at once - its open faces, even behind walls; nothing outside it, nothing buried
-                SeenMap cm; I3 cp = chunkOf((int)std::floor(eye.x), (int)std::floor(eye.y), (int)std::floor(eye.z));
-                int added = mapChunk(w, cm, cp, 1.0);
-                bool allIn = true, allOpen = true;
-                for (auto& kv : cm.chunks) allIn &= kv.first == cp;
-                int bx = cp.x * CS, by = cp.y * CS, bz = cp.z * CS, should = 0, has = 0;
-                for (int y = by; y < by + CS; y++) for (int z = bz; z < bz + CS; z++) for (int x = bx; x < bx + CS; x++) {
-                    BlockId v = w.get(x, y, z); bool solid = v != AIR && w.reg.get(v).solid;
-                    bool open = false; for (auto d : { I3{ 1, 0, 0 }, I3{ -1, 0, 0 }, I3{ 0, 1, 0 }, I3{ 0, -1, 0 }, I3{ 0, 0, 1 }, I3{ 0, 0, -1 } }) { BlockId n = w.get(x + d.x, y + d.y, z + d.z); open |= w.loaded(x + d.x, y + d.y, z + d.z) && (n == AIR || !w.reg.get(n).solid); }
-                    if (solid && open) { should++; has += cm.seen(x, y, z); }
-                    if (cm.seen(x, y, z)) allOpen &= solid && open;
-                }
-                CHECK(added > 0 && added == has && has == should && allIn && allOpen && cm.mineTotal == (size_t)added && mapChunk(w, cm, cp, 2.0) == 0,
-                      "entering a chunk maps all of it (%d blocks with an open face, of %d), nothing outside it or buried; again: nothing new", has, should);
-            }
-        
 
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
@@ -1444,60 +1130,6 @@ int main() {
         m.save(fn + ".pmesh"); MeshModel l; bool lok = l.load(fn + ".pmesh");
         CHECK(lok && l.ik.size() == 1 && l.ik[0].target == m.ik[0].target && l.ik[0].pole == m.ik[0].pole, "Blockbench: IK chains saved and loaded with the model");
     }
-    {   // the map pulse: the chunks the ring reaches go on the map whole, nearest first; nothing past its reach; unchanged ones only once
-                SeenMap pm; MapPulse p; p.reach = 30; int chunks = 0, firstFrame = 0;
-                for (int f = 0; f <= 60 * 3; f++) { int n = mapPulseStep(w, pm, p, eye, 10.0 + f / 60.0); chunks += n; if (f == 0) firstFrame = n; }
-                bool westP = pm.mine(-20, -1, 0), eastP = pm.mine(20, -1, 0), behindWall = pm.mine(11, 4, 0) || pm.mine(11, 5, 0), farP = pm.seen(55, -1, 0) || !w.loaded(55, -1, 0);
-                CHECK(westP && eastP && !farP && chunks > 4 && firstFrame <= 2, "the pulse: the chunks around, behind you too (%d chunks, %d at once), none past its reach", chunks, firstFrame);
-                (void)behindWall;
-                int again = 0; for (int f = 0; f <= 60 * 6; f++) again += mapPulseStep(w, pm, p, eye, 20.0 + f / 60.0);
-                CHECK(again == 0, "the next pulses: nothing again while nothing changed (%d)", again);
-                w.set(20, -1, 0, AIR); int changed = 0; for (int f = 0; f <= 60 * 6; f++) changed += mapPulseStep(w, pm, p, eye, 30.0 + f / 60.0);
-                CHECK(changed == 1 && pm.seen(20, -2, 0), "a chunk that changed: on the map again (the hole's floor too)");
-                auto tp = std::chrono::steady_clock::now(); SeenMap pm2; int nn = 0; for (int r = 0; r < 20; r++) for (auto& kv : w.chunks) nn += mapChunk(w, pm2, kv.first, 1.0) >= 0;
-                double cms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count() / std::max(1, nn);
-                CHECK(cms < 0.15, "a chunk whole costs little (%.3f ms)", cms);
-            }
-            auto t0 = std::chrono::steady_clock::now(); SeenMap tm; uint32_t s4 = 0; for (int f = 0; f < 100; f++) mapSight(w, tm, eye, { 0.7, -0.3, 0.6 }, std::cos(0.9), 48, 160, s4, 0, true);
-            double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 100;
-            CHECK(ms < 0.5, "looking costs little (%.3f ms a frame for 160 rays)", ms);
-        }
-        {   // the hologram: seen faces as surfaces, lines only where the surface bends; trees left out; smooth ground as smooth slopes
-            BlockRegistry rh; registerBuiltinBlocks(rh); BlockId st = rh.find("stone"), lg = rh.find("log"), lv = rh.find("leaves"), dt = rh.find("dirt");
-            { BlockDef d = rh.get(dt); d.smooth = true; rh.put(dt, d); }
-            World wh(rh); wh.gen.kind = Generator::Void; wh.stream({ 0, 0, 0 }, 2, 1, 100000);
-            for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) wh.set(x, 0, z, st);              // a floor
-            for (int y = 1; y <= 3; y++) for (int z = -8; z <= 8; z++) wh.set(4, y, z, st);                // a wall on it
-            wh.set(0, 1, 0, lg); wh.set(0, 2, 0, lg); wh.set(0, 3, 0, lv); wh.set(1, 3, 0, lv);          // a little tree
-            SeenMap sm; for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = 0; y <= 3; y++) if (wh.get(x, y, z) != AIR) sm.mark(x, y, z, 1.0);
-            MapSurface ms = mapSurface(wh, sm, { 0, 0, 0 });
-            int floorInside = 0, treeTris = 0, underTree = 0;
-            for (const MapLine& l : ms.lines) if (std::fabs(l.a[1] - 1) < 1e-3 && std::fabs(l.b[1] - 1) < 1e-3) {   // a line lying on the floor
-                bool onEdge = false; for (float v : { l.a[0], l.b[0] }) onEdge |= std::fabs(v - 4) < 1e-3 || std::fabs(v - 5) < 1e-3 || std::fabs(v - 9) < 1e-3;
-                if (std::fabs(l.a[0] - l.b[0]) < 1e-3 && !onEdge) floorInside++;
-                if (std::fabs(l.a[2] - l.b[2]) < 1e-3 && !(std::fabs(l.a[2] - 9) < 1e-3)) { bool along = std::fabs(l.a[0] - l.b[0]) > 0.5; if (along) floorInside++; } }
-            for (const MapTri& t : ms.tris) { bool inTree = true, onFloorUnder = true;
-                for (int k = 0; k < 3; k++) { inTree &= t.p[k][0] >= -0.01f && t.p[k][0] <= 2.01f && t.p[k][1] >= 1.01f && t.p[k][2] >= -0.01f && t.p[k][2] <= 1.01f;
-                    onFloorUnder &= std::fabs(t.p[k][1] - 1) < 1e-3 && t.p[k][0] >= -0.01f && t.p[k][0] <= 1.01f && t.p[k][2] >= -0.01f && t.p[k][2] <= 1.01f; }
-                treeTris += inTree; underTree += onFloorUnder; }
-            CHECK(!ms.tris.empty() && !ms.lines.empty() && floorInside == 0, "hologram: lines where the floor meets the wall and at edges, none across the flat floor (%zu lines, %d inside the floor)", ms.lines.size(), floorInside);
-            CHECK(treeTris == 0 && underTree == 2 && !shownOnMap(rh.get(lg)) && !shownOnMap(rh.get(lv)) && shownOnMap(rh.get(st)),
-                  "trees stay off the map (logs and leaves by themselves), the ground under them shows (%d tree triangles, %d under it)", treeTris, underTree);
-            { BlockDef d = rh.get(lg); d.onMap = 1; rh.put(lg, d); MapSurface m2 = mapSurface(wh, sm, { 0, 0, 0 }); int t2 = 0; for (const MapTri& t : m2.tris) t2 += t.p[0][1] > 1.5f && t.p[0][0] < 1.01f && t.p[0][2] < 1.01f && t.p[0][0] > -0.01f && t.p[0][2] > -0.01f;
-              CHECK(t2 > 0, "ticking \"Show on map\" puts a log back on it"); d.onMap = -1; rh.put(lg, d); }
-            // a gentle smooth ramp (one block up every three): smooth surfaces, no lines across it
-            for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = 0; y <= 4; y++) wh.set(x, y + 16, z + 20, AIR);
-            for (int x = -8; x <= 8; x++) for (int z = -6; z <= 6; z++) { int h = 16 + (x + 9) / 3; for (int y = 16; y <= h; y++) wh.set(x, y, z + 24, dt); }
-            SeenMap rm; for (int x = -8; x <= 8; x++) for (int z = -6; z <= 6; z++) for (int y = 16; y <= 24; y++) if (wh.get(x, y, z + 24) != AIR) rm.mark(x, y, z + 24, 1.0);
-            MapSurface ramp = mapSurface(wh, rm, chunkOf(0, 16, 24)); int across = 0; bool moved = false;
-            for (const MapLine& l : ramp.lines) { double cx = (l.a[0] + l.b[0]) * 0.5, cz = (l.a[2] + l.b[2]) * 0.5; if (cx > -6 && cx < 6 && cz > 20 && cz < 28 && (l.a[1] + l.b[1]) * 0.5 > 16.5) across++; }
-            for (const MapTri& t : ramp.tris) for (int k = 0; k < 3; k++) moved |= std::fabs(t.p[k][1] - std::round(t.p[k][1])) > 0.05f;
-            CHECK(!ramp.tris.empty() && moved && across == 0, "smooth ground on the map is a slope (corners moved as the game draws them), with no lines across it (%d)", across);
-        }
-        cam.doors.insert(42); cam.mark(10, 4, 0, 7.0);
-        saveSeenMap("/tmp/prim_map.bin", cam); SeenMap back; loadSeenMap("/tmp/prim_map.bin", back);
-        CHECK(back.total == cam.total && back.seen(10, 4, 0) && back.dirty.size() == back.chunks.size() && back.doors.count(42) && back.mineTotal == 1 && back.mine(10, 4, 0) && !back.mine(10, 5, 0), "the map saves and loads (seen doors too, yours and downloaded apart)");
-    }
 
     {   // replays: a recorded session played back as a benchmark - saved and loaded whole, where Samus is between two frames
         Replay r; r.world = "Area 1"; r.build = "abc1234"; r.when = "2026-12-07 00:50"; r.hour = 9.5f; r.weather = 3; r.wetness = 1; r.puddles = 0.4f;
@@ -1514,51 +1146,6 @@ int main() {
         { std::ofstream junk("/tmp/prim_bad.prr"); junk << "not a replay"; } Replay c; CHECK(!loadReplay("/tmp/prim_bad.prr", c), "a file that isn't a replay is refused");
     }
 
-    {   // visors, scan entries, the scan index
-        printf("\nvisors and scanning\n");
-        VisorSettings v = defaultVisors();
-        CHECK(v.fx[0].tintAmount == 0 && v.fx[0].saturation == 1 && v.fx[1].tintAmount > 0 && v.fx[2].heat > 0 && v.fx[3].saturation == 0, "starter looks: combat plain, scan tinted, thermal hot, x-ray grey");
-        CHECK(std::string(visorName(VisorKind::Scan)) == "Scan Visor" && ALL_VISORS == 15, "visor names");
-        { ItemSet is = defaultItems(); bool scanOn = false; for (auto& d : is.items) if (d.type == ItemType::ScanVisor) scanOn = d.used && d.startsOwned; CHECK(scanOn && itemWorks(ItemType::ScanVisor), "the Scan Visor is in the game from the start (and works)"); }
-        v.fx[1].lines = 0.7f; v.fx[3].edgeColor = 0x123456; v.scanRange = 31; v.importantColor = 0xAA0000;
-        saveVisors("/tmp/prim_visors.txt", v); VisorSettings b; CHECK(loadVisors("/tmp/prim_visors.txt", b), "visors load");
-        CHECK(b.fx[1].lines == 0.7f && b.fx[3].edgeColor == 0x123456 && b.scanRange == 31 && b.importantColor == 0xAA0000 && b.fx[2].heat == v.fx[2].heat, "visor looks and scan settings save and load");
-        std::string t = "Chozo Lore\n\nThe 100% truth:  spaces, tabs\tand -";
-        CHECK(unescText(escText(t)) == t && escText(t).find(' ') == std::string::npos && escText(t).find('\n') == std::string::npos && unescText(escText("")) == "", "scan text keeps line breaks, spaces and percent signs on one line of a file");
-        ScanLog log;
-        CHECK(log.add({ 1, "Hornoad", "Creatures", "Hops.", "@zone", false }) && !log.add({ 1, "Hornoad (again)", "Creatures", "", "", false }) && log.add({ 7, "Chozo Lore", "Lore", "...", "", true }) && log.add({ 3, "Geemer", "Creatures", "", "", false }) && !log.add({ 0, "no id", "", "", "", false }),
-              "the scan index: one entry per ID");
-        CHECK(log.entries.size() == 3 && log.has(3) && !log.has(2) && log.categories() == std::vector<std::string>({ "Creatures", "Lore" }), "... and its categories in the order they came");
-        ScanLibrary lib; ScanDef d; d.name = "Blast Shield"; d.text = "A heavy door.\nIt holds."; d.important = true; d.time = 2.5f;
-        int a1 = lib.add(d); d.name = "Wave Door"; d.important = false; int a2 = lib.add(d); d.id = a1; d.name = "Taken id"; int a3 = lib.add(d);
-        CHECK(a1 == 1 && a2 == 2 && a3 == 3 && lib.find(2)->name == "Wave Door" && !lib.find(9) && lib.findName("Blast Shield")->id == 1, "scan entries get their own IDs (a taken one gets the next free)");
-        saveScanLibrary("/tmp/prim_scans.txt", lib); ScanLibrary lb; CHECK(loadScanLibrary("/tmp/prim_scans.txt", lb), "scan entries load");
-        CHECK(lb.defs.size() == 3 && lb.find(1)->text == "A heavy door.\nIt holds." && lb.find(1)->important && lb.find(1)->time == 2.5f && lb.find(3)->name == "Taken id", "scan entries save and load (text with line breaks)");
-        std::vector<WorldObject> objs(3); for (int i = 0; i < 3; i++) { objs[i].id = i + 1; objs[i].model = "@zone"; }
-        objs[0].scan.on = true; objs[0].scan.id = 2; objs[1].scan.on = true; objs[1].scan.id = 2;
-        saveObjects("/tmp/prim_scanobjs.txt", objs); std::vector<WorldObject> ob; loadObjects("/tmp/prim_scanobjs.txt", ob);
-        CHECK(ob.size() == 3 && ob[0].scan.on && ob[0].scan.id == 2 && ob[1].scan.id == 2 && !ob[2].scan.on && ob[2].scan.id == 0, "objects keep which scan entry they show (two doors share one)");
-        { std::vector<WorldObject> en(1); en[0].id = 9; en[0].model = "@enemy-walker"; en[0].kind = ObjKind::Enemy; en[0].enemyType = 4; saveObjects("/tmp/prim_enemyobj.txt", en); std::vector<WorldObject> eb2; loadObjects("/tmp/prim_enemyobj.txt", eb2);
-          CHECK(eb2.size() == 1 && eb2[0].kind == ObjKind::Enemy && eb2[0].enemyType == 4 && std::string(kindName(ObjKind::Enemy)) == "Enemy", "a placed enemy keeps its type"); }
-        { std::vector<WorldObject> sv(1); sv[0].id = 3; sv[0].model = "@save-station"; sv[0].kind = ObjKind::SaveStation; sv[0].save.anim = "Save Spin"; sv[0].save.ammo = false;
-          saveObjects("/tmp/prim_saveobj.txt", sv); std::vector<WorldObject> sl; loadObjects("/tmp/prim_saveobj.txt", sl);
-          CHECK(sl.size() == 1 && sl[0].save.anim == "Save Spin" && !sl[0].save.ammo && sl[0].save.energy, "a Save Station keeps its animation after saving");
-          sv[0].save.anim.clear(); saveObjects("/tmp/prim_saveobj.txt", sv); loadObjects("/tmp/prim_saveobj.txt", sl);
-          CHECK(sl[0].save.anim.empty(), "(no animation picked: picked by itself)");
-          sv[0].save.anim = "-"; sv[0].save.title = "Progress Saved"; sv[0].save.text = "Rest well, hunter. 100%"; sv[0].save.ask = true;
-          saveObjects("/tmp/prim_saveobj.txt", sv); loadObjects("/tmp/prim_saveobj.txt", sl);
-          CHECK(sl[0].save.anim == "-" && sl[0].save.title == "Progress Saved" && sl[0].save.text == "Rest well, hunter. 100%" && sl[0].save.ask, "a Save Station keeps \"no animation\", its pop-up's words and asking first");
-          sv[0].save.title.clear(); sv[0].save.text.clear(); sv[0].save.ask = false; saveObjects("/tmp/prim_saveobj.txt", sv); loadObjects("/tmp/prim_saveobj.txt", sl);
-          CHECK(sl[0].save.title.empty() && sl[0].save.text.empty() && !sl[0].save.ask, "(empty words: automatic; saves right away)"); }
-        {   // an older file: the text was on the object
-            std::ifstream in("/tmp/prim_scanobjs.txt"); std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); in.close();
-            const std::string tail = " 1 2 0 1 1 - 0 4 -%201%201%200.05%200%200 -%201%201%200.05%200%200 - - 0\n"; size_t at = all.find(tail); if (at != std::string::npos) all.replace(at, tail.size(), " 1 Old%20Door Research Line%20one.%0ALine%20two. 1 2.5\n");
-            std::ofstream outF("/tmp/prim_scanobjs_old.txt"); outF << all; outF.close();
-            std::vector<WorldObject> old; loadObjects("/tmp/prim_scanobjs_old.txt", old);
-            CHECK(old.size() == 3 && old[0].scan.on && old[0].scan.id == 0 && old[0].scan.legacyName == "Old Door" && old[0].scan.legacyText == "Line one.\nLine two." && old[0].scan.legacyImportant && old[0].scan.legacyTime == 2.5f && old[1].scan.id == 2,
-                  "an older file's scan text is still read (to be made into an entry)");
-        }
-    }
     {   // music loops: the tempo found, snapping, the seam crossfaded, saved
         printf("\nmusic loops\n");
         const int rate = 22050; double bpm = 128, beat = 60 / bpm, first = 0.25; std::vector<float> x(rate * 30, 0.f); uint32_t r = 7;
@@ -1588,143 +1175,7 @@ int main() {
         saveMusicLoops("/tmp/prim_ml.txt", ml); MusicLoops ml2; loadMusicLoops("/tmp/prim_ml.txt", ml2);
         CHECK(ml2.byFile.size() == 2 && ml2.find("music/industrial zone.wav") && *ml2.find("music/industrial zone.wav") == M && *ml2.find("music/title.mp3") == L, "music loops save and load (a name with a space)");
     }
-    {   // the visor's glass: steam fogs it, the cold frosts it, splats slide off, the water washes it
-        VisorGlass g;
-        for (int i = 0; i < 60; i++) g.update(1.0 / 60, 1, 0, 0, false, 0, 0);
-        CHECK(g.fog > 0.85f, "in steam the visor fogs up within a second (%.2f)", g.fog);
-        for (int i = 0; i < 60 * 3; i++) g.update(1.0 / 60, 0, 0, 0, false, 0, 0);
-        CHECK(g.fog > 0.2f && g.fog < 0.6f, "out of it, it clears over a few seconds (%.2f after 3 s)", g.fog);
-        for (int i = 0; i < 60 * 3; i++) g.update(1.0 / 60, 0, 0, 0, false, 0, 0);
-        CHECK(g.fog == 0, "... and is clear after 6");
-        for (int i = 0; i < 60 * 30; i++) g.update(1.0 / 60, 0, 0.6f, 0, false, 0, 0);
-        float fr = g.frost; for (int i = 0; i < 60; i++) g.update(1.0 / 60, 1, 0.6f, 0, false, 0, 0);
-        CHECK(fr > 0.5f && fr <= 0.6f && g.frost < fr - 0.3f, "the cold frosts it up to how cold it is (%.2f); steam melts it (%.2f)", fr, g.frost);
-        g.hit(GlassHit::PhazonSplat, 1, 7);
-        CHECK(g.splat == 1 && g.splatGlows && g.splatAge == 0, "a Phazon splat: glowing");
-        for (int i = 0; i < 60 * 2; i++) g.update(1.0 / 60, 0, 0, 0, false, 0, 0);
-        CHECK(g.splat == 1, "it hangs on a moment ...");
-        for (int i = 0; i < 60 * 6; i++) g.update(1.0 / 60, 0, 0, 0, false, 0, 0);
-        CHECK(g.splat == 0, "... then slides off");
-        g.hit(GlassHit::GooSplat, 1, 3); g.hit(GlassHit::FogUp, 0.8f, 0); g.update(0.5, 0, 0, 0, true, 0, 0);
-        CHECK(g.fog == 0 && g.splat < 0.4f && !g.splatGlows, "under water: washed (fog gone, the splat mostly)");
-        g.update(0.016, 0, 0, 0.95f, false, 0, 0); CHECK(g.face > 0.3f, "a very bright flash: your face in the glass");
-        for (int i = 0; i < 60; i++) g.update(1.0 / 60, 0, 0, 0, false, 60, 200);
-        CHECK(g.lookUp > 0.8f && g.turn > 0.95f, "looking up, turning fast (for the rain on it)");
-        g.hit(GlassHit::Static, 0.5f, 0); CHECK(g.shock == 0.5f && findGlassHit("Static") == 2 && glassHitNames().size() == 6, "static; names");
-    }
-    {   // the pause menu: pages as tabs, panes, items
-        printf("\nthe pause menu\n");
-        MenuLayout m = classicMenu();
-        CHECK(m.pages.size() == 4 && m.findPage("Logbook") == 2 && m.findPage("Nope") == -1 && m.tabs() == std::vector<int>({ 0, 1, 2, 3 }) && m.always.size() == 1 && m.always[0].items[0].kind == MenuKind::TabBar,
-              "starter menu: Main, Inventory, Logbook, Options as tabs, a tab bar on every page");
-        CHECK(m.optionsPage() == 3 && m.pages[0].panes[0].items[5].act == MenuAct::Settings && m.pages[0].panes[0].items[5].text == "Options", "the Options page, and Main's Options button");
-        bool lists = false; for (auto& p : m.pages[2].panes) for (auto& i : p.items) lists |= i.kind == MenuKind::ScanList; CHECK(lists, "the Logbook has the scan index");
-        const MenuPane& left = m.pages[2].panes[0];
-        HudPlane lp = menuPanePlane(left); CHECK(planePoint(lp, 0, 0.5f).z < planePoint(lp, 1, 0.5f).z && planePoint(lp, 0, 0.5f).x < planePoint(lp, 1, 0.5f).x, "a left pane turns toward you (its outer edge is nearer)");
-        CHECK(menuPaneHeight(left) == (int)std::lround(1024.0 * left.height / left.width), "a pane's picture: 1024 wide, its own shape");
-        m.pages[1].tab = false; m.pages[0].panes[0].items[2].target = "Some page"; m.pages[0].panes[0].items[2].act = MenuAct::GoTo; m.slide = 0.4f;
-        m.pages[2].panes[2].items[0].text = "Two words\nand a line"; m.pages[3].panes[0].items[0].ownColors = true; m.pages[3].panes[0].items[0].c3 = 0xABCDEF; m.pages[2].panes[1].frame = false; m.always[0].color = 0xFF00FF;
-        saveMenu("/tmp/prim_menu.txt", m); MenuLayout b; CHECK(loadMenu("/tmp/prim_menu.txt", b), "the menu loads");
-        CHECK(b.pages.size() == 4 && !b.pages[1].tab && b.pages[0].panes[0].items[2].act == MenuAct::GoTo && b.pages[0].panes[0].items[2].target == "Some page" && b.slide == 0.4f
-              && b.pages[2].panes[2].items[0].text == "Two words\nand a line" && !b.pages[2].panes[1].frame && b.always[0].color == 0xFF00FF && b.tabs() == std::vector<int>({ 0, 2, 3 }) && b.optionsPage() == 3 && b.pages[3].panes[0].items[0].ownColors && b.pages[3].panes[0].items[0].c3 == 0xABCDEF
-              && b.pages[2].panes[0].yaw == m.pages[2].panes[0].yaw && b.pages[1].panes[1].items[1].kind == MenuKind::BeamList, "pages, panes and items save and load");
-        {   // a menu saved before the Options page: it gets one, and its Settings button now says Options
-            MenuLayout o = classicMenu(); o.pages.pop_back(); o.pages[0].panes[0].items[5].text = o.pages[0].panes[0].items[5].name = "Settings";
-            saveMenu("/tmp/prim_menu_old.txt", o);
-            { std::ifstream in("/tmp/prim_menu_old.txt"); std::stringstream ss; ss << in.rdbuf(); std::string t = ss.str(); t.replace(t.find("menu 3"), 6, "menu 1"); std::ofstream out("/tmp/prim_menu_old.txt"); out << t; }
-            MenuLayout ob; loadMenu("/tmp/prim_menu_old.txt", ob);
-            CHECK(ob.pages.size() == 4 && ob.optionsPage() == 3 && ob.pages[0].panes[0].items[5].text == "Options", "an older menu gets the Options page");
-            MenuLayout nb = classicMenu(); nb.pages.pop_back(); saveMenu("/tmp/prim_menu_new.txt", nb); MenuLayout nl; loadMenu("/tmp/prim_menu_new.txt", nl);
-            CHECK(nl.pages.size() == 3 && nl.optionsPage() < 0, "a newer menu without it stays without it (it was taken out on purpose)");
-        }
-        auto val = [](const std::string& n) -> std::string { return n == "energy" ? "99" : n == "game" ? "Prime" : ""; };
-        CHECK(menuFill("{game}: {energy} of {maxenergy} {", val) == "Prime: 99 of {maxenergy} {", "texts fill in {energy}, {game}... (unknown ones stay)");
-    }
 
-    {   // enemies: types, weaknesses, and how each one moves
-        printf("\nenemies\n");
-        EnemySet es = defaultEnemies();
-        CHECK(es.types.size() == 6 && es.find(1)->move == EnemyMove::Crawl && es.find(5)->move == EnemyMove::Drop && es.find(4)->shoots && es.find(2)->death == EnemyDeath::Fracture, "placeholder types: crawler, hopper, flyer, walker (shoots), dropper, turret");
-        const EnemyType& trooper = *es.find(4); const EnemyType& turret = *es.find(6); const EnemyType& reo = *es.find(3);
-        CHECK(enemyDamage(trooper, "Power Beam", false, false, false, 10) == 10 && enemyDamage(trooper, "Missile", true, false, false, 30) == 60 && enemyDamage(trooper, "Power Beam", false, true, false, 10) == 15, "weaknesses multiply (missiles x2, charged x1.5), the rest normal");
-        CHECK(enemyDamage(turret, "Power Beam", false, false, false, 10) == 0 && enemyDamage(turret, "Super Missile", true, false, false, 50) == 50 && enemyDamage(turret, "Bomb", false, false, true, 20) == 20, "'only its weaknesses': plain beams do nothing, missiles and bombs do");
-        CHECK(enemyDamage(reo, "Wave Beam", false, false, false, 10) == 20 && enemyDamage(reo, "Power Beam", false, false, false, 10) == 10, "a beam by name");
-        es.find(4)->name = "Space Pirate"; es.find(4)->weak.push_back({ "Ice Beam", 3 }); es.find(2)->drops.push_back({ "Missile", 5, 0.25f }); es.find(1)->sndDie = "pop.wav"; es.find(3)->scanId = 7;
-        saveEnemies("/tmp/prim_enemies.txt", es); EnemySet eb; CHECK(loadEnemies("/tmp/prim_enemies.txt", eb), "enemies load");
-        CHECK(eb.types.size() == 6 && eb.find(4)->name == "Space Pirate" && eb.find(4)->weak.size() == 3 && eb.find(4)->weak[2].times == 3 && eb.find(2)->drops.size() == 2 && eb.find(1)->sndDie == "pop.wav"
-              && eb.find(3)->scanId == 7 && eb.find(5)->move == EnemyMove::Drop && eb.find(6)->onlyWeak && eb.find(2)->death == EnemyDeath::Fracture, "enemy types save and load (weaknesses, drops, sounds, scan entry)");
-        EnemyType nt; nt.name = "New"; CHECK(eb.add(nt) == 7, "a new type gets the next ID");
-
-        // a little world: a floor at y = 0 (the top at 1), a wall at x = 10, a gap in the floor at x < 0
-        std::set<std::tuple<int, int, int>> extra;
-        auto solid = [&](int x, int y, int z) { if (extra.count({ x, y, z })) return true; return y == 0 && x >= 0 && x < 30 && z > -10 && z < 10; };
-        SolidFn sf = solid; V3 far{ 100, 50, 100 };
-        {   // a walker patrols, turns at the wall and at the edge
-            for (int y = 1; y <= 3; y++) for (int z = -9; z < 10; z++) extra.insert({ 10, y, z });
-            EnemyType w = *es.find(4); w.chases = false; w.shoots = false; EnemyState s; enemyStart(s, w, { 5.5, 1, 0.5 }, 90, sf);
-            double maxX = 0, minX = 99; for (int i = 0; i < 60 * 12; i++) { enemyUpdate(s, w, sf, far, false, 1 / 60.0); maxX = std::max(maxX, s.pos.x); minX = std::min(minX, s.pos.x); }
-            CHECK(s.onGround && std::fabs(s.pos.y - 1) < 0.01, "a walker stands on the floor (%.2f)", s.pos.y);
-            CHECK(maxX < 10 - enemyHalfWidth(w) + 0.01 && maxX > 9 && minX > 0 && minX < 1.2, "it walks to the wall, turns, walks to the edge and turns again (%.2f .. %.2f)", minX, maxX);
-            EnemyType c = *es.find(4); c.shoots = true; EnemyState t; enemyStart(t, c, { 5.5, 1, 0.5 }, 0, sf);
-            int shots = 0; V3 you{ 2.5, 1.9, 0.5 };
-            for (int i = 0; i < 60 * 4; i++) { EnemyTick k = enemyUpdate(t, c, sf, you, true, 1 / 60.0); shots += k.fire; if (k.fire) CHECK(k.shotDir.x < -0.8, "... and shoots at you"); }
-            CHECK(t.mode == EnemyMode::Chase && shots >= 2 && t.pos.x < 5.0 && t.pos.x > 2.5, "one that sees you comes closer and shoots (%d shots, at %.2f)", shots, t.pos.x);
-            extra.clear();
-        }
-        {   // a hopper hops
-            EnemyType h = *es.find(2); EnemyState s; enemyStart(s, h, { 5.5, 1, 0.5 }, 0, sf);
-            double top = 0; for (int i = 0; i < 60 * 3; i++) { enemyUpdate(s, h, sf, far, false, 1 / 60.0); top = std::max(top, s.pos.y); }
-            CHECK(top > 1 + h.hopHeight * 0.8 && top < 1 + h.hopHeight * 1.2, "a hopper jumps about as high as set (%.2f)", top - 1);
-        }
-        {   // a crawler goes all the way around a block floating in the air
-            extra.insert({ 50, 20, 0 });
-            auto s2 = [&](int x, int y, int z) { return extra.count({ x, y, z }) > 0; }; SolidFn sf2 = s2;
-            EnemyType z = *es.find(1); EnemyState s; enemyStart(s, z, { 50.5, 21, 0.5 }, 90, sf2);
-            CHECK(s.attached && s.n[1] == 1 && s.d[0] == 1, "a crawler clings to the top of the block, going +X");
-            std::set<int> sides; bool alwaysOn = true;
-            for (int i = 0; i < 60 * 6; i++) {
-                enemyUpdate(s, z, sf2, far, false, 1 / 60.0); sides.insert(s.n[0] * 3 + s.n[1] * 5 + s.n[2] * 7);
-                V3 c{ 50.5, 20.5, 0.5 }; double dx = std::fabs(s.pos.x - c.x), dy = std::fabs(s.pos.y - c.y); alwaysOn &= std::max(dx, dy) < 0.51 && std::max(dx, dy) > 0.49 - 0.01 || (dx <= 0.51 && dy <= 0.51);
-            }
-            CHECK(sides.size() == 4 && s.attached && alwaysOn, "... and goes around it: top, side, bottom, other side (%zu sides), staying on its surface", sides.size());
-            extra.clear();
-        }
-        {   // a crawler on the floor climbs a wall in its way
-            extra.insert({ 8, 1, 0 }); extra.insert({ 8, 2, 0 });
-            EnemyType z = *es.find(1); EnemyState s; enemyStart(s, z, { 5.5, 1, 0.5 }, 90, sf);
-            bool climbed = false, overTop = false;
-            for (int i = 0; i < 60 * 5; i++) { enemyUpdate(s, z, sf, far, false, 1 / 60.0); climbed |= s.attached && s.n[0] == -1 && s.d[1] == 1; overTop |= climbed && s.n[1] == 1 && s.cell[1] == 3; }
-            CHECK(climbed && overTop, "a crawler meeting a wall climbs up it and over the top");
-            extra.clear();
-        }
-        {   // a flyer hovers, then comes for you
-            EnemyType f = *es.find(3); EnemyState s; enemyStart(s, f, { 5.5, 1, 0.5 }, 0, sf);
-            CHECK(std::fabs(s.pos.y - (1 + f.hover)) < 0.01, "a flyer starts above where it was put");
-            V3 you{ 15.5, 2, 6.5 }; double d0 = std::hypot(s.pos.x - you.x, s.pos.z - you.z);
-            for (int i = 0; i < 60 * 3; i++) enemyUpdate(s, f, sf, you, true, 1 / 60.0);
-            CHECK(std::hypot(s.pos.x - you.x, s.pos.z - you.z) < d0 * 0.5 && s.mode == EnemyMode::Chase, "it flies toward you once it sees you");
-        }
-        {   // a dropper hangs from the ceiling, falls when you walk under it, digs in and bursts
-            for (int x = 0; x < 12; x++) for (int z = -3; z < 4; z++) extra.insert({ x, 6, z });
-            EnemyType k = *es.find(5); EnemyState s; enemyStart(s, k, { 5.5, 1, 0.5 }, 0, sf);
-            CHECK(std::fabs(s.pos.y + enemyHeight(k) - 6) < 0.01, "a dropper hangs under the ceiling (%.2f)", s.pos.y);
-            for (int i = 0; i < 60; i++) enemyUpdate(s, k, sf, { 10.5, 1.9, 0.5 }, true, 1 / 60.0);
-            CHECK(s.mode == EnemyMode::Idle, "you to the side: it stays up");
-            bool burst = false; double low = 99;
-            for (int i = 0; i < 60 * 3 && !burst; i++) { EnemyTick t = enemyUpdate(s, k, sf, { 6.0, 1.9, 0.5 }, true, 1 / 60.0); burst |= t.burst; low = std::min(low, s.pos.y); }
-            CHECK(burst && !s.alive() && low < 1.0 && low > 0.4, "you under it: it falls, digs into the floor and bursts (%.2f)", low);
-            extra.clear();
-        }
-        {   // being hit
-            EnemyType w = *es.find(4); EnemyState s; enemyStart(s, w, { 5.5, 1, 0.5 }, 0, sf);
-            enemyHit(s, w, 20, { 3.5, 1.5, 0.5 });
-            CHECK(s.health == w.health - 20 && s.hurtT > 0 && s.vel.x > 0 && s.mode == EnemyMode::Chase && s.alive(), "a hit: it loses health, flashes, is knocked back, and turns on you");
-            enemyHit(s, w, 1000, { 3.5, 1.5, 0.5 }); CHECK(!s.alive() && s.health == 0, "enough hits: it is dead");
-            Box3 b = enemyBox(s, w); CHECK(b.hi.y - b.lo.y == enemyHeight(w) && std::fabs((b.hi.x - b.lo.x) - 2 * enemyHalfWidth(w)) < 1e-6, "its hit box");
-        }
-        { EnemySet e2 = defaultEnemies(); e2.find(2)->lockable = false; saveEnemies("/tmp/prim_enemies2.txt", e2); EnemySet b2; loadEnemies("/tmp/prim_enemies2.txt", b2);
-          CHECK(!b2.find(2)->lockable && b2.find(1)->lockable, "'can be locked onto' saves and loads"); }
-    }
 
     {   // options: Sound, Graphics, Controls (one list for the in-visor page and the editor's window)
         printf("\noptions\n");
@@ -1766,232 +1217,7 @@ int main() {
         optionReset(sl, "Controls"); CHECK(sl.keys.key[(int)Act::Forward][0] == 'W' && !sl.invertY && sl.lockMode == 0 && sl.shadowRes == 3072, "'back to the start values' for Controls: only the controls");
     }
 
-    {   // screens: main menu, options, death, credits; the compositor's node graph
-        printf("\nscreens and the compositor\n");
-        ScreenSet ss = defaultScreens();
-        CHECK(ss.screens.size() == 9 && ss.byRole(ScreenRole::Intro) == 5 && ss.screens[5].next.empty() && ss.byRole(ScreenRole::NewGameIntro) == 6 && ss.find("Story") == 6 && ss.byRole(ScreenRole::MainMenu) == 0 && ss.byRole(ScreenRole::Files) == 1 && ss.byRole(ScreenRole::Options) == 2 && ss.byRole(ScreenRole::Death) == 3 && ss.byRole(ScreenRole::Credits) == 4 && ss.find("Credits") == 4,
-              "starter screens: Main menu, Files, Options, Death screen, Credits, a Splash (shown first) and a Story (after picking an empty file)");
-        { bool slots = false; for (const ScreenItem& i : ss.screens[1].items) slots |= i.kind == ScreenItemKind::SaveSlots && i.slots == 3; CHECK(slots, "the Files screen: three save files"); }
-        const Screen& mm = ss.screens[0]; int btn = 0; bool newGame = false, opts = false;
-        for (const ScreenItem& i : mm.items) if (i.kind == ScreenItemKind::Button) { btn++; newGame |= i.act == ScreenAct::NewGame; opts |= i.act == ScreenAct::Options; }
-        CHECK(btn == 5 && newGame && opts, "the main menu: New game, Continue, Options, Credits, Quit");
-        bool optItem = false; for (const ScreenItem& i : ss.screens[2].items) optItem |= i.kind == ScreenItemKind::Options; CHECK(optItem, "the Options preset holds the options list");
-        // the graph
-        Compositor c = defaultCompositor(); std::vector<int> ord = c.order();
-        CHECK(ord.size() == 6 && c.find(ord.back())->type == NodeType::Output && c.find(ord[0])->type == NodeType::Background, "the starter graph: Background + UI -> Alpha Over -> Glare -> Vignette -> Output, in order");
-        auto pos = [&](NodeType t) { for (int i = 0; i < (int)ord.size(); i++) if (c.find(ord[i])->type == t) return i; return -1; };
-        CHECK(pos(NodeType::UI) < pos(NodeType::AlphaOver) && pos(NodeType::AlphaOver) < pos(NodeType::Glare) && pos(NodeType::Glare) < pos(NodeType::Vignette), "each node after what feeds it");
-        int glare = 0, vig = 0, out = c.output(); for (auto& n : c.nodes) { if (n.type == NodeType::Glare) glare = n.id; if (n.type == NodeType::Vignette) vig = n.id; }
-        CHECK(!c.connect(vig, glare, 0) && c.find(glare)->in[0] != vig, "a wire that would make a loop is refused");
-        CHECK(!c.connect(out, vig, 0) && !c.connect(glare, c.find(c.nodes[0].id)->id, 0), "the Output has nothing to give; Background takes nothing in");
-        int blur = c.add(NodeType::Blur, 0, 0); CHECK(c.find(blur)->p[0] == 8, "a new node starts with its own values");
-        CHECK(c.connect(glare, blur, 0) && c.connect(blur, vig, 0) && c.order().size() == 7, "wired in between: it joins the order");
-        c.remove(blur); CHECK(c.find(vig)->in[0] == 0 && c.order().size() == 2, "taking a node out drops its wires (what it fed has nothing now)");
-        int extra = c.add(NodeType::Pixelate, 0, 0); { std::vector<int> ord = c.order(); CHECK(std::find(ord.begin(), ord.end(), extra) == ord.end(), "a node wired to nothing is left out"); }   // (one copy of the order: begin and end of the same list)
-        Compositor none; none.add(NodeType::Blur, 0, 0); CHECK(none.order().empty() && none.output() == 0, "no Output: nothing to do");
-        bool infoOk = true; for (int t = 0; t < (int)NodeType::COUNT; t++) { const NodeInfo& in = nodeInfo((NodeType)t); infoOk &= in.name && in.inputs >= 0 && in.inputs <= 2 && in.params <= NODE_PARAMS;
-            for (int k = 0; k < in.params; k++) infoOk &= in.pDef[k] >= in.pMin[k] && in.pDef[k] <= in.pMax[k]; }
-        CHECK(infoOk, "every node type: a name, inputs, values in their ranges (%d types)", (int)NodeType::COUNT);
-        {   // the Terminal layout: typed intro -> planet title (press start, dive) -> terminal menus; glitch typing, the dive, the grid
-            ScreenSet ts = defaultScreens(); int n = applyLayout(ts, ScreenLayout::Terminal);
-            int it = ts.byRole(ScreenRole::Intro), mm = ts.byRole(ScreenRole::MainMenu);
-            bool flow = it >= 0 && mm >= 0 && ts.screens[it].pressStart && ts.screens[it].dive > 0 && ts.screens[it].bg.kind == BgKind::Space && ts.screens[it].bg.planet == "Veyra"
-                        && ts.screens[mm].in.kind == TransKind::Static && ts.find("Extras") >= 0 && ts.find("Concept Gallery") >= 0;
-            std::vector<const ScreenItem*> typed; for (const ScreenItem& i : ts.screens[it].items) if (i.inFx == 5 && i.hideAt > 0) typed.push_back(&i);
-            bool lines = typed.size() == 4 && typed[0]->text == "KIRU PRESENTS" && typed[3]->text == "REQUIEM";
-            for (size_t k = 0; k + 1 < typed.size() && lines; k++) lines = typed[k]->hideAt + 0.45f < typed[k + 1]->showAt && typed[k]->hideAt - typed[k]->showAt > 1.6f;   // (each held, then 0.5 s of black)
-            bool rougher = lines && typed[0]->inFxTime < typed[3]->inFxTime;
-            bool grid = false; for (const ScreenItem& i : ts.screens[mm].items) grid |= i.kind == ScreenItemKind::Grid;
-            CHECK(n >= 9 && flow && lines && rougher && grid && ts.screens[it].duration > typed[3]->hideAt,
-                  "Terminal layout: the typed intro (4 lines, each held then gone, rougher each line), the planet title waiting for start with its dive, terminal menus with the grid");
-            // glitch typing: about 12% of the letters jitter at roughness 0.5, a junk letter is never a space
-            ScreenItem g; g.inFx = 5; g.inFxTime = 0.5f; int jit = 0, all = 0;
-            for (int f = 0; f < 200; f++) for (size_t i = 0; i < 30; i++) { all++; if (glitchLetter(g, i, f / 9.0 + 0.01).split) jit++; }
-            bool junk = true; for (uint32_t k = 0; k < 500; k++) junk = junk && glitchJunk(k) != ' ' && glitchJunk(k) != 0;
-            CHECK(jit > all * 0.09 && jit < all * 0.15 && junk && inFxProgress(g, 0) == 1.f, "glitch typing: %.1f%% of letters jitter at roughness 0.5 (about 12%%)", 100.0 * jit / all);
-            // the dive: at the start nothing moves; at the end the spot is in the middle and the planet is diveZoom times bigger
-            mc::Screen ds = ts.screens[it]; ScreenBg b0 = ds.bg, b1 = ds.bg; diveBg(ds, 0, b0); diveBg(ds, 1, b1);
-            float spotX = b1.planetX + (ds.diveX - ds.bg.planetX) * ds.diveZoom, spotY = b1.planetY + (ds.diveY - ds.bg.planetY) * ds.diveZoom;
-            CHECK(std::fabs(b0.planetSize - ds.bg.planetSize) < 1e-5f && std::fabs(b0.planetX - ds.bg.planetX) < 1e-5f && std::fabs(b1.planetSize / ds.bg.planetSize - ds.diveZoom) < 1e-3f
-                  && std::fabs(spotX - 0.5f) < 1e-4f && std::fabs(spotY - 0.5f) < 1e-4f, "the dive: still at first, the glowing spot in the middle and %.0f times closer at the end", ds.diveZoom);
-            // the grid's drawings: the same every time, inside the box, more of them with more
-            ScreenItem gi; gi.kind = ScreenItemKind::Grid; gi.gridSchem = 1; auto s1 = gridSchematics(gi), s2 = gridSchematics(gi); gi.gridSchem = 0.25f; auto s3 = gridSchematics(gi);
-            bool same = s1.size() == s2.size(); for (size_t k = 0; same && k < s1.size(); k++) same = s1[k].kind == s2[k].kind && s1[k].x0 == s2[k].x0 && s1[k].text == s2[k].text;
-            bool inside = true; for (auto& p : s1) inside = inside && p.x0 >= 0 && p.x0 <= 1 && p.y0 >= 0 && p.y0 <= 1;
-            CHECK(same && inside && s1.size() > s3.size() && !s3.empty(), "terminal grid: drawings always the same, inside its box, more with more (%zu / %zu)", s1.size(), s3.size());
-            // saved and loaded: the dive, the grid, glitch typing, the mono font
-            saveScreens("/tmp/prim_terminal.txt", ts); ScreenSet tl; loadScreens("/tmp/prim_terminal.txt", tl);
-            int it2 = tl.byRole(ScreenRole::Intro), mm2 = tl.byRole(ScreenRole::MainMenu); bool kept = it2 >= 0 && mm2 >= 0;
-            if (kept) {
-                const mc::Screen& a = tl.screens[it2]; kept = std::fabs(a.dive - ds.dive) < 1e-4f && std::fabs(a.diveX - ds.diveX) < 1e-4f && std::fabs(a.diveZoom - ds.diveZoom) < 1e-3f;
-                int t5 = 0, mono = 0, logos = 0; for (const ScreenItem& i : a.items) { if (i.inFx == 5) t5++; if (i.font == 3) mono++; if (i.kind == ScreenItemKind::Image && (i.image == "logo_top.png" || i.image == "logo_bottom.png") && !i.text.empty()) logos++; }
-                const ScreenItem* gr = nullptr; for (const ScreenItem& i : tl.screens[mm2].items) if (i.kind == ScreenItemKind::Grid) gr = &i;
-                kept = kept && t5 == 4 && logos == 2 && mono >= 5 && gr && gr->gridCells == 22 && std::fabs(gr->gridSchem - 0.6f) < 1e-4f;
-            }
-            CHECK(kept, "Terminal screens save and load: the dive, the grid, glitch typing, mono letters, the two logo pictures (with their words standing in)");
-            // a finished file: its ending
-            SaveGame fin; fin.flags = { "got:Missile", "ending:Veyra lives" }; SaveGame open; open.flags = { "got:Missile" };
-            CHECK(endingOf(fin) == "Veyra lives" && endingOf(open).empty(), "a finished file knows its ending");
-        }
-        // save / load
-        ss.screens[0].bg.kind = BgKind::World; ss.screens[0].bg.world = "Title Valley"; ss.screens[0].bg.camera = "Menu cam"; ss.screens[0].bg.turn = 3;
-        ss.screens[0].items[0].col.accent = 0x123456; ss.screens[0].items[0].text = "Two words\nand a line";
-        ss.screens[2].items[2].group = "Controls"; ss.screens[4].comp.find(ss.screens[4].comp.output())->mute = true; ss.screens[1].items[1].slots = 5;
-        Screen cu = presetScreen(ScreenRole::Custom); cu.name = "My screen"; cu.bg.kind = BgKind::Video; cu.bg.file = "intro movie.mp4"; cu.bg.loop = false; ss.screens.push_back(cu);
-        saveScreens("/tmp/prim_screens.txt", ss); ScreenSet sl; CHECK(loadScreens("/tmp/prim_screens.txt", sl), "screens load");
-        const Screen& m0 = sl.screens[0];
-        CHECK(sl.screens.size() == 10 && sl.screens[1].items[1].slots == 5 && m0.bg.kind == BgKind::World && m0.bg.world == "Title Valley" && m0.bg.camera == "Menu cam" && m0.bg.turn == 3 && m0.items[0].col.accent == 0x123456
-              && m0.items[0].text == "Two words\nand a line"  && sl.screens[2].items[2].group == "Controls" && sl.screens[9].bg.file == "intro movie.mp4" && !sl.screens[9].bg.loop
-              && sl.screens[9].name == "My screen" && sl.screens[3].role == ScreenRole::Death, "backgrounds, items, colours and roles save and load");
-        CHECK(sl.screens[3].comp.order().size() == ss.screens[3].comp.order().size() && sl.screens[3].comp.nextId == ss.screens[3].comp.nextId && sl.screens[4].comp.find(sl.screens[4].comp.output())->mute,
-              "the node graphs save and load (wires, values, muted nodes)");
-        {   // timing: fading in and out, typing, interface sounds, music, going on by itself
-            ScreenItem it; it.showAt = 1; it.hideAt = 5; it.fade = 0.5f;
-            CHECK(itemShown(it, 0.5) == 0 && std::fabs(itemShown(it, 1.25) - 0.5f) < 1e-4 && itemShown(it, 3) == 1 && std::fabs(itemShown(it, 4.75) - 0.5f) < 1e-4 && itemShown(it, 6) == 0, "an item fades in at its time and out at its end");
-            ScreenItem al; CHECK(itemShown(al, 0) == 1 && itemShown(al, 100) == 1, "without timing: always there");
-            ScreenItem ty; ty.typeSpeed = 10; ty.showAt = 1; std::string txt = "H\xC3\xA9llo";   // (an e with an accent: two bytes)
-            CHECK(typedBytes(txt, ty, 0.5) == 0 && typedBytes(txt, ty, 1.15) == 1 && typedBytes(txt, ty, 1.25) == 3 && typedBytes(txt, ty, 9) == txt.size(), "typed letter by letter (a two-byte letter whole)");
-            {   // the timeline: fading out on its own, keyframes, wrapping text
-                ScreenItem fo; fo.showAt = 1; fo.hideAt = 5; fo.fade = 0.5f; fo.fadeOut = 2;
-                CHECK(std::fabs(itemShown(fo, 1.25) - 0.5f) < 1e-4 && std::fabs(itemShown(fo, 4) - 0.5f) < 1e-4, "it fades in over 0.5 s and out over 2 s");
-                ScreenItem ki; ki.x = 0.5f; ki.y = 0.5f;
-                ItemPose p0 = itemPose(ki, 3); CHECK(p0.x == 0.5f && p0.scale == 1, "without keyframes: where it was put");
-                ItemKey a; a.t = 1; a.x = 0; a.y = 0.2f; a.smooth = false; ItemKey b; b.t = 3; b.x = 1; b.y = 0.2f; b.scale = 2; b.alpha = 0; b.smooth = false;
-                setKey(ki, b); setKey(ki, a);
-                ItemPose pm = itemPose(ki, 2), pb = itemPose(ki, 0), pe = itemPose(ki, 9);
-                CHECK(ki.keys.size() == 2 && ki.keys[0].t == 1 && std::fabs(pm.x - 0.5f) < 1e-5 && std::fabs(pm.scale - 1.5f) < 1e-5 && std::fabs(pm.alpha - 0.5f) < 1e-5, "between two keys: halfway (sorted)");
-                CHECK(pb.x == 0 && pe.x == 1 && pe.alpha == 0, "before the first key / after the last: held");
-                ki.keys[1].smooth = true; ItemPose ps = itemPose(ki, 1.5); CHECK(ps.x > 0 && ps.x < 0.25f, "smooth: eases in (%.3f at a quarter)", ps.x);
-                ItemKey a2 = a; a2.t = 1.01f; a2.x = 0.3f; setKey(ki, a2); CHECK(ki.keys.size() == 2 && ki.keys[0].x == 0.3f, "a key at (nearly) the same time replaces it");
-                auto m1 = [](const char* b, const char* e) { return (float)(e - b); };
-                std::string w = "hello world foo\n\nbar";
-                auto ln = wrapText(w, 10, m1); std::vector<std::string> got; for (auto& l : ln) got.push_back(w.substr(l.start, l.end - l.start));
-                CHECK(got.size() == 4 && got[0] == "hello" && got[1] == "world foo" && got[2] == "" && got[3] == "bar", "text wraps at spaces, keeps new lines (%d lines)", (int)got.size());
-                auto one = wrapText("short", 100, m1); CHECK(one.size() == 1 && one[0].end == 5, "a short text: one line");
-                mc::Screen tl; tl.duration = 0; ScreenItem e1; e1.showAt = 2; e1.hideAt = 14; tl.items.push_back(e1);
-                CHECK(screenLength(tl) == 16 && itemEnd(e1, 16) == 14, "a staying screen's timeline runs a little past its last item");
-                ScreenSet ks = defaultScreens(); ks.screens[0].items[0].keys = ki.keys; ks.screens[0].items[0].fadeOut = 1.5f; ks.screens[0].items[0].valign = 2;
-                ScreenItem sn; sn.kind = ScreenItemKind::Sound; sn.sound.file = "boom.wav"; sn.showAt = 3; ks.screens[0].items.push_back(sn);
-                saveScreens("/tmp/prim_screens_keys.txt", ks); ScreenSet kl; loadScreens("/tmp/prim_screens_keys.txt", kl);
-                const ScreenItem& r0 = kl.screens[0].items[0];
-                CHECK(r0.keys.size() == 2 && r0.keys[1].scale == 2 && r0.keys[1].smooth && r0.fadeOut == 1.5f && r0.valign == 2 && kl.screens[0].items.back().kind == ScreenItemKind::Sound && kl.screens[0].items.back().sound.file == "boom.wav",
-                      "keyframes, fading out, lining up and sound cues save and load");
-            }
-            {   // the stack: steps one after another, the timing worked out
-                std::vector<StackStep> st;
-                StackStep p1; p1.kind = StepKind::Picture; p1.file = "zebes.png"; p1.fade = 1; st.push_back(p1);                     // stays: the text right after it faded in
-                StackStep t1; t1.kind = StepKind::Text; t1.text = "0123456789"; t1.typeSpeed = 10; t1.hold = 2; st.push_back(t1);   // 1 s typing + 2 s
-                StackStep p2; p2.kind = StepKind::Picture; p2.file = "ridley.png"; p2.fade = 1; p2.zoom = true; p2.zoomTo = 1.5f; p2.zoomTime = 3; p2.place = 1; st.push_back(p2);
-                StackStep t2; t2.kind = StepKind::Text; t2.text = "abc"; t2.typeSpeed = 0; t2.hold = 1; st.push_back(t2);
-                StackStep t3; t3.kind = StepKind::Text; t3.text = "next"; t3.typeSpeed = 0; t3.hold = 1; st.push_back(t3);
-                StackStep w; w.kind = StepKind::Wait; w.hold = 2; st.push_back(w);
-                StackStep sd; sd.kind = StepKind::Sound; sd.sound.file = "boom.wav"; sd.hold = 0.5f; st.push_back(sd);
-                StackBuild bd = buildStack(st);
-                CHECK(bd.starts.size() == 7 && std::fabs(bd.starts[1] - (bd.starts[0] + 1)) < 1e-4, "a picture that stays: the text starts right after it faded in");
-                CHECK(std::fabs(bd.starts[2] - (bd.starts[1] + 3)) < 1e-4, "a typed text: typing, then it stays a while (%.2f)", bd.starts[2] - bd.starts[1]);
-                CHECK(std::fabs(bd.starts[3] - (bd.starts[2] + 4)) < 1e-4, "a picture that zooms: the next step after the zoom");
-                const ScreenItem& pic1 = bd.items[0]; const ScreenItem& txt1 = bd.items[1]; const ScreenItem& pic2 = bd.items[2];
-                CHECK(pic1.hideAt > 0 && pic1.hideAt <= bd.starts[2] + 1.01f && txt1.hideAt > 0 && txt1.hideAt <= bd.starts[2] + 0.51f, "a new picture: the page before fades away");
-                CHECK(pic2.keys.size() == 2 && pic2.keys[1].scale == 1.5f && pic2.y < 0.1f && pic2.h < 0.7f, "the zooming picture has its zoom (and sits in the top part)");
-                const ScreenItem& tx2 = bd.items[3]; const ScreenItem& tx3 = bd.items[4];
-                CHECK(tx2.hideAt > 0 && tx3.showAt >= tx2.hideAt - 1e-4, "a text replaces the one before (it fades first)");
-                CHECK(bd.items.back().kind == ScreenItemKind::Sound && std::fabs(bd.items.back().showAt - bd.starts[6]) < 1e-4 && bd.length > bd.starts[6] + 0.5f, "a sound plays at its step; it all ends after the last");
-                CHECK(tx3.hideAt > 0 && pic2.hideAt > 0, "at the end everything fades away");
-                {   // splash things: a text with the one before, its own fade; a timeline turned into steps
-                    StackStep ti; ti.kind = StepKind::Text; ti.text = "GAME"; ti.place = 1; ti.typeSpeed = 0; ti.textFade = 0.8f; ti.hold = 0.5f;
-                    StackStep sub = ti; sub.text = "made with"; sub.keep = true; sub.place = 3; sub.textFade = 0.6f; sub.hold = 1.5f;
-                    StackBuild sb = buildStack({ ti, sub });
-                    CHECK(std::fabs(sb.starts[1] - (sb.starts[0] + 1.3f)) < 1e-4 && std::fabs(sb.items[0].fade - 0.8f) < 1e-4, "a text shown at once: it fades in over its own time, then stays");
-                    CHECK(sb.items[0].hideAt > sb.starts[1] + 1.5f && sb.items[1].y > sb.items[0].y, "a text that comes with the one before: both stay (the line under the title)");
-                    ScreenSet ds = defaultScreens(); const mc::Screen& spl = ds.screens[ds.byRole(ScreenRole::Intro)];
-                    CHECK(spl.useStack && spl.stack.size() == 2 && spl.stack[1].keep && spl.items.empty(), "the Splash preset is a stack too");
-                    std::vector<ScreenItem> old;
-                    { ScreenItem a1; a1.kind = ScreenItemKind::Text; a1.text = "{game}"; a1.y = 0.4f; a1.h = 0.14f; a1.showAt = 0.5f; a1.hideAt = 3.6f; a1.fade = 0.8f; old.push_back(a1);
-                      ScreenItem a2; a2.kind = ScreenItemKind::Text; a2.text = "made with"; a2.y = 0.56f; a2.h = 0.05f; a2.showAt = 1.3f; a2.hideAt = 3.4f; a2.fade = 0.6f; old.push_back(a2);
-                      ScreenItem bt; bt.kind = ScreenItemKind::Button; bt.text = "Skip"; old.push_back(bt);
-                      ScreenItem lg; lg.kind = ScreenItemKind::Image; lg.image = "logo.png"; lg.x = 0.3f; lg.y = 0.2f; lg.w = 0.4f; lg.h = 0.4f; lg.showAt = 4; lg.fade = 1; old.push_back(lg); }
-                    std::vector<StackStep> conv = stepsFromItems(old); StackBuild cb = buildStack(conv);
-                    int texts = 0, picsN = 0; for (auto& c2 : conv) { texts += c2.kind == StepKind::Text; picsN += c2.kind == StepKind::Picture; }
-                    CHECK(old.size() == 1 && old[0].kind == ScreenItemKind::Button && texts == 2 && picsN == 1, "a timeline's texts and pictures become steps (a button stays an item)");
-                    int sub2 = -1; for (int k2 = 0; k2 < (int)conv.size(); k2++) if (conv[k2].kind == StepKind::Text && conv[k2].text == "made with") sub2 = k2;
-                    CHECK(sub2 >= 0 && conv[sub2].keep && conv[sub2].place == 3, "the line under the title stays with it");
-                    float firstAt = 0, picAt = 0; for (size_t k2 = 0; k2 < conv.size(); k2++) { if (conv[k2].text == "{game}") firstAt = cb.starts[k2]; if (conv[k2].kind == StepKind::Picture) picAt = cb.starts[k2]; }
-                    CHECK(std::fabs(firstAt - 0.5f) < 0.06f && std::fabs(picAt - 4) < 0.06f, "steps come at about their old times (%.2f, %.2f)", firstAt, picAt);
-                }
-                ScreenSet ks = defaultScreens(); int story = ks.find("Story");
-                CHECK(story >= 0 && ks.screens[story].useStack && ks.screens[story].stack.size() == 3 && ks.screens[story].duration == buildStack(ks.screens[story].stack).length, "the Story preset is a stack (and lasts as long as it)");
-                ks.screens[story].stack.insert(ks.screens[story].stack.begin(), p2); ks.screens[story].stack[1].sound.file = "type.wav";
-                saveScreens("/tmp/prim_stack.txt", ks); ScreenSet kl; loadScreens("/tmp/prim_stack.txt", kl); const mc::Screen& ls = kl.screens[story];
-                CHECK(buildStack({ [] { StackStep x; x.kind = StepKind::Text; x.text = "hi"; x.weight = 0.5f; x.outline = 0.4f; x.outlineColor = 0x102030; return x; }() }).items[0].outline == 0.4f, "a text step's thickness and outline reach its text");
-                ks.screens[story].stack[2].weight = 0.6f; ks.screens[story].stack[2].outline = 0.3f; ks.screens[story].stack[2].outlineColor = 0x112233; ks.screens[story].items[0].weight = 0.25f; ks.screens[story].items[0].outline = 0.5f; ks.screens[story].items[0].outlineColor = 0x445566;
-                saveScreens("/tmp/prim_stack2.txt", ks); ScreenSet kl2; loadScreens("/tmp/prim_stack2.txt", kl2); const mc::Screen& ls2 = kl2.screens[story];
-                CHECK(ls2.stack[2].weight == 0.6f && ls2.stack[2].outline == 0.3f && ls2.stack[2].outlineColor == 0x112233 && ls2.items[0].weight == 0.25f && ls2.items[0].outline == 0.5f && ls2.items[0].outlineColor == 0x445566, "thickness and outlines save and load (steps and items)");
-                CHECK(ls.useStack && ls.stack.size() == 4 && ls.stack[0].zoom && ls.stack[0].zoomTo == 1.5f && ls.stack[0].file == "ridley.png" && ls.stack[1].sound.file == "type.wav" && ls.stack[1].text == ks.screens[story].stack[1].text
-                      && std::fabs(ls.duration - buildStack(ls.stack).length) < 1e-4, "a stack saves and loads (and its length is worked out again)");
-            }
-            ScreenSet ts = defaultScreens(); ts.startSound.file = "start.wav"; ts.startFade = 2.25f; ts.fadeWithSound = false; ts.sounds.hover.file = "tick.wav"; ts.sounds.click.file = "beep.wav"; ts.sounds.click.volume = 0.5f;
-            mc::Screen& sp = ts.screens[5]; sp.next = "Story"; sp.musicMode = 1; sp.music.file = "title theme.mp3"; sp.musicFade = 2.5f; sp.untilVideoEnds = true; sp.skippable = false; sp.sounds.back.file = "back.wav";
-            { ScreenItem& ti = ts.screens[6].items[0]; ti.typeSound.file = "type.wav"; ti.driftY = -0.01f; ti.typeSpeed = 22; ti.showAt = 0.8f; ti.hideAt = 6.4f; ti.fadeOut = 0.8f; }
-            saveScreens("/tmp/prim_screens_t.txt", ts); ScreenSet tl; loadScreens("/tmp/prim_screens_t.txt", tl);
-            const mc::Screen& a = tl.screens[5]; const ScreenItem& st = tl.screens[6].items[0];
-            CHECK(tl.sounds.hover.file == "tick.wav" && tl.sounds.click.file == "beep.wav" && tl.sounds.click.volume == 0.5f && tl.sounds.back.file.empty() && a.sounds.back.file == "back.wav" && tl.startSound.file == "start.wav" && tl.startFade == 2.25f && !tl.fadeWithSound, "interface sounds (the game's and a screen's own) and the game-start sound save and load");
-            {   // a text appearing, letters typing in (the game's and a screen's own); older files (three sounds) still load
-                ScreenSet us = defaultScreens(); us.sounds.text.file = "blip.wav"; us.sounds.letter.file = "tick tock.wav"; us.sounds.letter.volume = 0.4f; us.screens[0].sounds.text.file = "own.wav";
-                saveScreens("/tmp/prim_uis.txt", us); ScreenSet ul; loadScreens("/tmp/prim_uis.txt", ul);
-                CHECK(ul.sounds.text.file == "blip.wav" && ul.sounds.letter.file == "tick tock.wav" && ul.sounds.letter.volume == 0.4f && ul.screens[0].sounds.text.file == "own.wav" && ul.screens[0].sounds.letter.empty(),
-                      "the text-appears and letter sounds save and load (a name with a space too)");
-                { std::ofstream o("/tmp/prim_uis_old.txt"); o << "screens 4\nuisounds " << soundUseText(us.sounds.hover) << " " << soundUseText(us.sounds.click) << " " << soundUseText(us.sounds.back) << "\n"; }
-                ScreenSet uo; loadScreens("/tmp/prim_uis_old.txt", uo);
-                CHECK(uo.sounds.text.empty() && uo.sounds.letter.empty(), "an older file: no text or letter sounds");
-            }
-            CHECK(a.musicMode == 1 && a.music.file == "title theme.mp3" && a.musicFade == 2.5f && a.useStack && std::fabs(a.duration - buildStack(a.stack).length) < 1e-4 && a.untilVideoEnds && !a.skippable && a.next == "Story", "music and going on by itself save and load");
-            CHECK(st.typeSpeed == 22 && st.typeSound.file == "type.wav" && st.driftY == -0.01f && st.showAt == 0.8f && st.hideAt == 6.4f && st.fadeOut == 0.8f, "an item's timing, typing and drift save and load");
-        }
-        {   // the story used to follow the splash (version 2): now it is the intro of a new game
-            ScreenSet o2 = defaultScreens(); o2.screens[5].next = "Story"; o2.screens[6].role = ScreenRole::Custom; saveScreens("/tmp/prim_screens_v2.txt", o2);
-            { std::ifstream in("/tmp/prim_screens_v2.txt"); std::stringstream b; b << in.rdbuf(); std::string t = b.str(); t.replace(t.find("screens 4"), 9, "screens 2"); std::ofstream out("/tmp/prim_screens_v2.txt"); out << t; }
-            ScreenSet l2; loadScreens("/tmp/prim_screens_v2.txt", l2);
-            CHECK(l2.screens[5].next.empty() && l2.screens[6].role == ScreenRole::NewGameIntro, "an older splash -> story chain becomes splash -> main menu, story after an empty file");
-        }
-        {   // screens saved before save files: they get a Files screen once
-            ScreenSet old = defaultScreens(); old.screens.erase(old.screens.begin() + 1); saveScreens("/tmp/prim_screens_old.txt", old);
-            { std::ifstream in("/tmp/prim_screens_old.txt"); std::stringstream b; b << in.rdbuf(); std::string t = b.str(); t.replace(t.find("screens 4"), 9, "screens 1"); std::ofstream out("/tmp/prim_screens_old.txt"); out << t; }
-            ScreenSet ol; loadScreens("/tmp/prim_screens_old.txt", ol);
-            CHECK(ol.screens.size() == 9 && ol.byRole(ScreenRole::Files) == 1, "older screens get the Files screen (after the main menu)");
-            ScreenSet nw = defaultScreens(); nw.screens.erase(nw.screens.begin() + 1); saveScreens("/tmp/prim_screens_new.txt", nw); ScreenSet nl; loadScreens("/tmp/prim_screens_new.txt", nl);
-            CHECK(nl.byRole(ScreenRole::Files) < 0, "a newer set without it stays without it");
-        }
-    }
 
-    {   // save files
-        printf("\nsave files\n");
-        SaveGame g; g.world = "Tallon Overworld"; g.place = "Save Station 1"; g.playTime = 3 * 3600 + 25 * 60 + 9; g.completion = 0.42f; g.health = 199; g.maxHealth = 299; g.savedAt = 1790000000;
-        g.pos = { 12.5, 64.25, -3.125 }; g.yaw = 1.25; g.keys = { "Morph Ball", "Wave Beam" }; g.counts = { { "Missile", 15 }, { "Energy Tank", 2 } };
-        g.taken["Tallon Overworld"] = { 4, 9, 17 }; g.taken["Chozo Ruins"] = { 2 }; g.beam = 1; g.missile = 0; g.visor = 1;
-        ScanEntry e; e.id = 7; e.name = "Strange Door"; e.category = "Research"; e.text = "Two lines\nand 100% sure"; e.model = "@door"; e.important = true; g.scans.push_back(e);
-        g.enemyGone = { "Chozo Ruins#12" }; g.zonesCleared = { "Tallon Overworld#3" }; g.stationsUsed = { "Tallon Overworld#5" }; g.flags = { "met the queen" }; g.maps = { "Tallon Overworld", "Chozo Ruins" };
-        { WorldMemory& m = g.memory["Chozo Ruins"]; m.broken = { { 10, -4, 22, 5 }, { -3, 7, -9, 12 } }; m.fired = { { 3, "Open the gate", 1, false }, { 5, "Count the totems", 4, true } };
-          m.hidden = { 7, 9 }; m.off = { 2 }; m.locked = { 11 }; m.held = { 4 }; m.kicked = { 8 }; m.triggered = { 21 }; g.memory["Empty"] = WorldMemory{}; }
-        CHECK(saveGame("/tmp/prim_save/file1", g), "a file saves");
-        SaveGame b; CHECK(loadGame("/tmp/prim_save/file1", b), "and loads");
-        CHECK(b.world == g.world && b.place == g.place && b.playTime == g.playTime && b.completion == g.completion && b.health == 199 && b.maxHealth == 299 && b.savedAt == g.savedAt
-              && b.pos.x == 12.5 && b.pos.y == 64.25 && b.pos.z == -3.125 && b.yaw == 1.25, "where, how long, how much, when");
-        CHECK(b.keys == g.keys && b.counts == g.counts && b.taken == g.taken && b.beam == 1 && b.visor == 1, "what you carry and what you took, per world");
-        CHECK(b.scans.size() == 1 && b.scans[0].text == "Two lines\nand 100% sure" && b.scans[0].important && b.scans[0].model == "@door", "the scan log");
-        CHECK(b.enemyGone == g.enemyGone && b.zonesCleared == g.zonesCleared && b.stationsUsed == g.stationsUsed && b.flags == g.flags && b.maps == g.maps, "defeated, cleared, stations, flags, maps");
-        { const WorldMemory& m = b.memory["Chozo Ruins"]; const WorldMemory& o = g.memory["Chozo Ruins"];
-          bool same = b.memory.size() == 1 && m.broken == o.broken && m.fired.size() == 2 && m.fired[1].name == "Count the totems" && m.fired[1].count == 4 && m.fired[1].counted && !m.fired[0].counted
-                   && m.hidden == o.hidden && m.off == o.off && m.locked == o.locked && m.held == o.held && m.kicked == o.kicked && m.triggered == o.triggered;
-          CHECK(same, "what happened in each world: broken walls, cards that ran, switched objects, used-up triggers (empty worlds left out)"); }
-        { std::ofstream cut("/tmp/prim_save/file2/save.txt"); }
-        std::filesystem::create_directories("/tmp/prim_save/file2"); { std::ofstream cut("/tmp/prim_save/file2/save.txt"); cut << "save 1\nworld X\n"; }
-        SaveGame c; CHECK(!loadGame("/tmp/prim_save/file2", c) && !loadGame("/tmp/prim_save/none", c), "a file cut short (or none) is not a save");
-        CHECK(playTimeText(3 * 3600 + 25 * 60 + 9) == "3:25" && playTimeText(59) == "0:00" && playTimeText(600) == "0:10", "play time as hours:minutes");
-        CHECK(eraseGame("/tmp/prim_save/file1") && !loadGame("/tmp/prim_save/file1", c), "erasing a file");
-        { std::vector<WorldObject> os(1); os[0].kind = ObjKind::SaveStation; os[0].name = "Save Station 1"; os[0].save.ammo = false; saveObjects("/tmp/prim_savest.txt", os);
-          std::vector<WorldObject> ol; loadObjects("/tmp/prim_savest.txt", ol);
-          CHECK(ol.size() == 1 && ol[0].kind == ObjKind::SaveStation && ol[0].save.energy && !ol[0].save.ammo && std::string(kindName(ObjKind::SaveStation)) == "Save Station", "Save Stations save and load (what they fill up)"); }
-    }
 
     {   // culling: a box (a model part, turned and stretched) inside the view or not
         printf("\nculling\n");
@@ -2007,137 +1233,8 @@ int main() {
         CHECK(cornersVisible(m, c), "a turned, stretched part poking into the view: drawn");
     }
 
-    {   // lock-on: picking a target, turning to it, circling it, homing, the dash
-        printf("\nlock-on\n");
-        LockOnSettings ls;
-        std::vector<LockCand> cs = { { 1, { 0, 0, 10 }, 10, 15 }, { 2, { 0, 0, 30 }, 30, 3 }, { 3, { 0, 0, 5 }, 5, 40 }, { 4, { 0, 0, 80 }, 80, 0 } };
-        int i = pickLockTarget(cs, ls);
-        CHECK(i == 1, "picks the one nearest the crosshair (not one outside the cone, not one out of range)");
-        cs[1].angDeg = 14; CHECK(pickLockTarget(cs, ls) == 0, "about as near the crosshair: the closer one wins");
-        CHECK(pickLockTarget({ cs[2], cs[3] }, ls) == -1, "nothing in the cone and range: no target");
-        double yaw = 0, pitch = 0; V3 eye{ 0, 1.6, 0 }, tg{ 10, 1.6, 0 };
-        for (int k = 0; k < 120; k++) lockLook(eye, tg, yaw, pitch, ls.turnSpeed, 1 / 60.0);
-        CHECK(std::fabs(yaw - 3.14159265 / 2) < 1e-3 && std::fabs(pitch) < 1e-3 && angleTo(eye, yaw, pitch, tg) < 0.1, "the view swings onto the target (yaw %.3f)", yaw);
-        yaw = 3.0; lockLook(eye, { -10, 1.6, -0.5 }, yaw, pitch, ls.turnSpeed, 1 / 60.0);
-        CHECK(yaw > 3.0, "it turns the short way round (across the back)");
-        V3 d = homeDir({ 0, 0, 1 }, { 0, 0, 0 }, { 10, 0, 10 }, 1.0, 0.1);
-        CHECK(std::fabs(length(d) - 1) < 1e-9 && std::fabs(std::acos(d.z) - 0.1) < 1e-6 && d.x > 0, "homing turns a shot a little toward the target");
-        d = homeDir({ 0, 0, 1 }, { 0, 0, 0 }, { 0.1, 0, 10 }, 5.0, 0.1);
-        CHECK(std::fabs(d.x - 0.1 / std::sqrt(100.01)) < 1e-9, "close enough: straight at it");
-
-        // circling: on a floor, strafing alone keeps the distance to the target
-        BlockRegistry r; registerBuiltinBlocks(r); World fw(r); fw.gen.layers = { { r.find("stone"), 3 } }; fw.stream({ 0, 0, 0 }, 3, 2, 100000);
-        Player pl; pl.flying = false; pl.feet = { 0.5, 3, -6 }; Controls none; for (int k = 0; k < 90; k++) pl.update(fw, none, 1 / 60.0);
-        V3 ctr{ 0.5, pl.feet.y, 0.5 }; double r0 = length(V3{ pl.feet.x - ctr.x, 0, pl.feet.z - ctr.z });
-        Controls oc; oc.right = true; oc.orbit = true; oc.orbitAround = ctr; double moved = 0; V3 last = pl.feet;
-        for (int k = 0; k < 120; k++) { lookAt(pl.eye(), ctr + V3{ 0, 1, 0 }, pl.yaw, pl.pitch); pl.update(fw, oc, 1 / 60.0); moved += length(pl.feet - last); last = pl.feet; }
-        double r1 = length(V3{ pl.feet.x - ctr.x, 0, pl.feet.z - ctr.z });
-        CHECK(std::fabs(r1 - r0) < 0.02 && moved > 3, "strafing while locked circles the target at the same distance (%.3f -> %.3f, walked %.1f)", r0, r1, moved);
-        // the dash: a hop to the side, over when you land
-        Player pd = pl; V3 side{ std::cos(pd.yaw), 0, -std::sin(pd.yaw) }; V3 st = pd.feet; Controls jc; jc.jump = true;
-        pd.dash(side * 9.0); bool air = false; int k = 0;
-        for (; k < 120; k++) { pd.update(fw, jc, 1 / 60.0); jc.jump = false; air |= !pd.onGround; if (air && pd.onGround) break; }
-        double sideways = (pd.feet.x - st.x) * side.x + (pd.feet.z - st.z) * side.z;
-        CHECK(air && pd.onGround && sideways > 2.0 && pd.dashT <= 0, "a dash: off the ground, %.2f blocks to the side, over on landing", sideways);
-        WeaponSet ws = defaultWeapons(); ws.lock.mode = 1; ws.lock.cone = 30; ws.lock.dash = false; ws.lock.lockedColor = 0x123456; ws.lock.missileHoming = 2.5f;
-        saveWeapons("/tmp/prim_lock.txt", ws); WeaponSet wb; loadWeapons("/tmp/prim_lock.txt", wb);
-        CHECK(wb.lock.mode == 1 && wb.lock.cone == 30 && !wb.lock.dash && wb.lock.lockedColor == 0x123456 && wb.lock.missileHoming == 2.5f, "lock-on settings save and load with the weapons");
-    }
 
 
-    {   // bosses
-        SolidFn floor = [](int, int y, int) { return y < 0; };
-        EnemyType kt; kt.id = 7; kt.size = 3; kt.move = EnemyMove::Walk;
-        BossDef d = kraidExample(7);
-        BossSet bs; bs.bosses.push_back(d); BossDef d2 = defaultBoss(9); d2.parts[0].modelPart = "Head"; d2.parts[0].role = PartRole::Breakable; d2.parts[0].health = 40;
-        d2.roar.file = "roar.wav"; d2.phases[0].moves[1].sound.file = "pew.wav"; d2.phases[0].moves[1].sound.volume = 0.5f; d2.arena = "Kraid Lair"; bs.bosses.push_back(d2);
-        CHECK(saveBosses("/tmp/prim_bosses.txt", bs), "bosses save");
-        BossSet lb; CHECK(loadBosses("/tmp/prim_bosses.txt", lb) && lb.bosses.size() == 2, "bosses load (%d)", (int)lb.bosses.size());
-        const BossDef* l7 = lb.forType(7), *l9 = lb.forType(9);
-        CHECK(l7 && l7->title == "Kraid" && l7->phases.size() == 2 && l7->phases[1].moves.size() == 4 && l7->phases[1].start == PhaseStart::HealthBelow && l7->phases[1].value == 50
-              && l7->phases[0].moves[1].pattern == ShotPattern::Straight && l7->parts.size() == 1 && l7->parts[0].name == "Mouth", "Kraid's phases, moves and parts come back");
-        CHECK(l9 && l9->parts[0].modelPart == "Head" && l9->parts[0].role == PartRole::Breakable && l9->roar.file == "roar.wav" && l9->phases[0].moves[1].sound.file == "pew.wav"
-              && l9->phases[0].moves[1].sound.volume == 0.5f && l9->arena == "Kraid Lair", "model parts, sounds and the arena come back");
-
-        EnemyState e; enemyStart(e, kt, { 0.5, 0, 0.5 }, 0, floor); e.obj = 3;
-        BossState b; V3 you{ 0.5, 0, 14 };
-        BossHitResult early = bossHit(b, d, e, "", 50); CHECK(early.deflected && e.health > 0, "before the fight it can't be hurt");
-        bossStart(b, d, e); CHECK(b.fighting && e.health == 800 && b.open.count("Mouth"), "the fight starts at full health, the mouth open");
-        BossHitResult intro = bossHit(b, d, e, "", 50); CHECK(intro.deflected && e.health == 800, "during its intro roar it can't be hurt");
-        bool introOver = false; for (int i = 0; i < 120 && !introOver; i++) introOver = bossUpdate(b, d, e, kt, floor, you, nullptr, 1 / 60.0).introOver;
-        CHECK(introOver && b.phase == 0, "the intro ends and phase 1 begins");
-        BossHitResult body = bossHit(b, d, e, "", 10), mouth = bossHit(b, d, e, "Mouth", 10);
-        CHECK(body.damage == 10 && mouth.damage == 20 && e.health == 770, "a hit on the body does 10, on the mouth (weak x2) 20 (health %.0f)", e.health);
-        int shots = 0; bool straight = true; V3 startPos = e.pos; double far = 0;
-        for (int i = 0; i < 60 * 6; i++) {
-            BossTick k = bossUpdate(b, d, e, kt, floor, you, nullptr, 1 / 60.0);
-            for (const BossShot& s : k.shots) { shots++; if (b.move == 1 && std::fabs(s.vel.y) > 1e-6) straight = false; }
-            far = std::max(far, std::sqrt((e.pos.x - startPos.x) * (e.pos.x - startPos.x) + (e.pos.z - startPos.z) * (e.pos.z - startPos.z)));
-        }
-        CHECK(shots >= 6 && straight, "it shoots belly spikes straight ahead and lobs claws (%d shots)", shots);
-        CHECK(far > 1 && std::fabs(e.pos.y) < 0.01, "it walks side to side on the floor (%.1f blocks away at most)", far);
-        CHECK(e.fwd.z > 0.9, "it faces you");
-        e.health = 390; int started = -1; for (int i = 0; i < 3 && started < 0; i++) started = bossUpdate(b, d, e, kt, floor, you, nullptr, 1 / 60.0).phaseStarted;
-        CHECK(started == 1 && b.phase == 1, "below half health the angry phase starts");
-        // lobbed shots land near you
-        BossMove lob; lob.kind = BossMoveKind::Shoot; lob.pattern = ShotPattern::Lob; lob.count = 1; lob.shotSpeed = 8; lob.gravity = 14;
-        BossDef ld; ld.introTime = 0; BossPhase lp; lp.moves.push_back(lob); ld.phases.push_back(lp);
-        EnemyState le; enemyStart(le, kt, { 0.5, 0, 0.5 }, 0, floor); BossState lb2; bossStart(lb2, ld, le);
-        BossTick lt; for (int i = 0; i < 5 && lt.shots.empty(); i++) lt = bossUpdate(lb2, ld, le, kt, floor, you, nullptr, 1 / 60.0);
-        if (!lt.shots.empty()) {
-            BossShot s = lt.shots[0]; V3 pos = s.from, vel = s.vel; for (int i = 0; i < 600 && !(vel.y < 0 && pos.y <= you.y); i++) { vel.y -= s.gravity / 60.0; pos += vel * (1 / 60.0); }
-            CHECK(std::fabs(pos.z - you.z) < 1 && std::fabs(pos.x - you.x) < 1, "a lobbed shot comes down on you (lands at %.1f %.1f)", pos.x, pos.z);
-        } else CHECK(false, "a lobbed shot comes down on you (no shot)");
-        // a ring and a spread
-        BossDef rd = ld; rd.phases[0].moves[0].pattern = ShotPattern::Ring; rd.phases[0].moves[0].count = 8;
-        BossState rb; bossStart(rb, rd, le); BossTick rt = bossUpdate(rb, rd, le, kt, floor, you, nullptr, 1 / 60.0);
-        double sx = 0, sz = 0; for (auto& s : rt.shots) { sx += s.vel.x; sz += s.vel.z; }
-        CHECK(rt.shots.size() == 8 && std::fabs(sx) < 1e-6 && std::fabs(sz) < 1e-6, "a ring: 8 shots evenly all around");
-        // weak points that open and close; armour; breakable armour; the shield
-        BossDef wd; wd.introTime = 0; wd.bodyHurts = false;
-        BossPart wp; wp.name = "Eye"; wp.startsOpen = false; wd.parts.push_back(wp);
-        BossPart ar; ar.name = "Shell"; ar.role = PartRole::Armour; wd.parts.push_back(ar);
-        BossPart br; br.name = "Plate"; br.role = PartRole::Breakable; br.health = 30; wd.parts.push_back(br);
-        BossPhase wph; BossMove op; op.kind = BossMoveKind::OpenWeak; op.time = 1; BossMove sh; sh.kind = BossMoveKind::Shield; sh.time = 1; BossMove cl; cl.kind = BossMoveKind::CloseWeak; cl.time = 1;
-        wph.moves = { cl, op, sh }; wd.phases.push_back(wph);
-        BossPhase brk; brk.start = PhaseStart::PartBroken; brk.what = "Plate"; brk.moves = { op }; wd.phases.push_back(brk);
-        EnemyState we; enemyStart(we, kt, { 0.5, 0, 0.5 }, 0, floor); BossState wb; bossStart(wb, wd, we);
-        bossUpdate(wb, wd, we, kt, floor, you, nullptr, 1 / 60.0);
-        CHECK(bossHit(wb, wd, we, "Eye", 10).deflected && bossHit(wb, wd, we, "", 10).deflected && bossHit(wb, wd, we, "Shell", 10).deflected, "closed eye, armour and the body (when only weak points hurt) deflect");
-        for (int i = 0; i < 70; i++) bossUpdate(wb, wd, we, kt, floor, you, nullptr, 1 / 60.0);
-        CHECK(wb.move >= 0 && wb.open.count("Eye") && bossHit(wb, wd, we, "Eye", 10).damage == 20, "after its 'open' move the eye can be hit (x2)");
-        for (int i = 0; i < 70; i++) bossUpdate(wb, wd, we, kt, floor, you, nullptr, 1 / 60.0);
-        CHECK(wb.shieldT > 0 && bossHit(wb, wd, we, "Eye", 10).deflected, "while shielded nothing hurts it");
-        for (int i = 0; i < 70; i++) bossUpdate(wb, wd, we, kt, floor, you, nullptr, 1 / 60.0);
-        BossHitResult p1 = bossHit(wb, wd, we, "Plate", 20), p2 = bossHit(wb, wd, we, "Plate", 20);
-        CHECK(!p1.broke && p2.broke && p1.damage == 0 && wb.broken.count("Plate"), "breakable armour takes the hits and breaks");
-        int ps = -1; for (int i = 0; i < 3 && ps < 0; i++) ps = bossUpdate(wb, wd, we, kt, floor, you, nullptr, 1 / 60.0).phaseStarted;
-        CHECK(ps == 1, "a phase that starts when the plate breaks");
-        // flags, defeat
-        BossDef fd = ld; BossPhase fp = lp; fp.start = PhaseStart::Flag; fp.what = "Statue"; fd.phases.push_back(fp);
-        BossState fb; bossStart(fb, fd, le); bool flag = false; FlagFn fl = [&](const std::string& n) { return flag && n == "Statue"; };
-        bossUpdate(fb, fd, le, kt, floor, you, fl, 1 / 60.0); int fbefore = fb.phase; flag = true; bossUpdate(fb, fd, le, kt, floor, you, fl, 1 / 60.0);
-        CHECK(fbefore == 0 && fb.phase == 1, "a phase that starts when a flag turns on");
-        BossHitResult kill = bossHit(fb, fd, le, "", 10000); CHECK(fb.dying && le.health == 0 && kill.damage > 0, "out of health: it starts dying");
-        // boss events
-        EventCard bc; bc.when.kind = When::BossPhase; bc.when.target = "Kraid"; bc.when.number = 2; EventDo sk; sk.kind = Do::Shake; sk.number = 0.5f; bc.dos.push_back(sk);
-        EventDo cd; cd.kind = Do::Countdown; cd.number = 60; cd.text = "Escape!"; bc.dos.push_back(cd);
-        CHECK(describe(bc) == "When Kraid reaches phase 2: shake the screen (0.5), count down 60 s (\"Escape!\").", "a boss card reads: %s", describe(bc).c_str());
-        struct BH : EventHost { int runs = 0; bool hasKey(const std::string&) override { return false; } int count(const std::string&) override { return 0; } float health() override { return 99; } void run(const EventDo&) override { runs++; } } bh;
-        EventRunner erb; std::vector<EventCard> bcs{ bc }; erb.start(bcs, bh);
-        erb.signal(bcs, { When::BossPhase, "Kraid", "", 1 }, bh); int r1 = bh.runs; erb.signal(bcs, { When::BossPhase, "Kraid", "", 2 }, bh);
-        CHECK(r1 == 0 && bh.runs == 2, "a phase card runs for its phase only");
-        // part boxes turn with it
-        BossPart front; front.box = { { 0.4, 0.4, 0.9 }, { 0.6, 0.6, 1.0 } };
-        EnemyState pe; enemyStart(pe, kt, { 0.5, 0, 0.5 }, 0, floor); pe.fwd = { 0, 0, 1 }; Box3 bz = bossPartBox(front, pe, kt); pe.fwd = { 1, 0, 0 }; Box3 bx = bossPartBox(front, pe, kt);
-        CHECK(bz.lo.z > 1.0 && bx.lo.x > 1.0 && std::fabs((bx.lo.z + bx.hi.z) / 2 - 0.5) < 0.01, "a part on its front stays on its front when it turns");
-        // jumping, slam
-        BossMove slam; slam.kind = BossMoveKind::Slam; slam.time = 2; slam.height = 2; BossDef sd; sd.introTime = 0; BossPhase sp2; sp2.moves = { slam }; sd.phases.push_back(sp2);
-        EnemyState se; enemyStart(se, kt, { 0.5, 0, 0.5 }, 0, floor); BossState sb; bossStart(sb, sd, se); bool slammed = false; double top = 0;
-        for (int i = 0; i < 2; i++) bossUpdate(sb, sd, se, kt, floor, you, nullptr, 1 / 60.0);   // lands first
-        for (int i = 0; i < 120; i++) { BossTick k = bossUpdate(sb, sd, se, kt, floor, you, nullptr, 1 / 60.0); slammed |= k.slam; top = std::max(top, se.pos.y); }
-        CHECK(slammed && top > 1.5, "a slam: up %.1f blocks and a shockwave on landing", top);
-    }
 
     {   // the asset manager: one folder structure for everything, searching, prefabs
         AssetTree at;
@@ -2165,13 +1262,13 @@ int main() {
         auto tk = [&](const std::string& n) { return taken.count(n) > 0; };
         CHECK(uniqueAssetName("Kraid", tk) == "Kraid 3" && uniqueAssetName("roar.wav", tk) == "roar 2.wav" && uniqueAssetName("Ridley", tk) == "Ridley" && uniqueAssetName("Kraid 2", tk) == "Kraid 3", "free names (files keep their ending)");
         // prefabs
-        WorldObject d1; d1.name = "Door"; d1.kind = ObjKind::Door; d1.pos = { 10, 5, 20 }; d1.yaw = 0; d1.door.color = 0xFF0000; d1.door.openedBy = "Missile";
+        WorldObject d1; d1.name = "Door"; d1.kind = ObjKind::Door; d1.pos = { 10, 5, 20 }; d1.yaw = 0; d1.door.color = 0xFF0000;
         WorldObject z1; z1.name = "Hall"; z1.kind = ObjKind::Trigger; z1.pos = { 14, 5, 20 }; z1.size = { 6, 3, 2 };
         WorldObject pl; pl.name = "Lift"; pl.kind = ObjKind::Platform; pl.pos = { 12, 5, 22 }; pl.platform.points = { { 0, 0, 0 }, { 4, 0, 0 } };
         Prefab pf = makePrefab("Red door room", { d1, z1, pl });
         CHECK(pf.objects.size() == 3 && std::fabs(pf.objects[0].pos.x + 2) < 1e-9 && std::fabs(pf.objects[0].pos.z + 1) < 1e-9 && pf.objects[0].pos.y == 0, "a prefab keeps its objects from its bottom middle");
         CHECK(savePrefab("/tmp/prim_prefab.txt", pf), "a prefab saves");
-        Prefab lp; CHECK(loadPrefab("/tmp/prim_prefab.txt", lp) && lp.name == "prim_prefab" && lp.objects.size() == 3 && lp.objects[0].door.color == 0xFF0000 && lp.objects[0].door.openedBy == "Missile", "a prefab loads with all its settings");
+        Prefab lp; CHECK(loadPrefab("/tmp/prim_prefab.txt", lp) && lp.name == "prim_prefab" && lp.objects.size() == 3 && lp.objects[0].door.color == 0xFF0000, "a prefab loads with all its settings");
         uint32_t nid = 100; std::set<std::string> names{ "Door" };
         auto fresh = [&](const std::string& n) { std::string r = uniqueAssetName(n, [&](const std::string& x) { return names.count(x) > 0; }); names.insert(r); return r; };
         auto placed = placePrefab(lp, { 0, 10, 0 }, 90, nid, fresh);
@@ -2187,11 +1284,6 @@ int main() {
               && pl.lowHealthAt == 25 && pl.lowHealthEvery == 0.9f && pl.scanPitch == 0.8f && pl.menuOpen.sounds.empty(), "the game's own sounds save and load");
         std::set<std::string> keys; for (auto& g : gameSoundSlots()) keys.insert(g.key);
         CHECK(keys.size() == gameSoundSlots().size() && !keys.count("step") && !keys.count("roll"), "every game sound has its own key (%d)", (int)keys.size());
-    }
-    {   // a 3D HUD part's glow behind it
-        HudLayout hl = defaultHud(); hl.parts[0].glow = 0.8f; hl.parts[0].glowColor = 0xFF8020; hl.parts[0].glowSize = 1.5f;
-        saveHud("/tmp/prim_hudglow.txt", hl); HudLayout hb; loadHud("/tmp/prim_hudglow.txt", hb);
-        CHECK(hb.parts.size() == hl.parts.size() && hb.parts[0].glow == 0.8f && hb.parts[0].glowColor == 0xFF8020 && hb.parts[0].glowSize == 1.5f && hb.parts[1].glow == 0, "a HUD part's glow behind it saves and loads (only on its own part)");
     }
     {   // looks: tone curve, exposure, grading; presets and your own; a world's and a zone's
         const auto& pre = lookPresets();
@@ -2225,21 +1317,6 @@ int main() {
             CHECK(ol.size() == 1 && ol[0].light.type == LightType::Strip && ol[0].light.shadows && std::fabs(ol[0].light.length - 6.5f) < 1e-4, "a light strip with shadows saves and loads");
         }
         CHECK(wl.look == "Neon night" && wl.zones.size() == 2 && wl.zones[0].look == "Tourian green" && wl.zones[1].look.empty() && wl.zones[1].name == "Plain", "a world's look and its zones' looks save and load");
-    }
-    {   // HUD: energy tanks, energy in this tank, counters full at the most they can hold
-        HudValues v; v.maxHealth = 400; v.tanks = 3; v.tankSize = 100; v.health = 276;
-        HudElement te; te.value = HudValue::TankEnergy; HudElement tk; tk.value = HudValue::Tanks;
-        CHECK(fullTanks(v) == 2 && hudValue(te, v) == 76 && hudValue(tk, v) == 3 && hudMax(te, v) == 100, "energy tanks: 276 of 400 = 2 full tanks and 76 (got %d, %.0f)", fullTanks(v), hudValue(te, v));
-        v.health = 400; CHECK(fullTanks(v) == 3 && hudValue(te, v) == 100, "all full: every tank full, 100 in the last");
-        v.health = 40; CHECK(fullTanks(v) == 0 && hudValue(te, v) == 40, "low: no full tanks");
-        HudElement m; m.value = HudValue::Counter; m.valueName = "Missile"; m.max = 5; v.most["Missile"] = 25;
-        CHECK(hudMax(m, v) == 5, "a counter is full at its number ...");
-        m.fullAtMost = true; CHECK(hudMax(m, v) == 25, "... or at the most it can hold");
-        m.text = "{value}/{max}"; v.counts["Missile"] = 12; CHECK(hudText(m, v) == "12/25", "text: {max} is the most it can hold");
-        HudLayout h; HudPlane p; HudElement el; el.kind = HudKind::Tanks; el.tankRows = 3; el.tankShape = 2; el.segments = 5; p.elements.push_back(el); p.elements.push_back(m); h.planes.push_back(p);
-        saveHud("/tmp/prim_hud_tanks.txt", h); HudLayout hl; loadHud("/tmp/prim_hud_tanks.txt", hl);
-        CHECK(hl.planes.size() == 1 && hl.planes[0].elements.size() == 2 && hl.planes[0].elements[0].kind == HudKind::Tanks && hl.planes[0].elements[0].tankRows == 3 && hl.planes[0].elements[0].tankShape == 2
-              && hl.planes[0].elements[1].fullAtMost, "HUD: an energy tanks element and \"full at the most\" save and load");
     }
     {   // materials: fake shine (picture or glint lights) saves and loads; older files keep it off
         Materials ms; TexMaterial m; m.fake = FakeShine::Glints; m.fakeStrength = 1.7f; m.fakeTint = 0xFF8000; m.fakeBeam = true; m.fakeWorld = false; m.fakePreset = SHINE_PRESETS;
@@ -2290,13 +1367,6 @@ int main() {
               && sl.find("Metal")->volume == 0.7f && sl.find("Chozo grate") && sl.find("Chozo grate")->replace, "surfaces and their sounds save and load (names with spaces too)");
         BlockRegistry rr; registerBuiltinBlocks(rr);
         CHECK(rr.get(rr.find("stone")).surface == "Rock" && rr.get(rr.find("metal")).surface == "Metal" && rr.get(rr.find("water")).surface == "Water", "built-in blocks know what they are made of");
-    }
-    {   // drops: how they look, saved with the enemies
-        EnemySet es = defaultEnemies(); DropLook d; d.what = "Missile"; d.model = "missile pickup"; d.bigFrom = 5; d.bigModel = "missile big"; d.light = 3; d.lightColor = 0xFF4020; d.sound.file = "missile get.wav"; d.life = 20; es.drops.push_back(d);
-        saveEnemies("/tmp/prim_drops.txt", es); EnemySet el; loadEnemies("/tmp/prim_drops.txt", el);
-        const DropLook* dl = el.drop("Missile");
-        CHECK(dl && dl->model == "missile pickup" && dl->bigFrom == 5 && dl->bigModel == "missile big" && dl->light == 3 && dl->sound.file == "missile get.wav" && dl->life == 20 && !el.drop("Energy"), "drop looks save and load");
-        CHECK(el.types.size() == es.types.size() && el.types[0].drops.size() == es.types[0].drops.size(), "... and the enemies' own drops are still there");
     }
     {   // build modes: the shapes come out right
         auto has = [](const std::vector<I3>& v, I3 p) { for (auto& q : v) if (q == p) return true; return false; };
@@ -2350,188 +1420,6 @@ int main() {
         CHECK(buildSteps(BuildMode::Floor) == 2 && buildSteps(BuildMode::Cube) == 3 && buildSteps(BuildMode::Normal) == 1 && buildFills(BuildMode::Line).empty() && buildHasCentre(BuildMode::Sphere) && !buildHasCentre(BuildMode::Cube), "steps, fills, from-the-middle");
         I3 bs = buildBoxSize(cube); CHECK(bs.x == 5 && bs.y == 5 && bs.z == 5, "the size readout");
     }
-    {   // the item pop-up: texts per pickup, big the first time for expansions, the Item get screen
-        ItemSet is = defaultItems();
-        GetPopup mb = popupFor(is, "Morph Ball", HINT_MORPH);
-        CHECK(mb.style == POPUP_BIG && mb.title == "{name}" && mb.text.find("{key:ball}") != std::string::npos, "the Morph Ball's default pop-up: big, its key filled in");
-        std::string mx; for (const ItemDef& d : is.items) if (d.type == ItemType::MissileExpansion) mx = d.name;
-        GetPopup me = popupFor(is, mx, HINT_NONE);
-        CHECK(popupCounted(is, mx) && me.bigFirstOnly && popupStyleNow(me, true, 1) == POPUP_BIG && popupStyleNow(me, true, 2) == POPUP_BANNER, "expansions: big the first time, a banner after");
-        CHECK(popupFor(is, "Red key", HINT_KEY).style == POPUP_BANNER, "keys and collectibles: a banner by default");
-        GetPopup own = mb; own.title = "MORPH BALL"; own.text = "Two lines\nof text, 100% mine"; own.fanfare.file = "item fanfare.wav"; own.model = "orb"; own.style = POPUP_BIG;
-        setPopup(is, own); is.fanfare.file = "jingle.ogg"; is.musicDuck = 0.3f;
-        saveItems("/tmp/prim_popups.txt", is); ItemSet il; loadItems("/tmp/prim_popups.txt", il);
-        GetPopup back = popupFor(il, "Morph Ball", HINT_MORPH);
-        CHECK(back.title == "MORPH BALL" && back.text == own.text && back.fanfare.file == "item fanfare.wav" && back.model == "orb" && il.fanfare.file == "jingle.ogg" && il.musicDuck == 0.3f, "pop-ups save and load (new lines, spaces and %% too)");
-        ScreenSet ss = defaultScreens(); int ig = ss.byRole(ScreenRole::ItemGet);
-        CHECK(ig >= 0 && ss.screens[ig].bg.kind == BgKind::Game, "new games come with an Item get screen, over the game");
-        bool hasModel = false; for (auto& it : ss.screens[ig].items) hasModel |= it.kind == ScreenItemKind::ItemModel;
-        CHECK(hasModel, "... with the item's model in it");
-        ss.screens[ig].holdMin = 1.7f; saveScreens("/tmp/prim_scr_ig.txt", ss); ScreenSet sl; loadScreens("/tmp/prim_scr_ig.txt", sl);
-        CHECK(sl.byRole(ScreenRole::ItemGet) >= 0 && sl.screens[sl.byRole(ScreenRole::ItemGet)].holdMin == 1.7f, "its hold time saves and loads");
-        {   // the visor look: picked buttons are solid bars with a tip, files are cards, panels have bracket corners
-            ScreenSet vs = defaultScreens(); const Screen& m = vs.screens[vs.byRole(ScreenRole::MainMenu)]; int tips = 0, solid = 0; bool tipText = false;
-            for (const ScreenItem& i : m.items) { if (i.kind == ScreenItemKind::Button) { tips += !i.tip.empty(); solid += i.pickFill >= 0.99f; } tipText |= i.text == "{tip}"; }
-            bool cards = false; for (const ScreenItem& i : vs.screens[vs.byRole(ScreenRole::Files)].items) cards |= i.kind == ScreenItemKind::SaveSlots && i.cards == 1 && i.corners;
-            CHECK(tips == 5 && solid == 5 && tipText && cards, "the visor look: lit bars with tips on the main menu, file cards side by side");
-            vs.screens[0].items[3].tip = "Go on: {continue}"; vs.screens[0].items[3].corners = true; vs.screens[0].items[3].pickFill = 0.6f;
-            saveScreens("/tmp/prim_scr_look.txt", vs); ScreenSet vl; loadScreens("/tmp/prim_scr_look.txt", vl);
-            const ScreenItem& b = vl.screens[0].items[3]; int ci = -1; for (int i = 0; i < (int)vl.screens[1].items.size(); i++) if (vl.screens[1].items[i].kind == ScreenItemKind::SaveSlots) ci = i;
-            CHECK(b.tip == "Go on: {continue}" && b.corners && b.pickFill == 0.6f && ci >= 0 && vl.screens[1].items[ci].cards == 1, "tips, bracket corners, picked fill and card layout save and load");
-        }
-        {   // the Phazon intro: its timing, the new effects, saving them
-            Screen s = presetPhazonIntro();
-            int types = 0; for (const CompNode& n : s.comp.nodes) types |= n.type == NodeType::LensGlow ? 1 : n.type == NodeType::Glitch ? 2 : n.type == NodeType::InkSpread ? 4 : n.type == NodeType::BurnIn ? 8 : 0;
-            int coded = 0, scans = 0; for (const ScreenItem& i : s.items) { coded += i.code && i.cursor; scans += i.inFx == 1; }
-            CHECK(s.role == ScreenRole::Intro && s.pressStart && s.duration > 30 && types == 15 && coded == 4 && scans == 1 && s.comp.order().size() == s.comp.nodes.size(),
-                  "the Phazon intro: glow, glitches, ink, a planet burning in, four typed code lines, the subtitle scanning in, waiting for a key");
-            const ScreenItem* sub = nullptr; int logos = 0; for (const ScreenItem& i : s.items) { if (i.name == "Logo: Leviathan") sub = &i; logos += i.kind == ScreenItemKind::Image && !i.image.empty() && !i.text.empty(); }
-            CHECK(logos == 3, "the title: three logo pictures (each with a stand-in text until its picture is there)");
-            CHECK(sub && inFxProgress(*sub, sub->showAt - 1) == 0 && inFxProgress(*sub, sub->showAt + sub->inFxTime * 0.5) > 0.4f && inFxProgress(*sub, sub->showAt + 9) == 1, "a come-in effect runs from 0 to 1 over its time");
-            float o[2]; shakeOffset(s, s.shakeAt - 1, o); bool still = o[0] == 0 && o[1] == 0; float most = 0;
-            for (double t = s.shakeAt; t < s.shakeAt + s.shakeTime; t += 0.05) { shakeOffset(s, t, o); most = std::max(most, std::max(std::fabs(o[0]), std::fabs(o[1]))); }
-            CHECK(still && most > 0.004f && most <= s.shakeAmount, "the shake: still before it, pushes within its amount while it goes");
-            CodeBits a = codeBits("LEVIATHAN"), b = codeBits("LEVIATHAN"), c = codeBits("A FAN GAME");
-            CHECK(a.tag == b.tag && a.bottom == b.bottom && (a.tag != c.tag || a.bottom != c.bottom) && a.tag.size() == 4 && a.top.front() == '(', "made-up scanner code: the same for the same text, different for another");
-            ScreenSet set; set.screens.push_back(s); set.screens[0].items[0].pulse = 1.5f; saveScreens("/tmp/prim_phazon.txt", set); ScreenSet back; loadScreens("/tmp/prim_phazon.txt", back);
-            const Screen& r = back.screens[0]; const ScreenItem* rs = nullptr; for (const ScreenItem& i : r.items) if (i.name == "Logo: Leviathan") rs = &i;
-            bool nodesOk = r.comp.nodes.size() == s.comp.nodes.size(); for (size_t i = 0; nodesOk && i < r.comp.nodes.size(); i++) nodesOk = r.comp.nodes[i].type == s.comp.nodes[i].type && r.comp.nodes[i].p[0] == s.comp.nodes[i].p[0];
-            CHECK(rs && rs->sharp, "the logo pictures keep their sharp pixels (saved and loaded)");
-            CHECK(r.pressStart && r.shakeAt == s.shakeAt && r.shakeTime == s.shakeTime && rs && rs->inFx == 1 && rs->inFxTime == sub->inFxTime && r.items[0].cursor && r.items[0].code && r.items[0].pulse == 1.5f && nodesOk,
-                  "the intro saves and loads (shake, press start, come-in effects, cursor, code, pulse, the new nodes)");
-        }
-        {   // the Corruption layout: the whole menu like Metroid Prime 3's
-            ScreenSet set = defaultScreens(); Screen intro = presetPhazonIntro(); for (Screen& o : set.screens) if (o.role == ScreenRole::Intro) o.role = ScreenRole::Custom; set.screens.push_back(intro);
-            int mmIdx = set.byRole(ScreenRole::MainMenu); set.screens[mmIdx].name = "Title menu"; set.screens[mmIdx].musicMode = 1; set.screens[mmIdx].music.file = "menu.ogg";
-            size_t before = set.screens.size();
-            int n = applyLayout(set, ScreenLayout::Corruption);
-            const Screen& mm = set.screens[set.byRole(ScreenRole::MainMenu)];
-            CHECK(n == 8 && set.screens.size() == before + 4 && set.find("Extras") >= 0 && set.find("Concept Gallery") >= 0 && set.byRole(ScreenRole::FileMenu) >= 0 && set.byRole(ScreenRole::Codex) >= 0,
-                  "the Corruption layout: six menu screens get its look (the missing file menu and codex added), Extras and a Concept Gallery come with it");
-            CHECK(mm.name == "Title menu" && mm.musicMode == 1 && mm.music.file == "menu.ogg" && mm.pointer && mm.bg.kind == BgKind::Space && set.screens[set.byRole(ScreenRole::Intro)].next == "Title menu",
-                  "each keeps its name and music; the visor pointer; the scan behind; the splash goes on to the main menu (not straight to the files)");
-            int frames = 0, lines = 0, bracketed = 0, lit = 0; bool toExtras = false, toTitle = false;
-            for (const ScreenItem& i : mm.items) {
-                frames += i.kind == ScreenItemKind::Frame && i.style == 0 && i.text == "Main Menu"; lines += i.kind == ScreenItemKind::TargetLines;
-                if (i.kind == ScreenItemKind::Button) { bracketed += i.text.front() == '[' && i.text.back() == ']'; lit += i.style == 1 && i.fillFade > 0.5f; toExtras |= i.act == ScreenAct::GoTo && i.target == "Extras"; toTitle |= i.act == ScreenAct::Title; }
-            }
-            CHECK(frames == 1 && lines == 1 && bracketed == 4 && lit == 4 && toExtras && toTitle, "the main menu: a scan visor frame titled \"Main Menu\", scan lines, [ Play Game ] [ Options ] [ Extras ] [ Back ] (back: the title)");
-            int nodes = 0; for (const CompNode& c : mm.comp.nodes) nodes |= c.type == NodeType::Invert ? 1 : c.type == NodeType::Gradient ? 2 : 0;
-            CHECK(nodes == 3 && mm.comp.order().size() == mm.comp.nodes.size(), "the scan: the planet as a negative, toned teal to white (every node feeds the output)");
-            const Screen& ex = set.screens[set.find("Extras")]; int rings = 0, plate = 0; bool gal = false;
-            for (const ScreenItem& i : ex.items) { rings += i.kind == ScreenItemKind::Rings; plate += i.kind == ScreenItemKind::Frame && i.style == 1; gal |= i.act == ScreenAct::GoTo && i.target == "Concept Gallery"; }
-            const Screen& g = set.screens[set.find("Concept Gallery")]; bool hasGal = false; for (const ScreenItem& i : g.items) hasGal |= i.kind == ScreenItemKind::Gallery && i.image == "gallery";
-            CHECK(rings == 1 && plate == 1 && gal && hasGal && ex.items[0].kind == ScreenItemKind::Rings, "Extras: rings turning behind a metal plate, a row leading to the gallery (the pictures in screens/gallery)");
-            int sl = set.byRole(ScreenRole::Files); bool rows = false; for (const ScreenItem& i : set.screens[sl].items) rows |= i.kind == ScreenItemKind::SaveSlots && i.style == 1 && i.cards == 0;
-            CHECK(rows, "Select File: the files in rows, in the Corruption look");
-            saveScreens("/tmp/prim_corr.txt", set); ScreenSet back; loadScreens("/tmp/prim_corr.txt", back);
-            const Screen& bm = back.screens[back.byRole(ScreenRole::MainMenu)]; bool same = bm.items.size() == mm.items.size() && bm.pointer;
-            for (size_t i = 0; same && i < bm.items.size(); i++) same = bm.items[i].kind == mm.items[i].kind && bm.items[i].style == mm.items[i].style && bm.items[i].fillFade == mm.items[i].fillFade && bm.items[i].act == mm.items[i].act && bm.items[i].slots == mm.items[i].slots;
-            CHECK(same && back.screens.size() == set.screens.size(), "the layout saves and loads (frames, styles, fading fills, the pointer, the title button)");
-            int again = applyLayout(back, ScreenLayout::Corruption);
-            CHECK(again == 8 && back.screens.size() == set.screens.size(), "putting it in again changes the same screens (nothing doubled)");
-            CHECK(std::string(screenActName(ScreenAct::Title)).find("Title") == 0 && std::string(screenItemKindName(ScreenItemKind::Gallery)) == "Picture gallery" && std::string(screenLayoutName(ScreenLayout::Corruption)).find("Corruption") == 0, "names for the new kinds, the title action and the layout");
-        }
-        {   // the file menu and the codex: after picking a file
-            Screen fm = presetScreen(ScreenRole::FileMenu), cx = presetScreen(ScreenRole::Codex); int acts = 0; bool list = false;
-            for (const ScreenItem& i : fm.items) if (i.kind == ScreenItemKind::Button) acts |= i.act == ScreenAct::PlayFile ? 1 : i.act == ScreenAct::Codex ? 2 : i.act == ScreenAct::Options ? 4 : i.act == ScreenAct::Back ? 8 : 0;
-            for (const ScreenItem& i : cx.items) list |= i.kind == ScreenItemKind::ScanList;
-            CHECK(acts == 15 && list && presetPhazonIntro().next == "Files" && presetPhazonIntro().out.kind == TransKind::Dissolve, "the file menu (play, codex, options, back), the codex's scan list; the intro goes on to the files, burning away");
-            Planet q = planetPreset("Corrupted world"); q.tendrilCount = 12; PlanetSet ps; ps.planets.push_back(q); savePlanets("/tmp/prim_tend.txt", ps); PlanetSet pb; loadPlanets("/tmp/prim_tend.txt", pb);
-            CHECK(pb.planets.size() == 1 && pb.planets[0].tendrils == q.tendrils && pb.planets[0].tendrilCount == 12 && pb.planets[0].tendrilLength == q.tendrilLength, "a planet's tendrils save and load");
-        }
-        {   // planets: designed in layers, saved and loaded; a Space background picks one
-            PlanetSet ps; for (const std::string& k : planetPresetNames()) ps.planets.push_back(planetPreset(k));
-            bool sorted = true; for (const Planet& q : ps.planets) for (size_t b = 1; b < q.bands.size(); b++) sorted &= q.bands[b - 1].from <= q.bands[b].from;
-            CHECK(ps.planets.size() == 8 && sorted && ps.planets[0].bands.size() == 5 && ps.find("Gas giant") >= 0 && ps.planets[ps.find("Gas giant")].rings && ps.planets[ps.find("Corrupted world")].corrupt, "planet presets: eight worlds, their layers low to high (the gas giant has rings)");
-            Planet& q = ps.planets[0]; q.name = "Home World 2"; q.seed = 4242; q.pixels = 128; q.night = true; q.nightColor = 0x123456; q.bands.push_back({ 0xABCDEF, 0.95f }); q.ringInner = 1.6f;
-            savePlanets("/tmp/prim_planets.txt", ps); PlanetSet pl; CHECK(loadPlanets("/tmp/prim_planets.txt", pl), "planets load");
-            const Planet& r = pl.planets[0];
-            CHECK(pl.planets.size() == 8 && pl.planets[7].impact == ps.planets[7].impact && pl.planets[7].impactLon == ps.planets[7].impactLon && pl.planets[7].impact > 0 && pl.planets[6].impact == 0 && pl.planets[6].corrupt && pl.planets[6].veins == ps.planets[6].veins && pl.planets[6].veinColor == ps.planets[6].veinColor && !pl.planets[0].corrupt && r.name == "Home World 2" && r.seed == 4242 && r.pixels == 128 && r.night && r.nightColor == 0x123456 && r.bands.size() == 6 && r.bands.back().color == 0xABCDEF && r.ringInner == 1.6f
-                  && pl.planets[2].iceCaps == ps.planets[2].iceCaps && !pl.planets[4].ocean, "a planet's layers save and load (name, seed, pixels, night side, terrain layers, rings)");
-            ScreenSet sp = defaultScreens(); Screen& mm2 = sp.screens[sp.byRole(ScreenRole::MainMenu)];
-            CHECK(mm2.bg.kind == BgKind::Space, "the ready-made main menu: a planet turning in space");
-            mm2.bg.planet = "Home World 2"; mm2.bg.planetSize = 0.6f; mm2.bg.spin = -8; mm2.bg.nebulaColor = 0x204060;
-            saveScreens("/tmp/prim_scr_space.txt", sp); ScreenSet sq; loadScreens("/tmp/prim_scr_space.txt", sq); const ScreenBg& qb = sq.screens[sq.byRole(ScreenRole::MainMenu)].bg;
-            CHECK(qb.kind == BgKind::Space && qb.planet == "Home World 2" && qb.planetSize == 0.6f && qb.spin == -8 && qb.nebulaColor == 0x204060, "a Space background saves and loads (planet, size, spin, haze)");
-        }
-        {   // transitions: how screens come and go
-            CHECK(transEase(0, 0) == 0 && transEase(0, 1) == 1 && transEase(1, 0.5f) > 0.5f && transEase(2, 0.8f) > 1 && std::fabs(transEase(2, 1) - 1) < 1e-4f && transEase(3, 0.3f) == 0.3f,
-                  "transition moves: smooth, snappy (fast first), bouncy (a little past, then back), even");
-            ScreenSet ts = defaultScreens();
-            const Screen& op = ts.screens[ts.byRole(ScreenRole::Options)]; const Screen& de = ts.screens[ts.byRole(ScreenRole::Death)];
-            CHECK(op.in.kind == TransKind::Slide && op.out.kind == TransKind::Slide && de.in.kind == TransKind::Static && ts.screens[ts.byRole(ScreenRole::ItemGet)].in.kind == TransKind::VisorScan,
-                  "ready-made screens come with transitions (options slide, death in static, items in a visor scan)");
-            Screen& mm3 = ts.screens[ts.byRole(ScreenRole::MainMenu)]; mm3.in.kind = TransKind::Iris; mm3.in.time = 1.25f; mm3.in.ease = 2; mm3.in.color = 0x123456; mm3.out.kind = TransKind::Wipe; mm3.out.dir = 3;
-            ScreenItem* b = nullptr; for (ScreenItem& i : mm3.items) if (i.kind == ScreenItemKind::Button) { b = &i; break; }
-            b->ownTrans = true; b->trans.kind = TransKind::Pixelate; b->trans.time = 0.7f;
-            saveScreens("/tmp/prim_scr_trans.txt", ts); ScreenSet tl; loadScreens("/tmp/prim_scr_trans.txt", tl);
-            const Screen& m4 = tl.screens[tl.byRole(ScreenRole::MainMenu)]; const ScreenItem* lb = nullptr; for (const ScreenItem& i : m4.items) if (i.kind == ScreenItemKind::Button) { lb = &i; break; }
-            CHECK(m4.in.kind == TransKind::Iris && m4.in.time == 1.25f && m4.in.ease == 2 && m4.in.color == 0x123456 && m4.out.kind == TransKind::Wipe && m4.out.dir == 3
-                  && lb && lb->ownTrans && lb->trans.kind == TransKind::Pixelate && lb->trans.time == 0.7f, "transitions save and load (a screen's in and out, a button's own)");
-        }
-        {   // the Room Manager's rooms: found by themselves, doors split them, no roof: by the floor
-            BlockRegistry rreg; registerBuiltinBlocks(rreg); World rw(rreg); rw.gen.kind = Generator::Void; rw.stream({ 32, 0, 32 }, 6, 3, 100000);
-            BlockId st = rreg.find("stone");
-            for (int z = 0; z < 64; z++) for (int x = 0; x < 64; x++) rw.set(x, 0, z, st);   // a floor (the void all around it)
-            auto box = [&](int x0, int z0, int x1, int z1, int h, bool roof) {
-                for (int y = 1; y <= h + 1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
-                    bool wall = x == x0 || x == x1 || z == z0 || z == z1 || (roof && y == h + 1); if (wall && (roof || y <= h)) rw.set(x, y, z, st); }
-            };
-            box(2, 2, 12, 12, 4, true); box(12, 2, 22, 12, 4, true);   // two rooms with roofs, a door between them
-            rw.set(12, 1, 6, AIR); rw.set(12, 2, 6, AIR);
-            box(30, 30, 40, 40, 5, false);                             // a yard without a roof (walls 5 high), a door into it
-            rw.set(30, 1, 35, AIR); rw.set(30, 2, 35, AIR);
-            rw.set(35, 0, 36, AIR); rw.set(35, -1, 36, st); rw.set(35, -2, 36, st);   // (a little pit in the yard: still the yard)
-            std::vector<CookDoor> doors = { { { 12, 1, 6 }, { 12, 2, 6 }, "A" }, { { 30, 1, 35 }, { 30, 2, 35 }, "B" } };
-            RoomWorld W; W.reg = &rreg; W.chunkAt = [&](I3 c) { return (const Chunk*)rw.chunk(c); }; W.doors = doors;
-            auto run = [&](I3 s) { RoomFlood f; f.start(W, s); int n = 0; while (f.step(5000) == RoomFlood::Running && n < 100000) n++; return f; };
-            RoomFlood a = run({ 5, 2, 5 });
-            CHECK(a.result() == RoomFlood::Room && !a.shape.roofless && a.shape.cells == 9 * 9 * 4 && (a.shape.doors == std::vector<int>{ 0 }) && !a.shape.has(18, 2, 5),
-                  "rooms: a room with a roof is its air, up to the walls and the door (%zu blocks)", a.shape.cells);
-            RoomFlood y = run({ 35, 1, 33 });
-            CHECK(y.result() == RoomFlood::Room && y.shape.roofless && y.shape.has(35, 5, 35) && !y.shape.has(35, 6, 35) && y.shape.has(35, 0, 36) && !y.shape.has(28, 1, 35) && (y.shape.doors == std::vector<int>{ 1 }),
-                  "a yard without a roof goes by its floor: closed in by its walls and the door, up to the walls' top, its pit too (%zu blocks)", y.shape.cells);
-            RoomFlood o = run({ 50, 1, 50 });
-            CHECK(o.result() == RoomFlood::Outside, "the open floor running off into the void is the outside");
-            RoomSet rs; std::vector<I3> seeds = RoomSet::doorSeeds(doors); seeds.push_back({ 50, 1, 50 });
-            auto chunkVer = [&](I3 c) -> uint32_t { const Chunk* ch = rw.chunk(c); return ch ? ch->version + 1 : 0; };
-            for (int i = 0; i < 400; i++) rs.tick(W, seeds, chunkVer, i % 20 == 0, 20000);
-            uint32_t ra = rs.roomAt(5, 2, 5), rb = rs.roomAt(18, 2, 5), ry = rs.roomAt(35, 3, 35);
-            CHECK(rs.list.rooms.size() == 3 && ra && rb && ry && ra != rb && rb != ry && rs.roomAt(50, 1, 50) == 0 && rs.roomAt(5, 0, 5) == 0 && rs.listChanged,
-                  "the Room Manager finds the three rooms beside the doors by itself, not the outside (%zu)", rs.list.rooms.size());
-            RoomDef* mk = nullptr; { RoomDef d; d.id = rs.list.nextId++; d.boxes.push_back({ { 45, 1, 45 }, { 50, 3, 50 } }); rs.list.rooms.push_back(d); }
-            for (int i = 0; i < 20; i++) rs.tick(W, seeds, chunkVer, i % 5 == 0, 20000);
-            mk = &rs.list.rooms.back();
-            CHECK(rs.roomAt(47, 2, 47) == mk->id && rs.liveOf(mk->id)->shape.cells == 6 * 6 * 3, "a room marked by hand is the air in its box");
-            rw.set(47, 2, 47, st);   // a block put inside it: only that chunk is looked at again
-            for (int i = 0; i < 10; i++) rs.tick(W, seeds, chunkVer, true, 20000);
-            CHECK(rs.roomAt(47, 2, 47) == 0 && rs.roomAt(46, 2, 46) == mk->id && rs.liveOf(mk->id)->shape.cells == 6 * 6 * 3 - 1, "a marked room follows a block built inside it (chunk by chunk)");
-            rw.set(47, 2, 47, AIR);
-            {   // an open valley (walls on three sides, the fourth running off into the void): the outside - until a room edge closes it
-                for (int y = 1; y <= 5; y++) { for (int z = 46; z <= 63; z++) { rw.set(2, y, z, st); rw.set(14, y, z, st); } for (int x = 2; x <= 14; x++) rw.set(x, y, 46, st); }
-                rw.set(8, 1, 46, AIR); rw.set(8, 2, 46, AIR);
-                RoomWorld V = W; V.doors = { { { 8, 1, 46 }, { 8, 2, 46 }, "C" } };
-                auto runV = [&](I3 sd) { RoomFlood f; f.start(V, sd); int n = 0; while (f.step(5000) == RoomFlood::Running && n < 100000) n++; return f; };
-                RoomFlood open = runV({ 8, 1, 50 });
-                CHECK(open.result() == RoomFlood::Outside, "an open valley running off into the void is the outside");
-                V.edges.push_back({ { 3, 1, 58 }, { 13, 5, 58 } });   // a room edge across its open side
-                RoomFlood closed = runV({ 8, 1, 50 });
-                CHECK(closed.result() == RoomFlood::Room && closed.shape.roofless && closed.shape.has(8, 1, 57) && !closed.shape.has(8, 1, 58) && !closed.shape.has(8, 1, 60) && (closed.shape.doors == std::vector<int>{ 0 }),
-                      "a room edge closes it: an open room, up to the edge (%zu blocks)", closed.shape.cells);
-            }
-            uint32_t gen = rs.generation;
-            W.doors.erase(W.doors.begin()); rs.edited();   // the door between the two rooms is gone: one room now
-            for (int i = 0; i < 400; i++) rs.tick(W, seeds, chunkVer, i % 20 == 0, 20000);
-            CHECK(rs.roomAt(5, 2, 5) == rs.roomAt(18, 2, 5) && rs.roomAt(5, 2, 5) == std::min(ra, rb) && rs.liveOf(std::max(ra, rb))->joined == std::min(ra, rb) && rs.generation != gen,
-                  "a door taken away: the two rooms become one (the older keeps it, the other says it is joined)");
-            rs.list.rooms[0].open = true; rs.list.rooms[0].name = "Landing Site"; rs.list.rooms[0].musicMode = 1; rs.list.rooms[0].music.file = "music/landing.mp3"; rs.list.rooms[0].ambOn = true; rs.list.rooms[0].amb.look = "Cold blue";
-            CHECK(saveRooms("/tmp/prim_rooms.txt", rs.list), "the rooms are written down");
-            RoomList back; loadRooms("/tmp/prim_rooms.txt", back);
-            CHECK(back.rooms.size() == 4 && back.rooms[0].open && !back.rooms[1].open && back.rooms[0].name == "Landing Site" && back.rooms[0].music.file == "music/landing.mp3" && back.rooms[0].ambOn && back.rooms[0].amb.look == "Cold blue"
-                  && back.rooms[3].boxes.size() == 1 && (back.rooms[3].boxes[0].second == I3{ 50, 3, 50 }) && back.nextId == rs.list.nextId && back.rooms[1].anchor == rs.list.rooms[1].anchor,
-                  "... and read back (names, music, ambient, marked boxes)");
-        }
         {   // cooking: the outside, two rooms joined by a door, a zone, a gap in a wall
             BlockRegistry creg; registerBuiltinBlocks(creg); World cw(creg); cw.gen.kind = Generator::Void; cw.stream({ 32, 0, 32 }, 6, 3, 100000);
             BlockId st = creg.find("stone");
@@ -2611,34 +1499,6 @@ int main() {
             auto chr = chunkRooms(cr); auto& c0 = chr[chunkOf(5, 2, 5)];
             CHECK(std::find(c0.begin(), c0.end(), (uint16_t)a) != c0.end(), "each chunk knows its rooms");
         }
-        int gs = ss.byRole(ScreenRole::GameSaved); bool says = false; for (auto& it : gs >= 0 ? ss.screens[gs].items : std::vector<ScreenItem>{}) says |= it.text.find("{savetitle}") != std::string::npos;
-        CHECK(gs >= 0 && says && ss.screens[gs].bg.kind == BgKind::Game, "new games come with a \"Game Saved!\" pop-up, over the game");
-        ss.screens[gs].holdMin = 1.2f; saveScreens("/tmp/prim_scr_gs.txt", ss); ScreenSet sg; loadScreens("/tmp/prim_scr_gs.txt", sg);
-        CHECK(sg.byRole(ScreenRole::GameSaved) >= 0 && sg.screens[sg.byRole(ScreenRole::GameSaved)].holdMin == 1.2f, "... its hold time saves and loads");
-    }
-    {   // the three-pane helmet menu
-        MenuLayout m = defaultMenu(); std::vector<int> tabs = m.tabs();
-        CHECK(tabs.size() == 3 && m.pages[tabs[0]].name == "System" && m.pages[tabs[1]].name == "Inventory" && m.pages[tabs[2]].name == "Log", "tabs: System, Inventory, Log");
-        CHECK(m.always.size() == 2 && m.optionsPage() >= 0 && !m.pages[m.optionsPage()].tab, "a tab bar and the actions on every page; Options opened from its button");
-        {   // the Options page on three panes (categories, the picked one, the list); an older one-pane page is moved to it
-            const MenuPage& op = m.pages[m.optionsPage()];
-            CHECK(op.panes.size() == 3 && op.panes[0].items[0].text == "@categories" && op.panes[1].items[0].text == "@detail" && op.panes[2].items[0].text == "@list", "options: categories, the picked one, the list");
-            MenuLayout o = m; MenuPage& pg = o.pages[o.optionsPage()]; pg.panes.resize(1); pg.panes[0].items.resize(1); pg.panes[0].items[0].text.clear();
-            saveMenu("/tmp/prim_menu_v2.txt", o);
-            { std::ifstream in("/tmp/prim_menu_v2.txt"); std::stringstream ss; ss << in.rdbuf(); std::string t = ss.str(); t.replace(t.find("menu 3"), 6, "menu 2"); std::ofstream out("/tmp/prim_menu_v2.txt"); out << t; }
-            MenuLayout ob; loadMenu("/tmp/prim_menu_v2.txt", ob);
-            CHECK(ob.pages[ob.optionsPage()].panes.size() == 3 && !ob.pages[ob.optionsPage()].tab, "an older one-pane Options page moves onto three panes (and stays off the tabs)");
-        }
-        const MenuPage& inv = m.pages[m.findPage("Inventory")]; bool cats = false, detail = false, list = false;
-        for (const MenuPane& p : inv.panes) for (const MenuItem& it : p.items) { cats |= it.kind == MenuKind::Categories; detail |= it.kind == MenuKind::ItemDetail; list |= it.kind == MenuKind::ItemList && it.text == "category"; }
-        CHECK(inv.panes.size() == 3 && cats && detail && list, "Inventory: kinds, the picked item, the items of that kind");
-        bool qs = false, op = false; for (const MenuItem& it : m.always[1].items) { qs |= it.act == MenuAct::QuickSave; op |= it.act == MenuAct::Settings; }
-        CHECK(!qs && op && std::string(menuActName(MenuAct::QuickSave)) == "Quick save", "Options and Quit below (Quick save only if you add it)");
-        saveMenu("/tmp/prim_menu3.txt", m); MenuLayout l; loadMenu("/tmp/prim_menu3.txt", l);
-        CHECK(l.pages.size() == m.pages.size() && l.pages[1].panes[0].items[0].kind == MenuKind::Categories && l.pages[1].panes[1].items[0].kind == MenuKind::ItemDetail, "it saves and loads");
-        PlayerRules pr; pr.quickSave = true; GameSettings gi; gi.player = pr; gi.save("/tmp/prim_qs_game.txt"); GameSettings gl; gl.load("/tmp/prim_qs_game.txt");
-        CHECK(gl.player.quickSave, "the quick save rule saves and loads");
-    }
     {   // quality presets
         std::vector<QualityPreset> ps = defaultPresets(); gamePresets = &ps;
         CHECK(ps.size() == 6 && ps[0].name == "Very low" && ps[5].name == "Prime", "six presets: Very low .. Prime");
@@ -2651,212 +1511,6 @@ int main() {
         savePresets("/tmp/prim_presets.txt", ps); std::vector<QualityPreset> back; loadPresets("/tmp/prim_presets.txt", back);
         CHECK(back.size() == 7 && back[2].name == "My Game's Medium" && back[6].name == "Potato mode" && back[6].values.size() == presetKeys().size(), "renamed and own presets save and load");
         gamePresets = nullptr;
-    }
-    {   // cutscenes: the camera glides through its keys, actors move and play clips, texts type in, fades, skipping, saving
-        Cutscene c; c.name = "Arrival"; c.length = 10;
-        CamKey a; a.t = 0; a.pos = { 0, 10, 0 }; a.yaw = 170; a.fov = 60;
-        CamKey b; b.t = 4; b.pos = { 40, 10, 0 }; b.yaw = -170; b.fov = 60;
-        CamKey d; d.t = 8; d.pos = { 40, 10, 40 }; d.yaw = -90; d.fov = 40;
-        c.cam = { d, a, b };   // (out of order: it sorts them itself)
-        CamPose p0 = cameraAt(c, 0), p4 = cameraAt(c, 4), p8 = cameraAt(c, 9);
-        CHECK(p0.valid && std::fabs(p0.pos.x) < 1e-9 && std::fabs(p4.pos.x - 40) < 1e-9 && std::fabs(p8.pos.z - 40) < 1e-9 && std::fabs(p8.fov - 40) < 1e-9, "the camera is exactly at each key at its time (and holds after the last)");
-        CamPose p2 = cameraAt(c, 2);
-        CHECK(std::fabs(std::fabs(p2.yaw) - 180) < 12, "turning from 170 to -170 goes the short way round, through 180 (at 2 s: %.1f)", p2.yaw);
-        double v0 = length(cameraAt(c, 0.05f).pos - cameraAt(c, 0).pos) / 0.05, vMid = length(cameraAt(c, 4.05f).pos - cameraAt(c, 3.95f).pos) / 0.1;
-        CHECK(v0 < 1.5 && vMid > 5, "it starts gently from the first key, and flies through the middle one without stopping (%.2f, %.2f blocks/s)", v0, vMid);
-        sortTracks(c); c.cam[1].ease = true;   // (now sorted: the middle key is [1])
-        double vEase = length(cameraAt(c, 4.02f).pos - cameraAt(c, 3.98f).pos) / 0.04;
-        CHECK(vEase < 0.5, "a key that eases: it slows down to rest there (%.2f blocks/s)", vEase);
-        c.cam[2].cut = true;
-        CHECK(length(cameraAt(c, 7.9f).pos - V3{ 40, 10, 0 }) < 1e-6 && length(cameraAt(c, 8).pos - V3{ 40, 10, 40 }) < 1e-6, "a cut: it holds, then jumps to the key at its moment");
-        c.cam[2].cut = false;
-        CamPose mid = blendPose(p0, p4, 0.5);
-        CHECK(std::fabs(mid.pos.x - 20) < 1e-9 && std::fabs(std::fabs(mid.yaw) - 180) < 1e-6, "blending two views: half way, turning the short way");
-        V3 f = poseForward(CamPose{ { 0, 0, 0 }, 90, 0, 0, 70, true });
-        CHECK(std::fabs(f.x - 1) < 1e-9 && std::fabs(f.z) < 1e-9, "yaw 90 looks toward +X (like the player)");
-
-        CutActor ship; ship.name = "Gunship"; ship.object = "Gunship";
-        ship.keys = { { 0, { 0, 100, 0 }, 0 }, { 6, { 10, 20, 10 }, 90 } };
-        ship.clips = { { 5, 2, "gear down", 1 } };
-        ActorPose sp = actorAt(ship, 3, c.length), sc = actorAt(ship, 5.5f, c.length);
-        CHECK(sp.keyed && sp.shown && sp.pos.y < 100 && sp.pos.y > 20 && sp.clip < 0 && sc.clip == 0 && sc.clipName == "gear down" && std::fabs(sc.clipTime - 0.5f) < 1e-5, "an actor moves between its keys, and plays its clip during its bar");
-        CutActor gear = ship; gear.clips = { { 5, 2, "gear down", 1, true }, { 9, 1, "idle", 1 } };
-        ActorPose g1 = actorAt(gear, 6, 20), g2 = actorAt(gear, 8, 20), g3 = actorAt(gear, 9.5f, 20), g4 = actorAt(ship, 8, 20);
-        CHECK(g1.hold && g1.clip == 0 && g2.hold && g2.clip == 0 && std::fabs(g2.clipTime - 2) < 1e-5 && !g3.hold && g3.clip == 1 && g4.clip < 0,
-              "a 'once' clip holds its last pose after its bar, until the next bar starts (a normal one stops)");
-        CutActor samus; samus.model = "Varia_Suit"; samus.showFrom = 7; samus.showTo = 9;
-        CHECK(!actorAt(samus, 6.9f, 10).shown && actorAt(samus, 8, 10).shown && !actorAt(samus, 9.1f, 10).shown && !actorAt(samus, 8, 10).keyed, "shown only between its times; no keys: it stays put");
-
-        CutText tx; tx.t = 1; tx.length = 3; tx.text = "Hi \xC3\xA9t\xC3\xA9"; tx.typeSpeed = 10;   // "Hi été"
-        CHECK(cutTypedBytes(tx, 0.5f) == 0 && cutTypedBytes(tx, 1.35f) == 3 && cutTypedBytes(tx, 1.45f) == 5 && cutTypedBytes(tx, 1.55f) == 6 && cutTypedBytes(tx, 3) == tx.text.size(), "a text types in letter by letter (whole letters, not half of one)");
-        CHECK(cutTextAlpha(tx, 0.9f) == 0 && cutTextAlpha(tx, 2) == 1 && cutTextAlpha(tx, 3.9f) < 1 && cutTextAlpha(tx, 4.1f) == 0, "it fades in and out over its time");
-
-        c.fades = { { 0, 1, CutFadeKind::FromBlack }, { 8, 1, CutFadeKind::ToBlack } };
-        CHECK(fadeAt(c, 0).amount > 0.99f && fadeAt(c, 0.5f).amount > 0.3f && fadeAt(c, 2).amount == 0 && fadeAt(c, 9.5f).amount > 0.99f && !fadeAt(c, 9.5f).white, "in from black at the start, out to black at the end (and it stays black)");
-        CHECK(letterboxAt(c, 0, 0.8f) == 0 && letterboxAt(c, 5, 0.8f) == 1 && letterboxAt(c, 10, 0.8f) == 0, "the black bars slide in at the start and out at the end");
-        c.view = CutView::Visor; CHECK(letterboxAt(c, 5, 0.8f) == 0, "no bars through the visor"); c.view = CutView::Camera;
-
-        c.events = { { 1, { Do::Shake, "", "", 1 } }, { 2, { Do::OpenDoor, "Hatch" } }, { 3, { Do::FlagOn, "", "landed" } }, { 4, { Do::Message, "", "Hi" } }, { 6, { Do::PlayMusic, "", "outpost.wav" } } };
-        std::vector<int> due = eventsBetween(c, 0.5f, 3);
-        CHECK(due.size() == 3 && due[0] == 0 && due[2] == 2, "the actions in a stretch of time, in order");
-        std::vector<EventDo> sk = skippedActions(c, 1.5f);
-        CHECK(sk.size() == 3 && sk[0].kind == Do::OpenDoor && sk[1].kind == Do::FlagOn && sk[2].kind == Do::PlayMusic, "skipped: the door still opens, the flag goes on, the music starts (no shake, no message)");
-
-        c.texts = { tx }; c.sounds = { { 2, SoundUse{ "boom.wav", 0.8f } } }; c.sounds[0].sound.pitchVar = 0;
-        CutActor sa = samus; sa.name = "Samus"; sa.keys = { { 7, { 1, 2, 3 }, 45, true, false } }; sa.clips = { { 7, 2, "walk", 1.25f }, { 8.5f, 0.5f, "land", 1, true } };
-        c.actors = { ship, sa }; c.onNewGame = true; c.handOff = true; c.lookAround = 15;
-        { CutSpace sp; sp.t = 0.5f; sp.length = 2; sp.planet = "Ossyra Prime"; sp.yaw = 30; sp.pitch = -40; sp.size = 70; sp.nebulaColor = 0x123456; sp.bright = 1.5f; sp.sunYaw = -33; sp.sunPitch = 12; c.space = { sp };
-          CutEffect fx; fx.t = 1; fx.length = 2.5f; fx.actor = "Gunship"; fx.preset = "Re-entry fire"; fx.offset = { 0, 1, 4 }; fx.size = 1.5f; c.effects = { fx }; }
-        CHECK(!spaceAt(c, 0.4f) && spaceAt(c, 1.0f) && spaceAt(c, 1.0f)->size == 70 && !spaceAt(c, 2.6f), "out in space only during its bar");
-        CHECK(effectOn(c.effects[0], 2) && !effectOn(c.effects[0], 3.6f), "an effect runs during its bar");
-        { V3 a = effectSpot({ 10, 0, 0 }, 0, { 0, 1, 4 }), b = effectSpot({ 10, 0, 0 }, 90, { 0, 1, 4 }), r = effectSpot({ 0, 0, 0 }, 90, { 1, 0, 0 });
-          CHECK(std::fabs(a.z - 4) < 1e-9 && std::fabs(a.y - 1) < 1e-9 && std::fabs(b.x - 14) < 1e-9 && std::fabs(b.z) < 1e-9 && std::fabs(r.z + 1) < 1e-9,
-                "an effect's spot turns with its actor (front +Z at yaw 0, +X at yaw 90; its right turns the same way as an object's)"); }
-        { V3 up = effectSpot({ 0, 0, 0 }, 0, 90, 0, { 0, 0, 4 }), rl = effectSpot({ 0, 0, 0 }, 0, 0, 90, { 2, 0, 0 }), same = effectSpot({ 1, 2, 3 }, 37, 0, 0, { 1, 1, 1 }), flat = effectSpot({ 1, 2, 3 }, 37, { 1, 1, 1 });
-          CHECK(std::fabs(up.y - 4) < 1e-9 && std::fabs(up.z) < 1e-9 && std::fabs(rl.y + 2) < 1e-9 && std::fabs(rl.x) < 1e-9 && length(same - flat) < 1e-9,
-                "tilted 90 the front points up; rolled 90 the right side points down; no tilt or roll: as before"); }
-        { CutActor sh; sh.name = "Ship"; ActorKey k0; k0.t = 0; ActorKey k1; k1.t = 2; k1.pitch = 20; k1.roll = 360; sh.keys = { k0, k1 };
-          ActorPose mid = actorAt(sh, 1, 2), end = actorAt(sh, 2, 2);
-          CHECK(std::fabs(mid.pitch - 10) < 1e-6 && std::fabs(mid.roll - 180) < 1e-6 && std::fabs(end.roll - 360) < 1e-6, "an actor tilts and rolls between its keys (360: a whole barrel roll, not none)");
-          Cutscene cc; cc.actors = { sh }; std::vector<Cutscene> l1 = { cc }, l2; saveCutscenes("/tmp/prim_cuts_roll.txt", l1); loadCutscenes("/tmp/prim_cuts_roll.txt", l2);
-          CHECK(l2.size() == 1 && l2[0].actors[0].keys[1].pitch == 20 && l2[0].actors[0].keys[1].roll == 360, "an actor's tilt and roll survive saving"); }
-        {   // the title intro's pieces: the code word cloud, the signal line, Decode, the planet rising
-            ScreenItem c; c.kind = ScreenItemKind::CodeCloud; c.codeBeats = "1.05 2.9 4.0"; c.codeRates = "4.4:3 13:2 15:16 17.4:16"; c.codeBurst = 17.5f;
-            std::vector<CodeWord> w1 = codeCloud(c, 16.f / 9), w2 = codeCloud(c, 16.f / 9);
-            int early = 0, contact = 0, flood = 0; bool sorted = true, overlap = false;
-            for (size_t i = 0; i < w1.size(); i++) { float t = w1[i].t; early += t < 4.4f; contact += t >= 4.4f && t < 8.75f; flood += t >= 15.f && t < 17.5f; if (i && w1[i].t < w1[i - 1].t) sorted = false; }
-            for (size_t i = 0; i < w1.size() && i < 60; i++) for (size_t j = i + 1; j < w1.size() && j < 60; j++)
-                if (!w1[i].upright && !w1[j].upright && w1[i].size == 1 && w1[j].size == 1 && std::fabs(w1[i].y - w1[j].y) < 0.02f && std::fabs(w1[i].x - w1[j].x) * 16 / 9 < 0.01f) overlap = true;
-            std::set<std::string> first; bool repeat = false; for (size_t i = 0; i < w1.size() && i < readyCodeWords().size(); i++) if (!first.insert(w1[i].text).second) repeat = true;
-            CHECK(w1.size() == w2.size() && w1[3].x == w2[3].x && early == 3 && contact >= 10 && contact <= 16 && flood > 25 && sorted && !overlap && !repeat && w1.back().t < 17.5f,
-                  "code cloud: one word on each early beat, ~3 a second in Contact, a flood before the burst, none after; no word again until all have come; the same each time");
-            std::string cw = corruptWord("sig.lock()", 3); bool changed = cw != "sig.lock()" && cw.size() == 10;
-            std::string d0 = decodeText("LEVIATHAN", 0, 1), d5 = decodeText("LEVIATHAN", 0.56f, 1), d1 = decodeText("LEVIATHAN", 1, 1);
-            CHECK(changed && d0 != "LEVIATHAN" && d5.substr(0, 5) == "LEVIA" && d1 == "LEVIATHAN" && decodeText("A B", 0, 2)[1] == ' ', "corrupted words break into glyphs; Decode locks letters in from the left (spaces stay)");
-            ScreenItem g; g.kind = ScreenItemKind::Signal; g.sigBeats = "8.75"; g.sigClip = 15;
-            float quiet = 0, spike = 0, clip = 0; for (int i = 0; i <= 100; i++) { float x = i / 100.f; quiet = std::max(quiet, std::fabs(signalAt(g, 8.5, x))); spike = std::max(spike, std::fabs(signalAt(g, 8.85, x))); clip = std::max(clip, std::fabs(signalAt(g, 16, x))); }
-            CHECK(quiet < 0.05f && spike > 0.4f && clip > 0.95f, "signal line: flat, a spike on a beat, clipping hard later");
-            ScreenBg bg; bg.planetY = 0.85f; bg.riseFrom = 4.4f; bg.riseTime = 4.35f; bg.riseStartY = 1.5f;
-            CHECK(bg.planetYAt(2) == 1.5f && bg.planetYAt(6) < 1.5f && bg.planetYAt(6) > 0.85f && std::fabs(bg.planetYAt(9) - 0.85f) < 1e-5f, "the planet rises into place");
-            Screen sc; sc.name = "S"; sc.bg = bg; sc.bg.kind = BgKind::Space; sc.items.push_back(c); sc.items.push_back(g); ScreenItem dt; dt.kind = ScreenItemKind::Text; dt.inFx = 4; dt.text = "X"; sc.items.push_back(dt);
-            ScreenSet set; set.screens.push_back(sc); saveScreens("/tmp/prim_intro.txt", set); ScreenSet back; loadScreens("/tmp/prim_intro.txt", back);
-            const Screen* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "S") r = &s2;
-            CHECK(r && r->items.size() == 3 && r->items[0].codeRates == c.codeRates && r->items[0].codeBurst == 17.5f && r->items[1].sigBeats == "8.75" && r->items[1].sigClip == 15 && r->items[2].inFx == 4
-                  && r->bg.riseTime == bg.riseTime && r->bg.riseStartY == 1.5f, "the intro's pieces survive saving");
-        }
-        {   // the signal intro preset: three calm movements over the theme's 48 bars, the logo on the choir (52.5 s)
-            Screen si = presetSignalIntro(); auto find = [&](const char* n) -> const ScreenItem* { for (const ScreenItem& it : si.items) if (it.name == n) return &it; return nullptr; };
-            const ScreenItem *cw = find("Code words"), *kiru = find("Kiru presents"), *title = find("Metroid Prime 4"), *logo = find("Logo: Metroid Prime"), *four = find("Logo: 4"), *veins = find("Corruption veins");
-            std::vector<CodeWord> w = cw ? codeCloud(*cw, 16.f / 9) : std::vector<CodeWord>{}; int open = 0, strings = 0, late = 0;
-            for (const CodeWord& c : w) { open += c.t < 17.5f; strings += c.t >= 17.5f && c.t < 35; late += c.t >= 48; }
-            CHECK(cw && open == 6 && strings >= 7 && strings <= 13 && late >= 4 && late <= 12 && w.size() < 50 && w.back().t < 52.5f,
-                  "signal intro: one word on each quiet hit, a few with the strings, a soft flood only before the choir; none after");
-            CHECK(kiru && kiru->showAt == 8.7f && kiru->hideAt < 17.5f && title && title->showAt == 35.f && logo && logo->showAt == 52.5f && four && four->showAt > 53.5f
-                  && veins && veins->veinFrom == 17.5f && veins->veinBurst == 52.5f && si.bg.riseFrom == 17.5f && si.musicMode == 1,
-                  "signal intro: the credits in the opening (gone before the strings), the planet and veins with the strings, the title at 35 s, the logo on the choir");
-        }
-        {   // the Eclipse intro: made from nothing, on the theme's beats; the flare, the passing shadow, the dust, the moving sun
-            Screen e = presetEclipseIntro("Ossyra", "a.png", "b.png", "c.png"); auto find = [&](const char* n) -> const ScreenItem* { for (const ScreenItem& it : e.items) if (it.name == n) return &it; return nullptr; };
-            const ScreenItem *sun = find("Sun"), *lev = find("Leviathan"), *logo = find("Logo"), *c1 = find("Credit 1"), *dust = find("Dust");
-            CHECK(sun && flareAt(*sun, 20) < 0.01f && flareAt(*sun, 35) > 0.8f && flareAt(*sun, 52.2) < 0.05f && flareAt(*sun, 52.55) > 2.5f && flareAt(*sun, 26.25) > flareAt(*sun, 25.9) + 0.5f,
-                  "eclipse: the sun comes up behind the planet, flicks up on the hits, dies before the choir and bursts out blinding on it");
-            std::vector<ShadowSlice> body; std::vector<ShadowSpike> sp; shadowAt(*lev, 34.9, body, sp); bool none = body.empty();
-            shadowAt(*lev, 43, body, sp); bool over = false; for (auto& sl : body) if (sl.x > 0.3f && sl.x < 0.7f) over = true;   // (the sun's box is the middle of the screen)
-            bool ridge = !sp.empty();
-            shadowAt(*lev, 51.2, body, sp); bool gone = true; for (auto& sl : body) if (sl.x > 0) gone = false;
-            CHECK(lev && none && over && ridge && gone, "eclipse: the shadow comes in after 35 s, is in front of the sun in the middle of the dark part, and has passed before the choir");
-            float y0, p0, y1, p1; e.bg.sunAt(10, y0, p0); e.bg.sunAt(40, y1, p1);
-            CHECK(y0 == 179 && y1 == 145 && e.bg.planetYAt(10) > 1.7f && e.bg.planetYAt(31) < 1.03f && logo && logo->showAt == 52.5f && logo->image == "a.png" && c1 && c1->hideAt < 17.5f
-                  && dust && dustAt(*dust, 3).size() == 70, "eclipse: the planet rises with the strings, its light turns from behind to the side, the credits leave before the strings, the logo on the choir");
-            ScreenSet set; set.screens.push_back(e); saveScreens("/tmp/prim_eclipse.txt", set); ScreenSet back; loadScreens("/tmp/prim_eclipse.txt", back);
-            const Screen* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "Eclipse intro") r = &s2;
-            CHECK(r && r->items.size() == e.items.size() && r->bg.sunTime == e.bg.sunTime && r->bg.sunYaw2 == 145 && r->items[2].flareKeys == sun->flareKeys && r->items[3].shadowFrom == 35 && r->items[0].dustCount == 70,
-                  "the Eclipse intro survives saving");
-        }
-        {   // the DS render mode's bottom screen: the ready one has the minimap and the text pop-ups, and survives saving
-            Screen d = presetDsBottom(); bool map = false, msg = false; for (const ScreenItem& it : d.items) { map |= it.kind == ScreenItemKind::Minimap; msg |= it.kind == ScreenItemKind::Messages; }
-            CHECK(d.role == ScreenRole::DsBottom && map && msg && std::string(screenRoleName(ScreenRole::DsBottom)).find("DS") != std::string::npos, "the DS bottom screen: its role, a minimap and the text pop-ups");
-            ScreenItem hp; hp.kind = ScreenItemKind::HudPart; hp.name = "Energy here"; hp.text = "Energy bar"; d.items.push_back(hp);
-            for (ScreenItem& it : d.items) if (it.kind == ScreenItemKind::Minimap) { it.mapRange = 40; it.mapTilt = 90; it.mapTurns = false; }
-            ScreenSet set; set.screens.push_back(d); saveScreens("/tmp/prim_ds.txt", set); ScreenSet back; loadScreens("/tmp/prim_ds.txt", back);
-            int at = back.byRole(ScreenRole::DsBottom); const ScreenItem *m = nullptr, *h = nullptr;
-            if (at >= 0) for (const ScreenItem& it : back.screens[at].items) { if (it.kind == ScreenItemKind::Minimap) m = &it; if (it.kind == ScreenItemKind::HudPart) h = &it; }
-            CHECK(at >= 0 && m && m->mapRange == 40 && m->mapTilt == 90 && !m->mapTurns && h && h->text == "Energy bar", "the DS bottom screen survives saving (the minimap's range and tilt, the HUD element it takes)");
-        }
-        {   // corruption veins on a screen: creeping in, a light running through them on the beats, bursting outward
-            ScreenItem v; v.kind = ScreenItemKind::Veins; v.veinFrom = 4.4f; v.veinFull = 17.2f; v.veinBurst = 17.5f; v.veinPulses = "1.05 8.75 13.05";
-            std::vector<VeinSeg> t1 = veinTree(v), t2 = veinTree(v); ScreenItem v2 = v; v2.veinSeed = 7; std::vector<VeinSeg> t3 = veinTree(v2);
-            bool same = t1.size() == t2.size() && !t1.empty() && t1[5].x1 == t2[5].x1, inward = true, onEdge = true;
-            for (const VeinSeg& s : t1) if (s.at0 == 0 && s.w == 1) { onEdge &= std::fabs(std::max(std::fabs(s.x0 - 0.5f), std::fabs(s.y0 - 0.5f)) - 0.5f) < 1e-4f; }
-            float far0 = 0, far1 = 0; int n = 0; for (const VeinSeg& s : t1) if (s.w > 0.5f) { far0 += std::hypot(s.x0 - 0.5f, s.y0 - 0.5f); far1 += std::hypot(s.x1 - 0.5f, s.y1 - 0.5f); n++; }
-            inward = n > 0 && far1 < far0;
-            CHECK(same && onEdge && inward && t1.size() > 9 * 14 && (t3.size() != t1.size() || t3[3].x1 != t1[3].x1), "veins: the same pattern each time, from the edges toward the middle, branching (another seed: another pattern)");
-            VeinsNow a = veinsAt(v, 2), b = veinsAt(v, 8.7), c = veinsAt(v, 9.1), d = veinsAt(v, 17.3), e = veinsAt(v, 18.3);
-            CHECK(a.grow == 0 && a.glow > 0.05f && b.grow > 0 && c.grow > b.grow + 0.05f && d.grow > 0.98f && d.burst == 0 && e.burst == 1,
-                  "veins: none before they creep in (the middle throbs on a beat), they jump closer on a beat, all in before the burst, gone after it");
-            CHECK(veinPulseAt(v, 8.95, 0.35f) > 0.5f && veinPulseAt(v, 8.95, 0.95f) < 0.1f && veinPulseAt(v, 11, 0.5f) == 0, "veins: the light runs along them from the edges after a beat, then is gone");
-            Screen sc; sc.name = "S"; sc.items.push_back(v); ScreenSet set; set.screens.push_back(sc); saveScreens("/tmp/prim_veins.txt", set); ScreenSet back; loadScreens("/tmp/prim_veins.txt", back);
-            const ScreenItem* r = nullptr; for (auto& s2 : back.screens) if (s2.name == "S" && !s2.items.empty()) r = &s2.items[0];
-            CHECK(r && r->kind == ScreenItemKind::Veins && r->veinBurst == 17.5f && r->veinPulses == "1.05 8.75 13.05" && r->veinCount == 9, "veins survive saving");
-        }
-        {   // crosshairs: layers, looks per state, gliding between them, per visor, lock-on
-            CrosshairSet d = defaultCrosshairs();
-            CHECK(d.forVisor(0) && d.forVisor(0)->name == "Simple" && d.forVisor(1)->name == "Scan" && d.find(d.lockOn) && d.find(d.lockOn)->lock && !d.forVisor(2)->lock,
-                  "crosshairs: one for aiming, the Scan Visor its own, a lock-on reticle (not used as a visor's crosshair)");
-            d.hideWhileLocked = true; d.list[0].layers[1].picture = "my reticle"; d.list[0].layers[1].look[(int)XhState::Blocked].color = 0x123456;
-            saveCrosshairs("/tmp/prim_xh.txt", d); CrosshairSet b; loadCrosshairs("/tmp/prim_xh.txt", b);
-            const XhLayer& L = b.list[0].layers[1];
-            CHECK(b.list.size() == d.list.size() && b.hideWhileLocked && b.visor[1] == "Scan" && L.picture == "my reticle" && L.look[(int)XhState::Charging].scale == 0.55f && L.look[(int)XhState::OnTarget].color == 0xFFB050
-                  && b.list[2].layers[0].look[(int)XhState::Locking].scale == 2.2f, "crosshairs save and load (layers, their looks in each state)");
-            const XhLayer& arcs = d.list[0].layers[1];
-            XhNow idle = xhTarget(arcs, XhState::Idle, 0, 0), half = xhTarget(arcs, XhState::Idle, 0.5f, 0), full = xhTarget(arcs, XhState::Idle, 1, 0);
-            CHECK(std::fabs(idle.scale - 1) < 1e-6 && std::fabs(half.scale - 0.775f) < 1e-4 && std::fabs(full.scale - 0.55f) < 1e-6, "charging: the arcs close in as it fills");
-            XhRun run; run.update(d.list[0], XhState::Idle, 0, 0, 0.016f); float s0 = run.now[1].scale;
-            run.update(d.list[0], XhState::OnTarget, 0, 0, 0.05f); float s1 = run.now[1].scale; for (int i = 0; i < 60; i++) run.update(d.list[0], XhState::OnTarget, 0, 0, 0.05f);
-            CHECK(s0 == 1 && s1 < 1 && s1 > 0.85f && std::fabs(run.now[1].scale - 0.85f) < 1e-3 && run.now[1].g < 0.75f, "it glides to a state's look (not a jump), and its colour too");
-        }
-        {   // an actor that faces where it goes: along its path, tilted with it, banking into the turn
-            CutActor f; ActorKey a0; a0.t = 0; a0.pos = { 0, 0, 0 }; a0.yaw = 0; a0.face = true; ActorKey a1; a1.t = 2; a1.pos = { 10, 0, 10 }; a1.face = true; ActorKey a2; a2.t = 4; a2.pos = { 20, 5, 10 }; f.keys = { a0, a1, a2 };
-            ActorPose m1 = actorAt(f, 1, 4), m3 = actorAt(f, 3.2f, 4);
-            CutActor g = f; for (auto& k : g.keys) k.face = false; ActorPose n1 = actorAt(g, 1, 4);
-            CHECK(m1.yaw > 20 && m1.yaw < 70 && m3.yaw > 60 && m3.pitch > 5 && m1.roll > 2 && std::fabs(n1.yaw) < 1e-6, "faces where it goes: turns along its path, noses up as it climbs, banks into the turn (off: as keyed)");
-            Cutscene cc; cc.actors = { f }; std::vector<Cutscene> l1 = { cc }, l2; saveCutscenes("/tmp/prim_cuts_face.txt", l1); loadCutscenes("/tmp/prim_cuts_face.txt", l2);
-            CHECK(l2.size() == 1 && l2[0].actors[0].keys[0].face && l2[0].actors[0].keys[1].face && !l2[0].actors[0].keys[2].face, "facing where it goes survives saving");
-        }
-        {   // the gunship's ready-made cutscenes, fitted to a pad
-            WorldObject g; g.id = 3; g.name = "Ship"; g.model = "Ship"; g.pos = { 10, 20, 30 }; g.yaw = 90; g.ship.site = true; g.ship.pilot = "Suit";
-            V3 lift = shipSpot(g, g.ship.lift);
-            CHECK(std::fabs(lift.x - (10 - 1.68)) < 1e-9 && std::fabs(lift.z - 30) < 1e-9, "the lift spot turns with the ship (its back is -z: at yaw 90, toward -x)");
-            Cutscene b = shipBoardCut(g, { 16, 20, 30 }); sortTracks(b);
-            ActorPose pb = actorAt(b.actors[0], 1.7f, b.length);
-            CHECK(b.length > 1000 && !b.skippable && b.fromPlayer && length(pb.pos - lift) < 1e-6, "boarding: the pilot walks onto the lift and it holds there (for the menu)");
-            for (bool sh : { false, true }) {
-                Cutscene t = shipTakeoffCut(g, sh), l = shipLandingCut(g, sh); sortTracks(t); sortTracks(l);
-                const CutActor* ship = nullptr; for (auto& a : l.actors) if (a.object == "Ship") ship = &a;
-                ActorPose end = ship ? actorAt(*ship, l.length, l.length) : ActorPose{};
-                bool jets = false, dust = false; for (auto& e : l.effects) { jets |= e.preset == "Thrusters"; dust |= e.preset == "Landing dust"; }
-                bool okL = ship && length(end.pos - g.pos) < 1e-6 && std::fabs(end.pitch) < 1e-6 && jets && dust && l.cam.size() >= 4 && t.length > 3;
-                if (sh) CHECK(okL, "the short landing ends on the pad"); else CHECK(okL, "the landing ends on the pad, level (jets braking, dust)");
-                if (!sh) { bool rolled = false; for (auto& k : ship->keys) rolled |= std::fabs(k.roll) > 300; CHECK(!l.space.empty() && rolled, "the long one starts out over the planet, with a barrel roll"); }
-            }
-            g.ship.area = AreaKind::Ice; Cutscene li = shipLandingCut(g, true); bool snow = false; for (auto& e : li.effects) snow |= e.preset == "Landing snow";
-            CHECK(snow && length(shipExitSpot(g) - lift) > 4, "an icy pad: snow blows off it; the pilot ends up out from under the wing");
-        }
-        { ParticleSettings f = particlePreset("Re-entry fire"), d = particlePreset("Landing dust"); CHECK(f.rate > 100 && f.light && !d.additive && d.area == PArea::Disc, "the cutscene effects' presets exist"); }
-        std::vector<Cutscene> list = { c, Cutscene{} };
-        saveCutscenes("/tmp/prim_cuts.txt", list); std::vector<Cutscene> back; loadCutscenes("/tmp/prim_cuts.txt", back);
-        bool same = back.size() == 2 && back[0].name == "Arrival" && back[0].cam.size() == 3 && back[0].cam[1].ease && back[0].actors.size() == 2 && back[0].actors[0].object == "Gunship"
-                 && back[0].actors[1].model == "Varia_Suit" && back[0].actors[1].clips[0].speed == 1.25f && !back[0].actors[1].clips[0].once && back[0].actors[1].clips[1].once && back[0].actors[1].keys[0].ease && back[0].texts[0].text == tx.text
-                 && back[0].sounds[0].sound.file == "boom.wav" && back[0].fades.size() == 2 && back[0].events.size() == 5 && back[0].events[1].action.target == "Hatch"
-                 && back[0].onNewGame && back[0].handOff && back[0].lookAround == 15 && back[1].name == "New cutscene"
-                 && back[0].space.size() == 1 && back[0].space[0].planet == "Ossyra Prime" && back[0].space[0].pitch == -40 && back[0].space[0].nebulaColor == 0x123456 && back[0].space[0].bright == 1.5f && back[0].space[0].sunYaw == -33 && back[0].space[0].sunPitch == 12
-                 && back[0].effects.size() == 1 && back[0].effects[0].preset == "Re-entry fire" && back[0].effects[0].offset.z == 4 && back[0].effects[0].size == 1.5f
-                 && back[0].sounds[0].sound.pitchVar == c.sounds[0].sound.pitchVar;
-        CHECK(same, "cutscenes save and load (camera, actors, texts, sounds, fades, actions, settings)");
-        CHECK(length(cameraAt(back[0], 5.3f).pos - cameraAt(c, 5.3f).pos) < 1e-6, "... and the loaded one flies the same path");
-        CHECK(findCutscene(back, "Arrival") == 0 && findCutscene(back, "nope") < 0 && std::fabs(lastMoment(c) - 9) < 1e-6, "found by name; its last moment (for fitting the length)");
-        EventCard card; card.dos = { { Do::PlayCutscene, "", "Arrival" } };
-        CHECK(describe(card) == "When the player walks into any zone: play the cutscene Arrival.", "an event card can play a cutscene (%s)", describe(card).c_str());
     }
     {   // glow animations: one list for textures, models, objects, lights and the arm cannon
         GlowAnimSettings st; CHECK(glowAt(st, 12.3, 7) == 1, "steady: always full");
@@ -2887,9 +1541,6 @@ int main() {
         saveObjects("/tmp/prim_objs.txt", { lo, mo, old }); std::vector<WorldObject> ob; loadObjects("/tmp/prim_objs.txt", ob);
         CHECK(ob.size() == 3 && ob[0].light.anim == pu && ob[0].light.matchGlow && ob[1].ownGlow && ob[1].glowAnim == bl && !ob[0].ownGlow, "a light's animation (and 'match the glow'), an object's own glow animation: saved");
         CHECK(ob[2].light.anim.kind == GlowAnim::Candle && ob[2].light.flicker == Flicker::Candle, "(older versions still read a candle as their flicker)");
-        WeaponSet ws = defaultWeapons(); ws.beams[0].glow = wg; ws.beams[0].glow.idle = pu;
-        saveWeapons("/tmp/prim_weap.txt", ws); WeaponSet wb; loadWeapons("/tmp/prim_weap.txt", wb);
-        CHECK(!wb.beams.empty() && wb.beams[0].glow == ws.beams[0].glow && wb.beams.size() == ws.beams.size(), "the cannon's glow (idle, flash, charge) saved with its beam");
     }
     {   // the forest tool: tree kinds, planting a patch (spacing, ground rules, slopes, water, nothing built overwritten), removing, presets
         World fw(reg); WorldInfo fi; fi.applyGenerator(fw.gen, reg); fw.stream({ 0, 0, 0 }, 4, 2, 100000);

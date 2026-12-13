@@ -251,4 +251,8 @@ struct WorldInfo {
     void applyGenerator(Generator& g, const BlockRegistry& r) const;
 };
 
+// text in a one-line file field: spaces, % and line breaks escaped ("-": empty)
+std::string escText(const std::string& s);
+std::string unescText(const std::string& s);
+
 } // namespace mc

@@ -1,3 +1,4 @@
+#include <cctype>
 #include "game.h"
 #include "../core/vfs.h"
 #include <cstdio>
@@ -453,6 +454,23 @@ void WorldInfo::applyGenerator(Generator& g, const BlockRegistry& r) const {
     g.kind = genKind; g.layers.clear(); g.terrain.reset();
     if (genKind == Generator::Terrain) g.terrain = std::make_shared<TerrainGen>(terrain, r);
     for (auto& l : layers) { BlockId id = r.find(l.first); if (l.second > 0) g.layers.push_back({ id, l.second }); }
+}
+
+
+// text in a one-line file field: spaces, % and line breaks escaped ("-": empty)
+std::string escText(const std::string& s) {
+    std::string o;
+    for (char c : s) { if (c == '%') o += "%25"; else if (c == ' ') o += "%20"; else if (c == '\n') o += "%0A"; else if (c == '\r') {} else if (c == '\t') o += "%09"; else o += c; }
+    return o.empty() ? "-" : o;
+}
+std::string unescText(const std::string& s) {
+    if (s == "-") return "";
+    std::string o;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '%' && i + 2 < s.size() && std::isxdigit((unsigned char)s[i + 1]) && std::isxdigit((unsigned char)s[i + 2])) { o += (char)std::stoi(s.substr(i + 1, 2), nullptr, 16); i += 2; }
+        else o += s[i];
+    }
+    return o;
 }
 
 } // namespace mc

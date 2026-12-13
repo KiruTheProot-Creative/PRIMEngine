@@ -1,6 +1,6 @@
 #include "assets.h"
+#include "game.h"   // (escText / unescText)
 #include "../core/vfs.h"
-#include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <cctype>
 #include <cmath>

@@ -1061,34 +1061,8 @@ void App::FitRect(int iw, int ih, int W, int H, int fit, float* r) {
         r[0] = 0.5f - sx * 0.5f; r[2] = 0.5f + sx * 0.5f; r[1] = 0.5f - sy * 0.5f; r[3] = 0.5f + sy * 0.5f;
     }
 
-Planet App::PlanetFor(const std::string& name) const { int i = planets.find(name); return i >= 0 ? planets.planets[i] : name.empty() && !planets.planets.empty() ? planets.planets[0] : defaultPlanet(); }
 
-void App::DrawPlanet(ID3D11RenderTargetView* dst, int W, int H, const Planet& pl, const ScreenBg& v, double t) {
-        if (!psPlanet || W < 2 || H < 2) return;
-        PlanetCB c = MakePlanetCB(pl, v, t, (float)W / H);
-        ctx->UpdateSubresource(cbPlanet.Get(), 0, nullptr, &c, 0, 0);
-        ctx->OMSetRenderTargets(1, &dst, nullptr);
-        D3D11_VIEWPORT vp{ 0, 0, (float)W, (float)H, 0, 1 }; ctx->RSSetViewports(1, &vp);
-        ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOff.Get(), 0); ctx->RSSetState(rsNoCull.Get());
-        ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->VSSetShader(vsBlit.Get(), nullptr, 0); ctx->PSSetShader(psPlanet.Get(), nullptr, 0); ctx->PSSetConstantBuffers(3, 1, cbPlanet.GetAddressOf());
-        ctx->Draw(3, 0); ctx->OMSetRenderTargets(0, nullptr, nullptr);
-    }
 
-void App::SetSpaceSky(const CutSpace& s, const FrameCB& fc) {
-        ScreenBg v; v.spin = s.spin; v.axisTilt = s.axisTilt; v.stars = s.stars; v.nebula = s.nebula; v.nebulaColor = s.nebulaColor;
-        PlanetCB c = MakePlanetCB(PlanetFor(s.planet), v, animTime, aspect);
-        const double D = 3.14159265358979 / 180; double y = s.yaw * D, p = std::clamp((double)s.pitch, -89.9, 89.9) * D;
-        V3 pc{ std::sin(y) * std::cos(p), std::sin(p), std::cos(y) * std::cos(p) };
-        V3 right = normalize(cross(V3{ 0, 1, 0 }, pc)), up = cross(pc, right);   // (as the camera's: right, up across the view toward it)
-        V3 L{ fc.sunDir[0], fc.sunDir[1], fc.sunDir[2] };
-        c.sun[0] = (float)dot(L, right); c.sun[1] = (float)dot(L, up); c.sun[2] = (float)-dot(L, pc);   // (the sun as seen looking at it: x right, y up, z toward you)
-        c.sp0[0] = (float)pc.x; c.sp0[1] = (float)pc.y; c.sp0[2] = (float)pc.z; c.sp0[3] = (float)std::sin(std::clamp((double)s.size, 0.2, 89.5) * D);
-        c.sp1[0] = (float)right.x; c.sp1[1] = (float)right.y; c.sp1[2] = (float)right.z; c.sp1[3] = std::max(0.f, s.bright);
-        c.sp2[0] = (float)up.x; c.sp2[1] = (float)up.y; c.sp2[2] = (float)up.z;
-        ctx->UpdateSubresource(cbPlanet.Get(), 0, nullptr, &c, 0, 0);
-        ctx->PSSetConstantBuffers(3, 1, cbPlanet.GetAddressOf());
-    }
 
 bool App::ImpactOnScreen(const mc::Screen& sc, double t, float aspect, float& x, float& y) {   // the shader's own turning, backwards: the globe's point -> the view -> the screen
         const ScreenBg& v = sc.bg; if (v.kind != BgKind::Space) return false;
@@ -1107,38 +1081,7 @@ bool App::ImpactOnScreen(const mc::Screen& sc, double t, float aspect, float& x,
         return true;
     }
 
-App::PlanetCB App::MakePlanetCB(const Planet& pl, const ScreenBg& v, double t, float aspectWH) {
-        if (!cbPlanet) { D3D11_BUFFER_DESC d{}; d.ByteWidth = sizeof(PlanetCB); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &cbPlanet)); }
-        auto col = [](float* o, uint32_t c, float w) { o[0] = ((c >> 16) & 255) / 255.f; o[1] = ((c >> 8) & 255) / 255.f; o[2] = (c & 255) / 255.f; o[3] = w; };   // (screens are put together in display colours)
-        const float D = 3.14159265f / 180; PlanetCB c{};
-        float spin = (float)std::fmod(t * v.spin * D, 6.283185307 * 1000);
-        c.a[0] = aspectWH; c.a[1] = (float)std::fmod(t, 3600.0); c.a[2] = (float)pl.pixels; c.a[3] = (float)(pl.seed % 9973) * 0.731f;
-        c.pos[0] = v.planetX; c.pos[1] = v.planetYAt(t); c.pos[2] = std::max(0.01f, v.planetSize); c.pos[3] = spin;   // (it may be rising into place)
-        float syd, spd; v.sunAt(t, syd, spd); float sy = syd * D, sp = spd * D; c.sun[0] = std::sin(sy) * std::cos(sp);   // (the light may be moving) c.sun[1] = std::sin(sp); c.sun[2] = std::cos(sy) * std::cos(sp); c.sun[3] = std::clamp(v.stars, 0.f, 1.f);
-        float at = v.axisTilt * D, lean = pl.ringTilt * D; c.axis[0] = -std::sin(at) * std::cos(lean); c.axis[1] = std::cos(at) * std::cos(lean); c.axis[2] = std::sin(lean);
-        col(c.neb, v.nebulaColor, v.nebula);
-        col(c.ocean, pl.oceanColor, pl.ocean ? pl.seaLevel : -1.f); col(c.deep, pl.deepColor, pl.oceanShine);
-        c.land[0] = pl.landScale; c.land[1] = pl.roughness; c.land[2] = (float)std::min<size_t>(pl.bands.size(), PLANET_BANDS);
-        for (int b = 0; b < (int)std::min<size_t>(pl.bands.size(), PLANET_BANDS); b++) col(c.band[b], pl.bands[b].color, pl.bands[b].from);
-        col(c.ice, pl.iceColor, pl.ice ? pl.iceCaps : 0.f); col(c.cloud, pl.cloudColor, pl.clouds ? pl.cloudCover : 0.f);
-        c.cloud2[0] = pl.cloudPuff; c.cloud2[1] = spin * pl.cloudSpeed; c.cloud2[2] = pl.cloudShadows;
-        col(c.atmo, pl.atmoColor, pl.atmo ? pl.atmoThick : 0.f); c.atmo2[0] = pl.atmoGlow;
-        col(c.night, pl.nightColor, pl.night ? pl.nightAmount : 0.f);
-        col(c.ring, pl.ringColor, pl.rings ? 1.f : 0.f); col(c.ring2, pl.ringColor2, 0); c.ring3[0] = pl.ringInner; c.ring3[1] = std::max(pl.ringInner + 0.05f, pl.ringOuter);
-        col(c.cor, pl.corruptColor, pl.corrupt ? std::clamp(pl.corruptAmount, 0.f, 1.f) : 0.f); col(c.vein, pl.veinColor, pl.corrupt ? std::clamp(pl.veins, 0.f, 1.f) : 0.f); c.cor2[0] = pl.veinPulse;
-        if (pl.corrupt && pl.impact > 0.001f) { c.cor2[1] = std::clamp(pl.impact, 0.02f, 1.f); c.cor2[2] = pl.impactLat * D; c.cor2[3] = pl.impactLon * D; }   // (the impact point: its reach, where)
-        c.tend[0] = (float)pl.tendrilCount; c.tend[1] = pl.tendrilLength; c.tend[2] = pl.tendrilSpeed; c.tend[3] = pl.tendrils;
-        c.sp1[3] = 1;
-        return c;
-    }
 
-void App::RenderPlanetPreview() {
-        if (!planetsEdOpen || planets.planets.empty()) return;
-        planetSel = std::clamp(planetSel, 0, (int)planets.planets.size() - 1);
-        MakeCompRT(planetPreview, 512, 512, DXGI_FORMAT_R8G8B8A8_UNORM);
-        ScreenBg v; v.planetX = 0.5f; v.planetY = 0.5f; v.planetSize = planets.planets[planetSel].rings ? 0.2f : 0.36f; v.spin = planetPrevSpin; v.sunYaw = planetPrevSun; v.axisTilt = 15; v.stars = 0.4f; v.nebula = 0.2f;
-        DrawPlanet(planetPreview.rtv.Get(), 512, 512, planets.planets[planetSel], v, uiClock);
-    }
 
 uint32_t App::BlockMapColor(BlockId v) const {
         const BlockDef& d = reg.get(v); int l = d.tex[2]; uint32_t c = l >= 0 && l < (int)layerAvg.size() ? layerAvg[l] : 0x808080;

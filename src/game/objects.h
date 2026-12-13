@@ -38,9 +38,9 @@ std::vector<Box3> modelBoxes(const BlockModel& m, const BlockRegistry& reg);
 enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
-enum class ObjKind { Prop, Door, Platform, Pickup, Checkpoint, Teleporter, Trigger, Light, Particles, MapCamera, MapStation, Enemy, SaveStation, Ambient, GrapplePoint, COUNT };
-// the map: a Map Station (touch it) fires every map camera with the same ID; each camera looks all around and puts what it sees on the map
-struct MapSettings { int id = 1; float range = 48; std::vector<uint32_t> rooms; };   // rooms: a Map Station reveals these rooms (Room Manager ids; none: its map cameras)
+// (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, COUNT = 15 };
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13; }
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
 // own base light - a colour from each direction - its own fog, and its own colour look while you are in it
 struct AmbientSettings {
@@ -57,36 +57,8 @@ struct AmbientSettings {
 struct AmbientPreset { std::string name; AmbientSettings s; };   // your own ambient presets (the project's ambient_presets.txt)
 bool saveAmbientPresets(const std::string& path, const std::vector<AmbientPreset>& v);
 bool loadAmbientPresets(const std::string& path, std::vector<AmbientPreset>& v);
-// a grapple point: the Grapple Beam latches onto it. Swing: you hang from it like a pendulum (jump: let go, flying on); Pull: it pulls you to it
-struct GrappleSettings {
-    int mode = 0;            // 0 swing, 1 pull
-    float length = 0;        // swing: the rope's length (0: as far as you were when it latched)
-    float reach = 22;        // how far away it can be grabbed (blocks)
-};
-// a landing site: the gunship stands here. Interact with it: you step onto its lift and the ship's menu opens (save, travel, leave).
-// Travel: the travel map lists the landing sites of every world of the game that are unlocked; the ship takes off, flies and lands there
-enum class AreaKind { Plain, Jungle, Lava, Ice, Desert, Ocean, Ruins, Cave, COUNT };   // how the landing looks (dust, ash, snow, spray...)
-const char* areaKindName(AreaKind a);
-struct ShipSettings {
-    bool site = false;                // this object is the gunship at a landing site
-    std::string siteName;             // on the travel map ("": the world's name)
-    AreaKind area = AreaKind::Plain;
-    bool open = true;                 // on the map from the start (else: an event card's "unlock the landing site")
-    float mapX = 0.5f, mapY = 0.5f;   // where on the planet's map (0..1, left to right, top to bottom)
-    V3 lift{ 0, 0, -1.68 };           // where the lift platform is (its own x right, y up, z front; the gunship: under the hatch)
-    std::string landCut, takeoffCut;  // your own cutscenes instead of the ready-made ones ("": the ready-made ones)
-    std::string pilot;                // the player's model in the ready-made ones (stepping onto the lift, out of the ship; "": none shown)
-    float pilotTurn = 180;            // added to where the pilot faces (degrees): 180 for a model whose front is its own -z (like the player's suit)
-    std::vector<V3> thrusters{ { 0.475, 2.9, -4.15 }, { -0.475, 2.9, -4.15 }, { 0.685, 2.5, -4.15 }, { -0.685, 2.5, -4.15 }, { 1.7, 2.39, -3.61 }, { -1.7, 2.39, -3.61 } };   // where its fire comes out (flying)
-    std::vector<V3> landThrusters{ { 1.7, 2.39, -3.61 }, { -1.7, 2.39, -3.61 } };   // the ones that brake it when it lands (the wings')
-};
 const char* ambientPresetName(int i);   // presets to start from (nullptr past the last)
 AmbientSettings ambientPreset(int i);
-struct ScanInfo {   // can be scanned (Scan Visor): which scan entry it shows (scans.txt, by ID: objects share entries)
-    bool on = false;
-    int id = 0;                                       // the scan entry (0: none yet)
-    std::string legacyName, legacyCategory, legacyText; bool legacyImportant = false; float legacyTime = 0;   // (older files kept the text on the object: made into an entry when loaded)
-};
 const char* kindName(ObjKind k);
 
 // a door: its model is stretched to fill Width x Height blocks; a forcefield sits in its opening
@@ -100,10 +72,8 @@ struct DoorSettings {
     float fieldGap = 0.06f;                           // how far in front of the door the field floats (blocks)
     bool fieldOnParts = false;                        // the field shimmers on the door's moving parts instead of a flat sheet
     std::string fieldParts;                           // which moving parts (names, comma separated); empty: all of them
-    std::string openedBy;                             // which weapon opens it: empty any shot, a beam's name, or "Missile"
     SoundUse openSound, closeSound;                   // its own sounds (none: the game's door sounds, Player > Sounds)
 };
-bool doorOpensFor(const DoorSettings& d, const std::string& weapon, bool missile);
 
 enum class PickupType { Health, Key, Collectible };
 struct PickupSettings {
@@ -172,17 +142,9 @@ struct WorldObject {
     LightSettings light;                              // lights (and glowing emitters)
     bool ownGlow = false; GlowAnimSettings glowAnim;  // its own glow animation (off: its model's, from its material)
     ParticleSettings particles;                       // particle emitters
-    MapSettings map;                                  // map cameras and Map Stations
-    ScanInfo scan;                                    // can be scanned (Scan Visor)
-    int enemyType = 0;                                // enemies: which enemy type (Player editor > Enemies, by ID)
     AmbientSettings ambient;                          // ambient lights
-    GrappleSettings grapple;                          // grapple points
-    ShipSettings ship;                                // the gunship at a landing site
     BreakSettings brk;                                // breakable: what breaks it, what is in it
     PhysSettings phys;                                // physics: static or dynamic
-    std::string coords;                               // gives the coordinates of a landing site (its name): a pickup when taken, a scannable thing when scanned, a zone (a signal) when you walk in
-    struct { bool energy = true, ammo = true; std::string anim; std::string title, text; bool ask = false; } save;   // Save Stations: what they fill up; the model's animation while saving ("": one called "save", "-": none);
-                                                                                                         // the "Game Saved!" pop-up's title and text ("": automatic); ask: the old way (a Yes / No question first)
 };
 V3 objectStretch(const WorldObject& o, const ModelFrame& m);
 // its own x (right), y (up), z (front) in the world, turned yaw, then tilted (pitch: the front up) and rolled (roll: the right side down); degrees

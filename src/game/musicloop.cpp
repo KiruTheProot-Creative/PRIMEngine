@@ -1,6 +1,6 @@
 #include "musicloop.h"
+#include "game.h"   // (escText / unescText)
 #include "../core/vfs.h"
-#include "visors.h"   // (escText)
 #include <algorithm>
 #include <cmath>
 #include <fstream>

@@ -7,7 +7,6 @@
 #include <map>
 #include <tuple>
 #include "../src/game/game.h"
-#include "../src/game/enemies.h"
 #include "../src/game/demo.h"
 #include "../src/core/noise.h"
 #include <chrono>
@@ -378,17 +377,6 @@ int main() {
             for (int i = 0; i < 600; i++) { r.yaw = i * 0.05; r.update(*w, run, 1.0 / 60); }
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 600;
             CHECK(ms < 0.5, "moving on smooth ground stays cheap (%.3f ms a frame)", ms);
-            EnemyType et; et.move = EnemyMove::Walk; et.size = 0.8f; et.speed = 2; et.chaseSpeed = 3;
-            SolidFn sf = [&](int x, int y, int z) { return w->solidAt(x, y, z); };
-            setEnemyBoxTest([&](V3 lo, V3 hi) { return !w->boxFreeWith({ (lo.x + hi.x) * 0.5, lo.y, (lo.z + hi.z) * 0.5 }, (hi.x - lo.x) * 0.5, hi.y - lo.y, nullptr, false); });
-            EnemyState es; enemyStart(es, et, { 0.5, 0.2, 8.5 }, 0, sf);
-            double etop = 0, efloat = 0;
-            for (int i = 0; i < 60 * 5; i++) {
-                enemyUpdate(es, et, sf, { 0.5, 6, 15.5 }, true, 1 / 60.0); etop = std::max(etop, es.pos.y); if (getenv("SMDBG") && i % 20 == 0) printf("  enemy %d: %.2f %.2f %.2f ground %d mode %d vel %.2f %.2f\n", i, es.pos.x, es.pos.y, es.pos.z, es.onGround, (int)es.mode, es.vel.x, es.vel.z);
-                V3 gn; Hit g; if (es.onGround && w->raycast({ es.pos.x, es.pos.y + 0.5, es.pos.z }, { 0, -1, 0 }, 3, g)) efloat = std::max(efloat, es.pos.y - g.py);
-            }
-            setEnemyBoxTest(nullptr);
-            CHECK(etop > 3 && efloat < 0.35, "a walking enemy chases you up the smooth slope (to y = %.2f), on its surface (at most %.2f above it)", etop, efloat);
         }
         {   // a smooth cliff (two blocks up every block): too steep to stand on - you slide down it, and can't walk up it
             for (int z = 30; z < 36; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 2 * (z - 30); y++) w->set(x, y, z, dirt);

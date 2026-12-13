@@ -16,6 +16,12 @@ enum class Do { Message, OpenDoor, CloseDoor, LockDoor, UnlockDoor, MovePlatform
                 HudShow, HudHide, HudFlash,
                 StartFight, Shake, Countdown, StopCountdown, PlayMusic, StopMusic, VisorEffect, PlayCutscene, UnlockSite, LockSite, COUNT };   // UnlockSite / LockSite: a landing site on the gunship's travel map (name: the site's name)   // VisorEffect: something on the visor's glass (text: which, glassHitNames(); number: how strong)   // HUD: an element on the player's HUD, by name; StartFight: a boss
 
+// kinds kept only so older event files keep their numbers: the Metroid parts are gone (shots, scans, enemies and bosses, the HUD, visors,
+// cutscenes, the gunship's landing sites). The editor doesn't offer them and the game does nothing for them (enemies, the HUD and
+// cutscenes come back rebuilt)
+inline bool retiredWhen(When w) { return w == When::Shot || w == When::Defeated || w == When::ZoneCleared || w == When::FightStarts || w == When::BossPhase || w == When::Scanned; }
+inline bool retiredDo(Do d) { return d == Do::HudShow || d == Do::HudHide || d == Do::HudFlash || d == Do::StartFight || d == Do::VisorEffect || d == Do::PlayCutscene || d == Do::UnlockSite || d == Do::LockSite; }
+
 // what each kind needs: an object (and which kind of object), a name, a text, a number
 struct Need { const char* label; bool object = false, name = false, text = false, number = false; const char* objectKind = ""; const char* numberLabel = ""; };
 const Need& needOf(When w);

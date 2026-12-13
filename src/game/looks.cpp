@@ -1,6 +1,6 @@
 #include "looks.h"
+#include "game.h"   // (escText / unescText)
 #include "../core/vfs.h"
-#include "visors.h"   // escText / unescText
 #include <algorithm>
 #include <cmath>
 #include <fstream>
