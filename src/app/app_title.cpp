@@ -98,8 +98,16 @@ void App::TitleMusicStart(float from) {   // the theme from `from` seconds; at i
         UINT32 frames = (UINT32)(w.samples.size() / w.channels);
         UINT32 at = (UINT32)std::clamp((double)from * w.rate, 0.0, (double)frames - 1), lb = (UINT32)std::clamp((double)game.titleLoop * w.rate, 0.0, (double)frames - 2);
         XAUDIO2_BUFFER a{}; a.AudioBytes = (UINT32)(w.samples.size() * 4); a.pAudioData = (const BYTE*)w.samples.data(); a.PlayBegin = at; a.PlayLength = frames - at;
-        XAUDIO2_BUFFER b = a; b.Flags = XAUDIO2_END_OF_STREAM; b.PlayBegin = lb; b.PlayLength = frames - lb; b.LoopBegin = lb; b.LoopLength = frames - lb; b.LoopCount = XAUDIO2_LOOP_INFINITE;
-        titleVoice->SubmitSourceBuffer(&a); titleVoice->SubmitSourceBuffer(&b);
+        bool looped = false;
+        if (const mc::MusicLoop* L = musicLoops.find(f); L && L->on) {   // loop points from the Audio editor: the intro once, then the loop round and round (its seam crossfaded)
+            mc::LoopFrames lf; titleBaked = BakedLoop(f, titleWav, *L, lf);
+            if (titleBaked && lf.ok && SubmitLoop(titleVoice, w, *titleBaked, lf, at)) { looped = true; titleS.times.loopTo = L->loopStart; }
+            else { titleVoice->FlushSourceBuffers(); titleBaked.reset(); }
+        }
+        if (!looped) {
+            XAUDIO2_BUFFER b = a; b.Flags = XAUDIO2_END_OF_STREAM; b.PlayBegin = lb; b.PlayLength = frames - lb; b.LoopBegin = lb; b.LoopLength = frames - lb; b.LoopCount = XAUDIO2_LOOP_INFINITE;
+            titleVoice->SubmitSourceBuffer(&a); titleVoice->SubmitSourceBuffer(&b);
+        }
         titleVoice->SetVolume(CatVolume(SND_MUSIC)); titleVoice->Start();
     }
 void App::TitleMusicStop() { if (titleVoice) { titleVoice->Stop(); titleVoice->DestroyVoice(); titleVoice = nullptr; } }
@@ -118,7 +126,7 @@ void App::OpenTitle(bool fromEditor) {
     }
 
 void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)
-        titleOn = false; TitleMusicStop(); titleWav.reset();
+        titleOn = false; TitleMusicStop(); titleWav.reset(); titleBaked.reset();
         for (auto& v : titleTex) titleOld.push_back(v);
         titleOld.push_back(titleNowSRV); titleOld.push_back(titleNowTx); titleOld.push_back(titleBurnSRV); titleOld.push_back(titleBurnTx);
         titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset();

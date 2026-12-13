@@ -292,6 +292,8 @@ void App::OpenProject(const std::string& dir, int firstWorldType) {
         library = Library{}; library.dir = dir; library.load(reg); UploadTextures(); ghostKey = 0xFFFFFFFFu;   // this game's blocks and textures
         models.loadAll(dir + "/models"); modelGpu.clear(); LoadMeshModels(); viewerOpen = false;
         game = GameSettings{}; gamePath = dir + "/game.txt"; game.load(gamePath); pics.clear(); vids.clear();
+        musicLoops = mc::MusicLoops{}; mc::loadMusicLoops(dir + "/music_loops.txt", musicLoops);   // (the Audio editor's loop points: saved, now read again too)
+        LoadMusicMarked();
         UploadTextures(); ApplyEmissionLights(); modelEmit.clear();   // (now with the materials: their emission maps)
         RefreshWorlds(); LoadAssetTree();
         auto has = [&](const std::string& n) { return !n.empty() && std::find(worldList.begin(), worldList.end(), n) != worldList.end(); };
@@ -383,7 +385,7 @@ void App::ProjectManager() {
 
 void App::StartPlay(bool grabMouse) {
         {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
-            std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0) fs_.push_back(f); SoundsInBackground(fs_, false); }
+            std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false;
@@ -1280,8 +1282,11 @@ void App::Inspector() {
                     for (auto& f : sounds) if (ImGui::Selectable(f.c_str(), f == mNow)) { game.titleMusic = f; ch_ = true; }
                     ImGui::EndCombo();
                 }
-                Prop("Music loops back to"); ch_ |= ImGui::DragFloat("##tloop", &game.titleLoop, 0.01f, 0.f, 3600.f, "%.2f s");
-                Hint("Where the music starts again after its end (the theme's entry: 9.60 s).");
+                const mc::MusicLoop* ml = mNow.empty() ? nullptr : musicLoops.find(mNow);
+                if (ml && ml->on) { Prop("Loops"); ImGui::Text("by its loop points: %.2f s to %s", ml->loopStart, ml->loopEnd > 0 ? (std::to_string(ml->loopEnd).substr(0, 6) + " s").c_str() : "the end"); }
+                else { Prop("Music loops back to"); ch_ |= ImGui::DragFloat("##tloop", &game.titleLoop, 0.01f, 0.f, 3600.f, "%.2f s");
+                    Hint("Where the music starts again after its end (the theme's entry: 9.60 s). Or give it loop points:"); }
+                if (!mNow.empty() && ImGui::Button("Loop points in the Audio editor...")) { if (mNow.rfind("music/", 0) != 0 && !musicMarked.count(mNow)) MakeMusic(mNow, true); OpenAudioEditor(mNow); }
             }
             title("Player");
             if (ImGui::Button("Body and movement...")) { playerEdOpen = true; focusPlayerEd = true; }

@@ -269,7 +269,26 @@ std::vector<std::string> App::MusicFiles() const {   // "music/<file>", sorted
         std::vector<std::string> v;
         for (const VfsEntry& e : vfsList(SoundsDir() + "/music")) { if (e.dir) continue; std::string x = Lower(fs::u8path(e.name).extension().u8string());
             if (x == ".wav" || x == ".mp3" || x == ".m4a" || x == ".aac" || x == ".wma" || x == ".flac") v.push_back("music/" + e.name); }
-        std::sort(v.begin(), v.end()); return v;
+        std::sort(v.begin(), v.end());
+        for (const std::string& f : musicMarked) if (vfsExists(SoundsDir() + "/" + f)) v.push_back(f);   // (sounds made music: after the soundtrack)
+        return v;
+    }
+
+void App::LoadMusicMarked() {
+        musicMarked.clear(); std::string d; if (projectDir.empty() || !vfsRead(projectDir + "/music_list.txt", d)) return;
+        std::istringstream in(d); std::string line;
+        while (std::getline(in, line)) { while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back(); if (!line.empty() && line[0] != '#') musicMarked.insert(line); }
+    }
+void App::SaveMusicMarked() {
+        if (projectDir.empty() || gameOnly) return;
+        std::ofstream f(fs::u8path(projectDir + "/music_list.txt")); f << "# sounds (in the sounds folder) that are music: the Audio editor's loop points work on them\n";
+        for (const std::string& m : musicMarked) f << m << "\n";
+    }
+void App::MakeMusic(const std::string& file, bool on) {   // a sound made music (or not any more); the file stays where it is
+        if (file.empty() || file.rfind("music/", 0) == 0) return;
+        if (on) musicMarked.insert(file); else musicMarked.erase(file);
+        SaveMusicMarked();
+        Toast(on ? MusicTitle(file) + " is music now: give it loop points here" : MusicTitle(file) + " is a plain sound again");
     }
 
 std::string App::MusicTitle(const std::string& f) { std::string t = f.rfind("music/", 0) == 0 ? f.substr(6) : f; size_t d = t.rfind('.'); return d == std::string::npos ? t : t.substr(0, d); }
@@ -410,7 +429,19 @@ void App::AudioEditor() {
             for (const std::string& f : ost) { const mc::MusicLoop* L = musicLoops.find(f); std::string lab = MusicTitle(f) + (L && L->on ? "   (loop points)" : "");
                 if (ImGui::Selectable(lab.c_str(), f == aeFile)) { AeStop(); aeFile = f; aeWav = nullptr; } }
             if (ost.empty()) ImGui::TextDisabled("  (no music yet: import some in Assets > Soundtrack)");
+            {   // any other sound can be made music (a theme in the sounds folder)
+                bool head = false;
+                for (const std::string& f : SoundFiles()) {
+                    if (musicMarked.count(f)) continue;
+                    if (!head) { ImGui::Separator(); ImGui::TextDisabled("Make a sound music:"); head = true; }
+                    if (ImGui::Selectable(("   " + f).c_str())) { MakeMusic(f, true); AeStop(); aeFile = f; aeWav = nullptr; }
+                }
+            }
             ImGui::EndCombo();
+        }
+        if (musicMarked.count(aeFile)) {
+            ImGui::SameLine(); if (ImGui::SmallButton("Not music")) { AeStop(); MakeMusic(aeFile, false); aeFile.clear(); aeWav = nullptr; ImGui::End(); return; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A plain sound again (it stays in the sounds folder; its loop points are kept)");
         }
         if (!aeFile.empty() && (!aeWav || aeWav != LoadSound(aeFile))) AeLoadTrack();
         if (!aeWav) { ImGui::TextDisabled(aeFile.empty() ? "No music in the soundtrack yet." : "This file could not be read."); ImGui::End(); return; }

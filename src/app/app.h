@@ -368,7 +368,7 @@ struct App {
     bool titleOn = false, titleFromEditor = false, titleFontOk = false, titleFontTold = false; float titleBlackIn = 0; double titleSizeAt = -10;
     TitleState titleS; TitleArt titleArt; TitleFont titleFont; std::vector<TitleBtn> titleButtons;
     std::vector<ComPtr<ID3D11ShaderResourceView>> titleTex; ComPtr<ID3D11Texture2D> titleNowTx, titleBurnTx; ComPtr<ID3D11ShaderResourceView> titleNowSRV, titleBurnSRV;
-    ComPtr<ID3D11BlendState> bsTitleAdd; IXAudio2SourceVoice* titleVoice = nullptr; std::shared_ptr<WavData> titleWav;
+    ComPtr<ID3D11BlendState> bsTitleAdd; IXAudio2SourceVoice* titleVoice = nullptr; std::shared_ptr<WavData> titleWav, titleBaked;
     Rgba titleNowPx, titleBurnPx; std::vector<float> titleWordField, titleScreenField;
     ComPtr<ID3D11VertexShader> vsTitleFog; ComPtr<ID3D11PixelShader> psTitleFog; ComPtr<ID3D11Buffer> cbTitle; bool titleFogTried = false; float titleFogNow[3] = {};   // the moving fog (shaders/title.hlsl)
     std::vector<ComPtr<ID3D11DeviceChild>> titleOld;   // the title's textures after it closed: kept one frame more (that frame's drawing still uses them)
@@ -1265,6 +1265,8 @@ struct App {
     // ---- the soundtrack (OST): music lives in its own list (the project's sounds/music folder; picked as "music/<file>")
     static constexpr int TAG_MUSICPREVIEW = 37; std::string musicPreviewing;
     std::vector<std::string> MusicFiles() const;
+    std::set<std::string> musicMarked;   // sounds made music (the Audio editor lists them with the soundtrack): the project's music_list.txt
+    void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);
     void ImportMusic();
     void PreviewMusic(const std::string& file);
