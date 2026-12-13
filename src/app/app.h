@@ -23,6 +23,7 @@
 #include "../game/ledge.h"
 #include "../game/combat.h"
 #include "../game/titlescreen.h"
+#include "../game/optionsmenu.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -380,6 +381,11 @@ struct App {
     bool screensOpen = false, focusScreens = false; int screensPage = 0;
     bool optionsWas = false, optionsActiveWas = false; ImGuiID optionsHoverWas = 0; float healthFracWas = 1; bool hudPromptNow = false, hudPromptWas = false;
     void UiSnd(SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every = nullptr); void ScreensEditor(); void ScreenSoundsWatch();
+    // the game's Options menu (app_options.cpp; optionsmenu.h)
+    OptionsMenu optMenu; bool optOn = false; float optFade = 0, optScroll = 0; std::string optTip;
+    ImFont* fontGame = nullptr; bool gameFontTried = false;   // the game's font (the project's fonts folder) for the menus' changing text
+    void GameFontStep(); float SpacedWidth(float size, const char* s, float track); void SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align = 0.5f);
+    void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();

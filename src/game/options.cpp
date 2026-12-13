@@ -53,8 +53,8 @@ const std::vector<OptionDef>& optionDefs() {
         std::vector<OptionDef> v;
         const char* S = "Sound"; const char* D = "Display"; const char* W = "World"; const char* L = "Lighting"; const char* SH = "Shadows"; const char* RT = "Voxel tracing"; const char* WA = "Water"; const char* P = "Post-processing"; const char* C = "Controls";
         v.push_back(slider("volume", "Master volume", S, "Volume", 0, 2, 0.05f, "%", "silent"));
-        v.push_back(slider("vol_weapons", "Weapons", S, "Volume", 0, 2, 0.05f, "%", "silent", "Beams, charging, missiles, their hits."));
-        v.push_back(slider("vol_movement", "Movement", S, "Volume", 0, 2, 0.05f, "%", "silent", "Steps, jumps, landing, the Morph Ball and its bombs."));
+        v.push_back(slider("vol_weapons", "Weapons", S, "Volume", 0, 2, 0.05f, "%", "silent", "Swords, shields, their hits and blocks."));
+        v.push_back(slider("vol_movement", "Movement", S, "Volume", 0, 2, 0.05f, "%", "silent", "Steps, jumps, landing, rolling."));
         v.push_back(slider("vol_enemies", "Enemies", S, "Volume", 0, 2, 0.05f, "%", "silent", "Enemies noticing you, attacking, getting hurt, dying."));
         v.push_back(slider("vol_world", "World", S, "Volume", 0, 2, 0.05f, "%", "silent", "Doors, events and everything else."));
         v.push_back(slider("vol_menus", "Menus", S, "Volume", 0, 2, 0.05f, "%", "silent", "Picking and using things in the menus, typed text."));
@@ -85,7 +85,7 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(slider("fov", "Field of view", D, "Picture", 50, 110, 1, "%.0f"));
         v.push_back(slider("screen_shake", "Screen shake", D, "Picture", 0, 2, 0.05f, "%", "off", "Bosses stomping, slams and roars shake the view."));
         v.push_back(slider("ui_scale", "Interface size", D, "HUD and menus", 0.75f, 2, 0.05f, "%"));
-        v.push_back(toggle("hud_glow", "HUD glow", D, "HUD and menus", "The HUD's glow, and its light on the helmet."));
+        v.push_back(toggle("hud_glow", "HUD glow", D, "HUD and menus", "A soft glow around the HUD."));
         v.push_back(toggle("show_fps", "Show frames a second", D, "Performance", "A small counter in the corner: frames a second and milliseconds a frame (not capped unless VSync is on)."));
         v.push_back(reset(D));
 
@@ -142,14 +142,14 @@ const std::vector<OptionDef>& optionDefs() {
                            "Shadow edges snap to the textures' pixel grid, so shadows look like part of the pixel art."));
         v.push_back(reset(SH));
 
-        // ---- Water: light through the waves, the shore, the visor
+        // ---- Water: light through the waves, the shore, drops on the screen
         v.push_back(choice("water_caustics", "Caustics", WA, "Light through the waves", { "Off", "Low", "High" }, {},
                            "The waves gather sunlight into bright, moving lines on everything under the water. High: two layers and a touch of rainbow at their edges."));
         v.push_back(needs(slider("caustic_strength", "Caustics strength", WA, "Light through the waves", 0, 3, 0.05f, "%.2f", "off", "How bright the caustics' lines are (and how dark between them)."), "water_caustics"));
         v.push_back(needs(toggle("water_caustics_above", "Reflected caustics", WA, "Light through the waves", "The sunlight the waves bounce up dances on walls and on the undersides of things just above the water."), "water_caustics"));
         v.push_back(toggle("water_shafts", "Light shafts under water", WA, "Light through the waves", "Under water, beams of sunlight come down through the waves (walls and overhangs cut them off)."));
         v.push_back(toggle("water_foam", "Shore foam and soft edges", WA, "The surface", "Foam where the water meets the shore and laps against it; the water's edge fades softly instead of a hard line."));
-        v.push_back(toggle("visor_drops", "Drops on the visor", WA, "The visor", "Coming up out of the water leaves drops on Samus's visor that bend the view and dry off one by one. Rain leaves a few too."));
+        v.push_back(toggle("visor_drops", "Drops on the screen", WA, "The camera", "Coming up out of the water leaves drops on the camera that bend the view and dry off one by one. Rain leaves a few too."));
         v.push_back(reset(WA));
 
         v.push_back(choice("lamp_blocks", "Lamp blocks", RT, "Real-time lighting", { "Classic (spreads block by block)", "Real light", "Real light and shadows" }, {},
@@ -159,7 +159,7 @@ const std::vector<OptionDef>& optionDefs() {
         // ---- Ray tracing ("fake RTX"): rays step block by block through a copy of the world on the graphics card (any graphics card)
         v.push_back(toggle("ray_tracing", "Voxel tracing", RT, "Through the blocks", "Rays step block by block through a copy of the world on the graphics card: reflections of what is off screen and behind you, lamp shadows from every lamp, light probes. Works on any graphics card (no RTX needed). Off: only what is on the screen (screen-space) and shadow maps: faster."));
         v.push_back(needs(toggle("rt_reflections", "Reflections of the blocks", RT, "Through the blocks", "Reflections find the blocks that are not on the screen (behind you, around corners). Off: only what is on screen, else the sky."), "ray_tracing"));
-        v.push_back(needs(toggle("rt_objects", "Objects and enemies in reflections", RT, "Through the blocks", "Objects, enemies, the Morph Ball and missiles show up in those reflections too."), "ray_tracing"));
+        v.push_back(needs(toggle("rt_objects", "Objects and enemies in reflections", RT, "Through the blocks", "Objects and enemies show up in those reflections too."), "ray_tracing"));
         v.push_back(needs(toggle("rt_lamp_shadows", "Lamp shadows through the blocks", RT, "Through the blocks", "Every real lamp block gets shadows from the walls and pillars between (Lighting > Lamp blocks). Off: only the nearest lamps' shadow maps."), "ray_tracing"));
         v.push_back(needs(choice("probes", "Light probes", RT, "Through the blocks", { "Off", "Wide (every 4 blocks)", "Fine (every 2 blocks)" }, {},
                            "Bounce light everywhere: invisible probes trace rays through the blocks and learn what light reaches them (the sun, the sky, lamps, glowing blocks, coloured walls). No light through walls. Any graphics card."), "ray_tracing"));
@@ -171,7 +171,7 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(toggle("eye_adapt", "Eye adaptation", P, "Light", "Like your eyes or a camera: dark places slowly get brighter, bright ones darker (as much as the area's look says)."));
         v.push_back(toggle("lens_flares", "Lens flares", P, "Light", "Looking toward the sun: a glow, a streak and rings of light (if it is not behind something)."));
         v.push_back(toggle("film_fx", "Film grain and lens fringes", P, "Film", "When the area's look has them."));
-        v.push_back(slider("motion_blur", "Motion blur", P, "Motion", 0, 1, 0.05f, "%", "off", "The picture smears a little as you turn and move, like a camera. The helmet and the arm cannon stay sharp. Looks the same at any frame rate."));
+        v.push_back(slider("motion_blur", "Motion blur", P, "Motion", 0, 1, 0.05f, "%", "off", "The picture smears a little as you turn and move, like a camera. Looks the same at any frame rate."));
         v.push_back(reset(P));
 
         v.push_back(slider("sensitivity", "Mouse sensitivity", C, "Mouse", 0.1f, 3, 0.05f, "%.2f"));

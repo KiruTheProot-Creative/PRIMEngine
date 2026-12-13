@@ -106,7 +106,7 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
         { "pause_move", "Moving between buttons", &PlayerSounds::pauseMove, "Menus", ScreenPause }, { "pause_confirm", "Choosing one", &PlayerSounds::pauseConfirm, "Menus", ScreenPause },
         { "pause_back", "Going back (Esc)", &PlayerSounds::pauseBack, "Menus", ScreenPause },
         { "options_open", "Opens", &PlayerSounds::optionsOpen, "Menus", ScreenOptions }, { "options_close", "Closes", &PlayerSounds::optionsClose, "Menus", ScreenOptions },
-        { "options_move", "Pointing at another setting", &PlayerSounds::optionsMove, "Menus", ScreenOptions }, { "options_confirm", "Clicking a setting", &PlayerSounds::optionsConfirm, "Menus", ScreenOptions },
+        { "options_move", "Moving between settings or tabs", &PlayerSounds::optionsMove, "Menus", ScreenOptions }, { "options_confirm", "Changing a setting, applying", &PlayerSounds::optionsConfirm, "Menus", ScreenOptions },
         { "options_back", "Going back (Esc)", &PlayerSounds::optionsBack, "Menus", ScreenOptions },
         { "hud_prompt", "A prompt appears (a finisher, a lift)", &PlayerSounds::hudPrompt, "HUD", ScreenHud }, { "hud_low_health", "Health gets low (under a quarter)", &PlayerSounds::hudLowHealth, "HUD", ScreenHud },
         { "pick_health", "Health picked up", &PlayerSounds::pickHealth, "HUD", ScreenHud }, { "message", "A message", &PlayerSounds::message, "HUD", ScreenHud },

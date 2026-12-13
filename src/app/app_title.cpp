@@ -160,13 +160,13 @@ void App::TitleChoose(int i) {
         UiSnd(&PlayerSounds::titleConfirm, &PlayerSounds::uiClick);
         switch (titleButtons[i]) {
         case TitleBtn::NewGame: case TitleBtn::Continue: titleS.leaving = true; titleS.leaveT = 0; titleS.chosen = 0; UiSnd(&PlayerSounds::titleBurn); break;   // (burns away; then the game - the opening cutscene comes here later)
-        case TitleBtn::Options: showSettings = true; break;
+        case TitleBtn::Options: OpenOptions(); break;
         case TitleBtn::Quit: if (gameOnly) PostMessageA(hwnd, WM_CLOSE, 0, 0); else CloseTitle(); break;   // (the editor: back to it)
         }
     }
 
 void App::TitleKey(WPARAM k, bool repeat) {
-        if (showSettings) { if (k == VK_ESCAPE) { showSettings = false; UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); } return; }   // (Options open over it)
+        if (optOn) { OptionsKey(k, repeat); return; }   // (Options open over it)
         if (titleS.leaving) return;
         if (!titleS.introDone()) {
             if (k == VK_ESCAPE && !gameOnly) { CloseTitle(); return; }   // (the editor: never mind)
@@ -188,7 +188,7 @@ void App::TitleFrame(float dt) {
         if (titleVoice) titleVoice->SetVolume(CatVolume(SND_MUSIC) * (1 - titleS.burn()));   // (New Game: the music goes with the screen)
         // the mouse: pointing picks a button, a click chooses it
         const float s = titleArt.scale, cx = titleArt.screenW * 0.5f; ImGuiIO& io = ImGui::GetIO();
-        if (titleS.introDone() && !titleS.leaving && !showSettings && !io.WantCaptureMouse) {
+        if (titleS.introDone() && !titleS.leaving && !optOn && !io.WantCaptureMouse) {
             for (int i = 0; i < (int)titleButtons.size(); i++) {
                 const Rgba& p = titleArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = (680 + 60.f * i) * s, hw = p.w * 0.5f + 20 * s;
                 bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
@@ -210,6 +210,7 @@ void App::TitleFrame(float dt) {
                 continue;
             }
             if (q.pic < 0 || q.pic >= (int)titleTex.size()) continue;
+            if (optOn && q.pic != TitleArt::Vignette && q.pic != TitleArt::Grain) continue;   // (Options open: the fog and its light stay, the title's words make room)
             if (q.add != add) {
                 if (q.add) dl->AddCallback(TitleAddCb, nullptr); else { dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); }
                 add = q.add;
@@ -239,20 +240,7 @@ void App::UiSnd(SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every) { 
         if (!set.empty()) PlaySoundIn(SND_MENUS, set);
     }
 
-void App::ScreenSoundsWatch() {   // each frame: Options opening / closing / being used, the HUD's prompts and low health
-        bool on = showSettings && (playMode || titleOn);
-        if (on && !optionsWas) UiSnd(&PlayerSounds::optionsOpen);
-        if (!on && optionsWas) UiSnd(&PlayerSounds::optionsClose);
-        if (on) {
-            ImGuiContext& g = *GImGui; auto inOptions = [](ImGuiWindow* w) { for (; w; w = w->ParentWindow) if (std::strcmp(w->Name, "Settings") == 0) return true; return false; };
-            ImGuiID hov = g.HoveredId && inOptions(g.HoveredWindow) ? g.HoveredId : 0;
-            if (hov && hov != optionsHoverWas) UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover);
-            if (hov) optionsHoverWas = hov;
-            bool act = g.ActiveId != 0 && inOptions(g.ActiveIdWindow);
-            if (act && !optionsActiveWas) UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick);
-            optionsActiveWas = act;
-        } else { optionsHoverWas = 0; optionsActiveWas = false; }
-        optionsWas = on;
+void App::ScreenSoundsWatch() {   // each frame: the HUD's prompts and low health (the menus play theirs as they are used)
         if (playMode) {
             float f = playRules.maxHealth > 0 ? play.health / playRules.maxHealth : 1;
             if (f < 0.25f && healthFracWas >= 0.25f && play.health > 0) UiSnd(&PlayerSounds::hudLowHealth);
@@ -293,7 +281,7 @@ void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, th
         int n = (int)pauseButtons.size(); pauseSel = std::clamp(pauseSel, 0, std::max(0, n - 1));
         for (int i = 0; i < 8; i++) pauseHover[i] += ((i == pauseSel ? 1.f : 0.f) - pauseHover[i]) * std::min(1.f, dt * 12);
         ImGuiIO& io = ImGui::GetIO(); const float s = pauseArt.scale, cx = pauseArt.screenW * 0.5f;
-        if (!showSettings && !io.WantCaptureMouse) for (int i = 0; i < n; i++) {
+        if (!optOn && !io.WantCaptureMouse) for (int i = 0; i < n; i++) {
             const Rgba& p = pauseArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = pauseButtonY(pauseArt, i), hw = p.w * 0.5f + 20 * s;
             bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
             if (over && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && pauseSel != i) { pauseSel = i; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
@@ -302,6 +290,7 @@ void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, th
         ImDrawList* dl = ImGui::GetBackgroundDrawList(); bool add = false;
         for (const TitleQuad& q : pauseFrame(pauseArt, pauseHover, pauseFade)) {
             if (q.pic < 0 || q.pic >= (int)pauseTex.size()) continue;
+            if (optOn && q.pic != TitleArt::Dot && q.pic != TitleArt::Vignette) break;   // (Options open: only the game dimmed behind it)
             if (q.add != add) { if (q.add) dl->AddCallback(TitleAddCb, nullptr); else dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); add = q.add; }
             dl->AddImageQuad((ImTextureID)(intptr_t)pauseTex[q.pic].Get(), ImVec2(q.x[0], q.y[0]), ImVec2(q.x[1], q.y[1]), ImVec2(q.x[2], q.y[2]), ImVec2(q.x[3], q.y[3]),
                 ImVec2(q.u[0], q.v[0]), ImVec2(q.u[1], q.v[1]), ImVec2(q.u[2], q.v[2]), ImVec2(q.u[3], q.v[3]), (ImU32)q.col);
@@ -310,7 +299,7 @@ void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, th
     }
 
 bool App::PauseKey(WPARAM k, bool repeat) {   // the pause menu's keys (Esc stays the game's: back into it)
-        if (!playMode || !paused || showSettings || pauseButtons.empty()) return false;
+        if (!playMode || !paused || optOn || pauseButtons.empty()) return false;
         int n = (int)pauseButtons.size();
         if (k == VK_UP || k == 'W') { pauseSel = (pauseSel + n - 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }
         if (k == VK_DOWN || k == 'S') { pauseSel = (pauseSel + 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }
@@ -323,7 +312,7 @@ void App::PauseChoose(int i) {
         UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick);
         switch (pauseButtons[i]) {
         case PauseBtn::Resume: paused = false; Capture(true); GameSnd(&PlayerSounds::menuClose); break;
-        case PauseBtn::Options: showSettings = true; break;
+        case PauseBtn::Options: OpenOptions(); break;
         case PauseBtn::Quit:
             if (!gameOnly) StopPlay();
             else if (game.titleScreen) OpenTitle(false);
@@ -352,7 +341,7 @@ void App::ScreensEditor() {   // each screen's sounds (more of each screen comes
         switch (screensPage) {
         case ScreenTitle: if (ImGui::Button("Show the title screen")) OpenTitle(true); ImGui::SameLine(); ImGui::TextDisabled("(its texts, font and music: Game settings)"); break;
         case ScreenPause: Hint("Play (F5) and press Esc. Its buttons: arrow keys or W / S, Enter, or the mouse."); break;
-        case ScreenOptions: Hint("The Settings window, opened from the title screen or the pause menu (not in the editor)."); break;
+        case ScreenOptions: Hint("The Options menu, from the title screen or the pause menu."); break;
         case ScreenHud: Hint("While playing."); break;
         case ScreenEveryMenu: Hint("Used by every screen that has none of its own for moving, choosing and going back."); break;
         }

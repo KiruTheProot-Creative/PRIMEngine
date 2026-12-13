@@ -42,6 +42,7 @@
 #include <fstream>
 #include "../src/game/weather.h"
 #include "../src/game/titlescreen.h"
+#include "../src/game/optionsmenu.h"
 #include <cstdio>
 #include <filesystem>
 using namespace mc;
@@ -1926,6 +1927,41 @@ int main() {
         g.save("/tmp/prim_title_game.txt"); GameSettings g2; g2.load("/tmp/prim_title_game.txt");
         CHECK(!g2.titleScreen && g2.titleFont == "ferrum.otf" && g2.titleMusic == "menu theme.wav" && std::fabs(g2.titleLoop - 9.6f) < 1e-4f && g2.titleSplash1 == "Made by Someone" && g2.titleName == "LIGHT KEEPER" && g2.titleSplash2 == g.titleSplash2,
               "title settings: saved and read back (names with spaces)");
+    }
+    {   // the Options menu: tabs and rows, moving, changes waiting for Apply, leaving with changes, rebinding
+        Settings live; OptionsMenu m; m.open(live);
+        int optionsAll = 0, headingsGfx = 0; for (int t = 0; t < OPT_TABS; t++) for (auto& r : optionRows(live, t)) { if (r.kind == OptRow::Option) optionsAll++; if (t == TabGraphics && r.kind == OptRow::Heading) headingsGfx++; }
+        bool startsOnOption = m.picked() && m.rows[m.row].kind == OptRow::Option && m.tab == TabSound;
+        CHECK(optionsAll > 60 && headingsGfx == 6 && startsOnOption, "options menu: %d options in 4 tabs, graphics in 6 groups, it starts on the first option", optionsAll);
+        // moving skips headings and wraps
+        m.setTab(TabGraphics); bool allOpts = true; int first = m.row; for (int i = 0; i < 200; i++) { m.move(1); if (!m.picked()) allOpts = false; }
+        m.row = first; m.move(-1); bool wrapped = m.row > first;
+        CHECK(allOpts && wrapped, "options menu: up / down never stops on a heading, and goes round");
+        // a change waits for Apply; Esc then asks; Discard forgets; Apply keeps
+        m.setTab(TabSound); int vol = findOption("volume"); m.pickRow(0); for (int i = 0; i < (int)m.rows.size(); i++) if (m.rows[i].def == vol) m.pickRow(i);
+        float before = live.soundVolume; m.change(-1);
+        bool waits = live.soundVolume == before && m.pending.soundVolume < before && m.dirty() && menuDifferences(m.pending, m.applied) == 1;
+        bool asks = !m.back() && m.ask == OptionsMenu::Ask::Leave; bool stay = !m.back() && m.ask == OptionsMenu::Ask::None && m.dirty();
+        m.discard(); bool gone = !m.dirty() && m.pending.soundVolume == before && m.back();
+        m.change(-1); m.change(-1); m.apply(live); bool kept = std::fabs(live.soundVolume - (before - 0.1f)) < 1e-4f && !m.dirty() && m.back();
+        CHECK(waits && asks && stay && gone && kept, "options menu: a change waits for Apply (Esc asks: keep editing / discard / apply), applied it stays");
+        // only the menu's options are copied: the time of day going on while paused is not put back
+        Settings a, b; a.timeOfDay = 9; b.timeOfDay = 17; a.fov = 95; copyMenuOptions(a, b);
+        CHECK(b.timeOfDay == 17 && std::fabs(b.fov - 95) < 1e-4f, "options menu: Apply copies only its own options (the clock keeps going)");
+        // an option turned off hides the ones that need it
+        Settings sh; int shadowsOn = 0, shadowsOff = 0; for (auto& r : optionRows(sh, TabGraphics)) shadowsOn += r.kind == OptRow::Option;
+        sh.shadowQuality = 0; for (auto& r : optionRows(sh, TabGraphics)) shadowsOff += r.kind == OptRow::Option;
+        CHECK(shadowsOff < shadowsOn, "options menu: sun shadows off hides their settings (%d rows, %d with them)", shadowsOff, shadowsOn);
+        // rebinding: the next key; another action using it loses it (said); Esc never minds
+        OptionsMenu k; k.open(live); k.setTab(TabControls); int jumpRow = -1, jumpDef = findOption("key_jump");
+        for (int i = 0; i < (int)k.rows.size(); i++) if (k.rows[i].def == jumpDef) jumpRow = i;
+        k.pickRow(jumpRow); int fwdKey = k.pending.keys.key[(int)Act::Forward][0];
+        k.startRebind(); bool waiting = k.rebinding == (int)Act::Jump; k.rebindTo(fwdKey);
+        bool took = k.pending.keys.key[(int)Act::Jump][0] == fwdKey && k.lostAct == (int)Act::Forward && !k.pending.keys.uses(Act::Forward, fwdKey) && k.rebinding < 0;
+        k.change(1); k.startRebind(); bool never = !k.back() && k.rebinding < 0 && k.keySlot == 1;
+        CHECK(waiting && took && never && jumpRow >= 0, "options menu: rebinding Jump to Forward's key (Forward loses it, said), the second key, Esc never minds");
+        // reset the tab
+        k.resetTab(); CHECK(k.pending.keys.key[(int)Act::Jump][0] == Settings{}.keys.key[(int)Act::Jump][0], "options menu: R puts the tab back as it starts");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

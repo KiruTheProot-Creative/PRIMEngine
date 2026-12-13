@@ -798,6 +798,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         CpuMark("building menus, HUD, editor");
         ImGui::GetStyle().FontScaleMain = settings.uiScale;
         titleOld.clear();   // (the last frame has been drawn: the closed title's textures can go)
+        GameFontStep();   // (the game's font, the first time a game screen shows: ImGui takes fonts between frames)
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
         if (emissionDirty && !ImGui::IsAnyItemActive()) { emissionDirty = false; ChangeBlocks([] {}); }   // an emission map or its light changed: textures, block light and models again
         ev = EditorView();
@@ -816,6 +817,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (showF3) DrawF3();
             PauseMenu((float)dt);   // (paused in play: the pause menu; Options opens over it)
         }
+        OptionsFrame((float)dt);   // (the game's Options menu: over the title screen or the pause menu)
         if (showSettings) SettingsWindow();
         Popups();
         ScreenSoundsWatch();
