@@ -4,6 +4,8 @@
 // Attack still held when a light windup ends turns it into the heavy attack. Block (held), parry and the shield bash have their own keys.
 #pragma once
 #include "meshmodel.h"
+#include "objects.h"
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -75,8 +77,22 @@ struct TrainingDummy {
 };
 // finishers (Lorey's fin_* clips, v22): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
 // stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
-struct FinisherDef { const char* name; const char* hero; const char* victim; float offPx; V3 endPx; };
+struct FinisherDef {
+    const char* name; const char* hero; const char* victim; float offPx; V3 endPx;
+    V3 cutVel{ 0, 0, 0 }, cutSpin{ 0, 0, 0 };   // a part the clip cuts off (its size keys drop to 0: the head): how it flies (px/s, deg/s, the hero's frame: +x his right, -z ahead)
+};
 const std::vector<FinisherDef>& finisherList();
+// a part cut off (a finisher's head): its own triangles as a model, flying, falling and bouncing on its own
+MeshModel partModel(const MeshModel& body, int part);   // just that part's triangles (same picture and size), as they are at rest
+// where that model sits so it covers the part as the body is posed (the body drawn as bodyAt)
+bool placePart(const MeshModel& body, const std::vector<double>& pose, const WorldObject& bodyAt, int part, const MeshModel& piece, WorldObject& out);
+struct LoosePiece {
+    WorldObject at;                   // where it is drawn (its model: partModel's)
+    V3 vel{ 0, 0, 0 }, spin{ 0, 0, 0 };   // blocks/s; degrees/s about the world's axes
+    float age = 0; bool resting = false; uint32_t owner = 0;
+};
+// one step: gravity, the spin, bouncing off solid ground (solid: is this point inside something solid), coming to rest
+void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gravity, const std::function<bool(V3)>& solid);
 float moveDamage(Move m);
 float moveStun(Move m);
 

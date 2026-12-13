@@ -351,7 +351,8 @@ struct App {
     int weaponSel = -1; bool weaponSheathEdit = false, viewerWeaponOn = false, viewerPause = false;   // the Weapons tab: the weapon being placed (in his hand / put away), shown on the hero in the 3D viewer
     WeaponDraw viewerDraw; bool viewerDrawDemo = false; float viewerDrawHold = 0; std::vector<MeshReach> viewerReach;   // the 3D viewer showing him draw the weapon and put it away (Player > Weapons)
     WeaponDraw heroDraw; double heroDrawIdle = 0;
-    struct DummyRt { TrainingDummy d; ModelGpu gpu; float t = 0; bool posed = false; bool moved = false; V3 pos{ 0, 0, 0 }; double yaw = 0; std::vector<double> lastPose; };
+    struct DummyRt { TrainingDummy d; ModelGpu gpu; float t = 0; bool posed = false; bool moved = false; V3 pos{ 0, 0, 0 }; double yaw = 0; std::vector<double> lastPose; std::vector<char> cut; };
+    std::vector<LoosePiece> looseParts;   // parts cut off in a finisher (the head), flying and lying about until their dummy stands up again
     std::map<uint32_t, DummyRt> dummyRt;   // play: each training dummy's state, by object id
     V3 bladeNow[2], bladePrev[2], shieldNow{ 0, 0, 0 }; bool bladeHas = false, bladePrevHas = false, shieldHas = false;   // his sword's blade line and his shield, this frame and last (hits)
     struct TrailPt { V3 a, b; float age; }; std::vector<TrailPt> swingTrail;   // the sword's swing trail (drawn over the view)

@@ -102,7 +102,7 @@ App::FrameRef App::ModelNamed(const std::string& n) const {
     }
 
 std::vector<std::string> App::AllModelNames() const {
-        std::vector<std::string> v; for (auto& kv : models.models) v.push_back(kv.first); for (auto& kv : meshModels) v.push_back(kv.first);
+        std::vector<std::string> v; for (auto& kv : models.models) v.push_back(kv.first); for (auto& kv : meshModels) if (kv.first.rfind("@part:", 0) != 0) v.push_back(kv.first);   // (a finisher's cut-off pieces are not assets)
         std::sort(v.begin(), v.end()); return v;
     }
 

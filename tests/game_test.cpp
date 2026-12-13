@@ -1187,6 +1187,19 @@ int main() {
         for (int s7 = 10; s7 < 30 && d.hp > 0; s7++) d.hit(Move::Heavy, s7, where, 0);
         bool downNow = d.down > 0; for (int i = 0; i < 5 * 60; i++) d.update(1 / 60.f);
         CHECK(downNow && d.hp == d.maxHp && d.down == 0, "at 0 health it goes down, then stands up again with full health");
+        {   // a part cut off (the finisher's head): its own triangles, placed exactly where the posed part was, then flying, landing, resting
+            MeshModel pm = partModel(m, 1);
+            CHECK(pm.raw.size() == 3 && pm.idx.size() == 3 && pm.tex == m.tex, "the cut-off part is just its own triangles (3 corners), with the same picture");
+            std::vector<double> pose = m.pose(m.findClip("ss_heavy_strike"), 0.05f); WorldObject bodyAt; bodyAt.pos = { 4, 10, 4 }; bodyAt.yaw = 30; bodyAt.scale = 0.8;
+            WorldObject pieceAt; bool placed = placePart(m, pose, bodyAt, 1, pm, pieceAt);
+            auto posed = m.posedFrom(pose); double worst = 0; int n = 0;
+            for (size_t v = 0; v < m.raw.size(); v++) if (m.vpart[v] == 1) { V3 want = objectPoint(bodyAt, m.frame(), m.blockPos(posed[v])), got = objectPoint(pieceAt, pm.frame(), pm.blockPos(pm.raw[n++])); worst = std::max(worst, length(want - got)); }
+            CHECK(placed && worst < 1e-6, "it starts exactly where the posed part was (off by %.1e)", worst);
+            LoosePiece lp; lp.at = pieceAt; lp.vel = { 2, 3, 0 }; lp.spin = { 0, 0, 400 };
+            auto floor0 = [](V3 p) { return p.y < 9.0; };
+            double top = -1e9; for (int i = 0; i < 60 * 6; i++) { loosePieceStep(lp, pm, 1 / 60.0, 9.8, floor0); top = std::max(top, lp.at.pos.y); }
+            CHECK(top > 10.2 && lp.resting && lp.at.pos.x > 5, "it flies up and away (%.2f high), falls, bounces and comes to rest on the ground", top);
+        }
     }
     {   // drawing a weapon: his hand reaches for the grip on his back, takes it, pulls it into his hand; putting it away is the same backwards
         MeshModel b; b.name = "arm"; b.unitScale = 1.0 / 16;

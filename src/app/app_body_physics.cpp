@@ -104,7 +104,10 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             auto mi = meshModels.find(o.model); FrameRef f = ModelOf(o); if (mi == meshModels.end() || !f) continue;
             seen.insert(o.id); DummyRt& r = dummyRt[o.id]; const MeshModel& m = mi->second;
             r.d.update((float)dt); r.t += (float)dt;
-            if (r.d.down <= 0 && heroFin.victim != o.id) r.moved = false;   // (up again: back where it was placed)
+            if (r.d.down <= 0 && heroFin.victim != o.id) {   // (up again: back where it was placed, its head back on)
+                r.moved = false;
+                if (!r.cut.empty()) { r.cut.clear(); looseParts.erase(std::remove_if(looseParts.begin(), looseParts.end(), [&](const LoosePiece& lp) { return lp.owner == o.id; }), looseParts.end()); }
+            }
             V3 at = r.moved ? r.pos : o.pos; Box3 b = objectBounds(o, *f); double h = b.hi.y - b.lo.y, rad = std::clamp(h * 0.17, 0.2, 0.7);
             V3 feet{ at.x + ((b.lo.x + b.hi.x) * 0.5 - o.pos.x), b.lo.y - o.pos.y + at.y, at.z + ((b.lo.z + b.hi.z) * 0.5 - o.pos.z) };
             if (heroCombat.active && heroCombat.move != Move::None && heroFin.which < 0) {
@@ -126,10 +129,34 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                 if (c >= 0) { float L = std::max(0.01f, m.clips[c].length); pose = m.pose(c, std::fmod(r.t, L)); }
             }
             if (pose.empty()) pose = m.pose(-1, 0);
+            if (r.cut.size() != m.parts.size()) r.cut.assign(m.parts.size(), 0);
+            if (heroFin.victim == o.id && heroFin.which >= 0 && r.lastPose.size() == pose.size()) {   // the clip cuts a part off (its size keys drop to 0: the head) - it flies off on its own
+                const FinisherDef& fd = finisherList()[heroFin.which];
+                for (size_t pi = 0; pi < m.parts.size(); pi++) {
+                    double before = std::min({ r.lastPose[pi * 9 + 6], r.lastPose[pi * 9 + 7], r.lastPose[pi * 9 + 8] }), now = std::min({ pose[pi * 9 + 6], pose[pi * 9 + 7], pose[pi * 9 + 8] });
+                    if (r.cut[pi] || before < 0.9 || now >= 0.9) continue;
+                    r.cut[pi] = 1;
+                    std::string pn = "@part:" + o.model + ":" + m.parts[pi].name;
+                    if (!meshModels.count(pn)) { MeshModel pm = partModel(m, (int)pi); pm.name = pn; meshModels[pn] = pm; }
+                    GpuModel(pn);
+                    WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw; LoosePiece lp; lp.owner = o.id;
+                    if (!placePart(m, r.lastPose, bodyAt, (int)pi, meshModels[pn], lp.at)) continue;
+                    V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;   // (Lorey's numbers are in the hero's frame: +x his right, -z ahead)
+                    V3 cv = fd.cutVel, cs = fd.cutSpin; if (length(cv) < 1e-6) cv = { 0, 20, -10 };
+                    lp.vel = (rt * cv.x + V3{ 0, cv.y, 0 } + fw * -cv.z) * pxb; lp.spin = rt * cs.x + V3{ 0, cs.y, 0 } + fw * -cs.z;
+                    looseParts.push_back(lp);
+                }
+            }
+            for (size_t pi = 0; pi < r.cut.size(); pi++) if (r.cut[pi]) pose[pi * 9 + 6] = pose[pi * 9 + 7] = pose[pi * 9 + 8] = 0;   // (cut off: gone from the body at once, never shrinking)
             r.lastPose = pose;
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(o.model).tex; r.posed = true;
         }
         for (auto it = dummyRt.begin(); it != dummyRt.end();) it = seen.count(it->first) ? std::next(it) : dummyRt.erase(it);
+        {   // the cut-off parts fly, fall (gravity in his pixels: about 9.8 m/s2) and bounce
+            auto solid = [&](V3 p) { return SolidAt((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z)); };
+            for (LoosePiece& lp : looseParts) if (auto pm = meshModels.find(lp.at.model); pm != meshModels.end()) loosePieceStep(lp, pm->second, dt, 175 * HeroBodyScale() / 16.0, solid);
+            looseParts.erase(std::remove_if(looseParts.begin(), looseParts.end(), [&](const LoosePiece& lp) { return !dummyRt.count(lp.owner); }), looseParts.end());
+        }
         bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
         for (TrailPt& t : swingTrail) t.age += (float)dt;
         swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const TrailPt& t) { return t.age > 0.16f; }), swingTrail.end());
@@ -144,6 +171,7 @@ void App::DrawDummy(const WorldObject& o, int pass) {
         at.pitch -= r.d.wob * std::cos(a); at.roll += r.d.wob * std::sin(a);
         if (r.d.down > 0 && heroFin.victim != o.id && !r.moved) { float k = std::min(1.f, (4 - r.d.down) / 0.35f); at.pitch += 85 * k; if (FrameRef f = ModelOf(o)) at.pos.y -= f->sy * o.scale * 0.42 * k; }   // (knocked out: it tips over)
         DrawObject(at, pass, camPos, &r.gpu);
+        for (const LoosePiece& lp : looseParts) if (lp.owner == o.id) DrawObject(lp.at, pass);   // (its head, cut off)
     }
 
 bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, facing it: the paired clips play

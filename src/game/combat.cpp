@@ -1,5 +1,6 @@
 // combat.cpp : see combat.h
 #include "combat.h"
+#include "physics.h"
 #include <algorithm>
 #include <cmath>
 
@@ -174,7 +175,7 @@ bool sphereHits(V3 c, double r, V3 feet, double height, double radius) {
 
 const std::vector<FinisherDef>& finisherList() {
     static const std::vector<FinisherDef> f = {
-        { "Kneel", "fin_kneel_hero", "fin_kneel_victim", 17.5f, { 0, 0, 5.6 } },                       // (the decapitation; he ends a step back)
+        { "Kneel", "fin_kneel_hero", "fin_kneel_victim", 17.5f, { 0, 0, 5.6 }, { 32, 26, -22 }, { -420, 160, 260 } },   // (the decapitation; he ends a step back; Lorey's head throw)
         { "Shield and Blade", "fin_shieldblade_hero", "fin_shieldblade_victim", 17.0f, { 0, 0, -4.0 } } };   // (he ends a step forward)
     return f;
 }
@@ -199,6 +200,53 @@ void TrainingDummy::update(float dt) {
     wobV += (-90 * wob - 9 * wobV) * dt; wob += wobV * dt;   // (a spring: it rocks back and settles)
     for (Pop& p : pops) p.age += dt;
     pops.erase(std::remove_if(pops.begin(), pops.end(), [](const Pop& p) { return p.age > 1.2f; }), pops.end());
+}
+
+MeshModel partModel(const MeshModel& body, int part) {
+    MeshModel m; m.name = body.name + ":" + (part >= 0 && part < (int)body.parts.size() ? body.parts[part].name : std::string("?"));
+    m.tw = body.tw; m.th = body.th; m.tex = body.tex; m.unitScale = body.unitScale; m.source = body.source;
+    std::vector<int> remap(body.raw.size(), -1);
+    for (size_t t = 0; t + 2 < body.idx.size(); t += 3) {
+        bool mine = true; for (int k = 0; k < 3; k++) { uint32_t v = body.idx[t + k]; mine &= v < body.vpart.size() && body.vpart[v] == part; }
+        if (!mine) continue;
+        for (int k = 0; k < 3; k++) { uint32_t v = body.idx[t + k]; if (remap[v] < 0) { remap[v] = (int)m.raw.size(); m.raw.push_back(body.raw[v]); } m.idx.push_back((uint32_t)remap[v]); }
+    }
+    m.update(); return m;
+}
+bool placePart(const MeshModel& body, const std::vector<double>& pose, const WorldObject& bodyAt, int part, const MeshModel& piece, WorldObject& out) {
+    if (part < 0 || part >= (int)body.parts.size() || piece.raw.empty() || piece.unitScale <= 0) return false;
+    ModelFrame pf = piece.frame(), bf = body.frame();
+    auto fileOf = [&](V3 l) { return l * (1.0 / piece.unitScale) + piece.lo; };   // (the piece's blocks -> the body's file units: the same vertices)
+    std::vector<V3> pts = body.partCarry(pose, part, { fileOf(pf.pivot), fileOf(pf.pivot + V3{ 1, 0, 0 }), fileOf(pf.pivot + V3{ 0, 1, 0 }), fileOf(pf.pivot + V3{ 0, 0, 1 }) });
+    V3 w[4]; for (int i = 0; i < 4; i++) w[i] = objectPoint(bodyAt, bf, { (pts[i].x - body.lo.x) * body.unitScale, (pts[i].y - body.lo.y) * body.unitScale, (pts[i].z - body.lo.z) * body.unitScale });
+    V3 ax = w[1] - w[0], ay = w[2] - w[0], az = w[3] - w[0]; double s = length(ax); if (s < 1e-9) return false;
+    out = WorldObject{}; out.model = piece.name; out.kind = ObjKind::Prop; out.collide = Collide::None; out.pos = w[0]; out.scale = s;
+    axesToTurn(ax * (1 / s), ay * (1 / std::max(1e-9, length(ay))), az * (1 / std::max(1e-9, length(az))), out.yaw, out.pitch, out.roll);
+    return true;
+}
+static V3 turnAround(V3 v, V3 axis, double ang) {   // Rodrigues
+    double c = std::cos(ang), s = std::sin(ang); return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1 - c));
+}
+void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gravity, const std::function<bool(V3)>& solid) {
+    p.age += (float)dt; if (p.resting || dt <= 0) return;
+    ModelFrame f = piece.frame(); V3 mid{ piece.sx * 0.5, piece.sy * 0.5, piece.sz * 0.5 };
+    V3 ax, ay, az; turnAxes(p.at.yaw, p.at.pitch, p.at.roll, ax, ay, az);
+    auto centre = [&]() { V3 d = (mid - f.pivot) * p.at.scale; return p.at.pos + ax * d.x + ay * d.y + az * d.z; };
+    V3 c = centre(); double r = std::max(0.05, 0.5 * p.at.scale * std::min({ piece.sx, piece.sy, piece.sz }));
+    p.vel.y -= gravity * dt; c = c + p.vel * dt;
+    double w = length(p.spin);
+    if (w > 1e-6) { V3 k = p.spin * (1 / w); double a = w * dt * 3.14159265358979 / 180; ax = turnAround(ax, k, a); ay = turnAround(ay, k, a); az = cross(ax, ay); ay = cross(az, ax); }
+    if (solid(c - V3{ 0, r, 0 })) {   // (on the ground: up out of it, bounce, scrape, slow the spin)
+        double top = std::floor(c.y - r) + 1; c.y = top + r;
+        if (p.vel.y < 0) p.vel.y = -p.vel.y * 0.3;
+        p.vel.x *= 0.6; p.vel.z *= 0.6; p.spin = p.spin * 0.55;
+        if (length(p.vel) < 0.25 && length(p.spin) < 40) { p.vel = { 0, 0, 0 }; p.spin = { 0, 0, 0 }; p.resting = true; }
+    }
+    for (V3 dir : { V3{ 1, 0, 0 }, V3{ -1, 0, 0 }, V3{ 0, 0, 1 }, V3{ 0, 0, -1 } })   // (a wall: back off it, bounce)
+        if (solid(c + dir * r) && dot(p.vel, dir) > 0) { p.vel = p.vel - dir * (1.5 * dot(p.vel, dir)); c = c - dir * 0.02; }
+    double l = length(ax); ax = ax * (1 / l); ay = ay * (1 / length(ay)); az = az * (1 / length(az));
+    axesToTurn(ax, ay, az, p.at.yaw, p.at.pitch, p.at.roll);
+    V3 d = (mid - f.pivot) * p.at.scale; p.at.pos = c - (ax * d.x + ay * d.y + az * d.z);
 }
 
 }
