@@ -58,10 +58,10 @@ int main() {
     for (int i = 0; i < 120; i++) p.update(w, c, 1 / 60.0);
     CHECK(p.onGround && std::fabs(p.feet.y) < 1e-3, "walking mode: falls onto the grass (y=%.3f)", p.feet.y);
     c.forward = true; for (int i = 0; i < 60; i++) p.update(w, c, 1 / 60.0);
-    CHECK(std::fabs(p.feet.z - 0.5 - (4.32 - 0.5 * 0.12 * 4.32)) < 0.08, "walks 4.3 blocks per second toward +Z, after getting up to speed in 0.12 s (z=%.2f)", p.feet.z);
+    { double ws = PlayerRules{}.walkSpeed; CHECK(std::fabs(p.feet.z - 0.5 - (ws - 0.5 * 0.12 * ws)) < 0.08, "jogs %.2f blocks per second toward +Z, after getting up to speed in 0.12 s (z=%.2f)", ws, p.feet.z); }
     {   // letting go: she slows down over a quarter second (not in one frame)
         c.forward = false; double z0 = p.feet.z; p.update(w, c, 1 / 60.0);
-        CHECK(p.vel.z > 3.5, "one frame after letting go she is still moving (%.2f blocks/s)", p.vel.z);
+        CHECK(p.vel.z > PlayerRules{}.walkSpeed * 0.8, "one frame after letting go she is still moving (%.2f blocks/s)", p.vel.z);
         for (int i = 0; i < 60; i++) p.update(w, c, 1 / 60.0);
         double slid = p.feet.z - z0;
         CHECK(std::fabs(p.vel.z) < 1e-6 && slid > 0.35 && slid < 0.8, "and comes to a stop about half a block on (%.2f blocks)", slid);
@@ -1985,6 +1985,14 @@ int main() {
         m.pickRow(row); m.startPadRebind(); m.rebindPadTo((int)PadButton::North);
         CHECK(row >= 0 && m.pending.pad.of(Act::Jump) == (int)PadButton::North && m.lostAct == (int)Act::Finisher && m.pending.pad.of(Act::Finisher) == -1 && menuDifferences(m.pending, m.applied) == 2,
               "options menu: a controller button rebound (the action that had it says so), waiting for Apply");
+    }
+    {   // the jog and run 30% slower: projects still on the first defaults get the new ones, changed speeds stay
+        { std::ofstream f("/tmp/prim_speeds_old.txt"); f << "name A\nwalk_speed 4.32\nsprint_speed 5.61\n"; }
+        { std::ofstream f("/tmp/prim_speeds_mine.txt"); f << "name B\nwalk_speed 5\nsprint_speed 7\n"; }
+        GameSettings a, b; a.load("/tmp/prim_speeds_old.txt"); b.load("/tmp/prim_speeds_mine.txt");
+        a.save("/tmp/prim_speeds_new.txt"); GameSettings a2; a2.player.walkSpeed = 1; a2.load("/tmp/prim_speeds_new.txt");
+        CHECK(std::fabs(a.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a.player.sprintSpeed - 3.93f) < 1e-3f && b.player.walkSpeed == 5 && b.player.sprintSpeed == 7 && std::fabs(a2.player.walkSpeed - 3.02f) < 1e-3f,
+              "speeds: the first defaults (4.32 / 5.61) become 3.02 / 3.93, your own stay");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
