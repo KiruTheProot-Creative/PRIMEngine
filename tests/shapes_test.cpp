@@ -23,6 +23,8 @@ static World* flatWorld(const BlockRegistry& r) {
     w->stream({ 0, 0, 0 }, 3, 2, 100000); return w;
 }
 
+static PlayerRules firstSpeeds() { PlayerRules r; r.walkSpeed = 4.32f; r.sprintSpeed = 5.61f; return r; }   // (the collision tests walk a set time at the first speeds)
+static const PlayerRules kFirstSpeeds = firstSpeeds();
 int main() {
     auto t0 = std::chrono::steady_clock::now();
     const Shapes& S = Shapes::get();
@@ -80,7 +82,7 @@ int main() {
         BlockRegistry reg; registerBuiltinBlocks(reg); BlockId stone = reg.find("stone");
         World* w = flatWorld(reg);
         auto walk = [&](V3 start, double secs) { Player p; p.feet = start; p.flying = false; p.yaw = 0; p.onGround = true; Controls c; c.forward = true;
-            V3 r = p.feet; for (int i = 0; i < (int)(secs * 60); i++) { p.update(*w, c, 1.0 / 60); r.z = p.feet.z; r.x = p.feet.x; r.y = std::max(r.y, p.feet.y); } return r; };   // y: highest point reached
+            V3 r = p.feet; for (int i = 0; i < (int)(secs * 60); i++) { p.update(*w, c, 1.0 / 60, kFirstSpeeds); r.z = p.feet.z; r.x = p.feet.x; r.y = std::max(r.y, p.feet.y); } return r; };   // y: highest point reached
         w->set(0, 0, 3, makeBlock(stone, HALF));
         V3 a = walk({ 0.5, 0, 0.5 }, 0.8); CHECK(a.y > 0.49 && a.z > 3.2, "walks up onto a half block (y = %.2f, z = %.2f)", a.y, a.z);
         int rs = Shapes::placeRot(S.info(STAIRS).place, F_PY, F_PZ, false);
@@ -234,10 +236,10 @@ int main() {
         CHECK(tops > 0 && cm0.opaque.v.size() > 0, "the water's surface is drawn see-through, on its own (%d top corners)", tops);
         // swimming: you sink slowly in water and swim up with Space
         Player pl; pl.flying = false; pl.feet = { 4.5, 0.0, 4.5 }; Controls none;
-        for (int k = 0; k < 15; k++) pl.update(w, none, 1.0 / 60);
+        for (int k = 0; k < 15; k++) pl.update(w, none, 1.0 / 60, kFirstSpeeds);
         CHECK(pl.vel.y > -3 && pl.vel.y < 0, "in water you sink slowly (%.2f blocks/s)", pl.vel.y);
         Controls up; up.jump = true; double y0 = pl.feet.y;
-        for (int k = 0; k < 30; k++) pl.update(w, up, 1.0 / 60);
+        for (int k = 0; k < 30; k++) pl.update(w, up, 1.0 / 60, kFirstSpeeds);
         CHECK(pl.feet.y > y0 + 0.3, "and swim up with Space (+%.2f)", pl.feet.y - y0);
     }
 
@@ -330,14 +332,14 @@ int main() {
         {
             Player p; p.feet = { 0.5, 0, 7.5 }; p.flying = false; p.yaw = 0; p.onGround = true; Controls c; c.forward = true;
             double maxJump = 0, top = 0; int air = 0;
-            for (int i = 0; i < 100; i++) { double y0 = p.feet.y; p.update(*w, c, 1.0 / 60); maxJump = std::max(maxJump, p.feet.y - y0); top = std::max(top, p.feet.y); if (!p.onGround) { air++; if (getenv("SMDBG")) printf("  off ground: frame %d at z %.2f y %.2f vy %.2f\n", i, p.feet.z, p.feet.y, p.vel.y); } }
+            for (int i = 0; i < 100; i++) { double y0 = p.feet.y; p.update(*w, c, 1.0 / 60, kFirstSpeeds); maxJump = std::max(maxJump, p.feet.y - y0); top = std::max(top, p.feet.y); if (!p.onGround) { air++; if (getenv("SMDBG")) printf("  off ground: frame %d at z %.2f y %.2f vy %.2f\n", i, p.feet.z, p.feet.y, p.vel.y); } }
             CHECK(top > 4.4 && maxJump < 0.25 && air < 4, "walks up a smooth slope (to y = %.2f, at most %.2f up in one frame, %d frames off the ground)", top, maxJump, air);
             Player q; q.feet = p.feet; q.flying = false; q.yaw = 3.14159265; q.onGround = true; int airDown = 0; double low = q.feet.y;
-            for (int i = 0; i < 180; i++) { q.update(*w, c, 1.0 / 60); if (!q.onGround) airDown++; low = std::min(low, q.feet.y); }
+            for (int i = 0; i < 180; i++) { q.update(*w, c, 1.0 / 60, kFirstSpeeds); if (!q.onGround) airDown++; low = std::min(low, q.feet.y); }
             CHECK(low < 0.5 && airDown < 4, "walks back down it on the ground, no hopping (%d frames off the ground)", airDown);
             Player r; r.feet = { 0.5, 2.5, 12.5 }; r.flying = false; r.onGround = false; Controls run; run.forward = true; run.sprint = true;
             auto t0 = std::chrono::steady_clock::now();
-            for (int i = 0; i < 600; i++) { r.yaw = i * 0.05; r.update(*w, run, 1.0 / 60); }
+            for (int i = 0; i < 600; i++) { r.yaw = i * 0.05; r.update(*w, run, 1.0 / 60, kFirstSpeeds); }
             double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 600;
             CHECK(ms < 0.5, "moving on smooth ground stays cheap (%.3f ms a frame)", ms);
         }
@@ -345,12 +347,12 @@ int main() {
             for (int z = 30; z < 36; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 2 * (z - 30); y++) w->set(x, y, z, dirt);
             for (int z = 36; z < 40; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 10; y++) w->set(x, y, z, dirt);
             Player s; s.feet = { 23.5, 7.5, 33.3 }; s.flying = false; s.onGround = false; int stood = 0;
-            for (int i = 0; i < 20; i++) s.update(*w, Controls{}, 1.0 / 60);
+            for (int i = 0; i < 20; i++) s.update(*w, Controls{}, 1.0 / 60, kFirstSpeeds);
             double y0 = s.feet.y, z0 = s.feet.z;
-            for (int i = 0; i < 120; i++) { s.update(*w, Controls{}, 1.0 / 60); if (s.onGround && s.feet.y > 1.5) stood++; }
+            for (int i = 0; i < 120; i++) { s.update(*w, Controls{}, 1.0 / 60, kFirstSpeeds); if (s.onGround && s.feet.y > 1.5) stood++; }
             CHECK(s.feet.y < y0 - 2.5 && s.feet.z < z0 - 1.0 && stood < 5, "on a smooth cliff you slide down (%.2f down, %.2f back, %d frames standing on it)", y0 - s.feet.y, z0 - s.feet.z, stood);
             Player u; u.feet = { 23.5, 0, 28.5 }; u.flying = false; u.yaw = 0; u.onGround = true; Controls c; c.forward = true; double top = 0;
-            for (int i = 0; i < 180; i++) { u.update(*w, c, 1.0 / 60); top = std::max(top, u.feet.y); }
+            for (int i = 0; i < 180; i++) { u.update(*w, c, 1.0 / 60, kFirstSpeeds); top = std::max(top, u.feet.y); }
             CHECK(top < 2.0, "and you can't walk up it (got to y = %.2f)", top);
             for (int z = 30; z < 40; z++) for (int x = 20; x <= 26; x++) for (int y = 0; y <= 10; y++) w->set(x, y, z, AIR);
         }
