@@ -34,10 +34,10 @@ void App::StopRecording(bool save) {
         Log("replay saved: " + path + " (" + std::to_string(recRep.frames.size()) + " frames, " + std::to_string(recRep.events.size()) + " key presses)");
     }
 
-void App::RecordFrame(double dt) {   // after each frame of play: where Samus is, where she looks, what is held
-        if (!recOn || !playMode || loadingOn || bootOn) return;
+void App::RecordFrame(double dt) {   // after each frame of play: where the hero is, where he looks, what is held
+        if (!recOn || !playMode || loadingOn) return;
         recT += (float)dt;
-        ReplayFrame f; f.t = recT; f.feet = player.feet; f.vel = player.vel; f.yaw = (float)player.yaw; f.pitch = (float)player.pitch; f.ball = player.ball ? 1 : 0;
+        ReplayFrame f; f.t = recT; f.feet = player.feet; f.vel = player.vel; f.yaw = (float)player.yaw; f.pitch = (float)player.pitch; f.ball = 0;
         if (GetForegroundWindow() == hwnd) for (int vk = 1; vk < 256; vk++) if (vk != VK_F8 && (GetAsyncKeyState(vk) & 0x8000)) f.hold(vk);
         recRep.frames.push_back(f);
     }
@@ -54,7 +54,7 @@ void App::StartReplay(const std::string& path) {   // play a replay back as a be
         bench = Bench{}; bench.replay = true; bench.replayPath = path; bench.replayName = fs::u8path(path).stem().u8string(); bench.keepS = settings;
         bench.keepFeet = player.feet; bench.keepYaw = player.yaw; bench.keepPitch = player.pitch; bench.keepFly = player.flying;
         bench.loading = true; Capture(false); ReplayPlace();
-        BeginLoading(false);   // (everything around its start loaded first, the same way every run)
+        BeginLoading();   // (everything around its start loaded first, the same way every run)
     }
 
 void App::ReplayPlace() {   // waiting to start: Samus where the replay starts

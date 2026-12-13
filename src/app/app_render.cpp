@@ -317,26 +317,15 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ID3D11RenderTargetView* out = scaledNow ? upSrc.rtv.Get() : outScreen;
         aspect = (float)rw / rh; camPos = player.eye();
         V3 f = player.forward();
-        CamPose cutCam; bool cutOn = CutCamera(cutCam);   // a cutscene's camera
-        const CutSpace* spaceNow = cutOn ? CutSpaceNow() : nullptr; spaceMode = spaceNow != nullptr;
-        const bool helmetView = playMode && !CutHidesHud();   // seen through Samus's visor (a film-camera cutscene is not: no helmet, cannon, glass or visor look)   // ... out in space: only its actors and the sky
-        struct SpaceBack { bool& m; ~SpaceBack() { m = false; } } spaceBack{ spaceMode };
-        if (cutOn) { camPos = cutCam.pos; f = poseForward(cutCam); }
-        if (playMode && player.ball && !cutOn) BallCamera(camPos, f);   // the morph ball: seen from behind
-        else if (kZS && playMode && !cutOn && !player.flying) HeroCamera(camPos, f);   // ZS-Engine: the hero, seen from behind
-        if (playMode && camShake > 0.001f && settings.screenShake > 0) {   // bosses, slams, roars: the view shakes
+        const bool helmetView = false;   // (no visor: a third-person game - its glass, drops and looks are off)
+        if (playMode && !player.flying) HeroCamera(camPos, f);   // the hero, seen from behind
+        if (playMode && camShake > 0.001f && settings.screenShake > 0) {   // event cards, breaking things: the view shakes
             double k = std::min(1.5, (double)camShake) * settings.screenShake, tt = animTime;
             camPos += V3{ std::sin(tt * 53.1) * 0.09 * k, std::sin(tt * 61.7 + 1.3) * 0.07 * k, std::sin(tt * 47.3 + 2.1) * 0.09 * k };
             f = normalize(f + V3{ std::sin(tt * 37.9) * 0.025 * k, std::sin(tt * 43.3 + 0.7) * 0.025 * k, std::sin(tt * 31.1 + 1.9) * 0.025 * k });
         }
         V3 upv{ 0, 1, 0 };
-        {   // dying: the view sinks (to the knees) and tilts
-            DeathFx dfx = DeathNow();
-            if (dfx.drop > 0 && !player.ball) camPos.y -= dfx.drop * std::max(0.3, (double)game.player.eyeHeight * 0.5);
-            if (dfx.roll > 0) { double a = dfx.roll * 0.21; V3 r0 = normalize(cross({ 0, 1, 0 }, f)); upv = V3{ 0, 1, 0 } * std::cos(a) + r0 * std::sin(a); f = normalize(f + V3{ 0, -0.25 * dfx.roll, 0 }); }
-        }
-        if (cutOn && std::fabs(cutCam.roll) > 0.01) { double a = cutCam.roll * 3.14159265358979 / 180; V3 r0 = normalize(cross({ 0, 1, 0 }, f)); upv = V3{ 0, 1, 0 } * std::cos(a) + r0 * std::sin(a); }   // (the cutscene camera tilted)
-        float fovNow = cutOn ? (float)cutCam.fov : settings.fov;
+        float fovNow = settings.fov;
         if (cookBake.on) {   // taking a room's reflection picture: this side of the cube, a square of 90 degrees in the middle
             static const V3 F6[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }, U6[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
             int fc6 = std::clamp(cookBake.face, 0, 5); f = F6[fc6]; upv = U6[fc6];
@@ -345,7 +334,6 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         V3 r = normalize(cross(upv, f)), u = cross(f, r);
         if (vrEye >= 0) { camPos += r * ((vrEye == 0 ? -0.5 : 0.5) * vrIpd); fovNow = VR_SETS[vrSet].fov; }   // (VR benchmark: this eye - half the eyes' distance to its side, the headset's view angle)
         float farZ = (LodReach() + 2) * CS * 1.5f;   // (far copies: much further)
-        if (spaceMode) farZ = std::max(farZ, 6000.f);   // (space: a ship far away is still seen)
         view = XMMatrixLookToLH(XMVectorZero(), XMVectorSet((float)f.x, (float)f.y, (float)f.z, 0), XMVectorSet((float)upv.x, (float)upv.y, (float)upv.z, 0));   // camera at the origin
         proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(fovNow), aspect, 0.05f, farZ);
         XMMATRIX vp = view * proj;
@@ -364,16 +352,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             jitM = XMMatrixTranslation(2 * jitX / rw, -2 * jitY / rh, 0); vp = vp * jitM; XMStoreFloat4x4(&fc.viewProj, vp);
         }
         SkyParams(fc, settings.timeOfDay);
-        if (spaceMode) {   // out in space the sun is where the cutscene puts it (day or night down in the world), full strength; no night eye
-            const double D = 3.14159265358979 / 180; double y = spaceNow->sunYaw * D, p = std::clamp((double)spaceNow->sunPitch, -89.0, 89.0) * D;
-            fc.sunDir[0] = (float)(std::sin(y) * std::cos(p)); fc.sunDir[1] = (float)std::sin(p); fc.sunDir[2] = (float)(std::cos(y) * std::cos(p));
-            for (int i = 0; i < 3; i++) fc.sunColor[i] = envState.now.sunHigh[i];
-            exposure = 1.0f; nightEyeLimit = 0;
-        }
         float fogEnd = LodReach() * CS * 0.95f;
         cullFar = fogEnd + 32;   // objects past the fog are not drawn (a little extra: tall ones still cast their shadows inward)
         fc.fogRange[0] = fogEnd * 0.45f; fc.fogRange[1] = fogEnd; fc.fogRange[2] = exposure * std::clamp(settings.brightness, 0.3f, 2.5f);
-        if (spaceMode) { fc.fogRange[0] = 9e4f; fc.fogRange[1] = 1e5f; cullFar = 1e5; }   // (no air: no fog)
         camFwdNow = f; fc.camF[0] = (float)f.x; fc.camF[1] = (float)f.y; fc.camF[2] = (float)f.z; fc.camR[0] = (float)r.x; fc.camR[1] = (float)r.y; fc.camR[2] = (float)r.z;
         fc.camU[0] = (float)u.x; fc.camU[1] = (float)u.y; fc.camU[2] = (float)u.z; fc.proj[0] = std::tan(XMConvertToRadians(vrEye >= 0 ? fovNow : settings.fov) * 0.5f); fc.proj[1] = aspect;
 
@@ -540,13 +521,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         } else waterAge = 1000;
         XMStoreFloat4x4(&fc.waterVP, watervp);
         fc.water[0] = (float)settings.waterCaustics; fc.water[1] = settings.waterCausticsAbove ? 1.f : 0.f; fc.water[2] = waterMap ? 1.f : 0.f; fc.water[3] = settings.waterShafts ? 1.f : 0.f;
-        {   // the visor's glass (Play mode)
-            bool on = settings.visorDrops && helmetView; uint32_t sc = glass.splatColor;
-            fc.visFx[0] = on ? glass.fog : 0; fc.visFx[1] = on ? glass.frost : 0; fc.visFx[2] = on ? glass.splat : 0; fc.visFx[3] = on ? glass.shock : 0;
-            fc.visFx2[0] = helmetView ? glass.lookUp : 0; fc.visFx2[1] = on ? glass.turn : 0; fc.visFx2[2] = on ? glass.face : 0; fc.visFx2[3] = glass.splatAge;
-            fc.visSplat[0] = std::pow(((sc >> 16) & 255) / 255.f, 2.2f); fc.visSplat[1] = std::pow(((sc >> 8) & 255) / 255.f, 2.2f); fc.visSplat[2] = std::pow((sc & 255) / 255.f, 2.2f);
-            fc.visSplat[3] = (float)(glass.splatSeed % 997) + (glass.splatGlows ? 1000.f : 0.f);
-        }
+        for (int i = 0; i < 4; i++) { fc.visFx[i] = 0; fc.visFx2[i] = 0; fc.visSplat[i] = 0; }   // (no visor glass)
         fc.water2[0] = settings.waterFoam ? 1.f : 0.f; fc.water2[1] = settings.visorDrops && helmetView ? visorWet : 0.f; fc.water2[2] = settings.causticStrength; fc.water2[3] = settings.visorDrops && helmetView ? visorRain : 0.f;
         bool occRender = false;
         if (info.trueDark) {   // the roofs map: redrawn every few frames or after moving; in between it is shifted to the camera
@@ -612,7 +587,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0);   // (w 1: the world's blocks - their lamp light is baked in)
                 UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, instBuf.GetAddressOf(), &st, &of);
             }
-            if (shadowPart != 2 && !spaceMode) for (auto& kv : gpu) {   // (out in space: the world is hidden)
+            if (shadowPart != 2) for (auto& kv : gpu) {
                 const GpuChunk& g = kv.second; UINT n = pass == 0 ? g.nO : pass == 1 ? g.nC : g.nW; if (!n) continue;
                 if (cave && caveOn && !CaveIn(kv.first)) { if (counting) caveHidden++; continue; }
                 if (cave && cookCullOn && !CookChunkSeen(kv.first)) { if (counting) cookHidden++; continue; }
@@ -629,7 +604,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); if (counting) drawnChunks += pass == 0;
                 if (cave) triView += n / 3; else if (sunMarks) triSun += n / 3;
             }
-            if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2 && !spaceMode) {   // the far copies (the camera's view; a lake's mirror view if set)
+            if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2) {   // the far copies (the camera's view; a lake's mirror view if set)
                 auto drawGroup = [&](const LodDraw& d, bool goingOnly) {
                     auto it = lodGroups[d.k].find(d.g); if (it == lodGroups[d.k].end() || !it->second.n) return;
                     if (goingOnly && (it->second.fadeShown || !it->second.fading)) return;   // (the fading list: only the ones going out - the rest are in lodDraw)
@@ -652,12 +627,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if ((int)oi == movingObj) continue;
                 const WorldObject& o = objects[oi];
                 if (o.kind == ObjKind::Trigger || Gone(o)) continue;   // zones: invisible (the editor shows their box)
-                if (!cutRt.empty()) { WorldObject cat; bool chid; if (const CutActorRt* cr = CutObjectActor(o, cat, chid)) { if (!chid && shadowPart != 1) DrawObject(cat, pass, camPos, cr->posed ? &cr->gpu : nullptr); continue; } }   // moved by a cutscene
-                if (spaceMode) continue;   // (out in space: only the cutscene's actors)
-                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Enemy || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
+                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
-                if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
-                if (o.kind == ObjKind::Enemy && playMode) { if (EnemyDrawable(o)) DrawEnemy(o, pass, camPos); continue; }   // enemies: where they are now
+                if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
                 if (o.kind == ObjKind::Pickup) {   // pickups turn and bob; gone once taken
                     if (playMode && inv.has(o.id)) continue;
                     WorldObject at = o; at.yaw += animTime * 90; at.pos.y += 0.12 + 0.1 * std::sin(animTime * 2.5 + o.id); DrawObject(at, pass); continue;
@@ -668,8 +640,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     DrawObject(o, pass); continue; }
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
-            if (sunMarks && shadowPart != 1) GpuMark("shadows: sun - ball, body, cables, chips, cut models");
-            if (shadowPart != 1) { if (!spaceMode) { DrawBall(pass, camPos); DrawMissiles(pass, camPos); DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); if (shadowPart == 0) DrawChips(pass, camPos); DrawEnemyDrops(pass, camPos); DrawCables(pass, camPos); } DrawCutModels(pass); }
+            if (sunMarks && shadowPart != 1) GpuMark("shadows: sun - body, cables, debris");
+            if (shadowPart != 1) { DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); DrawCables(pass, camPos); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         auto drawChunkList = [&](const XMMATRIX& m, int pass, const std::vector<I3>& list) {   // only these chunks (the sun's kept maps: what came since they were drawn)
@@ -864,8 +836,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->RSSetState(rsNoCull.Get());
         ctx->OMSetDepthStencilState(dsOff.Get(), 0); ctx->IASetInputLayout(nullptr);
         ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf()); ctx->PSSetSamplers(2, 1, sampLinear.GetAddressOf());   // the planet uses the cloud noise
-        if (spaceMode && psSkySpace) { SetSpaceSky(*spaceNow, fc); ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psSkySpace.Get(), nullptr, 0); ctx->Draw(3, 0); }   // out in space: stars all round, the planet
-        else { ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psSky.Get(), nullptr, 0); ctx->Draw(3, 0); }
+        ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psSky.Get(), nullptr, 0); ctx->Draw(3, 0);
         ctx->RSSetState(rsCull.Get());
         { ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(39, 1, &n1); }
         GpuMark("light probes");
@@ -905,7 +876,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(vp, 0, true, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
-        if (!spaceMode) DrawGrass();   // grass blades on the grass tops near you (after the depth-only pass: they write their own depth)
+        DrawGrass();   // grass blades on the grass tops near you (after the depth-only pass: they write their own depth)
         partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; triViewShown = triView; triSunShown = triSun; triView = 0; triSun = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
         ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);   // (their depth is already there: each leaf pixel lit once - the nearest)
         ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(vp, 1, false, true);
@@ -1089,23 +1060,6 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         if (weather.boltAge < 0.45 && E.atmosphere > 0.5f) DrawBolt();
 
-        GpuMark("arm cannon, helmet");
-        // ---- Play mode: the HUD's 3D parts, lit like the world (sun, its shadows, sky light, light objects), in front of everything
-        if (!kZS && helmetView && (!hud.parts.empty() || !weapons.empty())) {   // (ZS-Engine: no arm cannon or helmet)
-            DrawHudPartsLit(fc, f, r, u, srvs, samps);
-            if (waterNow && psHudDepth) {   // effects and fields test against the world's depth without the water: the helmet's parts go in there too
-                ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, depthCopyDSV.Get());
-                D3D11_VIEWPORT fv{ 0, 0, (float)rw, (float)rh, 0, 1 }; ctx->RSSetViewports(1, &fv);
-                ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->RSSetState(rsNoCull.Get());
-                ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psHudDepth.Get(), nullptr, 0);
-                ctx->PSSetShaderResources(2, 1, depthSRV.GetAddressOf()); ctx->Draw(3, 0);
-                ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, nullptr);
-            }
-        }
-        GpuMark("scan outlines, hit flashes");
-        DrawEnemyFlashes();   // hit enemies flash
-        bool scanMaskOn = DrawScanMask();   // the Scan Visor: what can be scanned, for the outlines
-
         if (cookBake.on && cookBake.grab) GrabProbeFace();   // (a room's reflection picture: without the fog)
         GpuMark("clouds, fog");
         // ---- clouds and ground fog over the picture (needs the depth: unbind it as a target first)
@@ -1139,7 +1093,6 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
         ctx->PSSetShaderResources(0, 5, srvs); ctx->PSSetSamplers(0, 3, samps);
         { ID3D11Buffer* cbs2[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs2); ctx->PSSetConstantBuffers(0, 2, cbs2); }
-        DrawFields(); DrawSpheres(); DrawOrbs(); DrawEnemyShots();   // door forcefields and test-beam shots
         DrawParticles();
         if (E.particleKind > 0.5f && E.particleAmount > 0.01f) {   // dust, embers, spores or ice sparkles floating in the air
             ctx->OMSetBlendState(bsAlpha.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
@@ -1158,7 +1111,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             V3 jd = camPos - blurPrevCam; bool jumped = std::sqrt(jd.x * jd.x + jd.y * jd.y + jd.z * jd.z) > 4; blurPrevCam = camPos;
             if (dot(camFwdNow, blurPrevFwd) < 0.9) jumped = true;   // (a cut to another view: nothing to smear)
             blurPrevFwd = camFwdNow;
-            float cutT; bool inCut = CutShowing(cutT) != nullptr;   // (a cutscene: its camera glides with what it films - the blur only knows the camera, so it smeared everything, the ship it follows too)
+            const bool inCut = false;   // (cutscenes come back with their new editor)
             if (settings.motionBlur > 0.01f && !jumped && !paused && vrEye < 0 && !inCut) {   // (never in VR: it makes people feel sick)
                 float k = (float)std::clamp(settings.motionBlur * (1.0 / 60) / std::max(frameDt, 1e-3), 0.0, 4.0);   // (the same smear at any frame rate: a sixtieth of a second at most)
                 ChunkCB cc{ { k, playMode ? 0.0021f : 0.f, 0.06f, 0 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
@@ -1206,9 +1159,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             lc.k0[0] = (float)(int)lk.curve; if (info.lightStyle == LightStyle::UE && lc.k0[0] < 0.5f) lc.k0[0] = 1; lc.k0[1] = lk.exposure; lc.k0[2] = lk.contrast; lc.k0[3] = lk.saturation;   // (UE: the film curve, unless the look picks its own)
             lc.k1[0] = lk.warmth; lc.k1[1] = settings.filmFx ? lk.fringes : 0; lc.k1[2] = settings.filmFx ? lk.grain : 0; lc.k1[3] = lk.vignette;
             lin(lk.shadows, lc.shadow); lc.shadow[3] = lk.shadowsAmount; lin(lk.highlights, lc.high); lc.high[3] = lk.highlightsAmount;
-            lc.adapt[0] = adaptOn ? lk.adapt : 0; lc.adapt[1] = std::min(ImGui::GetIO().DeltaTime, 0.1f); lc.adapt[2] = std::max(0.05f, lk.adaptSpeed); lc.adapt[3] = spaceMode ? 0.f : nightEyeLimit;   // (space: the eye does not brighten the black up)
-            { DeathFx dfx = DeathNow(); lc.death[0] = dfx.stat; lc.death[1] = dfx.shut; lc.death[2] = dfx.tv; lc.death[3] = (float)std::fmod(animTime, 1000.0);
-              for (int k = 0; k < 3; k++) lc.deathCol[k] = std::pow(((game.player.deathStaticColor >> (16 - 8 * k)) & 255) / 255.f, 2.2f); lc.deathCol[3] = dfx.black; }
+            lc.adapt[0] = adaptOn ? lk.adapt : 0; lc.adapt[1] = std::min(ImGui::GetIO().DeltaTime, 0.1f); lc.adapt[2] = std::max(0.05f, lk.adaptSpeed); lc.adapt[3] = nightEyeLimit;
+            for (int k = 0; k < 4; k++) { lc.death[k] = 0; lc.deathCol[k] = 0; }   // (no visor death sequence)
             {   // the sun's lens flare: where it is on screen (in front of you, above the horizon, by day, not under water)
                 float d[3] = { fc.sunDir[0], fc.sunDir[1], fc.sunDir[2] };
                 float z = d[0] * fc.camF[0] + d[1] * fc.camF[1] + d[2] * fc.camF[2];
@@ -1226,11 +1178,6 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     lc.flare[0] = x; lc.flare[1] = y; lc.flare[2] = strength * edge;
                     float m = std::max({ fc.sunColor[0], fc.sunColor[1], fc.sunColor[2], 1e-3f }); for (int k = 0; k < 3; k++) lc.flareCol[k] = fc.sunColor[k] / m;
                 }
-            }
-            if (playMode && bootOn) {   // the boot-up: the helmet, then cyan block outlines sweeping out from Samus, then the colour
-                float p = BootPhase(1); double maxR = (settings.renderDistance + 2.0) * CS;
-                lc.boot[0] = BootPhase(0); lc.boot[1] = (float)(maxR * p * p) + (p > 0 ? 1.5f : 0.f); lc.boot[2] = BootPhase(2); lc.boot[3] = 1;
-                lc.bootCam[0] = (float)(camPos.x - std::floor(camPos.x)); lc.bootCam[1] = (float)(camPos.y - std::floor(camPos.y)); lc.bootCam[2] = (float)(camPos.z - std::floor(camPos.z)); lc.bootCam[3] = (float)uiClock;
             }
             ctx->UpdateSubresource(cbLook.Get(), 0, nullptr, &lc, 0, 0); ctx->PSSetConstantBuffers(10, 1, cbLook.GetAddressOf());
         }
@@ -1253,25 +1200,17 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         bool aaOn = !temporal && settings.antiAlias > 0 && aaSrc.rtv && aaSrc.w == rw && aaSrc.h == rh;   // (PrimeScaler smooths the edges itself)   // anti-aliasing: first into a picture, then smoothed into where it goes
         { ID3D11RenderTargetView* tgt = aaOn ? aaSrc.rtv.Get() : finalTgt; ctx->OMSetRenderTargets(1, &tgt, nullptr); }
         ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psPost.Get(), nullptr, 0);
-        {   // the visor's look
-            const VisorFx& x = CurrentVisorFx(); VisorCB vc{};
-            auto rgb = [](uint32_t c, float* o) { o[0] = ((c >> 16) & 255) / 255.f; o[1] = ((c >> 8) & 255) / 255.f; o[2] = (c & 255) / 255.f; };
-            rgb(x.tint, vc.tint); vc.tint[3] = x.tintAmount; vc.grade[0] = x.saturation; vc.grade[1] = x.contrast; vc.grade[2] = x.brightness; vc.grade[3] = x.vignette;
-            vc.lines[0] = x.lines; vc.lines[1] = x.lineCount; vc.lines[2] = x.lineSpeed; vc.lines[3] = x.noise; rgb(x.edgeColor, vc.edge); vc.edge[3] = x.edges;
-            vc.misc[0] = x.chroma; vc.misc[1] = (float)std::fmod(uiClock, 1000.0); vc.misc[2] = x.heat; vc.misc[3] = helmetView && visors.switchFlash > 0 ? visorFlash / visors.switchFlash : 0;
-            vc.hud[0] = vc.hud[1] = -1;   // the helmet's parts: their slice of depth (see DrawHudPartsLit), left out of the look
-            if (helmetView) { bool cannonUpper = weapons.cannonInFront; vc.hud[0] = cannonUpper ? 0.001f : 0.f; vc.hud[1] = cannonUpper ? 0.0021f : 0.001f; }
-            vc.outline[0] = scanMaskOn ? 1.f : 0.f; vc.outline[1] = std::max(1.f, 2.f * rh / 720.f); vc.outline[2] = 0.12f; vc.outline[3] = 0;
+        {   // the picture's look over the world (what was the visor's): plain - nothing tinted, outlined or lined
+            VisorCB vc{};
+            for (int k = 0; k < 4; k++) vc.tint[k] = 1; vc.tint[3] = 0; vc.grade[0] = vc.grade[1] = vc.grade[2] = 1; vc.grade[3] = 0;
+            vc.lines[1] = 240; vc.edge[0] = vc.edge[1] = vc.edge[2] = 1; vc.misc[1] = (float)std::fmod(uiClock, 1000.0);
+            vc.hud[0] = vc.hud[1] = -1;
             ctx->UpdateSubresource(cbVisor.Get(), 0, nullptr, &vc, 0, 0); ctx->PSSetConstantBuffers(6, 1, cbVisor.GetAddressOf());
         }
         { ID3D11ShaderResourceView* pv[3] = { volSRV.Get(), bloom ? bloomLv[0].srv.Get() : nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, pv); }
-        { ID3D11ShaderResourceView* ms = scanMaskOn ? scanMask.srv.Get() : nullptr; ctx->PSSetShaderResources(11, 1, &ms); }
+        { ID3D11ShaderResourceView* ms = nullptr; ctx->PSSetShaderResources(11, 1, &ms); }
         { ID3D11ShaderResourceView* ex = adaptOn ? adaptSRV[adaptCur].Get() : nullptr; ctx->PSSetShaderResources(16, 1, &ex); }
-        {   // your face for the glass (screens/visor_face.png, if there is one)
-            ID3D11ShaderResourceView* face = nullptr;
-            if (helmetView && glass.face > 0.003f) { if (vfsIsFile(ScreensDir() + "/visor_face.png")) face = PictureAt("visor_face.png", 0, false); }
-            ctx->PSSetShaderResources(54, 1, &face); ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf());
-        }
+        { ID3D11ShaderResourceView* face = nullptr; ctx->PSSetShaderResources(54, 1, &face); ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf()); }
         ctx->Draw(3, 0);
         { ID3D11ShaderResourceView* nx = nullptr; ctx->PSSetShaderResources(16, 1, &nx); ctx->PSSetShaderResources(54, 1, &nx); }
         ctx->PSSetShaderResources(0, 4, none); { ID3D11ShaderResourceView* nm = nullptr; ctx->PSSetShaderResources(11, 1, &nm); }
@@ -1352,7 +1291,6 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             }
             ctx->RSSetState(rsCull.Get());
         }
-        if (playMode && (menuShown || !CutHidesHud())) DrawHudInGame(out);   // the player's HUD over everything (at the screen's size; not in a film-camera cutscene)
     }
 
 bool App::Project(V3 p, ImVec2& out) const {   // world point -> screen (for the block outline)

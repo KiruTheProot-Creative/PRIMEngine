@@ -16,13 +16,8 @@ void App::CollectAssets() {
         for (int t = 1; t < (int)reg.textureCount(); t++) if (!reg.image(t).variant()) add(AssetType::Texture, reg.image(t).name, reg.image(t).name);   // (not glowing faces' copies)
         for (const std::string& m : AllModelNames()) add(AssetType::Model, m, m, IsBuiltin(m));
         for (const std::string& f : FilesIn(SoundsDir(), IsAudioExt)) add(AssetType::Sound, f, f);
-        for (const std::string& f : ScreenFiles(false)) add(AssetType::Picture, "screens/" + f, f);
-        for (const std::string& f : FilesIn(projectDir + "/hud", IsPicExt)) add(AssetType::Picture, "hud/" + f, f);
-        for (const std::string& f : ScreenFiles(true)) add(AssetType::Video, "screens/" + f, f);
-        for (const EnemyType& t : enemies.types) add(AssetType::Enemy, std::to_string(t.id), t.name);
-        for (const BossDef& b : bosses.bosses) add(AssetType::Boss, std::to_string(b.enemyType), BossTitle(b));
-        for (const mc::Screen& s : screens.screens) add(AssetType::Screen, s.name, s.name);
-        for (const ScanDef& d : scanLib.defs) add(AssetType::Scan, std::to_string(d.id), d.name.empty() ? "Scan " + std::to_string(d.id) : d.name);
+        for (const std::string& f : PictureFiles(false)) add(AssetType::Picture, "screens/" + f, f);   // (pictures and videos: the project's "screens" folder, where they always were)
+        for (const std::string& f : PictureFiles(true)) add(AssetType::Video, "screens/" + f, f);
         for (const std::string& w : worldList) add(AssetType::World, w, w);
         for (const std::string& f : FilesIn(PrefabsDir(), [](const std::string& e) { return e == ".txt"; })) { std::string n = fs::u8path(f).stem().u8string(); add(AssetType::Prefab, n, n); }
         std::sort(assetList.begin(), assetList.end(), [](const AssetEntry& a, const AssetEntry& b) { std::string x = Lower(a.name), y = Lower(b.name); return x != y ? x < y : a.id < b.id; });
@@ -126,30 +121,11 @@ void App::AssetThumb(ImDrawList* dl, const AssetEntry& e, ImVec2 p, float s) {
             break; }
         case AssetType::Picture: {
             int iw = 0, ih = 0; std::string f = FileOfKey(e.id); ID3D11ShaderResourceView* im = nullptr;
-            if (k.rfind("hud/", 0) == 0) { im = HudImage(f); iw = ih = 1; } else im = PictureAt(f, uiClock, true, &iw, &ih);
+            im = PictureAt(f, uiClock, true, &iw, &ih);
             ImageFit(dl, im, iw, ih, p, s, s * 0.08f); break; }
         case AssetType::Video: {
             int iw = 0, ih = 0; ID3D11ShaderResourceView* im = VideoAt(FileOfKey(e.id), 0.5, false, &iw, &ih); ImageFit(dl, im, iw, ih, p, s, s * 0.08f);
             dl->AddTriangleFilled(ImVec2(c.x - s * 0.1f, c.y - s * 0.13f), ImVec2(c.x - s * 0.1f, c.y + s * 0.13f), ImVec2(c.x + s * 0.14f, c.y), IM_COL32(255, 255, 255, 220)); break; }
-        case AssetType::Enemy: case AssetType::Boss: {
-            const EnemyType* t = enemies.find(std::atoi(k.c_str())); if (t) ModelIcon(dl, t->model, c, s * 0.75f);
-            if (e.id.type == AssetType::Boss) {   // a crown
-                float r = s * 0.12f; ImVec2 q(p.x + s - r * 1.6f, p.y + r * 1.1f);
-                ImVec2 pts[5] = { ImVec2(q.x - r, q.y + r * 0.6f), ImVec2(q.x - r, q.y - r * 0.5f), ImVec2(q.x, q.y + r * 0.05f), ImVec2(q.x + r, q.y - r * 0.5f), ImVec2(q.x + r, q.y + r * 0.6f) };
-                dl->AddConvexPolyFilled(pts, 5, IM_COL32(255, 205, 60, 255));
-            }
-            break; }
-        case AssetType::Screen: {
-            int sci = screens.find(k); float w = s * 0.78f, h = w * 9 / 16; ImVec2 a(c.x - w / 2, c.y - h / 2), b(c.x + w / 2, c.y + h / 2);
-            uint32_t c1 = 0x101820, c2 = 0x203040; if (sci >= 0) { c1 = screens.screens[sci].bg.color; c2 = screens.screens[sci].bg.color2; }
-            auto C = [](uint32_t v) { return IM_COL32((v >> 16) & 255, (v >> 8) & 255, v & 255, 255); };
-            dl->AddRectFilledMultiColor(a, b, C(c1), C(c1), C(c2), C(c2));
-            if (sci >= 0) for (const ScreenItem& it : screens.screens[sci].items) if (it.kind != ScreenItemKind::Sound) dl->AddRect(ImVec2(a.x + it.x * w, a.y + it.y * h), ImVec2(a.x + (it.x + it.w) * w, a.y + (it.y + it.h) * h), IM_COL32(120, 230, 255, 150));
-            dl->AddRect(a, b, IM_COL32(200, 210, 220, 200)); break; }
-        case AssetType::Scan: {
-            dl->AddCircle(c, s * 0.26f, IM_COL32(110, 200, 255, 255), 24, 2.f); dl->AddCircle(c, s * 0.12f, IM_COL32(110, 200, 255, 200), 16, 1.5f);
-            for (int i = 0; i < 4; i++) { float an = i * 1.5708f + 0.785f; dl->AddLine(ImVec2(c.x + std::cos(an) * s * 0.3f, c.y + std::sin(an) * s * 0.3f), ImVec2(c.x + std::cos(an) * s * 0.38f, c.y + std::sin(an) * s * 0.38f), IM_COL32(110, 200, 255, 255), 2.f); }
-            break; }
         case AssetType::World: {
             float w = s * 0.7f; ImVec2 a(c.x - w / 2, c.y - w / 2), b(c.x + w / 2, c.y + w / 2);
             dl->AddRectFilledMultiColor(a, ImVec2(b.x, c.y + w * 0.1f), IM_COL32(90, 150, 230, 255), IM_COL32(90, 150, 230, 255), IM_COL32(170, 210, 255, 255), IM_COL32(170, 210, 255, 255));
@@ -187,9 +163,6 @@ void App::AssetOpen(const AssetEntry& e) {   // a double-click
         case AssetType::Texture: AssetSelect(e); break;
         case AssetType::Model: viewerModel = k; viewerOpen = true; viewerFit = true; viewerClip = -1; break;
         case AssetType::Sound: { SoundUse u; u.file = k; u.pitchVar = 0; PlaySound(u); break; }
-        case AssetType::Enemy: enemyEd = std::atoi(k.c_str()); playerEdOpen = true; focusPlayerEd = true; selectEnemiesTab = true; break;
-        case AssetType::Boss: bossEd = std::atoi(k.c_str()); playerEdOpen = true; focusPlayerEd = true; selectBossesTab = true; break;
-        case AssetType::Screen: { int i = screens.find(k); if (i >= 0) { scrEd = i; scrItem = -1; screensEdOpen = true; focusScreensEd = true; } break; }
         case AssetType::World: if (!playMode && k != CurrentWorld()) { std::string w = k; pending = [this, w] { SaveWorld(); OpenWorld(w); }; } break;
         case AssetType::Prefab: StartPlacingPrefab(k); break;
         default: AssetSelect(e); break;
@@ -261,23 +234,6 @@ std::vector<std::string> App::AssetUsages(const AssetId& a) {   // where it is u
             }
         };
         switch (a.type) {
-        case AssetType::Enemy: case AssetType::Boss: {
-            int id = std::atoi(a.key.c_str());
-            eachWorld([&](const std::string& w, const std::vector<WorldObject>& objs) { std::string l; int n = 0; for (const WorldObject& o : objs) if (o.kind == ObjKind::Enemy && o.enemyType == id && !spawnedIds.count(o.id)) { if (n < 6) l += (n ? ", " : " ") + o.name; n++; } if (n) out.push_back("World " + w + ":" + l + (n > 6 ? " ..." : "")); });
-            for (const BossDef& b : bosses.bosses) for (const BossPhase& ph : b.phases) for (const BossMove& m : ph.moves) if (m.kind == BossMoveKind::Spawn && m.spawnType == id) out.push_back("Boss " + BossTitle(b) + " spawns it (" + ph.name + ")");
-            if (a.type == AssetType::Enemy && bosses.forType(id)) out.push_back("It is a boss (Bosses)");
-            break; }
-        case AssetType::Scan: {
-            int id = std::atoi(a.key.c_str());
-            for (const EnemyType& t : enemies.types) if (t.scanId == id) out.push_back("Enemy type " + t.name);
-            eachWorld([&](const std::string& w, const std::vector<WorldObject>& objs) { std::string l; int n = 0; for (const WorldObject& o : objs) if (o.scan.id == id) { if (n < 6) l += (n ? ", " : " ") + o.name; n++; } if (n) out.push_back("World " + w + ":" + l); });
-            break; }
-        case AssetType::Screen:
-            for (const mc::Screen& s : screens.screens) {
-                if (s.next == a.key) out.push_back("Screen " + s.name + ": goes on to it");
-                for (const ScreenItem& it : s.items) if (it.kind == ScreenItemKind::Button && it.act == ScreenAct::GoTo && it.target == a.key) out.push_back("Screen " + s.name + ": the button " + it.name);
-            }
-            break;
         case AssetType::World:
             if (game.startWorld == a.key) out.push_back("The game starts in it");
             eachWorld([&](const std::string& w, const std::vector<WorldObject>& objs) { for (const WorldObject& o : objs) if (o.kind == ObjKind::Teleporter && o.teleport.world == a.key) out.push_back("World " + w + ": the teleporter " + o.name); });
@@ -291,8 +247,8 @@ std::vector<std::string> App::AssetUsages(const AssetId& a) {   // where it is u
 
 void App::ReloadAfterRename() {   // the project's text files changed under us: read them again
         bool keepWorld = world != nullptr;
-        LoadHud(); LoadScreens(); pics.clear(); vids.clear(); soundCache.clear(); waveCache.clear(); prefabCache.clear();
-        if (keepWorld) { objects.clear(); loadObjects(worldDir + "/objects.txt", objects); loadEvents(worldDir + "/events.txt", events); LoadCutscenesFile(); RebuildSolids(); }
+        pics.clear(); vids.clear(); soundCache.clear(); waveCache.clear(); prefabCache.clear();
+        if (keepWorld) { objects.clear(); loadObjects(worldDir + "/objects.txt", objects); loadEvents(worldDir + "/events.txt", events); RebuildSolids(); }
     }
 
 bool App::RenameAsset(const std::string& what, const std::string& newName0) {
@@ -314,22 +270,13 @@ bool App::RenameAsset(const std::string& what, const std::string& newName0) {
             if (nf == oldFile) return true;
             std::string dir = fs::u8path(AssetPath(a)).parent_path().u8string(); std::error_code ec;
             if (fs::exists(fs::u8path(dir + "/" + nf), ec)) { Toast("A file called " + nf + " is there already"); return false; }
-            SaveObjectsNow(); SaveScreens(); SaveEnemies(); SaveBosses();
+            SaveObjectsNow();
             fs::rename(fs::u8path(dir + "/" + oldFile), fs::u8path(dir + "/" + nf), ec); if (ec) { Toast("Could not rename it: " + ec.message()); return false; }
             std::string rep = escText(nf); int n = ProjectTokens(escText(oldFile), &rep, nullptr);
             std::string newKey = a.type == AssetType::Sound ? nf : a.key.substr(0, a.key.find('/') + 1) + nf;
             assetTree.renameAsset(a, newKey); SaveAssetTree(); ReloadAfterRename(); RefreshAssets(true);
             assetFocus = AssetId{ a.type, newKey }.str(); if (sel == Sel::Asset && selAsset == a) selAsset.key = newKey;
             Toast("Renamed to " + nf + (n ? " (and in " + std::to_string(n) + " place" + (n == 1 ? "" : "s") + " it is used)" : "")); return true; }
-        case AssetType::Enemy: if (EnemyType* t = enemies.find(std::atoi(a.key.c_str()))) { t->name = newName; SaveEnemies(); } break;
-        case AssetType::Boss: if (BossDef* b = bosses.forType(std::atoi(a.key.c_str()))) { b->title = newName; SaveBosses(); } break;
-        case AssetType::Scan: if (ScanDef* d = scanLib.find(std::atoi(a.key.c_str()))) { d->name = newName; SaveScans(); } break;
-        case AssetType::Screen: {
-            int i = screens.find(a.key); if (i < 0) return false;
-            if (screens.find(newName) >= 0 && newName != a.key) { Toast("There is a screen called that already"); return false; }
-            for (mc::Screen& s : screens.screens) { if (s.next == a.key) s.next = newName; for (ScreenItem& it : s.items) if (it.target == a.key) it.target = newName; }
-            screens.screens[i].name = newName; SaveScreens(); assetTree.renameAsset(a, newName); SaveAssetTree(); assetFocus = AssetId{ a.type, newName }.str(); if (sel == Sel::Asset && selAsset == a) selAsset.key = newName;
-            break; }
         case AssetType::Prefab: {
             std::error_code ec; std::string to = PrefabsDir() + "/" + newName + ".txt";
             if (fs::exists(fs::u8path(to), ec)) { Toast("There is a prefab called that already"); return false; }
@@ -358,13 +305,6 @@ void App::DuplicateAsset(const std::string& what) {
         case AssetType::Sound: copyFile(SoundsDir(), a.key); break;
         case AssetType::Picture: case AssetType::Video: copyFile(fs::u8path(AssetPath(a)).parent_path().u8string(), FileOfKey(a)); break;
         case AssetType::Prefab: copyFile(PrefabsDir(), a.key + ".txt"); break;
-        case AssetType::Enemy: { const EnemyType* t = enemies.find(std::atoi(a.key.c_str())); if (!t) return; EnemyType c = *t; c.id = 0; c.name += " copy"; enemies.add(c); SaveEnemies(); break; }
-        case AssetType::Boss: {
-            const BossDef* b = bosses.forType(std::atoi(a.key.c_str())); const EnemyType* t = enemies.find(std::atoi(a.key.c_str())); if (!b || !t) return;
-            EnemyType c = *t; c.id = 0; c.name += " copy"; int id = enemies.add(c); SaveEnemies();
-            BossDef nb = *b; nb.enemyType = id; if (!nb.title.empty()) nb.title += " copy"; bosses.bosses.push_back(nb); SaveBosses(); break; }
-        case AssetType::Screen: { int i = screens.find(a.key); if (i < 0) return; mc::Screen c = screens.screens[i]; c.role = ScreenRole::Custom; c.name = uniqueAssetName(c.name + " copy", [&](const std::string& x) { return screens.find(x) >= 0; }); screens.screens.push_back(c); SaveScreens(); break; }
-        case AssetType::Scan: { const ScanDef* d = scanLib.find(std::atoi(a.key.c_str())); if (!d) return; ScanDef c = *d; c.id = 0; c.name += " copy"; scanLib.add(c); SaveScans(); break; }
         default: Toast(std::string(assetTypePlural(a.type)) + " can't be duplicated here"); return;
         }
         AdoptNow(folder);
@@ -383,37 +323,21 @@ bool App::DeleteAsset(const AssetId& a, std::string& why) {   // false (and why)
             if (models.find(a.key)) models.remove(a.key); else { trash(MeshPath(a.key)); meshModels.erase(a.key); }
             modelGpu.erase(a.key); if (selModel == a.key) { selModel.clear(); sel = Sel::None; } if (viewerModel == a.key) viewerOpen = false; return true; }
         case AssetType::Sound: soundCache.erase(a.key); waveCache.erase(a.key); return trash(AssetPath(a));
-        case AssetType::Picture: pics.erase(FileOfKey(a)); hudImages.erase(FileOfKey(a)); return trash(AssetPath(a));
+        case AssetType::Picture: pics.erase(FileOfKey(a)); return trash(AssetPath(a));
         case AssetType::Video: vids.erase(FileOfKey(a)); return trash(AssetPath(a));
         case AssetType::Prefab: prefabCache.erase(a.key); return trash(AssetPath(a));
-        case AssetType::Enemy: {
-            int id = std::atoi(a.key.c_str()); if (EnemyUsesAll(id) > 0) { why = "it is placed in worlds"; return false; }
-            enemies.types.erase(std::remove_if(enemies.types.begin(), enemies.types.end(), [&](const EnemyType& t) { return t.id == id; }), enemies.types.end());
-            bosses.bosses.erase(std::remove_if(bosses.bosses.begin(), bosses.bosses.end(), [&](const BossDef& b) { return b.enemyType == id; }), bosses.bosses.end());
-            SaveEnemies(); SaveBosses(); return true; }
-        case AssetType::Boss: { int id = std::atoi(a.key.c_str()); bosses.bosses.erase(std::remove_if(bosses.bosses.begin(), bosses.bosses.end(), [&](const BossDef& b) { return b.enemyType == id; }), bosses.bosses.end()); SaveBosses(); return true; }
-        case AssetType::Screen: { int i = screens.find(a.key); if (i < 0) return false; screens.screens.erase(screens.screens.begin() + i); scrEd = 0; scrItem = -1; SaveScreens(); return true; }
-        case AssetType::Scan: { int id = std::atoi(a.key.c_str()); scanLib.defs.erase(std::remove_if(scanLib.defs.begin(), scanLib.defs.end(), [&](const ScanDef& d) { return d.id == id; }), scanLib.defs.end()); SaveScans(); return true; }
         case AssetType::World: if (a.key == CurrentWorld()) { why = "it is open (open another world first)"; return false; } DeleteWorld(a.key); RefreshWorlds(); return true;
         default: return false;
         }
     }
 
-int App::EnemyUsesAll(int id) {   // placed, in all worlds
-        int n = 0;
-        for (const std::string& w : worldList) {
-            if (w == CurrentWorld()) { for (const WorldObject& o : objects) n += o.kind == ObjKind::Enemy && o.enemyType == id && !spawnedIds.count(o.id); continue; }
-            std::vector<WorldObject> objs; if (loadObjects(WorldsDir() + "/" + w + "/objects.txt", objs)) for (const WorldObject& o : objs) n += o.kind == ObjKind::Enemy && o.enemyType == id;
-        }
-        return n;
-    }
 
 bool App::MakePrefab(const std::vector<WorldObject>& objs, const std::string& folder, std::string want) {
         if (objs.empty()) return false;
         if (want.empty()) want = objs.size() == 1 ? objs[0].name : objs[0].folder.empty() ? "Prefab" : FolderTree::leaf(objs[0].folder);
         std::error_code ec; fs::create_directories(fs::u8path(PrefabsDir()), ec);
         std::string n = uniqueAssetName(want, [&](const std::string& x) { std::error_code e2; return fs::exists(fs::u8path(PrefabsDir() + "/" + x + ".txt"), e2); });
-        std::vector<WorldObject> clean; for (const WorldObject& o : objs) if (!spawnedIds.count(o.id)) clean.push_back(o);
+        std::vector<WorldObject> clean = objs;
         if (!savePrefab(PrefabsDir() + "/" + n + ".txt", makePrefab(n, clean))) return false;
         prefabCache.erase(n); AdoptNow(folder); Toast("Made the prefab " + n + " (" + std::to_string(clean.size()) + " object" + (clean.size() == 1 ? "" : "s") + ")");
         return true;
@@ -426,11 +350,6 @@ void App::StartPlacingPrefab(const std::string& n) {
         Toast("Placing the prefab " + n + ": click to put it down, R turns it, right click stops");
     }
 
-void App::StartPlacingEnemy(int type) {
-        const EnemyType* t = enemies.find(type); if (!t || playMode) return;
-        StartPlacing(t->model); placingEnemy = type; placingPrefab.clear();
-        Toast("Placing " + t->name + ": click to put it down, R turns it, right click stops");
-    }
 
 std::vector<std::string> App::AssetPayload(const std::string& self) {   // what a drag carries: the picked ones if it is one of them
         if (assetPicks.count(self) && assetPicks.size() > 1) return { assetPicks.begin(), assetPicks.end() };
@@ -502,7 +421,7 @@ void App::ImportInto(const std::vector<std::string>& paths, const std::string& f
             std::string ext = ExtOf(p), name = fs::u8path(p).filename().u8string();
             if (isModelFile(p)) { assetNextIn[AssetType::Model] = folder; if (ImportModelFile(p)) n++; }
             else if (IsAudioExt(ext)) { fs::create_directories(fs::u8path(SoundsDir()), ec); fs::copy_file(fs::u8path(p), fs::u8path(SoundsDir() + "/" + name), fs::copy_options::overwrite_existing, ec); soundCache.erase(name); waveCache.erase(name); n++; }
-            else if (IsVidExt(ext)) { fs::copy_file(fs::u8path(p), fs::u8path(ScreensDir() + "/" + name), fs::copy_options::overwrite_existing, ec); vids.erase(name); n++; }
+            else if (IsVidExt(ext)) { fs::copy_file(fs::u8path(p), fs::u8path(PicturesDir() + "/" + name), fs::copy_options::overwrite_existing, ec); vids.erase(name); n++; }
             else if (IsPicExt(ext)) pics2.push_back(p);
             else Toast(name + ": not a kind of file the engine knows");
         }
@@ -525,12 +444,11 @@ void App::WatchAssetFiles() {
                 std::string f = e.path().filename().u8string();
                 if (kind == 0) { soundCache.erase(f); waveCache.erase(f); }
                 else if (kind == 1) { pics.erase(f); vids.erase(f); }
-                else if (kind == 2) hudImages.erase(f);
                 else if (kind == 3) texChanged = true;
                 else if (kind == 4) prefabCache.erase(e.path().stem().u8string());
             }
         };
-        scan(SoundsDir(), 0); scan(ScreensDir(), 1); scan(projectDir + "/hud", 2); scan(projectDir + "/textures", 3); scan(PrefabsDir(), 4); scan(EmissionDir(), 3);   // (emission maps: like textures)
+        scan(SoundsDir(), 0); scan(PicturesDir(), 1); scan(projectDir + "/textures", 3); scan(PrefabsDir(), 4); scan(EmissionDir(), 3);   // (emission maps: like textures)
         if (texChanged && !playMode) { ChangeBlocks([&] { library = Library{}; library.dir = projectDir; library.load(reg); }); Toast("Textures (or emission maps) changed on disk: read again"); }
         watchPrimed = true;
     }
@@ -542,13 +460,6 @@ void App::AssetCreateMenu(const std::string& folder) {
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Block")) { assetNextIn[AssetType::Block] = folder; NewBlock(); sel = Sel::Block; selIndex = 0; }
-        if (ImGui::MenuItem("Enemy type")) { EnemyType t; t.name = uniqueAssetName("Enemy", [&](const std::string& x) { for (auto& e : enemies.types) if (e.name == x) return true; return false; }); int id = enemies.add(t); SaveEnemies(); AdoptNow(folder); assetFocus = AssetId{ AssetType::Enemy, std::to_string(id) }.str(); }
-        if (ImGui::MenuItem("Boss (and its enemy type)")) {
-            EnemyType t; t.name = uniqueAssetName("Boss", [&](const std::string& x) { for (auto& e : enemies.types) if (e.name == x) return true; return false; }); t.size = 3; t.health = 600; t.respawn = EnemyRespawn::Never;
-            int id = enemies.add(t); SaveEnemies(); bosses.bosses.push_back(defaultBoss(id)); SaveBosses(); AdoptNow(folder); assetFocus = AssetId{ AssetType::Boss, std::to_string(id) }.str();
-        }
-        if (ImGui::MenuItem("Screen")) { mc::Screen s = presetScreen(ScreenRole::Custom); s.name = uniqueAssetName("Screen", [&](const std::string& x) { return screens.find(x) >= 0; }); screens.screens.push_back(s); SaveScreens(); AdoptNow(folder); assetFocus = AssetId{ AssetType::Screen, s.name }.str(); }
-        if (ImGui::MenuItem("Scan entry")) { ScanDef d; d.name = "New scan"; d.category = "Research"; int id = scanLib.add(d); SaveScans(); AdoptNow(folder); assetFocus = AssetId{ AssetType::Scan, std::to_string(id) }.str(); }
         bool objPicked = sel == Sel::Object && selIndex >= 0 && selIndex < (int)objects.size();
         if (ImGui::MenuItem("Prefab from the picked object", nullptr, false, objPicked)) MakePrefab({ objects[selIndex] }, folder);
         if (!objPicked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Pick an object in the world first.\nOr drag objects (or a whole folder) from the Outliner into a folder here.");
@@ -556,13 +467,8 @@ void App::AssetCreateMenu(const std::string& folder) {
         ImGui::Separator();
         if (ImGui::BeginMenu("Object in the world")) {   // like Unity's GameObject menu: picked, then click in the viewport to put it down
             const std::pair<const char*, const char*> objs[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Energy (health)", "@health" }, { "Key", "@key" }, { "Gem (a collectible)", "@gem" },
-                { "Checkpoint", "@checkpoint" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Save Station", "@save-station" }, { "Map Station", "@map-station" }, { "Ambient light", "@ambient" }, { "Grapple point", "@grapple-point" } };
+                { "Checkpoint", "@checkpoint" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Ambient light", "@ambient" } };
             for (auto& o : objs) if (ImGui::MenuItem(o.first)) { StartPlacing(o.second); focusView = true; }
-            if (ImGui::BeginMenu("Enemy")) {
-                for (const EnemyType& t : enemies.types) if (ImGui::MenuItem(t.name.c_str())) { StartPlacingEnemy(t.id); focusView = true; }
-                if (enemies.types.empty()) ImGui::TextDisabled("Make an enemy type first");
-                ImGui::EndMenu();
-            }
             if (ImGui::BeginMenu("Door")) {
                 bool any = false;
                 for (const std::string& m : AllModelNames()) if (!IsBuiltin(m) && ClipOf(m, 0) >= 0) { any = true; if (ImGui::MenuItem(m.c_str())) { StartPlacing(m); focusView = true; } }
@@ -607,9 +513,7 @@ void App::AssetMenu(const AssetEntry& e) {   // right-click on an asset
         std::string s = e.id.str(); AssetType t = e.id.type;
         if (ImGui::MenuItem("Open", "Enter")) AssetOpen(e);
         if (t == AssetType::Model && ImGui::MenuItem("Place it")) StartPlacing(e.id.key);
-        if ((t == AssetType::Enemy || t == AssetType::Boss) && ImGui::MenuItem("Place one")) StartPlacingEnemy(std::atoi(e.id.key.c_str()));
         if (t == AssetType::Prefab && ImGui::MenuItem("Place it")) StartPlacingPrefab(e.id.key);
-        if (t == AssetType::Boss && ImGui::MenuItem("Fight it now")) FightNow(std::atoi(e.id.key.c_str()));
         if (t == AssetType::Sound && ImGui::MenuItem("Listen")) { SoundUse u; u.file = e.id.key; u.pitchVar = 0; PlaySound(u); }
         ImGui::Separator();
         if (!e.builtin) {
@@ -855,13 +759,8 @@ void App::AssetPopups() {   // (asked from the main popups place)
             ImGui::Text("%d picture%s: what are they for?", (int)assetPicImport.size(), assetPicImport.size() == 1 ? "" : "s");
             if (ImGui::Button("Block textures", ImVec2(260 * ui, 0))) { assetNextIn[AssetType::Texture] = assetPicImportDir; importFiles = assetPicImport; assetPicImport.clear(); ImGui::CloseCurrentPopup(); wantPopup = "Import images"; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Textures for blocks (pixel art, tiles); you can make blocks from them right away.");
-            if (ImGui::Button("Pictures (screens, menus, intros)", ImVec2(260 * ui, 0))) {
-                std::error_code ec; for (const std::string& p : assetPicImport) { std::string name = fs::u8path(p).filename().u8string(); fs::copy_file(fs::u8path(p), fs::u8path(ScreensDir() + "/" + name), fs::copy_options::overwrite_existing, ec); pics.erase(name); }
-                AdoptNow(assetPicImportDir); assetPicImport.clear(); ImGui::CloseCurrentPopup();
-            }
-            if (ImGui::Button("HUD pictures", ImVec2(260 * ui, 0))) {
-                std::error_code ec; fs::create_directories(fs::u8path(projectDir + "/hud"), ec);
-                for (const std::string& p : assetPicImport) { std::string name = fs::u8path(p).filename().u8string(); fs::copy_file(fs::u8path(p), fs::u8path(projectDir + "/hud/" + name), fs::copy_options::overwrite_existing, ec); hudImages.erase(name); }
+            if (ImGui::Button("Pictures (menus, the HUD, intros)", ImVec2(260 * ui, 0))) {
+                std::error_code ec; for (const std::string& p : assetPicImport) { std::string name = fs::u8path(p).filename().u8string(); fs::copy_file(fs::u8path(p), fs::u8path(PicturesDir() + "/" + name), fs::copy_options::overwrite_existing, ec); pics.erase(name); }
                 AdoptNow(assetPicImportDir); assetPicImport.clear(); ImGui::CloseCurrentPopup();
             }
             if (ImGui::Button("Cancel", ImVec2(260 * ui, 0))) { assetPicImport.clear(); ImGui::CloseCurrentPopup(); }
@@ -900,31 +799,6 @@ void App::AssetInspector() {
             else Hint("A HUD picture (Player editor > HUD).");
             break; }
         case AssetType::Video: Hint("For screens: a background, or an intro movie. Drag it onto a video field."); break;
-        case AssetType::Enemy: {
-            const EnemyType* t = enemies.find(std::atoi(k.c_str())); if (!t) break;
-            Hint("%s, %.0f health, hurts %.0f%s. Model: %s", enemyMoveName(t->move), t->health, t->touchDamage, t->shoots ? ", shoots" : "", t->model.c_str());
-            if (ImGui::Button("Edit (Player editor)")) AssetOpen(*e);
-            if (FlowButton("Place one")) StartPlacingEnemy(t->id);
-            if (bosses.forType(t->id)) Hint("It is a boss.");
-            break; }
-        case AssetType::Boss: {
-            const BossDef* b = bosses.forType(std::atoi(k.c_str())); if (!b) break;
-            Hint("%.0f health, %d phase%s, %d weak point%s / armour. %s", b->health, (int)b->phases.size(), b->phases.size() == 1 ? "" : "s", (int)b->parts.size(), b->parts.size() == 1 ? "" : "s", b->arena.empty() ? "No arena." : ("Arena: " + b->arena).c_str());
-            if (ImGui::Button("Edit (Player editor)")) AssetOpen(*e);
-            if (FlowButton("Fight it now")) FightNow(b->enemyType);
-            if (FlowButton("Place one")) StartPlacingEnemy(b->enemyType);
-            break; }
-        case AssetType::Screen: {
-            int i = screens.find(k); if (i < 0) break; const mc::Screen& sc = screens.screens[i];
-            Hint("%s. %d item%s.%s", screenRoleName(sc.role), (int)sc.items.size(), sc.items.size() == 1 ? "" : "s", sc.duration > 0 ? (" Goes on after " + std::to_string((int)sc.duration) + " s.").c_str() : "");
-            if (ImGui::Button("Edit (Screens)")) AssetOpen(*e);
-            break; }
-        case AssetType::Scan: {
-            ScanDef* d = scanLib.find(std::atoi(k.c_str())); if (!d) break; bool ch = false;
-            Prop("Category"); ch |= ImGui::InputText("##scat", &d->category);
-            ImGui::TextDisabled("Text"); ch |= ImGui::InputTextMultiline("##stext", &d->text, ImVec2(-1, 110 * ui));
-            if (ch) SaveScans();
-            break; }
         case AssetType::World:
             Hint(k == CurrentWorld() ? "The world that is open now." : "Double-click (or Open) to open it.");
             if (k != CurrentWorld() && !playMode && ImGui::Button("Open")) AssetOpen(*e);
@@ -1056,7 +930,7 @@ void App::Viewport() {
         bool viewHov = ImGui::IsItemHovered();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(p, ImVec2(p.x + avail.x, p.y + avail.y), true);
-        DrawHud(dl); CutGuides(dl);
+        DrawHud(dl);
         bool gizUses = Gizmo(dl, viewHov);   // (a selected object's move / turn handles)
         if (viewHov && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !captured && !gizUses) captureNext = true;
         dl->PopClipRect();
@@ -1175,4 +1049,16 @@ void App::Popups() {
             ImGui::SameLine(); if (ImGui::Button("Cancel", ImVec2(140 * ui, 0))) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
+    }
+
+std::vector<std::string> App::PictureFiles(bool video) {   // the pictures (or videos) in the project's pictures folder
+        std::vector<std::string> v;
+        for (const VfsEntry& ve : vfsList(PicturesDir())) {
+            if (ve.dir) continue; fs::path pth = fs::u8path(ve.name);
+            std::string ext = Lower(pth.extension().string());
+            bool isVid = ext == ".mp4" || ext == ".wmv" || ext == ".avi" || ext == ".mov" || ext == ".mkv" || ext == ".m4v" || ext == ".webm";
+            bool isPic = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".tif" || ext == ".tiff";
+            if (video ? isVid : isPic) v.push_back(pth.filename().u8string());
+        }
+        std::sort(v.begin(), v.end()); return v;
     }

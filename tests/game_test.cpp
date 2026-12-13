@@ -606,24 +606,6 @@ int main() {
         for (auto& p : reach) { if (p == std::array<int, 3>{ 10, 64, 10 }) self = true; if (std::abs(p[0] - 10) > 1) far = true; }
         CHECK(self && !far && reach.size() == 7, "a bomb reaches its own block and the ones around it (%zu)", reach.size());
         CHECK(bombLift({ 0, 0, 0 }, { 0, 0.4, 0 }, 1.3, 8) > 7 && bombLift({ 0, 0, 0 }, { 1.2, 0, 0 }, 1.3, 8) > 4 && bombLift({ 0, 0, 0 }, { 1.4, 0, 0 }, 1.3, 8) == 0, "a bomb throws the ball up, less at the edge, not at all beyond");
-        BlockRegistry br; registerBuiltinBlocks(br); World w(br); w.gen.layers = { { br.find("stone"), 3 } }; w.stream({ 0, 0, 0 }, 3, 2, 100000);
-        PlayerRules r; Player p; p.flying = false; p.ball = true; p.applySize(r); p.feet = { 0.5, 0, 0.5 }; p.yaw = 3.14159265358979 / 2; Controls go; go.forward = true;
-        CHECK(p.height == 1 && p.halfW < 0.5, "rolled up, the player is a ball of the ball size");
-        p.update(w, go, 0.05, r); double v1 = p.vel.x;
-        for (int k = 0; k < 40; k++) p.update(w, go, 0.05, r);
-        CHECK(v1 > 0.5 && v1 < r.ballSpeed * 0.5 && std::fabs(p.vel.x - r.ballSpeed) < 0.2, "the ball rolls up to its speed (%.2f, then %.2f)", v1, p.vel.x);
-        for (int k = 0; k < 6; k++) p.update(w, Controls{}, 0.05, r);
-        CHECK(p.vel.x > 2, "and keeps rolling a while after you let go (%.2f)", p.vel.x);
-        Controls jump; jump.jump = true; p.vel = { 0, 0, 0 }; for (int k = 0; k < 4; k++) p.update(w, jump, 0.05, r);
-        CHECK(p.onGround && p.feet.y < 0.01, "the ball cannot jump by itself (%.2f)", p.feet.y);
-        CHECK(std::fabs(r.bombJumpSpeed() * r.bombJumpSpeed() / (2 * r.gravity) - r.bombJump) < 1e-4, "a bomb jump reaches its height");
-        ImpactSphere is; is.radius = 2; is.life = 0.5f;
-        float r0 = is.radiusNow(), a0 = is.alphaNow(); is.t = 0.1f; float r1 = is.radiusNow(); is.t = 0.25f; float r2 = is.radiusNow(), a2 = is.alphaNow(); is.t = 0.5f;
-        CHECK(r0 == 0 && a0 == 1 && r1 > 0.9f && r2 > 1.7f && r2 < 2 && a2 < 0.3f && std::fabs(is.radiusNow() - 2) < 1e-6 && is.alphaNow() == 0 && is.done(), "an impact sphere grows fast, then slowly, and fades out (%.2f, %.2f)", r1, r2);
-        GameSettings gs; gs.player.morphBall = 2; gs.player.bombSphere = 4.5f; gs.player.bombJump = 3; gs.player.ballModel = "my ball"; gs.save("/tmp/prim_game_ball.txt"); GameSettings gb; gb.load("/tmp/prim_game_ball.txt");
-        CHECK(gb.player.morphBall == 2 && gb.player.bombSphere == 4.5f && gb.player.bombJump == 3 && gb.player.ballModel == "my ball", "the morph ball's rules save and load");
-        { MeshModel mm; CHECK(builtinShape("@missile", mm) && std::fabs(mm.sz - 1) < 0.02 && mm.sx < 0.4 && mm.sy < 0.4, "the built-in missile builds: 1 block long, thin (%.2f x %.2f x %.2f)", mm.sx, mm.sy, mm.sz); }
-        MeshModel mb; CHECK(builtinShape("@morph-ball", mb) && std::fabs(mb.sy - 1) < 0.01 && std::fabs(mb.sx - 1) < 0.02, "the built-in morph ball builds, 1 block across (%.2f)", mb.sx);
     }
 
     // weapons (Samus controls part 1)
@@ -651,11 +633,6 @@ int main() {
             savePlayerSounds("/tmp/prim_psounds.txt", ps); PlayerSounds pb; loadPlayerSounds("/tmp/prim_psounds.txt", pb);
             CHECK(pb.step.sounds.size() == 3 && pb.step.sounds[0].file == "step metal.wav" && pb.step.sounds[2].file == "step metal 3.wav" && std::fabs(pb.step.sounds[0].pitchVar - 0.12f) < 1e-6
                   && pb.land.sounds.size() == 1 && pb.land.sounds[0].trimStart == 0.05f && pb.stepEvery == 1.4f && pb.jump.empty(), "the player's sounds save and load (several per thing)");
-            { PlayerSounds pr; SoundUse r1; r1.file = "roll.wav"; pr.roll.sounds = { r1 }; SoundUse b1; b1.file = "bounce.wav"; pr.ballLand.sounds = { b1 }; pr.rollPitch = 0.5f;
-              float v0, p0, vs, ps_, vf, pf; pr.rollMix(0, 8, v0, p0); pr.rollMix(2, 8, vs, ps_); pr.rollMix(8, 8, vf, pf);
-              CHECK(v0 == 0 && vs > 0 && vs < vf && vf == 1 && ps_ < 1 && pf > 1 && std::fabs(pf - 1.25f) < 1e-5, "the roll loop: silent when still, louder and higher the faster it rolls");
-              savePlayerSounds("/tmp/prim_proll.txt", pr); PlayerSounds pq; loadPlayerSounds("/tmp/prim_proll.txt", pq);
-              CHECK(pq.roll.sounds.size() == 1 && pq.roll.sounds[0].file == "roll.wav" && pq.ballLand.sounds[0].file == "bounce.wav" && pq.rollPitch == 0.5f, "the morph ball's sounds save and load"); }
             { std::ofstream old("/tmp/prim_psounds_old.txt"); old << "sounds 1\nstep step.wav 1 1 0.05 0 0\njump - 1 1 0.05 0 0\nevery 1.7\n"; }
             PlayerSounds po; loadPlayerSounds("/tmp/prim_psounds_old.txt", po);
             CHECK(po.step.sounds.size() == 1 && po.step.sounds[0].file == "step.wav" && po.jump.empty(), "older files (one sound each) still load");
@@ -1038,25 +1015,6 @@ int main() {
     }
 
 
-    {   // the items' moves (Space Jump, Speed Booster, Spring Ball, Gravity Suit)
-        BlockRegistry r2; registerBuiltinBlocks(r2); World w(r2); w.gen.layers = { { r2.find("stone"), 3 } }; w.stream({ 0, 0, 0 }, 4, 2, 100000);
-        auto stand = [&](Player& p) { p.flying = false; p.feet = { 0.5, 6, 0.5 }; p.vel = { 0, 0, 0 }; p.yaw = 3.14159265 / 2; for (int k = 0; k < 40; k++) p.update(w, Controls{}, 0.05, PlayerRules{}); };
-        PlayerRules sj; sj.airJumps = 1; Player p; stand(p);
-        Controls jump; jump.jump = true; p.update(w, jump, 0.02, sj); for (int k = 0; k < 15; k++) p.update(w, Controls{}, 0.02, sj);
-        double vBefore = p.vel.y; p.update(w, jump, 0.02, sj); bool second = p.vel.y > vBefore + 3;
-        for (int k = 0; k < 3; k++) p.update(w, Controls{}, 0.02, sj); double v2 = p.vel.y; p.update(w, jump, 0.02, sj);
-        CHECK(second && p.vel.y < v2 + 1, "Space Jump: one more jump in the air, not two");
-        Player q; stand(q); PlayerRules none; q.update(w, jump, 0.02, none); for (int k = 0; k < 15; k++) q.update(w, Controls{}, 0.02, none);
-        double qv = q.vel.y; q.update(w, jump, 0.02, none); CHECK(q.vel.y <= qv + 1e-9, "without it: no jump in the air");
-        PlayerRules sb; sb.speedBooster = true; sb.boostAfter = 0.5f; sb.boostSpeed = 2; Player b; stand(b);
-        Controls run; run.forward = true; run.sprint = true; b.update(w, run, 0.05, sb); double early = std::fabs(b.vel.x) + std::fabs(b.vel.z);
-        for (int k = 0; k < 15; k++) b.update(w, run, 0.05, sb); double late = std::fabs(b.vel.x) + std::fabs(b.vel.z);
-        CHECK(!early || (b.boosting && late > early * 1.8), "Speed Booster: after running a while, twice as fast (%.1f -> %.1f)", early, late);
-        b.update(w, Controls{}, 0.05, sb); CHECK(!b.boosting && b.runTime == 0, "stopping ends it");
-        PlayerRules spr; spr.springBall = true; Player s2; stand(s2); s2.ball = true; s2.update(w, Controls{}, 0.02, spr); s2.update(w, jump, 0.02, spr);
-        CHECK(s2.vel.y > 3, "Spring Ball: a jump while rolled up");
-        Player s3; stand(s3); s3.ball = true; s3.update(w, Controls{}, 0.02, PlayerRules{}); s3.update(w, jump, 0.02, PlayerRules{}); CHECK(s3.vel.y <= 0.01, "without it: no jumping as a ball");
-    }
 
     CHECK(breaksWith("Speed Booster", "Speed Booster", false, false) && !breaksWith("", "Speed Booster", false, false) && breaksWith("Power Bomb", "Power Bomb", false, false) && !breaksWith("Power Bomb", "Bomb", false, false),
           "Speed Booster blocks break when run into (plain ones do not); Power Bomb blocks only for Power Bombs");
@@ -1204,7 +1162,7 @@ int main() {
         optionStep(st, sh, 1); CHECK(st.shadowQuality == 1 && optionShown(st, sd, true), "a toggle flips (and they show again)");
         CHECK(!optionShown(st, defs[findOption("time_of_day")], true) && optionShown(st, defs[findOption("time_of_day")], false), "the time of day: only in the editor");
         // keys
-        KeyBinds kb; CHECK(kb.key[(int)Act::Forward][0] == 'W' && kb.key[(int)Act::LockOn][0] == 2 && kb.key[(int)Act::Missile][0] == 'F', "the usual keys (W, right mouse for lock-on, F for missiles)");
+        KeyBinds kb; CHECK(kb.key[(int)Act::Forward][0] == 'W' && kb.key[(int)Act::LockOn][0] == 2 && kb.key[(int)Act::Attack][0] == 1 && kb.key[(int)Act::Dodge][0] == 'R', "the usual keys (W, left mouse attacks, right mouse locks on, R rolls)");
         kb.set(Act::Jump, 0, 'W'); CHECK(kb.key[(int)Act::Jump][0] == 'W' && kb.key[(int)Act::Forward][0] == 0x26 && kb.key[(int)Act::Forward][1] == 0, "a key taken from another action: that one loses it (its second key moves up)");
         static bool fakeDown[256] = {}; fakeDown['W'] = true; CHECK(kb.down(Act::Jump, [](int k) { return fakeDown[k & 255]; }) && !kb.down(Act::Forward, [](int k) { return fakeDown[k & 255]; }), "down() asks both keys");
         CHECK(std::string(keyNameFallback(1)) == "Left mouse" && std::string(keyNameFallback('Q')) == "Q" && std::string(keyNameFallback(0x74)) == "F5" && std::string(keyNameFallback(0xBA)) == "", "key names");
@@ -1277,11 +1235,9 @@ int main() {
         CHECK(std::fabs(placed[2].platform.points[1].z + 4) < 1e-6 && std::fabs(placed[2].platform.points[1].x) < 1e-6 && placed[1].size.x == 2 && placed[1].size.z == 6, "its paths turn, zones' boxes turn");
     }
     {   // the game's own sounds (visors, scanning, menus, pickups, alerts)
-        PlayerSounds ps; SoundUse a; a.file = "visor.wav"; ps.visor.sounds.push_back(a); SoundUse b; b.file = "scan loop.wav"; b.volume = 0.5f; ps.scanLoop.sounds.push_back(b);
-        SoundUse c; c.file = "alarm.wav"; ps.lowHealth.sounds.push_back(c); ps.lowHealthAt = 25; ps.lowHealthEvery = 0.9f; ps.scanPitch = 0.8f;
+        PlayerSounds ps; SoundUse a; a.file = "pause.wav"; ps.menuOpen.sounds.push_back(a); SoundUse b; b.file = "heart.wav"; b.volume = 0.5f; ps.pickHealth.sounds.push_back(b);
         savePlayerSounds("/tmp/prim_psounds.txt", ps); PlayerSounds pl; loadPlayerSounds("/tmp/prim_psounds.txt", pl);
-        CHECK(pl.visor.sounds.size() == 1 && pl.visor.sounds[0].file == "visor.wav" && pl.scanLoop.sounds[0].file == "scan loop.wav" && pl.scanLoop.sounds[0].volume == 0.5f && pl.lowHealth.sounds.size() == 1
-              && pl.lowHealthAt == 25 && pl.lowHealthEvery == 0.9f && pl.scanPitch == 0.8f && pl.menuOpen.sounds.empty(), "the game's own sounds save and load");
+        CHECK(pl.menuOpen.sounds.size() == 1 && pl.menuOpen.sounds[0].file == "pause.wav" && pl.pickHealth.sounds[0].volume == 0.5f && pl.menuClose.sounds.empty(), "the game's own sounds save and load");
         std::set<std::string> keys; for (auto& g : gameSoundSlots()) keys.insert(g.key);
         CHECK(keys.size() == gameSoundSlots().size() && !keys.count("step") && !keys.count("roll"), "every game sound has its own key (%d)", (int)keys.size());
     }
@@ -1327,35 +1283,23 @@ int main() {
         CHECK(mo.of("dirt").fake == FakeShine::Off && mo.of("dirt").shine == 0.2f, "an older materials file: no fake shine");
         CHECK(std::string(shinePresetName(SHINE_PRESETS)) == "Your own picture", "shine pictures: presets, then your own");
     }
-    {   // sounds: doors (the game's and a door's own) and visor loops save and load
-        PlayerSounds ps; SoundUse u; u.file = "door open.wav"; u.volume = 0.8f; ps.doorOpen.sounds.push_back(u); u.file = "hum.wav"; ps.loopScan.sounds.push_back(u); ps.visorLoopVolume = 0.6f; u.file = "unmorph.wav"; ps.unmorph.sounds.push_back(u); u.file = "splash.wav"; ps.waterIn.sounds.push_back(u); ps.muffleHz = 500;
+    {   // sounds: doors (the game's and a door's own) and water save and load
+        PlayerSounds ps; SoundUse u; u.file = "door open.wav"; u.volume = 0.8f; ps.doorOpen.sounds.push_back(u); u.file = "splash.wav"; ps.waterIn.sounds.push_back(u); ps.muffleHz = 500;
         savePlayerSounds("/tmp/prim_ps_door.txt", ps); PlayerSounds pl; loadPlayerSounds("/tmp/prim_ps_door.txt", pl);
         CHECK(pl.waterIn.sounds.size() == 1 && pl.muffleHz == 500, "water sounds and the muffling save and load");
-        CHECK(pl.unmorph.sounds.size() == 1 && pl.unmorph.sounds[0].file == "unmorph.wav", "the standing-up sound saves and loads");
-        CHECK(pl.doorOpen.sounds.size() == 1 && pl.doorOpen.sounds[0].file == "door open.wav" && pl.loopScan.sounds.size() == 1 && pl.visorLoopVolume == 0.6f, "door sounds and visor loops save and load");
+        CHECK(pl.doorOpen.sounds.size() == 1 && pl.doorOpen.sounds[0].file == "door open.wav", "door sounds save and load");
         std::vector<WorldObject> ob(1); ob[0].id = 3; ob[0].kind = ObjKind::Door; ob[0].door.openSound.file = "blast door.wav"; ob[0].door.openSound.pitch = 0.8f;
         saveObjects("/tmp/prim_door_snd.txt", ob); std::vector<WorldObject> ol; loadObjects("/tmp/prim_door_snd.txt", ol);
         CHECK(ol.size() == 1 && ol[0].door.openSound.file == "blast door.wav" && std::fabs(ol[0].door.openSound.pitch - 0.8f) < 1e-5 && ol[0].door.closeSound.empty(), "a door's own sounds save and load");
     }
-    {   // the low-energy alarm: loud, then quieter
-        PlayerSounds ps; ps.lowHealthFade = 4; ps.lowHealthQuiet = 0.2f;
-        CHECK(ps.lowHealthVolume(0) == 1 && ps.lowHealthVolume(2) < 1 && ps.lowHealthVolume(2) > 0.2f && std::fabs(ps.lowHealthVolume(10) - 0.2f) < 1e-5, "the low-energy alarm fades from full to its quiet level");
-        savePlayerSounds("/tmp/prim_ps_low.txt", ps); PlayerSounds pl; loadPlayerSounds("/tmp/prim_ps_low.txt", pl);
-        CHECK(pl.lowHealthFade == 4 && pl.lowHealthQuiet == 0.2f, "... and its fade saves and loads");
-    }
-    {   // the death sequence: its settings save and load, and you come back only after it
-        GameSettings g; g.player.deathHit = 0.3f; g.player.deathStatic = 2; g.player.deathTvOff = false; g.player.deathStaticColor = 0x40FF80; g.player.respawnDelay = 1; g.player.morphColor = 0x40A0FF; g.player.morphFx = 1.5f; g.player.morphHudFx = false; g.player.bounceDamage = 0.25f; g.player.ballAxle = { 0, 0, 1 }; g.player.ballBalance = 6; g.player.ballPivot = { 0, -0.1, 0 }; g.player.ballTrail = true; g.player.trailPoint = { 0.7, 0.2, -0.1 }; g.player.trailColor = 0xFF8020; g.player.trailSize = 0.3f; g.player.trailLife = 0.5f; g.player.trailStyle = 2; g.player.ribbonWidth = 1.1f; g.player.ribbonTaper = 0.3f; g.player.ribbonGlow = 2.5f; g.player.ribbonStreaks = false; g.player.ribbonFacing = 1;
+    {   // dying: the settings save and load, and you come back after the respawn delay
+        GameSettings g; g.player.respawnDelay = 1; g.player.bodyTurn = 90;
         g.save("/tmp/prim_game_death.txt"); GameSettings gl; gl.load("/tmp/prim_game_death.txt");
-        CHECK(gl.player.ballAxle.z == 1 && gl.player.ballBalance == 6 && std::fabs(gl.player.ballPivot.y + 0.1) < 1e-9, "the ball's axle, balance and pivot save and load");
-        CHECK(gl.player.ballTrail && std::fabs(gl.player.trailPoint.x - 0.7) < 1e-9 && gl.player.trailColor == 0xFF8020 && gl.player.trailSize == 0.3f && gl.player.trailLife == 0.5f, "the ball's trail saves and loads");
-        CHECK(gl.player.trailStyle == 2 && gl.player.ribbonWidth == 1.1f && gl.player.ribbonTaper == 0.3f && gl.player.ribbonGlow == 2.5f && !gl.player.ribbonStreaks && gl.player.ribbonFacing == 1, "the ball's ribbon trail saves and loads");
-        CHECK(gl.player.bounceDamage == 0.25f, "bounced shots' damage saves and loads");
-        CHECK(gl.player.morphColor == 0x40A0FF && gl.player.morphFx == 1.5f && !gl.player.morphHudFx, "the morph effect's settings save and load");
-        CHECK(gl.player.deathHit == 0.3f && gl.player.deathStatic == 2 && !gl.player.deathTvOff && gl.player.deathStaticColor == 0x40FF80 && gl.player.deathFx, "the death sequence's settings save and load");
+        CHECK(gl.player.respawnDelay == 1 && gl.player.bodyTurn == 90, "the hero's rules save and load");
         World w(reg); Player p; PlayState ps; ps.start(p, gl.player, { 0, 64, 0 }, 0); ps.health = 0;
         ps.tick(w, p, gl.player, { 0, 64, 0 }, 0, 0.01); CHECK(ps.dead(), "dead");
-        double total = gl.player.deathLength(); bool back = false; for (double t = 0; t < total - 0.05; t += 0.05) if (ps.tick(w, p, gl.player, { 0, 64, 0 }, 0, 0.05) == PlayState::Respawned) back = true;
-        CHECK(!back && ps.dead(), "no coming back during the death sequence (%.2f s, respawn after 1 s)", total);
+        bool back = false; for (double t = 0; t < 0.9; t += 0.05) if (ps.tick(w, p, gl.player, { 0, 64, 0 }, 0, 0.05) == PlayState::Respawned) back = true;
+        CHECK(!back && ps.dead(), "no coming back before the respawn delay");
         for (int k = 0; k < 20 && ps.dead(); k++) ps.tick(w, p, gl.player, { 0, 64, 0 }, 0, 0.05); CHECK(!ps.dead(), "... back right after it");
     }
     {   // surfaces: their sounds save and load; blocks know what they are made of

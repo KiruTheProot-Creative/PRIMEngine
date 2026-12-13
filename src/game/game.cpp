@@ -10,17 +10,16 @@ namespace mc {
 
 // ------------------------------------------------------------------ keys
 const char* actName(Act a) {
-    static const char* n[] = { "Move forward", "Move back", "Move left", "Move right", "Jump", "Sprint", "Walk slowly", "Fire / bomb", "Missile / Power Bomb",
-                               "Lock-on / scan", "Use", "Next visor", "Morph Ball", "Next missile kind", "Map", "Grapple Beam", "Dodge (roll)", "Crouch" };
+    static const char* n[] = { "Move forward", "Move back", "Move left", "Move right", "Jump", "Sprint", "Walk slowly", "Attack", "Lock-on", "Use", "Map", "Dodge (roll)", "Crouch" };
     int i = (int)a; return i >= 0 && i < (int)Act::COUNT ? n[i] : "?";
 }
 const char* actKey(Act a) {
-    static const char* n[] = { "forward", "back", "left", "right", "jump", "sprint", "walk", "fire", "missile", "lockon", "use", "visor", "ball", "next_missile", "map", "grapple", "dodge", "crouch" };
+    static const char* n[] = { "forward", "back", "left", "right", "jump", "sprint", "walk", "attack", "lockon", "use", "map", "dodge", "crouch" };
     int i = (int)a; return i >= 0 && i < (int)Act::COUNT ? n[i] : "?";
 }
 KeyBinds::KeyBinds() {
-    static const int d[(int)Act::COUNT][2] = { { 'W', 0x26 }, { 'S', 0x28 }, { 'A', 0x25 }, { 'D', 0x27 }, { 0x20, 0 }, { 0x11, 0 }, { 0x10, 0 }, { 1, 0 }, { 'F', 0 },
-                                               { 2, 0 }, { 'E', 0 }, { 'V', 0 }, { 'C', 0 }, { 'Q', 0 }, { 'M', 0 }, { 'G', 0 }, { 'R', 0 }, { 'X', 0 } };
+    static const int d[(int)Act::COUNT][2] = { { 'W', 0x26 }, { 'S', 0x28 }, { 'A', 0x25 }, { 'D', 0x27 }, { 0x20, 0 }, { 0x11, 0 }, { 0x10, 0 }, { 1, 0 },
+                                               { 2, 0 }, { 'E', 0 }, { 'M', 0 }, { 'R', 0 }, { 'X', 0 } };
     for (int i = 0; i < (int)Act::COUNT; i++) { key[i][0] = d[i][0]; key[i][1] = d[i][1]; }
 }
 void KeyBinds::set(Act a, int slot, int vk) {
@@ -150,7 +149,6 @@ bool Settings::save(const std::string& path) const {
 void Player::applySize(const PlayerRules& r) {
     height = std::clamp((double)r.height, 0.2, 8.0); halfW = std::clamp((double)r.width, 0.1, 8.0) * 0.5;
     eyeH = std::clamp((double)r.eyeHeight, 0.05, height - 0.02); stepH = std::clamp((double)r.stepHeight, 0.0, height * 0.75);
-    if (ball) { double b = std::clamp((double)r.ballSize, 0.1, 4.0); height = b; halfW = b * 0.49; eyeH = b * 0.5; stepH = std::min(stepH, b * 0.3); }
 }
 void Player::look(double dx, double dy) {
     yaw += dx; pitch = std::max(-1.55, std::min(1.55, pitch - dy));
@@ -165,12 +163,6 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     double speed = flying ? (c.sprint ? 21.6 : 10.9) : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
     bool jumpEdge = c.jump && !jumpPrev; jumpPrev = c.jump;
     jumpedOut = false;
-    if (!flying && !ball && r.speedBooster) {   // Speed Booster: keep running (sprinting, if there is sprint) and it kicks in
-        bool running = length(mv) > 0 && !c.sneak && (c.sprint || !r.canSprint) && c.forward;
-        if (!running) runTime = 0; else if (onGround || boosting) runTime += (float)dt;
-        boosting = running && runTime >= r.boostAfter;
-        if (boosting) speed *= r.boostSpeed;
-    } else { runTime = 0; boosting = false; }
     if (length(mv) > 0) mv = normalize(mv) * speed;
     if (c.orbit && !flying && (c.left != c.right) && !c.forward && !c.back) {   // lock-on: around the target, keeping the distance
         V3 p{ feet.x - c.orbitAround.x, 0, feet.z - c.orbitAround.z }; double rr = std::sqrt(p.x * p.x + p.z * p.z);
@@ -204,46 +196,8 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
             vel.y = std::sqrt(2 * r.gravity * h) * (liq == 2 ? 0.7 : 1.0);
             jumpedOut = true;
         }
-    } else if (ball) {
-        // the morph ball: rolls up to speed and keeps rolling a while when you let go; no jumping (bombs throw it up)
-        if (length(mv) > 0) mv = normalize(mv) * (double)r.ballSpeed;
-        double hs = std::sqrt(vel.x * vel.x + vel.z * vel.z);
-        if (bbBoosted && hs <= r.ballSpeed * 1.02 + 0.05) bbBoosted = false;
-        if (bbBoosted && !bbRiding) {   // boosted: steering turns it (it doesn't brake it), the extra fades
-            V3 d{ vel.x / hs, 0, vel.z / hs };
-            if (length(mv) > 0) { V3 want = normalize(mv); V3 nd = d + want * std::min(1.0, dt * 2.5); double nl = std::sqrt(nd.x * nd.x + nd.z * nd.z); if (nl > 1e-6) d = { nd.x / nl, 0, nd.z / nl }; }
-            double base = r.ballSpeed; hs = base + (hs - base) * std::exp(-dt / std::max(0.05, (double)r.bbFade));
-            vel.x = d.x * hs; vel.z = d.z * hs;
-        } else if (!bbRiding) {
-            double k = std::min(1.0, dt * (length(mv) > 0 ? 5.0 : 1.8));
-            vel.x += (mv.x - vel.x) * k; vel.z += (mv.z - vel.z) * k;
-        }
-        if (V3 gn; onGround && !bbRiding && w.groundNormal(feet, 0.3 + halfW * 1.5, gn) && gn.y < 0.995) {   // smooth ground: on a slope it rolls downhill by itself
-            double a = r.gravity * 0.8 * gn.y * dt; vel.x += gn.x * a; vel.z += gn.z * a;
-        }
-        bbJust = false;
-        if (r.bbOn) {   // the Boost Ball: hold Sprint to charge, let go to boost
-            if (bbCoolT > 0) bbCoolT -= (float)dt;
-            if (c.sprint && bbCoolT <= 0) { bbCharging = true; bbCharge = std::min(1.f, bbCharge + (float)(dt / std::max(0.05f, r.bbCharge))); }
-            else if (bbCharging) {
-                bbCharging = false;
-                if (bbCharge >= 0.15f) {   // (a tap is too little to boost)
-                    // KEEP: the "boost fling" - a ball stuck in the geometry that boosts gets flung upwards (the push out of the blocks meets the boost).
-                    // Not a bug to fix: the game's designer wants it kept as a sequence break (Metroid style). Changes here or to the ball's
-                    // collision must keep it working.
-                    hs = std::sqrt(vel.x * vel.x + vel.z * vel.z);
-                    V3 d = hs > 0.5 ? V3{ vel.x / hs, 0, vel.z / hs } : length(mv) > 0 ? normalize(mv) : V3{ std::sin(yaw), 0, std::cos(yaw) };
-                    double s = std::max(hs, (double)r.ballSpeed) + r.bbSpeed * bbCharge;
-                    vel.x = d.x * s; vel.z = d.z * s; bbBoosted = true; bbJust = true; bbLevel = bbCharge; bbCoolT = r.bbCool;
-                    if (bbRiding) { bbRiding = false; }
-                }
-                bbCharge = 0;
-            }
-        } else { bbCharge = 0; bbCharging = false; }
-        vel.y = std::max(vel.y - (double)r.gravity * dt, -78.0);
-        if (r.springBall && jumpEdge && onGround) vel.y = std::sqrt(2 * r.gravity * std::max(0.1f, r.springJump));   // the Spring Ball
     } else {
-        {   // on foot: gets up to speed and slows down over a moment (not in one frame); in the air you steer less (momentum, like Prime)
+        {   // on foot: gets up to speed and slows down over a moment (not in one frame); in the air you steer less (momentum)
             bool moving = length(mv) > 0;
             double accRate = std::max(speed, 0.1) / std::max(1e-3, (double)r.accelTime), stopRate = std::max((double)r.walkSpeed, 0.1) / std::max(1e-3, (double)r.stopTime);
             double rate = moving ? accRate : stopRate;
@@ -257,31 +211,15 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
         if (dashT > 0) { vel.x = dashVel.x + mv.x * 0.15; vel.z = dashVel.z + mv.z * 0.15; dashT -= dt; }   // a dash: sideways until you land
         if (c.push) { vel.x = c.pushVel.x; vel.z = c.pushVel.z; }   // (a roll: it moves you, not the keys)
         vel.y = std::max(vel.y - (double)r.gravity * dt, -78.0);
-        if (onGround) airJumpsUsed = 0;
         int wade = r.freeInLiquid || onGround ? 0 : w.liquidAt({ feet.x, feet.y + 0.15, feet.z });   // bobbing at the surface (between swim strokes)
         if (c.jump && onGround) vel.y = r.jumpSpeed();   // default about 1.25 blocks high
-        else if (wade && jumpEdge && vel.y < 3.5 && !w.liquidAt(eye())) {   // a jump out of the water, as when swimming (not a Space Jump)
+        else if (wade && jumpEdge && vel.y < 3.5 && !w.liquidAt(eye())) {   // a jump out of the water, as when swimming
             vel.y = std::sqrt(2 * r.gravity * (std::max(0.1f, r.jumpHeight) + 0.75)) * (wade == 2 ? 0.7 : 1.0); jumpedOut = true;
-        } else if (!onGround && jumpEdge && airJumpsUsed < r.airJumps) { vel.y = r.jumpSpeed(); airJumpsUsed++; }   // Space Jump: again in the air
-    }
-    V3 bbVel = vel, bbFeet = feet; bool bbWasGround = onGround;
-    feet = w.moveBox(feet, vel, halfW, height, dt, onGround, flying ? 0.0 : stepH, ball && bbBoosted ? 0.0 : 0.6);   // walking climbs half blocks and stairs by itself
-    if (ball && r.bbOn) {   // the Boost Ball on ramps and half-pipes
-        double hs0 = std::sqrt(bbVel.x * bbVel.x + bbVel.z * bbVel.z);
-        double climbed = feet.y - (bbFeet.y + std::max(0.0, bbVel.y) * dt);
-        if (bbBoosted && climbed > 1e-4 && hs0 > r.ballSpeed * 1.2) vel.y = std::max(vel.y, climbed / dt * 0.95);   // (climbing a ramp fast: it keeps rising off its top)
-        bool hitWall = hs0 > 1.0 && std::sqrt(vel.x * vel.x + vel.z * vel.z) < hs0 * 0.3;
-        if (hitWall && bbBoosted && vel.y > 0.5 && !bbRiding) { bbRiding = true; bbRideDir = { -bbVel.x / hs0, 0, -bbVel.z / hs0 }; }   // up a steep wall: riding it, it will come back
-        if (bbRiding && vel.y > 0) { vel.x = -bbRideDir.x * 0.6; vel.z = -bbRideDir.z * 0.6; }   // (pressed to the wall while it rises)
-        if (bbRiding && onGround && !bbWasGround) {   // down again: rolling back out with what it fell with
-            double back = std::max((double)r.ballSpeed, std::fabs(bbVel.y) * 0.85);
-            vel.x = bbRideDir.x * back; vel.z = bbRideDir.z * back; bbRiding = false; bbBoosted = back > r.ballSpeed * 1.02;
         }
-        if (bbRiding && onGround && bbWasGround && vel.y <= 0) bbRiding = false;
     }
-    if (!ball) { bbBoosted = bbRiding = bbCharging = false; bbCharge = 0; }
+    feet = w.moveBox(feet, vel, halfW, height, dt, onGround, flying ? 0.0 : stepH, 0.6);   // walking climbs half blocks and stairs by itself
     if (dashT > 0) { if (!onGround) dashAir = true; else if (dashAir) dashT = 0; }   // the dash ends on landing
-    if (flying || ball) dashT = 0;
+    if (flying) dashT = 0;
     if (flying && onGround && c.sneak) flying = false;   // land by flying down onto the ground
 }
 
@@ -309,20 +247,12 @@ bool GameSettings::save(const std::string& path) const {
     std::ofstream f(path); if (!f) return false;
     const PlayerRules& p = player;
     f << "name " << name << "\nstart_world " << (startWorld.empty() ? "-" : startWorld) << "\nlast_world " << (lastWorld.empty() ? "-" : lastWorld)
-      << "\nplayer_width " << p.width << "\nplayer_height " << p.height << "\neye_height " << p.eyeHeight << "\nstep_height " << p.stepHeight << "\nball_size " << p.ballSize
+      << "\nplayer_width " << p.width << "\nplayer_height " << p.height << "\neye_height " << p.eyeHeight << "\nstep_height " << p.stepHeight
       << "\nwalk_speed " << p.walkSpeed << "\nsprint_speed " << p.sprintSpeed << "\nmove_feel " << p.accelTime << " " << p.stopTime << " " << p.airControl << "\njump_height " << p.jumpHeight << "\ngravity " << p.gravity
       << "\nmax_health " << p.maxHealth << "\nlava_damage " << p.lavaDamage << "\nvoid_depth " << p.voidDepth << "\nrespawn_delay " << p.respawnDelay
       << "\nfall_damage " << p.fallDamage << "\ncan_sprint " << (p.canSprint ? 1 : 0)
-      << "\nmorph_fx " << p.morphColor << " " << p.morphFx << " " << (p.morphHudFx ? 1 : 0) << "\nbounce_damage " << p.bounceDamage << "\nquick_save " << (p.quickSave ? 1 : 0)
-      << "\nball_axle " << p.ballAxle.x << " " << p.ballAxle.y << " " << p.ballAxle.z << " " << p.ballBalance << " " << p.ballPivot.x << " " << p.ballPivot.y << " " << p.ballPivot.z
-      << "\nball_trail " << (p.ballTrail ? 1 : 0) << " " << p.trailPoint.x << " " << p.trailPoint.y << " " << p.trailPoint.z << " " << p.trailColor << " " << p.trailSize << " " << p.trailLife
-      << "\nball_ribbon " << p.trailStyle << " " << p.ribbonWidth << " " << p.ribbonTaper << " " << p.ribbonGlow << " " << (p.ribbonStreaks ? 1 : 0) << " " << p.ribbonFacing
-      << "\ndeath_fx " << p.deathFx << " " << p.deathHit << " " << p.deathStatic << " " << p.deathShutdown << " " << p.deathOff << " " << p.deathSlowMo << " " << p.deathDrop << " " << p.deathTvOff << " " << p.deathSkip << " " << p.deathStaticAmount << " " << p.deathStaticColor
-      << "\nboost_ball " << p.bbCool << " " << p.bbFade << "\nmorph_ball " << p.morphBall << "\nbombs " << p.bombs << "\nball_speed " << p.ballSpeed << "\nbomb_jump " << p.bombJump << "\nbombs_at_once " << p.bombsAtOnce
-      << "\nbomb_fuse " << p.bombFuse << "\nbomb_reach " << p.bombReach << "\nbomb_sphere " << p.bombSphere << "\nball_model " << (p.ballModel.empty() ? "-" : p.ballModel);
-    f << "\nbody " << p.bodyScale << " " << p.bodyBack << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel);
-    { std::string h; for (const std::string& n : p.bodyHide) h += (h.empty() ? "" : "|") + n; f << "\nbody_hide " << (h.empty() ? "-" : h); }
-    { std::string c; for (int i = 0; i < 6; i++) c += (i ? "|" : "") + p.bodyClips[i]; f << "\nbody_clips " << c << "\n"; }
+      ;
+    f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\n";
     return (bool)f;
 }
 bool GameSettings::load(const std::string& path) {
@@ -334,32 +264,14 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "last_world") { f >> std::ws; std::getline(f, lastWorld); if (lastWorld == "-") lastWorld.clear(); }
         else if (k == "map_from_cameras") { int v; f >> v; }   // (an old setting: rooms always come from map cameras now)
         else if (k == "player_width") f >> p.width; else if (k == "player_height") f >> p.height; else if (k == "eye_height") f >> p.eyeHeight;
-        else if (k == "step_height") f >> p.stepHeight; else if (k == "ball_size") f >> p.ballSize;
+        else if (k == "step_height") f >> p.stepHeight;
         else if (k == "walk_speed") f >> p.walkSpeed; else if (k == "sprint_speed") f >> p.sprintSpeed; else if (k == "jump_height") f >> p.jumpHeight;
         else if (k == "gravity") f >> p.gravity; else if (k == "max_health") f >> p.maxHealth; else if (k == "lava_damage") f >> p.lavaDamage;
         else if (k == "void_depth") f >> p.voidDepth; else if (k == "respawn_delay") f >> p.respawnDelay; else if (k == "fall_damage") f >> p.fallDamage;
         else if (k == "can_sprint") { int v; f >> v; p.canSprint = v != 0; }
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }
-        else if (k == "bounce_damage") f >> p.bounceDamage;
-        else if (k == "quick_save") { int v = 0; f >> v; p.quickSave = v != 0; }
-        else if (k == "ball_axle") f >> p.ballAxle.x >> p.ballAxle.y >> p.ballAxle.z >> p.ballBalance >> p.ballPivot.x >> p.ballPivot.y >> p.ballPivot.z;
-        else if (k == "ball_ribbon") { int st = 1; f >> p.trailStyle >> p.ribbonWidth >> p.ribbonTaper >> p.ribbonGlow >> st; p.ribbonStreaks = st != 0; int fc; if (f >> fc) p.ribbonFacing = fc; else f.clear(); }
-        else if (k == "ball_trail") { int on = 0; f >> on >> p.trailPoint.x >> p.trailPoint.y >> p.trailPoint.z >> p.trailColor >> p.trailSize >> p.trailLife; p.ballTrail = on != 0; }
-        else if (k == "morph_fx") { int hf = 1; f >> p.morphColor >> p.morphFx >> hf; p.morphHudFx = hf != 0; }
-        else if (k == "death_fx") { int on, sm, dr, tv, sk; f >> on >> p.deathHit >> p.deathStatic >> p.deathShutdown >> p.deathOff >> sm >> dr >> tv >> sk >> p.deathStaticAmount >> p.deathStaticColor;
-                                    p.deathFx = on != 0; p.deathSlowMo = sm != 0; p.deathDrop = dr != 0; p.deathTvOff = tv != 0; p.deathSkip = sk != 0; }
-        else if (k == "boost_ball") f >> p.bbCool >> p.bbFade;
-        else if (k == "morph_ball") f >> p.morphBall; else if (k == "bombs") f >> p.bombs; else if (k == "ball_speed") f >> p.ballSpeed; else if (k == "bomb_jump") f >> p.bombJump;
-        else if (k == "bombs_at_once") f >> p.bombsAtOnce; else if (k == "bomb_fuse") f >> p.bombFuse; else if (k == "bomb_reach") f >> p.bombReach; else if (k == "bomb_sphere") f >> p.bombSphere;
-        else if (k == "ball_model") { f >> std::ws; std::getline(f, p.ballModel); if (p.ballModel == "-") p.ballModel.clear(); }
-        else if (k == "body") f >> p.bodyScale >> p.bodyBack >> p.bodyTurn;
+        else if (k == "body") { float back; f >> p.bodyScale >> back >> p.bodyTurn; }
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }
-        else if (k == "body_hide" || k == "body_clips") {
-            std::string line; f >> std::ws; std::getline(f, line); std::vector<std::string> parts; size_t a = 0;
-            while (true) { size_t b = line.find('|', a); parts.push_back(line.substr(a, b == std::string::npos ? std::string::npos : b - a)); if (b == std::string::npos) break; a = b + 1; }
-            if (k == "body_hide") { p.bodyHide.clear(); if (line != "-") for (const std::string& n : parts) if (!n.empty()) p.bodyHide.push_back(n); }
-            else for (int i = 0; i < 6 && i < (int)parts.size(); i++) p.bodyClips[i] = parts[i];
-        }
         else { std::string rest; std::getline(f, rest); }
     }
     return true;
@@ -374,7 +286,7 @@ PlayState::Event PlayState::tick(const World& w, Player& p, const PlayerRules& r
     hurtFlash = std::max(0.0, hurtFlash - dt);
     if (dead()) {
         deadFor += dt;
-        if (deadFor >= std::max((double)r.respawnDelay, r.deathFx ? r.deathLength() + 0.25 : 0.0)) { start(p, r, spawn, spawnYaw); return Respawned; }
+        if (deadFor >= r.respawnDelay) { start(p, r, spawn, spawnYaw); return Respawned; }
         return Nothing;
     }
     float before = health;

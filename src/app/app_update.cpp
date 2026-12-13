@@ -6,42 +6,16 @@ void App::UpdateGame(double dt) {
         bool frozen = Frozen() || ((bench.on || bench.loading) && !bench.replay);   // (loading, booting up, the benchmark: nothing moves, nothing can be done - a replay: the game runs)
         if (!frozen) PlayKeys();
         UpdateRadial();   // build modes: holding Tab (the mouse moves its pointer, not the view)
-        bool locked = UpdateLockOn(dt);
         if ((Playing() || (playMode && demoDrive)) && !frozen) {
-            V3 lockC; bool lookLocked = locked && LockPoint(lockId, lockC);
-            if (lookLocked) {   // locked on: the view swings to the target and stays there; the mouse does not turn it
-                lockLook(player.eye(), lockC, player.yaw, player.pitch, weapons.lock.turnSpeed, dt);
-                if (FreeAiming()) { float k = (float)std::exp(-dt * 8); freeAim.x *= k; freeAim.y *= k; }
-            } else if (lockHeld && weapons.lock.holdLooksAhead && visor != 1) {   // holding with nothing locked: the view stays still
-            } else if (FreeAiming()) {   // free aim: the mouse moves a cursor; near the edges the camera turns
-                float ty, tp; freeAim.update(weapons, (float)(mouseDX * settings.mouseSensitivity), (float)(mouseDY * settings.mouseSensitivity * (settings.invertY ? -1 : 1)), (float)rw, (float)rh, dt, ty, tp);
-                player.look(ty * 3.14159265358979 / 180, -tp * 3.14159265358979 / 180);
-            } else { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
+            { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
             Controls c; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);   // (a replay: its keys count, the window needn't be in front)
             if (fg && Playing()) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y'))); }
             if (demoDrive) c = demoCtl;
-            if (playMode) { c.sprint = player.ball ? ActDown(Act::Sprint) : c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }   // (rolled up: Sprint charges the Boost Ball - even in a game without sprinting)
-            if (kZS && playMode && !player.flying) HeroControls(c, lookLocked);   // ZS-Engine: the hero's jump, crouch and roll
-            if (lookLocked && !player.flying) {
-                if (weapons.lock.orbit) { c.orbit = true; c.orbitAround = lockC; }
-                // the dash: jump while strafing (A or D alone) hops to the side
-                if (weapons.lock.dash && c.jump && !lockJumpPrev && player.onGround && !player.ball && (c.left != c.right) && !c.forward && !c.back) {
-                    V3 rt{ std::cos(player.yaw), 0, -std::sin(player.yaw) }; player.dash(rt * (double)(c.right ? weapons.lock.dashSpeed : -weapons.lock.dashSpeed));
-                }
-            }
-            lockJumpPrev = c.jump;
-            UpdateItemRules();
+            if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
+            if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
             player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
             if (bench.replay && bench.on) ReplayPose();   // (a replay: exactly where it has her)
-            UpdateGrapple(std::min(dt, 0.05), c);   // the Grapple Beam: after moving (its rope holds you where it should)
-            if (playMode && player.ball) BoostBallFx(std::min(dt, 0.05));   // the Boost Ball: its charge, its burst, what it smashes
-            if (playMode && player.boosting) {   // the Speed Booster: blocks marked for it break as you run into them
-                V3 f = player.forward(); double hw = player.halfW + 0.45;
-                for (int y = (int)std::floor(player.feet.y + 0.05); y <= (int)std::floor(player.feet.y + player.height - 0.05); y++)
-                    for (int x = (int)std::floor(player.feet.x - hw + f.x * 0.3); x <= (int)std::floor(player.feet.x + hw + f.x * 0.3); x++)
-                        for (int z = (int)std::floor(player.feet.z - hw + f.z * 0.3); z <= (int)std::floor(player.feet.z + hw + f.z * 0.3); z++) TryBreak(x, y, z, "Speed Booster", false, false);
-            }
             if (playMode) hoverValid = false; else if (toolMode) ToolInteract(dt); else Interact(dt);
         } else { lPrev = rPrev = mPrev = true; if (stroking) EndStroke(); }
         toolValid = toolMode && !playMode && world->raycast(player.eye(), player.forward(), 160.0, toolHit);   // where the brush is (shown even with the mouse free)
@@ -52,40 +26,25 @@ void App::UpdateGame(double dt) {
         if (!paused && !frozen) UpdateHelpers(std::min(dt, 0.05));
         CpuMark("game: particles (moving them)");
         if (!paused && !frozen) UpdateParticles(std::min(dt, 0.05));
-        CpuMark("game: Morph Ball, spheres");
-        if (playMode && !paused && !frozen) { UpdateBall(std::min(dt, 0.05)); UpdateSpheres(std::min(dt, 0.05)); }
-        CpuMark("game: doors, health, cutscenes");
-        if (!playMode && !spheres.empty()) spheres.clear();
-        UpdateHudSway(std::min(dt, 0.05));
-        {   // paused (the pause menu, a scan's text, saving, options): the world blurs behind it; not on the map
-            float target = playMode && paused && !mapOpen ? 1.f : 0.f;
+        CpuMark("game: doors, health");
+        {   // paused: the world blurs behind
+            float target = playMode && paused ? 1.f : 0.f;
             blurAmt += (target - blurAmt) * (float)(1 - std::exp(-dt * 10)); if (std::fabs(target - blurAmt) < 0.003f) blurAmt = target;
         }
-        if (playMode && !paused && !frozen) UpdateDoors(std::min(dt, 0.05)); else if (frozen) {} else if (!playMode && !doorRt.empty()) { doorRt.clear(); doorGpu.clear(); shots.clear(); RebuildSolids(); }
+        if (playMode && !paused && !frozen) UpdateDoors(std::min(dt, 0.05)); else if (frozen) {} else if (!playMode && !doorRt.empty()) { doorRt.clear(); doorGpu.clear(); RebuildSolids(); }
         if (playMode && !paused && !frozen) {   // health, lava, falling out of the world, respawning
             PlayState::Event e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));
-            if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); StopScanLoop(); Signal(When::Dies, ""); ResetBossFights(); }
+            if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); }
         }
-        UpdateCutscene(dt); UpdateShip(); UpdateCutEditor(dt); UpdateCutActors(dt);   // cutscenes: the one playing (it may want the mouse), the editor's playhead, the actors
         mouseDX = mouseDY = 0;
         CpuMark("game: weather, liquids"); weather.update(dt, player.feet);
         world->liquidTimer += dt;   // water and lava flow 10 steps a second
         for (int k = 0; k < 3 && world->liquidTimer >= 0.1; k++) { world->liquidTimer -= 0.1; world->tickLiquids(); }
         if (world->liquidTimer > 0.3) world->liquidTimer = 0;
-        {   // the air around you (a cutscene: around its camera; out in space: none - at once, both ways)
-            static const std::vector<EnvZone> noZones; CamPose cp; bool space = CutSpaceNow() != nullptr;
-            V3 at = CutCamera(cp) ? cp.pos : player.eye();
-            if (space) envState.update(dt, at, "space", noZones, true);
-            else envState.update(dt, at, info.environment, info.zones, cutSpaceWas);
-            // the world objects a cutscene moves (the gunship): the shadows kept from before (of what stays) had them where they stood - drawn again when that changes
-            std::string moved; { float ct; if (const Cutscene* cc = CutShowing(ct)) for (const CutActor& a : cc->actors) if (!a.object.empty()) moved += a.object + "|"; }
-            if (space != cutSpaceWas || moved != cutMovedWas) { for (bool& v : cascValid) v = false; for (bool& o : cascStaticOk) o = false; for (LshSlot& s : lshSlots) s.staticOk = false; }   // (shadows drawn again where the world is)
-            cutSpaceWas = space; cutMovedWas = moved;
-        }
+        envState.update(dt, player.eye(), info.environment, info.zones, false);   // the air around you
         UpdateLook(dt, false); UpdateCamOpen(dt);
         CpuMark("game: lamp lights"); UpdateLampProxies(dt);
         bgLeft = 3.0;   // this frame's time for background work (rooms, meshing, uploads, far copies) - shared, so they don't all pile up in one frame
-        CpuMark("game: rooms"); UpdateRooms(dt);
         CpuMark("game: ambient lights"); UpdateAmbient(dt);
         CpuMark("game: sky volume"); UpdateSkyVolume();
         CpuMark("game: light voxels"); UpdateVoxels();
@@ -93,7 +52,6 @@ void App::UpdateGame(double dt) {
         CpuMark("game: other");
         if (ambPresetsDirty && !ImGui::IsAnyItemActive()) { ambPresetsDirty = false; if (!projectDir.empty()) saveAmbientPresets(projectDir + "/ambient_presets.txt", ambPresets); }
         if (looksDirty && !ImGui::IsAnyItemActive()) { looksDirty = false; if (!projectDir.empty()) saveLooks(projectDir + "/looks.txt", looks); }
-        if (planetsDirty && !ImGui::IsAnyItemActive()) { planetsDirty = false; if (!projectDir.empty()) savePlanets(projectDir + "/planets.txt", planets); }
         cloudTime += dt * (0.5 + weather.now.wind);
         precipTime += dt;
         {   // the wind comes in gusts (rain and snow sway with it); added up: a change of wind only changes how they move from now on
@@ -102,8 +60,8 @@ void App::UpdateGame(double dt) {
             float w = EffWeather().wind * gustNow; precipWindX += dt * w; precipWindZ += dt * w * 0.45;
         }
         if (settings.dayCycle) { settings.timeOfDay += (float)(dt * 24.0 / 1200.0); if (settings.timeOfDay >= 24) settings.timeOfDay -= 24; }
-        // load chunks around the player (a cutscene: around its camera) and keep their meshes fresh
-        I3 pc = CutStreamCenter();
+        // load chunks around the player and keep their meshes fresh
+        I3 pc = chunkOf(ifloor(player.feet.x), ifloor(player.feet.y), ifloor(player.feet.z));
         CpuMark("game: loading chunks"); { auto t0 = std::chrono::steady_clock::now(); world->stream(pc, settings.renderDistance, settings.verticalDistance, 24, loadingOn ? 1e9 : BgLimit(2.0)); BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }   // (a frame's share: 24 chunks at once were up to 34 ms)
         CpuMark("game: meshing"); ScheduleMeshing(pc);
         CpuMark("game: uploading meshes"); CollectMeshes();
@@ -254,8 +212,8 @@ void App::ModelViewer() {
         L({ hi.x + 0.6, 0, lo.z }, { hi.x + 0.6, f->sy, lo.z }, IM_COL32(150, 210, 255, 200), 2);   // height ruler, a tick every block
         for (int k = 0; k <= (int)f->sy; k++) L({ hi.x + 0.45, (double)k, lo.z }, { hi.x + 0.75, (double)k, lo.z }, IM_COL32(150, 210, 255, 200));
         snprintf(b, sizeof b, "%.2f tall", f->sy); T({ hi.x + 0.8, f->sy, lo.z }, IM_COL32(150, 210, 255, 255), b);
-        if (viewerPeople) {   // the player and the morph ball, at the sizes in the player rules
-            const PlayerRules& pr = game.player; double sw = pr.width / 0.6, sh = pr.height / 1.8, rb = pr.ballSize * 0.5;
+        if (viewerPeople) {   // the hero, at the size in his rules
+            const PlayerRules& pr = game.player; double sw = pr.width / 0.6, sh = pr.height / 1.8;
             double px = lo.x - 0.5 - std::max(0.5, pr.width * 0.75);   // legs, body, arms, head
             ImU32 pc = IM_COL32(255, 210, 120, 230);
             auto box = [&](V3 a, V3 c) { a = { px + (a.x - px) * sw, a.y * sh, a.z * sw }; c = { px + (c.x - px) * sw, c.y * sh, c.z * sw };
@@ -265,13 +223,7 @@ void App::ModelViewer() {
             box({ px - 0.25, 0, -0.12 }, { px - 0.02, 0.8, 0.12 }); box({ px + 0.02, 0, -0.12 }, { px + 0.25, 0.8, 0.12 });
             box({ px - 0.27, 0.8, -0.15 }, { px + 0.27, 1.4, 0.15 }); box({ px - 0.42, 0.75, -0.1 }, { px - 0.28, 1.4, 0.1 }); box({ px + 0.28, 0.75, -0.1 }, { px + 0.42, 1.4, 0.1 });
             box({ px - 0.2, 1.4, -0.2 }, { px + 0.2, 1.8, 0.2 });
-            char pl[48]; snprintf(pl, sizeof pl, "Player %.2f", pr.height); T({ px - 0.4, pr.height + 0.25, 0 }, pc, pl);
-            double bx = px - std::max(0.5, pr.width * 0.75) - rb - 0.3; ImU32 bc = IM_COL32(255, 140, 200, 230);   // the morph ball
-            for (int k = 0; k < 32; k++) { double a0 = k * 6.2832 / 32, a1 = (k + 1) * 6.2832 / 32;
-                L({ bx + std::cos(a0) * rb, rb + std::sin(a0) * rb, 0 }, { bx + std::cos(a1) * rb, rb + std::sin(a1) * rb, 0 }, bc, 1.5f);
-                L({ bx, rb + std::sin(a0) * rb, std::cos(a0) * rb }, { bx, rb + std::sin(a1) * rb, std::cos(a1) * rb }, bc, 1.5f);
-                L({ bx + std::cos(a0) * rb, rb, std::sin(a0) * rb }, { bx + std::cos(a1) * rb, rb, std::sin(a1) * rb }, bc, 1.5f); }
-            char bl[48]; snprintf(bl, sizeof bl, "Morph ball %.2f", pr.ballSize); T({ bx - rb, rb * 2 + 0.25, 0 }, bc, bl);
+            char pl[48]; snprintf(pl, sizeof pl, "Hero %.2f", pr.height); T({ px - 0.4, pr.height + 0.25, 0 }, pc, pl);
         }
         if (viewerBoxes) {
             WorldObject vo; vo.model = viewerModel;
@@ -377,4 +329,14 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
         }
         DrawObject(vo, 0, viewerEye, use); DrawObject(vo, 1, viewerEye, use);
         ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none);
+    }
+
+float App::ClipLenOf(const std::string& model, const std::string& clip) {
+        auto it = meshModels.find(model); if (it == meshModels.end() || clip.empty()) return 0;
+        int c = it->second.findClip(clip); return c < 0 ? 0.f : it->second.clips[c].length / ClipSpeed(model, c);
+    }
+
+float App::ClipSpeed(const std::string& model, int clip) {
+        auto it = meshModels.find(model); if (it == meshModels.end() || clip < 0 || clip >= (int)it->second.clips.size()) return 1.f;
+        return std::max(0.01f, animBlends.speedOf(model, it->second.clips[clip].name));
     }

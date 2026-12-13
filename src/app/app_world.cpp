@@ -14,24 +14,13 @@ void App::ApplyPreset(WorldObject& o) {
         else if (m == "@zone") { o.kind = ObjKind::Trigger; o.collide = Collide::None; o.folder = "Trigger zones"; o.size = { 3, 3, 3 }; }
         else if (m == "@light") { MakeLight(o); o.folder = "Lights"; }
         else if (m == "@emitter") { MakeEmitter(o); o.folder = "Particles"; o.particles = particlePreset("Fire"); }
-        else if (m == "@map-camera") { o.kind = ObjKind::MapCamera; o.collide = Collide::None; o.folder = "Map"; }
         else if (m == "@ambient") { o.kind = ObjKind::Ambient; o.collide = Collide::None; o.folder = "Lights"; o.ambient = ambientPreset(0); }
-        else if (m == "@grapple-point") { o.kind = ObjKind::GrapplePoint; o.collide = Collide::None; o.folder = "Grapple"; }
-        else if (m == "@save-station") { o.kind = ObjKind::SaveStation; o.collide = Collide::None; o.folder = "Save"; }
-        else if (m == "@map-station") { o.kind = ObjKind::MapStation; o.folder = "Map"; }
-        else if (m == "@save-station") { o.kind = ObjKind::SaveStation; o.collide = Collide::None; o.folder = "Save"; }
-        else if (m.rfind("@enemy-", 0) == 0) {   // an enemy: the first type with this look (or the first type)
-            o.kind = ObjKind::Enemy; o.folder = "Enemies"; o.enemyType = 0;
-            for (const EnemyType& t : enemies.types) if (t.model == m) { o.enemyType = t.id; break; }
-            if (!o.enemyType && !enemies.types.empty()) o.enemyType = enemies.types[0].id;
-            ApplyEnemyType(o);
-        }
     }
 
 std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
-        case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::MapCamera: return "Map camera"; case ObjKind::MapStation: return "Map Station"; case ObjKind::SaveStation: return "Save Station"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::GrapplePoint: return "Grapple point"; case ObjKind::Enemy: { const EnemyType* t = enemies.find(o.enemyType); return t ? t->name.c_str() : "Enemy"; }
+        case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light";
         default: return o.model;
         }
     }
@@ -105,21 +94,13 @@ void App::RunAction(const EventDo& d) {
             for (auto f = evRun.flags.begin(); f != evRun.flags.end();) f = f->rfind("ending:", 0) == 0 ? evRun.flags.erase(f) : std::next(f);
             evRun.flags.insert("ending:" + (d.target.empty() ? std::string("Cleared") : d.target));
             Message(d.text.empty() ? "You win!" : d.text); bigMsgT = 10;
-            if (curSlot > 0) WriteSave(true); else Toast("You won! F5: back to the editor");
+            Toast("You won! F5: back to the editor");
             break; }
-        case Do::HudShow: hudShown[nm] = true; break;
-        case Do::HudHide: hudShown[nm] = false; break;
-        case Do::HudFlash: hudFlashAt[nm] = animTime; hudShown[nm] = true; break;
-        case Do::StartFight: each([&](WorldObject& o) { StartBossFight(o); }); break;
         case Do::Shake: camShake = std::max(camShake, std::max(0.f, d.number)); break;
-        case Do::VisorEffect: { int h = findGlassHit(d.text.empty() ? std::string(glassHitName(GlassHit::GooSplat)) : d.text); if (h >= 0) glass.hit((GlassHit)h, d.number > 0 ? std::min(1.f, d.number) : 1.f, (uint32_t)(uiClock * 1000) + 1); break; }
         case Do::Countdown: countdownT = countdownMax = std::max(0.1f, d.number); countdownLabel = d.text; break;
         case Do::StopCountdown: countdownT = -1; break;
         case Do::PlayMusic: { SoundUse u; u.file = d.text; PlayMusic(u, 1.f); break; }
         case Do::StopMusic: StopMusic(1.5f); break;
-        case Do::PlayCutscene: if (!d.text.empty()) cutQueued = d.text; break;
-        case Do::UnlockSite: { std::string n = d.text.empty() ? d.target : d.text; if (!n.empty()) GiveCoords(n, "Received"); break; }
-        case Do::LockSite: { std::string n = d.text.empty() ? d.target : d.text; if (!n.empty()) { sitesClosed.insert(n); sitesOpen.erase(n); } break; }   // (starts next frame; after the one playing)
         default: break;
         }
     }
@@ -128,14 +109,14 @@ void App::UpdateHelpers(double dt) {
         animTime += dt;
         if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
-        { SlowTimer st{ this, "Samus's body (UpdateBody)" }; UpdateBody(dt); }
+        { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
         std::set<uint32_t> now;
         std::string travelWorld, travelTarget; bool travel = false; uint32_t from = 0;
         for (WorldObject& o : objects) {
-            if (o.kind != ObjKind::Pickup && o.kind != ObjKind::Checkpoint && o.kind != ObjKind::Teleporter && o.kind != ObjKind::Trigger && o.kind != ObjKind::MapStation) continue;
+            if (o.kind != ObjKind::Pickup && o.kind != ObjKind::Checkpoint && o.kind != ObjKind::Teleporter && o.kind != ObjKind::Trigger) continue;
             if (Gone(o)) continue;
             FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f);
@@ -144,17 +125,15 @@ void App::UpdateHelpers(double dt) {
             switch (o.kind) {
             case ObjKind::Pickup: { SlowTimer st{ this, "picking up " + (o.pickup.name.empty() ? std::string("a pickup") : o.pickup.name) + " (all of it)" }; std::string said; if (!play.dead() && inv.collect(o, play.health, playRules.maxHealth, said)) {
                 if (o.pickup.type == PickupType::Health) { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
-                else { { SlowTimer s2{ this, "picking up: what the item does (ItemPicked " + o.pickup.name + ")" }; ItemPicked(o.pickup.name); } if (!o.coords.empty() && GiveCoords(o.coords, "From " + (o.pickup.name.empty() ? std::string("a data disc") : o.pickup.name))) {} else ItemGetShow(o); }   // the item pop-up (or a banner) - or, carrying coordinates, theirs
+                else { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
                 { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
             case ObjKind::Checkpoint:
                 if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; Toast("Checkpoint"); }
                 break;
-            case ObjKind::MapStation: case ObjKind::SaveStation: break;   // (used with E: StationInReach)
             case ObjKind::Teleporter:
                 if (teleportLock != o.id && !travel) { travel = true; travelWorld = o.teleport.world; travelTarget = o.teleport.target; from = o.id; }
                 break;
             case ObjKind::Trigger:
-                if (entered && !o.coords.empty()) GiveCoords(o.coords, "A signal, picked up here");   // (a place where a signal comes in)
                 if (entered) Signal(When::EnterZone, o.name);
                 if (!entered || (o.trigger.once && firedOnce.count(o.id))) break;
                 firedOnce.insert(o.id);
@@ -175,7 +154,7 @@ void App::UpdateHelpers(double dt) {
         {   // touching named objects (standing on one counts)
             std::set<uint32_t> touching;
             for (const WorldObject& o : objects) {
-                if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger || o.kind == ObjKind::Pickup || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera) continue;
+                if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger || o.kind == ObjKind::Pickup || o.kind == ObjKind::Light || o.kind == ObjKind::Particles) continue;
                 FrameRef f = ModelOf(o); if (!f) continue;
                 WorldObject at = o; at.pos = o.pos + PlatformOffsets(o)[0];
                 if (!Overlaps(objectBounds(at, *f), player.feet, player.halfW, player.height, 0.08)) continue;
@@ -183,9 +162,6 @@ void App::UpdateHelpers(double dt) {
             }
             touchNow = touching;
         }
-        CpuMark("game: map (chunks you walk into)"); UpdateMapSight();
-        CpuMark("game: scan visor"); UpdateScan(dt);
-        CpuMark("game: enemies"); UpdateEnemies(dt);
         CpuMark("game: events"); { EvHost h(*this); evRun.tick(events, dt, h); NoteFired(); }
         CpuMark("game: solid objects rebuilt"); if (evSolids) { evSolids = false; RebuildSolids(); }
         CpuMark("game: objects touched, helpers (rest)");
@@ -197,13 +173,13 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
         if (!worldName.empty() && worldName != CurrentWorld()) {
             if (std::find(worldList.begin(), worldList.end(), worldName) == worldList.end()) { Toast("There is no world called " + worldName); return; }
             takenByWorld[CurrentWorld()] = inv.taken; worldMem[CurrentWorld()] = CaptureMemory();
-            RestoreBroken(); bombsOut.clear();
+            RestoreBroken();
             travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); shots.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
-            BeginLoading(false);   // (another world: the loading screen, no boot-up)
+            BeginLoading();   // (another world: the loading screen)
         }
         V3 to = info.hasSpawn ? info.spawn : player.feet; double yaw = info.hasSpawn ? info.spawnYaw : player.yaw; teleportLock = 0;
         if (!target.empty()) {
@@ -224,11 +200,6 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
         for (int i = 0; i < (int)objects.size(); i++) {
             const WorldObject& o = objects[i]; FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f); std::string label; ImU32 col = IM_COL32(255, 255, 255, 200);
-            if (o.ship.site) {   // a landing site: its lift platform (a green ring) and its name
-                V3 c = ShipSpot(o, o.ship.lift) + V3{ 0, 0.05, 0 };
-                for (int k = 0; k < 32; k++) { double a0 = k * 6.2832 / 32, a1 = (k + 1) * 6.2832 / 32; Line3D(dl, { c.x + std::cos(a0) * 0.8, c.y, c.z + std::sin(a0) * 0.8 }, { c.x + std::cos(a1) * 0.8, c.y, c.z + std::sin(a1) * 0.8 }, IM_COL32(110, 255, 160, 230)); }
-                ImVec2 s; if (Project(c + V3{ 0, 0.3, 0 }, s)) { std::string t = "Landing site: " + SiteName(o, CurrentWorld()) + (o.ship.open ? "" : " (locked)"); dl->AddText(ImVec2(s.x - ImGui::CalcTextSize(t.c_str()).x * 0.5f, s.y), IM_COL32(110, 255, 160, 255), t.c_str()); }
-            }
             switch (o.kind) {
             case ObjKind::Trigger: col = o.trigger.action == TriggerAction::RoomEdge ? IM_COL32(90, 220, 255, 230) : IM_COL32(255, 160, 60, 230); DrawBox3(dl, b.lo, b.hi, col);
                 if (o.trigger.action == TriggerAction::RoomEdge) { label = "Room edge"; break; }
@@ -257,11 +228,6 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
                 }
                 break; }
             case ObjKind::Particles: col = IM_COL32(255, 160, 100, 230); label = "Particles"; break;
-            case ObjKind::MapCamera: col = IM_COL32(110, 220, 255, 220); label = "Map camera (for Map Stations)"; break;
-            case ObjKind::MapStation: {
-                col = IM_COL32(110, 255, 160, 230); label = "Map Station";
-                if (!o.map.rooms.empty()) label += ": " + std::to_string(o.map.rooms.size()) + (o.map.rooms.size() == 1 ? " room" : " rooms");
-                break; }
             default: break;
             }
             if (label.empty()) continue;
@@ -283,7 +249,6 @@ void App::HelperInspector(WorldObject& o) {
             if (o.pickup.type == PickupType::Health) { Prop("Health"); ImGui::SliderFloat("##pamt", &o.pickup.amount, 1, 200, "+%.0f"); }
             else {
                 Prop(o.pickup.type == PickupType::Key ? "Key name" : "Counted as"); ImGui::InputText("##pname", &o.pickup.name);
-                bool pch = false; PopupButton(o.pickup.name, PopupHintOf(o.pickup.name, (int)o.pickup.type), pch); if (pch) SaveItems();   // what shows when it is picked up
             }
             if (o.pickup.type == PickupType::Key) Hint("Doors that need \"%s\" open once you have it (Door > Needs key).", o.pickup.name.c_str());
             Prop("Comes back after"); ImGui::SliderFloat("##presp", &o.pickup.respawn, 0, 120, o.pickup.respawn <= 0 ? "never" : "%.0f s");
@@ -359,7 +324,7 @@ void App::LiftEvents(WorldObject& o, PlatformRun& run, const std::vector<bool>& 
             if (ls.v) { StopVoice(ls.v); ls.v = nullptr; }
             if (!P.stopSound.empty()) PlaySoundIn(SND_WORLD, P.stopSound, 1, &at);
             int k = run.stopHere(P, 0);
-            if (k >= 0 && P.announce && !on.empty() && on[0] && k < (int)P.levels.size() && !P.levels[k].empty()) { itemBanner.title = P.levels[k]; itemBanner.text = o.name.empty() ? "" : o.name; itemBanner.t = 0; }   // (named levels only)
+            if (k >= 0 && P.announce && !on.empty() && on[0] && k < (int)P.levels.size() && !P.levels[k].empty()) Toast(P.levels[k]);   // (named levels only)
         }
         if (moving && !P.moveSound.empty()) {   // the hum while it moves: louder the nearer you are
             double d = length(at - (player.feet + V3{ 0, player.height * 0.5, 0 })); float vol = (float)std::clamp(1.0 - d / 40.0, 0.0, 1.0);
@@ -385,7 +350,7 @@ void App::UpdatePlatforms(double dt) {
             const std::vector<Box3>& mb = GpuModel(o.model).boxes;
             for (size_t k = 0; k < before.size(); k++) {   // who stands on which copy (and which copies were shot)
                 WorldObject at = o; at.pos = o.pos + before[k];
-                for (const Box3& b : objectBoxes(at, *f, mb)) { if (standsOn(b, player.feet, hw) && player.vel.y <= 0.01) on[k] = true; for (const Shot& s : shots) { double t; if (rayBox(s.pos, s.dir, b, t) && t < 1.0) hit[k] = true; } }
+                for (const Box3& b : objectBoxes(at, *f, mb)) { if (standsOn(b, player.feet, hw) && player.vel.y <= 0.01) on[k] = true; }
             }
             if (o.platform.trigger == PathTrigger::Event) for (size_t k = 0; k < hit.size(); k++) hit[k] = evKick.count(o.id) > 0;
             evKick.erase(o.id);
@@ -520,128 +485,15 @@ void App::PlatformInspector(WorldObject& o, bool& ch_) {
         (void)ch_;
     }
 
-void App::AddSphere(V3 at, float across, uint32_t col, float life) {
-        if (across <= 0.01f) return;
-        ImpactSphere s; s.pos = at; s.radius = across * 0.5f; s.color = col; s.life = life; spheres.push_back(s);
-        if (spheres.size() > 24) spheres.erase(spheres.begin());
-    }
 
-void App::UpdateSpheres(double dt) { for (auto& s : spheres) s.t += (float)dt; spheres.erase(std::remove_if(spheres.begin(), spheres.end(), [](const ImpactSphere& s) { return s.done(); }), spheres.end()); }
 
-void App::EnsureUnitSphere() {   // a ball of triangles, 1 across ... built once
-        if (!unitSphere.empty()) return;
-        const int LON = 32, LAT = 18;
-        auto P = [&](int i, int j) { double th = 3.14159265358979 * j / LAT, ph = 6.28318530717959 * i / LON; return V3{ std::sin(th) * std::cos(ph), std::cos(th), std::sin(th) * std::sin(ph) }; };
-        auto put = [&](V3 p) { unitSphere.push_back({ { (float)p.x, (float)p.y, (float)p.z }, { (float)p.x, (float)p.y, (float)p.z } }); };
-        for (int j = 0; j < LAT; j++) for (int i = 0; i < LON; i++) { V3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); put(a); put(b); put(c); put(a); put(c); put(d); }
-        D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)(unitSphere.size() * sizeof(FMVtx)); d.Usage = D3D11_USAGE_DYNAMIC; d.BindFlags = D3D11_BIND_VERTEX_BUFFER; d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; HR(dev->CreateBuffer(&d, nullptr, &vbSphere));
-    }
 
-void App::BeginSphereDraw(ID3D11PixelShader* ps) {   // glowing shells: added on top, tested against the world's depth
-        EnsureUnitSphere();
-        ctx->OMSetBlendState(bsAdd.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
-        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->IASetInputLayout(layoutFieldMesh.Get()); ctx->VSSetShader(vsFieldMesh.Get(), nullptr, 0); ctx->PSSetShader(ps, nullptr, 0);
-        ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf()); ctx->PSSetSamplers(2, 1, sampLinear.GetAddressOf());
-        ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
-        UINT stride = sizeof(FMVtx), off = 0; ctx->IASetVertexBuffers(0, 1, vbSphere.GetAddressOf(), &stride, &off);
-    }
 
-void App::DrawSphereMesh(V3 c, V3 ax, V3 ay, V3 az, const ChunkCB& cc) {
-        D3D11_MAPPED_SUBRESOURCE m; if (FAILED(ctx->Map(vbSphere.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
-        FMVtx* v = (FMVtx*)m.pData; V3 nx = Norm(ax), ny = Norm(ay), nz = Norm(az);
-        for (size_t k = 0; k < unitSphere.size(); k++) {
-            const float* u = unitSphere[k].p; V3 p = c + ax * u[0] + ay * u[1] + az * u[2], n = nx * u[0] + ny * u[1] + nz * u[2];
-            v[k] = { { (float)p.x, (float)p.y, (float)p.z }, { (float)n.x, (float)n.y, (float)n.z } };
-        }
-        ctx->Unmap(vbSphere.Get(), 0);
-        ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
-        ctx->Draw((UINT)unitSphere.size(), 0);
-    }
 
-void App::EndSphereDraw() { ctx->IASetInputLayout(layout.Get()); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get()); }
 
-void App::DrawSpheres() {
-        if (spheres.empty()) return;
-        BeginSphereDraw(psSphere.Get());
-        for (const ImpactSphere& s : spheres) {
-            float r = std::max(0.01f, s.radiusNow()); V3 c = s.pos - camPos;
-            V3 col = Linear(s.color); float grown = s.t / std::max(0.01f, s.life);
-            ChunkCB cc{ { (float)c.x, (float)c.y, (float)c.z, grown }, { r, (float)(s.pos.x * 0.37 + s.pos.z * 0.11), 0, 0 }, { 0, 0, 0, 0 }, { (float)col.x * 2.2f, (float)col.y * 2.2f, (float)col.z * 2.2f, s.alphaNow() } };
-            DrawSphereMesh(c, { r, 0, 0 }, { 0, r, 0 }, { 0, 0, r }, cc);
-        }
-        EndSphereDraw();
-    }
 
-void App::DrawOrbs() {
-        const Beam* cb = playMode && weapState.charging && weapState.charge > 0 ? CurrentBeam() : nullptr;
-        bool any = cb != nullptr; for (const Shot& s : shots) any |= s.orb && s.age < 50; if (!any) return;
-        BeginSphereDraw(psOrb.Get());
-        auto orb = [&](V3 world, V3 d, double r, uint32_t tint, bool charged, float age, float seed, double stretchK) {
-            V3 c = world - camPos;
-            V3 side = std::fabs(d.y) > 0.95 ? V3{ 1, 0, 0 } : Norm(cross({ 0, 1, 0 }, d)), up = cross(d, side);
-            V3 col = Linear(tint);
-            for (int halo = 1; halo >= 0; halo--) {   // the halo first, then the ball itself
-                double k = halo ? 2.4 : 1.0, stretch = (halo ? 1.6 : 1.45) * stretchK + (1 - stretchK);
-                ctx->OMSetBlendState(halo ? bsAdd.Get() : bsPremul.Get(), nullptr, 0xFFFFFFFF);   // the halo adds light; the ball itself covers what is behind it
-                ChunkCB cc{ { (float)c.x, (float)c.y, (float)c.z, (float)(r * k) }, { (float)d.x, (float)d.y, (float)d.z, charged ? 1.f : 0.f }, { seed, (float)halo, age, 0 }, { (float)col.x, (float)col.y, (float)col.z, 1 } };
-                DrawSphereMesh(c - d * (r * 0.25 * stretchK), side * (r * k), up * (r * k), d * (r * k * stretch), cc);
-            }
-        };
-        for (const Shot& s : shots) {
-            if (!s.orb || s.age >= 50) continue;
-            orb(s.pos, s.dir, std::max(0.02, s.size * 1.5), s.tint, s.charged, s.age, (float)((&s - shots.data()) * 0.618), 1.0);
-        }
-        if (cb) {   // the charge: an orb at the muzzle that grows as it fills (and throbs when full); particles are sucked into it
-            float k = std::clamp(weapState.charge, 0.f, 1.f);
-            double r = cb->size * (0.35 + 1.15 * k) * (k >= 1 ? 1.0 + 0.08 * std::sin(animTime * 20) : 1.0);
-            orb(chargeAt, Norm(player.forward()), r, cb->color, k >= 1, (float)animTime, 3.3f, 0.0);
-        }
-        EndSphereDraw();
-    }
 
-void App::DrawMissiles(int pass, V3 cam) {
-        for (const Shot& s : shots) {
-            if (s.mtype < 0 || s.age >= 50 || s.mtype >= (int)weapons.missileTypes.size()) continue;
-            const MissileType& mt = weapons.missileTypes[s.mtype]; const std::string& model = mt.model.empty() ? std::string("@missile") : mt.model;
-            FrameRef f = ModelNamed(model); if (!f) continue;
-            double k = std::max(0.05f, mt.size) / std::max(0.05, f->sz); V3 d = s.dir;
-            V3 side = std::fabs(d.y) > 0.95 ? V3{ 1, 0, 0 } : Norm(cross({ 0, 1, 0 }, d)), up = cross(d, side);
-            double a = s.spin, ca = std::cos(a), sa = std::sin(a); V3 ax = side * ca + up * sa, ay = up * ca - side * sa;
-            DrawModelAxes(pass, model, s.pos - d * (mt.size * 0.5), ax * k, ay * k, d * k, cam);
-        }
-    }
 
-bool App::DrawFieldOnParts(const WorldObject& o, const ModelFrame& f, const DoorRuntime& r) {
-        auto mi = meshModels.find(o.model); if (mi == meshModels.end()) return false;
-        const MeshModel& mm = mi->second; if (mm.parts.empty() || mm.vpart.size() != mm.raw.size()) return false;
-        std::vector<char> on(mm.parts.size()); for (size_t i = 0; i < on.size(); i++) on[i] = fieldPartOn(o.door, mm.parts[i].name);
-        std::vector<FMVtx> v; double gap = std::max(0.005f, o.door.fieldGap);
-        for (size_t k = 0; k + 2 < mm.idx.size(); k += 3) {
-            uint16_t p = mm.vpart[mm.idx[k]]; if (p >= on.size() || !on[p]) continue;
-            for (int c = 0; c < 3; c++) {
-                const MeshVert& mv = mm.raw[mm.idx[k + c]]; V3 L = mm.blockPos(mv), n{ mv.n[0], mv.n[1], mv.n[2] };
-                V3 w = objectPoint(o, f, L), wn = objectPoint(o, f, L + n * 0.01) - w; double l = std::sqrt(wn.x * wn.x + wn.y * wn.y + wn.z * wn.z); if (l > 1e-12) wn = wn * (1 / l);
-                V3 q = w + wn * gap - camPos; v.push_back({ { (float)q.x, (float)q.y, (float)q.z }, { (float)wn.x, (float)wn.y, (float)wn.z } });
-            }
-        }
-        if (v.empty()) return false;
-        if (v.size() > vbFieldMeshCap) {
-            vbFieldMeshCap = std::max<size_t>(v.size() * 2, 4096); vbFieldMesh.Reset();
-            D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)(vbFieldMeshCap * sizeof(FMVtx)); d.Usage = D3D11_USAGE_DYNAMIC; d.BindFlags = D3D11_BIND_VERTEX_BUFFER; d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; HR(dev->CreateBuffer(&d, nullptr, &vbFieldMesh));
-        }
-        D3D11_MAPPED_SUBRESOURCE ms; if (FAILED(ctx->Map(vbFieldMesh.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) return false;
-        std::memcpy(ms.pData, v.data(), v.size() * sizeof(FMVtx)); ctx->Unmap(vbFieldMesh.Get(), 0);
-        V3 org, ac, up; fieldQuad(o, f, OpeningOf(o.model), org, ac, up, 0);
-        V3 hit = org + ac * r.hitU + up * r.hitV - camPos, col = Linear(DoorColor(o));
-        double size = std::max(std::sqrt(ac.x * ac.x + ac.y * ac.y + ac.z * ac.z), std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z));
-        ChunkCB cc{ { (float)hit.x, (float)hit.y, (float)hit.z, (float)size }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { (float)col.x, (float)col.y, (float)col.z, r.field } };
-        ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
-        ctx->IASetInputLayout(layoutFieldMesh.Get()); ctx->VSSetShader(vsFieldMesh.Get(), nullptr, 0); ctx->PSSetShader(psFieldMesh.Get(), nullptr, 0);
-        UINT stride = sizeof(FMVtx), off = 0; ctx->IASetVertexBuffers(0, 1, vbFieldMesh.GetAddressOf(), &stride, &off);
-        ctx->Draw((UINT)v.size(), 0);
-        ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsField.Get(), nullptr, 0); ctx->PSSetShader(psField.Get(), nullptr, 0);
-        return true;
-    }
 
 Box3 App::OpeningOf(const std::string& model) {   // where the forcefield goes (model space)
         auto it = meshModels.find(model); if (it != meshModels.end()) return doorOpening(it->second);
@@ -666,8 +518,7 @@ void App::MakeDoor(WorldObject& o) {
     }
 
 void App::UpdateDoors(double dt) {
-        if (!playMode) { doorRt.clear(); doorGpu.clear(); doorBlend.clear(); shots.clear(); saveAnimId = 0; return; }
-        UpdateSaveAnim(dt); UpdateSaveSequence(dt);
+        if (!playMode) { doorRt.clear(); doorGpu.clear(); doorBlend.clear(); return; }
         bool changed = false;
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Door) continue;
@@ -675,11 +526,10 @@ void App::UpdateDoors(double dt) {
             DoorRuntime& r = doorRt[o.id]; bool before = r.blocks();
             Box3 b = objectBounds(o, *f); V3 c = (b.lo + b.hi) * 0.5, d = player.feet - c;
             bool nearby = std::sqrt(d.x * d.x + d.z * d.z) < std::max(o.door.w, o.door.h) * 0.5 + 1.2 && player.feet.y < b.hi.y && player.feet.y > b.lo.y - 1;
-            if (!o.door.field && nearby && r.state == DoorRuntime::Closed && !evLocked.count(o.id) && (o.door.key.empty() || inv.keys.count(o.door.key))) r.open();   // a plain door opens when you walk up
+            if (nearby && r.state == DoorRuntime::Closed && !evLocked.count(o.id) && (o.door.key.empty() || inv.keys.count(o.door.key))) r.open();   // a door opens when you walk up (a locked one: with its key)
             DoorRuntime::State was = r.state;
             r.tick((float)dt, nearby || evHeld.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), o.door.stayOpen);
-            if (r.state != was) {   // its sounds, from where the door is: the field going, opening, closing
-                if (r.state == DoorRuntime::Dissolving) PlaySoundIn(SND_WORLD, playerSounds.doorField, 1, &c);
+            if (r.state != was) {   // its sounds, from where the door is: opening, closing
                 if (r.state == DoorRuntime::Opening) { if (!o.door.openSound.empty()) PlaySoundIn(SND_WORLD, o.door.openSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorOpen, 1, &c); }
                 if (r.state == DoorRuntime::Closing) { if (!o.door.closeSound.empty()) PlaySoundIn(SND_WORLD, o.door.closeSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorClose, 1, &c); }
             }
@@ -701,213 +551,15 @@ void App::UpdateDoors(double dt) {
             } else doorGpu.erase(o.id);
         }
         if (changed) RebuildSolids();
-        // the test beam: click to shoot (G5 brings real weapons)
-        if (kZS) {}   // (ZS-Engine: no beams, missiles or test shots - its own combat comes later)
-        else if (!weapons.empty() || player.ball) FireWeapons(dt);   // the player's beams and missiles (and the morph ball's bombs)
-        else {
-            bool L = ActDown(Act::Fire) && Playing() && !play.dead();
-            if (L && !shootPrev) { Shot sh; sh.pos = player.eye() + player.forward() * 0.6; sh.dir = player.forward(); shots.push_back(sh); }
-            shootPrev = ActDown(Act::Fire);
-        }
-        for (Shot& s : shots) {
-            if (s.homeId) {   // fired while locked on: it steers after the target
-                V3 c; float k = s.missile ? weapons.lock.missileHoming : weapons.lock.beamHoming;
-                if (k > 0 && LockPoint(s.homeId, c)) s.dir = homeDir(s.dir, s.pos, c, k, dt); else if (!LockPoint(s.homeId, c)) s.homeId = 0;
-            }
-            double step = s.speed * dt; s.age += (float)dt;
-            {   // through the water's surface: a splash
-                V3 np = s.pos + s.dir * step; bool a = world->liquidAt(s.pos) == 1, b = world->liquidAt(np) == 1;
-                if (a != b) { double lo = 0, hi = step; for (int k = 0; k < 8; k++) { double m = (lo + hi) / 2; if ((world->liquidAt(s.pos + s.dir * m) == 1) == a) lo = m; else hi = m; }
-                              WaterSplash(s.pos + s.dir * hi, s.missile ? 1.f : s.charged ? 0.8f : 0.5f, true); }
-            }
-            double best = step; int door = -1; Hit h; bool blockHit = false;
-            if (world->raycast(s.pos, s.dir, step, h)) { best = h.t; blockHit = true; }
-            for (size_t i = 0; i < objects.size(); i++) {   // forcefields and doors, then any object in the way
-                const WorldObject& o = objects[i]; FrameRef f = ModelOf(o); if (!f) continue;
-                double t;
-                if (o.kind == ObjKind::Door && DoorNow(o).blocks() && !Gone(o)) {
-                    Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
-                    if (rayBox(s.pos, s.dir, fb, t) && t < best) { best = t; door = (int)i; }
-                }
-            }
-            {   // solid objects in the way - but not the door's own halves and frame: from behind, its halves can stick out past the field
-                Box3 db{ { 0, 0, 0 }, { 0, 0, 0 } }; bool haveDoor = false;
-                if (door >= 0) if (FrameRef df = ModelOf(objects[door])) { db = objectBounds(objects[door], *df); haveDoor = true; }
-                const double g = 0.02;
-                for (const Box3& b : world->objectSolids) {
-                    if (haveDoor && b.lo.x >= db.lo.x - g && b.lo.y >= db.lo.y - g && b.lo.z >= db.lo.z - g && b.hi.x <= db.hi.x + g && b.hi.y <= db.hi.y + g && b.hi.z <= db.hi.z + g) continue;
-                    double t; if (rayBox(s.pos, s.dir, b, t) && t < best - 1e-6) { best = t; door = -1; blockHit = false; }
-                }
-            }
-            uint32_t enemyHitId = 0; std::string enemyHitPart;   // enemies (where they are now); a boss: which part
-            for (auto& kv : enemyRt) {
-                if (!kv.second.alive()) continue; const EnemyType* et = enemies.find(kv.second.type); if (!et) continue; double t;
-                if (rayBox(s.pos, s.dir, enemyBox(kv.second, *et), t) && t < best - 1e-6) { best = t; enemyHitId = kv.first; enemyHitPart.clear(); door = -1; blockHit = false; }
-                const BossDef* bd = bosses.forType(et->id); if (!bd || bd->parts.empty()) continue;
-                double bestPart = 1e30; std::string which; double depth = enemyHalfWidth(*et) * 1.2;
-                for (const BossPart& bp : bd->parts) {   // its weak points and armour: the nearest the shot goes through
-                    Box3 pb; if (!BossPartWorld(kv.first, kv.second, *et, bp, pb)) continue; double tp;
-                    if (!rayBox(s.pos, s.dir, pb, tp) || tp >= bestPart) continue;
-                    if (tp < best - 1e-6 || (enemyHitId == kv.first && tp <= best + depth && tp < step)) { bestPart = tp; which = bp.name; }
-                }
-                if (!which.empty()) { if (bestPart < best) best = bestPart; enemyHitId = kv.first; enemyHitPart = which; door = -1; blockHit = false; }
-            }
-            if (door >= 0) blockHit = false;
-            if (s.bounced && game.player.bounceDamage > 0 && !play.dead()) {   // bounced back: it can hit you
-                double tp; if (rayBox(s.pos, s.dir, PlayerBox(), tp) && tp < best && tp < step) {
-                    V3 at = s.pos + s.dir * tp;
-                    Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
-                    MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
-                    float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
-                    HurtPlayer(base * game.player.bounceDamage, at, "your own shot");
-                    SpawnFx(particlePreset(s.hitLook.empty() ? "Impact" : s.hitLook), at, s.dir * -1, s.tint); fx.push_back(s.trail); s.age = 99; continue;
-                }
-            }
-            if (door >= 0 && !s.bounced && best < step) {   // a door that needs another weapon: the shot bounces back off its field
-                const WorldObject& o = objects[door];
-                if (!evLocked.count(o.id) && !DoorOpens(o, s.weapon, s.missile)) {
-                    FrameRef f = ModelOf(o); Box3 fb = fieldBox(o, *f, OpeningOf(o.model)); V3 at = s.pos + s.dir * best;
-                    double dl[6] = { std::fabs(at.x - fb.lo.x), std::fabs(at.x - fb.hi.x), std::fabs(at.y - fb.lo.y), std::fabs(at.y - fb.hi.y), std::fabs(at.z - fb.lo.z), std::fabs(at.z - fb.hi.z) };
-                    int side = (int)(std::min_element(dl, dl + 6) - dl); V3 n{ 0, 0, 0 }; (side / 2 == 0 ? n.x : side / 2 == 1 ? n.y : n.z) = (side & 1) ? 1 : -1;
-                    double dn = s.dir.x * n.x + s.dir.y * n.y + s.dir.z * n.z; s.dir = Norm(s.dir - n * (2 * dn));
-                    s.pos = at + n * 0.06; s.bounced = true; s.homeId = 0; s.travelled = 0;
-                    SpawnFx(particlePreset("Sparks"), at, n, DoorColor(o)); AddSphere(at, 0.3f, DoorColor(o), 0.18f);
-                    Box3 db = objectBounds(o, *f); V3 dc = (db.lo + db.hi) * 0.5;
-                    Toast("This door opens with " + (o.door.openedBy == "Missile" ? std::string("a missile") : "the " + o.door.openedBy)); PlaySoundIn(SND_WORLD, playerSounds.doorLocked, 1, &dc);
-                    continue;
-                }
-            }
-            if (best < step && blockHit) { ChipsFrom(h.x, h.y, h.z, s.pos + s.dir * best, s.dir, ShotChips(s)); TryBreak(h.x, h.y, h.z, s.weapon, s.missile, s.charged); }   // little cubes off its face; a marked block may break
-            if (best < step) {
-                {   // sparks where it hits; its tail stays a moment
-                    V3 at = s.pos + s.dir * best; uint32_t tint = door >= 0 ? DoorColor(objects[door]) : s.tint;
-                    SpawnFx(particlePreset(s.hitLook.empty() ? "Impact" : s.hitLook), at - s.dir * 0.05, s.dir * -1, tint);
-                    {   // the impact sphere (small for beam shots, bigger for charged shots and missiles) and the hit sound
-                        Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
-                        MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
-                        float across = wm ? wm->sphere : !wb ? 0.f : s.charged ? wb->chargeSphere : wb->hitSphere;
-                        AddSphere(at - s.dir * 0.05, across, s.tint, s.missile ? 0.55f : s.charged ? 0.45f : 0.22f);
-                        V3 sa = at - s.dir * 0.05;
-                        if (wm) PlaySoundIn(SND_WEAPONS, wm->hit, 1, &sa);
-                        else if (wb) PlaySoundIn(SND_WEAPONS, s.charged && !wb->chargedHitSound.empty() ? wb->chargedHitSound : wb->hitSound, 1, &sa);
-                    }
-                    if (s.charged) { ParticleSettings bo = particlePreset(s.hitLook.empty() ? "Impact" : s.hitLook); bo.burst *= 3; bo.speed *= 1.6f; bo.size0 *= 2; SpawnFx(bo, at - s.dir * 0.08, s.dir * -1, s.tint); }
-                    if (s.missile) { ParticleSettings bo = particlePreset("Fire"); bo.burst = 40; bo.life = 0.5f; SpawnFx(bo, at - s.dir * 0.1, s.dir * -1, s.tint); }
-                    fx.push_back(s.trail);
-                    if (enemyHitId) {   // an enemy: its weaknesses decide what the hit does
-                        Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
-                        MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
-                        float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
-                        DamageEnemy(enemyHitId, base, s.weapon, s.missile, s.charged, false, s.pos, enemyHitPart);
-                    }
-                    {   // a breakable object hit: it may break (the nearest one there)
-                        Beam* wb = s.beam >= 0 && s.beam < (int)weapons.beams.size() ? &weapons.beams[s.beam] : nullptr;
-                        MissileType* wm = s.mtype >= 0 && s.mtype < (int)weapons.missileTypes.size() ? &weapons.missileTypes[s.mtype] : nullptr;
-                        float base = wm ? wm->damage : wb ? wb->damage * (s.charged ? wb->chargeDamage : 1.f) : 10.f;
-                        PhysPush(at, s.dir * (s.missile ? 9.0 : s.charged ? 6.0 : 2.5));   // a dynamic object: knocked (missiles hardest)
-                        if (WorldObject* bo = BreakableAt(at, 0.08)) HitBreakable(*bo, s.weapon, s.missile, s.charged, base, at, s.dir);
-                    }
-                    for (const WorldObject& o : objects) {   // which named objects were hit (for "when something is shot")
-                        if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger) continue;
-                        FrameRef f = ModelOf(o); if (!f) continue;
-                        WorldObject wo = o; wo.pos = o.pos + PlatformOffsets(o)[0]; Box3 b = objectBounds(wo, *f); const double g = 0.06;
-                        if (at.x > b.lo.x - g && at.x < b.hi.x + g && at.y > b.lo.y - g && at.y < b.hi.y + g && at.z > b.lo.z - g && at.z < b.hi.z + g) Signal(When::Shot, o.name);
-                    }
-                }
-                if (door >= 0) {   // where on the field it hit: the dissolve starts there
-                    WorldObject& o = objects[door]; FrameRef f = ModelOf(o); V3 org, ac, up; fieldQuad(o, *f, OpeningOf(o.model), org, ac, up);
-                    V3 p = s.pos + s.dir * best, q = p - org;
-                    auto dot = [](V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
-                    float u = (float)std::clamp(dot(q, ac) / std::max(1e-9, dot(ac, ac)), 0.0, 1.0), v = (float)std::clamp(dot(q, up) / std::max(1e-9, dot(up, up)), 0.0, 1.0);
-                    Box3 db = objectBounds(o, *f); V3 dc = (db.lo + db.hi) * 0.5;
-                    if (evLocked.count(o.id)) { Toast("This door is locked"); PlaySoundIn(SND_WORLD, playerSounds.doorLocked, 1, &dc); }
-                    else if (!DoorOpens(o, s.weapon, s.missile)) { Toast("This door opens with " + (o.door.openedBy == "Missile" ? std::string("a missile") : "the " + o.door.openedBy)); PlaySoundIn(SND_WORLD, playerSounds.doorLocked, 1, &dc); }
-                    else if (!o.door.key.empty() && !inv.keys.count(o.door.key)) { Toast("This door needs the " + o.door.key); PlaySoundIn(SND_WORLD, playerSounds.doorLocked, 1, &dc); }
-                    else { doorRt[o.id].shoot(u, v); if (!o.door.openedBy.empty()) doorsOpened.insert(DoorKey(o)); }   // the right weapon once: any shot from now on
-                }
-                s.age = 99;
-            } else { s.pos = s.pos + s.dir * step; s.travelled += (float)step; if (s.travelled > s.range) { fx.push_back(s.trail); s.age = 99; } }
-        }
-        shots.erase(std::remove_if(shots.begin(), shots.end(), [](const Shot& s) { return s.age > 2.5f; }), shots.end());
     }
 
-void App::DrawFields() {
-        bool any = false; for (auto& o : objects) any |= o.kind == ObjKind::Door && o.door.field;
-        if (!any && shots.empty()) return;
-        ctx->OMSetBlendState(bsAdd.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
-        ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsField.Get(), nullptr, 0); ctx->PSSetShader(psField.Get(), nullptr, 0);
-        ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf()); ctx->PSSetSamplers(2, 1, sampLinear.GetAddressOf());
-        for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Door || !o.door.field || Gone(o)) continue;
-            FrameRef f = ModelOf(o); if (!f) continue;
-            DoorRuntime r = DoorNow(o); if (r.field <= 0.001f) continue;
-            if (o.door.fieldOnParts && DrawFieldOnParts(o, *f, r)) continue;
-            for (int side = 0; side < 2; side++) {   // a sheet just in front of the door, and / or just behind it
-                if ((o.door.fieldSide == 1 && side == 1) || (o.door.fieldSide == 2 && side == 0)) continue;
-                V3 org, ac, up; fieldQuad(o, *f, OpeningOf(o.model), org, ac, up, side); V3 rel = org - camPos, col = Linear(DoorColor(o));
-                ChunkCB cc{ { (float)rel.x, (float)rel.y, (float)rel.z, 0 }, { (float)ac.x, (float)ac.y, (float)ac.z, r.hitU }, { (float)up.x, (float)up.y, (float)up.z, r.hitV }, { (float)col.x, (float)col.y, (float)col.z, r.field } };
-                ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0); ctx->Draw(6, 0);
-            }
-        }
-        for (const Shot& s : shots) {   // a short bright streak, facing the camera
-            V3 tail = s.pos - s.dir * std::min(s.missile ? 0.6 : 1.4, (double)s.speed * s.age), side{ 0, 0, 0 };
-            V3 view = s.pos - camPos; V3 cr{ s.dir.y * view.z - s.dir.z * view.y, s.dir.z * view.x - s.dir.x * view.z, s.dir.x * view.y - s.dir.y * view.x };
-            double l = std::sqrt(cr.x * cr.x + cr.y * cr.y + cr.z * cr.z); side = l > 1e-9 ? cr * (s.size / l) : V3{ s.size, 0, 0 };
-            V3 org = tail - side - camPos, ac = s.pos - tail, up = side * 2;
-            ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 1 }, { (float)ac.x, (float)ac.y, (float)ac.z, 0 }, { (float)up.x, (float)up.y, (float)up.z, 0 }, { (float)s.color.x, (float)s.color.y, (float)s.color.z, 1 } };
-            ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0); ctx->Draw(6, 0);
-        }
-        ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());
-    }
 
 void App::DoorInspector(WorldObject& o, bool& ch_) {
         ImGui::SeparatorText("Door");
         double w = o.door.w, h = o.door.h;
         Prop("Width (blocks)"); if (ImGui::InputDouble("##dw", &w, 0.5, 1, "%.1f") && w >= 0.5 && w <= 64) { o.door.w = w; ch_ = true; }
         Prop("Height (blocks)"); if (ImGui::InputDouble("##dh", &h, 0.5, 1, "%.1f") && h >= 0.5 && h <= 64) { o.door.h = h; ch_ = true; }
-        Hint("The model is stretched to fill this, and the forcefield fills its opening.");
-        Prop("Forcefield"); ImGui::Checkbox("##field", &o.door.field);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: shoot it to open the door.\nOff: the door opens when you walk up to it.");
-        if (o.door.field) {
-            float c[3] = { ((o.door.color >> 16) & 255) / 255.f, ((o.door.color >> 8) & 255) / 255.f, (o.door.color & 255) / 255.f };
-            Prop("Colour"); if (ImGui::ColorEdit3("##fc", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel))
-                o.door.color = ((uint32_t)std::lround(c[0] * 255) << 16) | ((uint32_t)std::lround(c[1] * 255) << 8) | (uint32_t)std::lround(c[2] * 255);
-            const std::pair<const char*, uint32_t> presets[] = { { "Blue", 0x3AA0FF }, { "Red", 0xFF3A3A }, { "Green", 0x3AFF7A }, { "Yellow", 0xFFD23A }, { "Purple", 0xB45AFF } };
-            for (auto& p : presets) { ImGui::PushID(p.first); ImVec4 col(((p.second >> 16) & 255) / 255.f, ((p.second >> 8) & 255) / 255.f, (p.second & 255) / 255.f, 1);
-                Flow(ImGui::GetFrameHeight()); if (ImGui::ColorButton(p.first, col)) o.door.color = p.second; ImGui::PopID(); }
-            Hint("Later, the colour says which weapon opens it (like beam, missile ...). For now any shot does.");
-            Prop("Opened by");
-            if (ImGui::BeginCombo("##openby", o.door.openedBy.empty() ? "Any shot" : o.door.openedBy.c_str())) {
-                if (ImGui::Selectable("Any shot", o.door.openedBy.empty())) { o.door.openedBy.clear(); ch_ = true; }
-                for (const Beam& b : weapons.beams) if (ImGui::Selectable(b.name.c_str(), o.door.openedBy == b.name)) { o.door.openedBy = b.name; o.door.color = b.color; ch_ = true; }
-                if (ImGui::Selectable("Missile (any kind)", o.door.openedBy == "Missile")) { o.door.openedBy = "Missile"; o.door.color = 0xFF3A3A; ch_ = true; }
-                for (const MissileType& m : weapons.missileTypes) if (m.name != "Missile" && ImGui::Selectable(m.name.c_str(), o.door.openedBy == m.name)) { o.door.openedBy = m.name; o.door.color = m.color; ch_ = true; }
-                if (ImGui::Selectable("Bomb", o.door.openedBy == "Bomb")) { o.door.openedBy = "Bomb"; o.door.color = 0xFFB040; ch_ = true; }
-                if (ImGui::Selectable("Power Bomb", o.door.openedBy == "Power Bomb")) { o.door.openedBy = "Power Bomb"; o.door.color = 0xFFE860; ch_ = true; }
-                ImGui::EndCombo();
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Picking a beam also takes its colour.");
-            { int s = o.door.fieldSide; const char* sn[] = { "Both sides", "Front only", "Back only" }; Prop("Field on"); if (ImGui::Combo("##fside", &s, sn, 3)) { o.door.fieldSide = s; ch_ = true; } }
-            Prop("In front of the door"); if (ImGui::SliderFloat("##fgap", &o.door.fieldGap, 0.01f, 0.5f, "%.2f blocks")) ch_ = true;
-            auto mi = meshModels.find(o.model);
-            if (mi != meshModels.end() && !mi->second.parts.empty()) {
-                Prop("On the door's parts"); if (ImGui::Checkbox("##fparts", &o.door.fieldOnParts)) ch_ = true;
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: a flat sheet across the opening.\nOn: the field shimmers on the door's moving parts themselves.");
-                if (o.door.fieldOnParts) {
-                    for (const MeshPart& p : mi->second.parts) {
-                        std::string s = "," + o.door.fieldParts + ","; bool in = o.door.fieldParts.empty() || s.find("," + p.name + ",") != std::string::npos;
-                        Flow(ImGui::CalcTextSize(p.name.c_str()).x + ImGui::GetFrameHeight() * 2);
-                        if (ImGui::Checkbox(p.name.c_str(), &in)) {
-                            std::vector<std::string> names; for (const MeshPart& q : mi->second.parts) { bool qi = q.name == p.name ? in : fieldPartOn(o.door, q.name); if (qi) names.push_back(q.name); }
-                            o.door.fieldParts.clear(); if (names.size() < mi->second.parts.size()) for (auto& n : names) o.door.fieldParts += (o.door.fieldParts.empty() ? "" : ",") + n;
-                            if (names.empty()) o.door.fieldParts = "-none-";
-                            ch_ = true;
-                        }
-                    }
-                    Hint("Every part ticked: the whole door glows. The moving parts come from the model's animation.");
-                }
-            }
-        }
+        Hint("The model is stretched to fill this. It opens when the hero walks up to it (a locked one: with its key).");
         Prop("Stays open (s)"); ImGui::SliderFloat("##stay", &o.door.stayOpen, 0.5f, 15, "%.1f s");
         Prop("Opening sound"); ch_ |= SoundEdit("dso", o.door.openSound, true);
         Prop("Closing sound"); ch_ |= SoundEdit("dsc", o.door.closeSound, true);
@@ -916,7 +568,7 @@ void App::DoorInspector(WorldObject& o, bool& ch_) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The name of a key pickup, like \"Red key\".");
         int op = ClipOf(o.model, 0), cl = ClipOf(o.model, 1);
         if (op >= 0 || cl >= 0) Hint("Its animations: %s%s. They play when it opens and closes.", op >= 0 ? "open" : "", cl >= 0 ? (op >= 0 ? ", close" : "close") : "");
-        else Hint("This model has no \"open\" / \"close\" animations, so only the forcefield opens. Name them like that in Blockbench or Blender to have the door move.");
+        else Hint("This model has no \"open\" / \"close\" animations, so it only stops blocking the way. Name them like that in Blockbench or Blender to have the door move.");
     }
 
 ModelGpu& App::GpuModel(const std::string& name) {   // the model's meshes, made the first time they are needed
@@ -997,9 +649,8 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
     }
 
 void App::LoadWorldObjects() {
-        objects.clear(); loadObjects(worldDir + "/objects.txt", objects); MigrateLegacyScans(); enemyRt.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); chipGpu.clear();
-        spawnedIds.clear(); spawnQueue.clear(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0;
-        for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) ApplyEnemyType(o); loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); loadCables(worldDir + "/cables.txt", cables); cableSim.clear(); cableGpu.clear(); cableDirty.clear(); cableDraft.clear(); cableSel = 0; LoadCutscenesFile();
+        objects.clear(); loadObjects(worldDir + "/objects.txt", objects); debris.clear();
+        loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); loadCables(worldDir + "/cables.txt", cables); cableSim.clear(); cableGpu.clear(); cableDirty.clear(); cableDraft.clear(); cableSel = 0;
         nextObjId = 1; for (auto& o : objects) nextObjId = std::max(nextObjId, o.id + 1);
         movingObj = -1; placing.clear(); RebuildSolids();
     }
@@ -1105,14 +756,9 @@ void App::ObjectToolClick(bool left, bool right) {
                     std::set<std::string> taken;
                     auto fresh = [&](const std::string& n0) { std::string r = uniqueAssetName(n0.empty() ? "Object" : n0, [&](const std::string& x) { if (taken.count(x)) return true; for (const WorldObject& ob : objects) if (ob.name == x) return true; return false; }); taken.insert(r); return r; };
                     double dy = pf->objects.empty() ? 0 : o.yaw - pf->objects[0].yaw;
-                    for (WorldObject& n : placePrefab(*pf, o.pos, dy, nextObjId, fresh)) { if (n.kind == ObjKind::Enemy) ApplyEnemyType(n); objects.push_back(n); }
+                    for (WorldObject& n : placePrefab(*pf, o.pos, dy, nextObjId, fresh)) objects.push_back(n);
                     sel = Sel::Object; selIndex = (int)objects.size() - 1;
                 }
-            }
-            else if (placingEnemy > 0) {   // an enemy type (from the Assets)
-                WorldObject n = o; n.id = nextObjId++; n.kind = ObjKind::Enemy; n.enemyType = placingEnemy; n.folder = "Enemies"; ApplyEnemyType(n);
-                const EnemyType* et = enemies.find(placingEnemy); n.name = UniqueObjectName(et ? et->name : "Enemy");
-                objects.push_back(n); sel = Sel::Object; selIndex = (int)objects.size() - 1;
             }
             else {
                 bool dup = dupFrom >= 0 && dupFrom < (int)objects.size();
@@ -1184,8 +830,12 @@ void App::ObjectInspector() {
         }
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
-        { int k = (int)o.kind; const char* kn[] = { "Prop (it just stands there)", "Door (forcefield, opens)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter", "Trigger zone (invisible)", "Light", "Particles", "Map camera (invisible: a Map Station uses it)", "Map Station", "Enemy", "Save Station (E: saves the game)", "Ambient light (fills its room)", "Grapple point (the Grapple Beam latches on)" }; Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 15)) { if (k == 1) MakeDoor(o); else if (k == 2) MakePlatform(o); else if (k == (int)ObjKind::Enemy) { o.kind = ObjKind::Enemy; if (!enemies.find(o.enemyType) && !enemies.types.empty()) o.enemyType = enemies.types[0].id; ApplyEnemyType(o); } else { o.kind = (ObjKind)k; if (o.kind == ObjKind::Pickup || o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || o.kind == ObjKind::Ambient || o.kind == ObjKind::GrapplePoint) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+        {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient };
+          const char* kn[] = { "Prop (it just stands there)", "Door (opens when you walk up)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)" };
+          int k = 0; for (int i = 0; i < 10; i++) if (kinds[i] == o.kind) k = i;
+          Prop("Kind");
+          if (ImGui::Combo("##kind", &k, kn, 10)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
@@ -1194,50 +844,9 @@ void App::ObjectInspector() {
         HelperInspector(o);
         if (o.kind == ObjKind::Light) LightInspector(o);
         if (o.kind == ObjKind::Particles) ParticleInspector(o);
-        if (o.kind == ObjKind::MapCamera || o.kind == ObjKind::MapStation) MapInspector(o);
         if (o.kind == ObjKind::Ambient) AmbientInspector(o);
-        if (o.kind == ObjKind::GrapplePoint) {
-            ImGui::SeparatorText("Grapple point");
-            Hint("The Grapple Beam (hold its key, G by default) latches onto it when it is near the crosshair and within reach.");
-            Prop("What it does"); { const char* gm[] = { "Swing (a pendulum; jump lets go)", "Pull (pulls you to it)" }; ImGui::SetNextItemWidth(-1); ImGui::Combo("##gpm", &o.grapple.mode, gm, 2); }
-            if (o.grapple.mode == 0) { Prop("Rope"); ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##gpl", &o.grapple.length, 0, 30, o.grapple.length <= 0 ? "as far as you are when it latches" : "%.1f blocks"); }
-            Prop("Reach"); ImGui::SetNextItemWidth(-1); ImGui::SliderFloat("##gpr", &o.grapple.reach, 4, 60, "%.0f blocks");
-        }
-        if (o.kind == ObjKind::Prop || o.kind == ObjKind::Door || o.ship.site) ShipInspector(o);
-        if (o.kind == ObjKind::SaveStation) {
-            ImGui::SeparatorText("Save Station");
-            Hint("Stand on it and press E: you are put in its middle and it fills you up, its animation plays, then the game saves into the file being played (picked on the Files screen) and \"Game Saved!\" shows. This is the only place a game saves, like Metroid Prime. Its name shows on the file.");
-            Prop("Fills up energy"); ImGui::Checkbox("##sven", &o.save.energy);
-            Prop("Fills up missiles / bombs"); ImGui::Checkbox("##svam", &o.save.ammo);
-            {   // after saving: one of its model's animations (the player can't move until it is done)
-                auto mi = meshModels.find(o.model); int autoClip = SaveClipOf([&] { WorldObject t = o; t.save.anim.clear(); return t; }());
-                std::string autoName = autoClip >= 0 && mi != meshModels.end() ? "automatic: " + mi->second.clips[autoClip].name : "automatic (none found)";
-                std::string shown = o.save.anim.empty() ? autoName : o.save.anim == "-" ? "(none)" : o.save.anim;
-                Prop(o.save.ask ? "After saving, plays" : "While saving, plays");
-                if (ImGui::BeginCombo("##svan", shown.c_str())) {
-                    if (ImGui::Selectable(autoName.c_str(), o.save.anim.empty())) o.save.anim.clear();
-                    if (ImGui::Selectable("(none)", o.save.anim == "-")) o.save.anim = "-";
-                    if (mi != meshModels.end()) for (const AnimClip& c : mi->second.clips) if (ImGui::Selectable(c.name.c_str(), o.save.anim == c.name)) o.save.anim = c.name;
-                    ImGui::EndCombo();
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("One of its model's own animations (imported with it, e.g. from an FBX).\nIt plays before the game saves (after \"Yes\" when it asks first); you can only move again once it is done.\nAutomatic: an animation with \"save\" in its name (or its only one).");
-                if (mi == meshModels.end() || mi->second.clips.empty()) Hint("Its model has no animations: import one with an animation (FBX, glTF ...) to have it play while saving.");
-            }
-            {   // the pop-up afterwards
-                char tb[128], xb[256]; std::snprintf(tb, sizeof tb, "%s", o.save.title.c_str()); std::snprintf(xb, sizeof xb, "%s", o.save.text.c_str());
-                Prop("Pop-up title"); ImGui::SetNextItemWidth(-1); if (ImGui::InputTextWithHint("##svti", "Game Saved!", tb, sizeof tb)) o.save.title = tb;
-                Prop("Pop-up text"); ImGui::SetNextItemWidth(-1); std::string autoText; { WorldObject t = o; t.save.text.clear(); autoText = SaveText(&t); }
-                if (ImGui::InputTextWithHint("##svtx", autoText.c_str(), xb, sizeof xb)) o.save.text = xb;
-                Hint("Empty: \"Game Saved!\" and what it filled up. Its look: the \"Game saved\" screen (Screens editor).");
-                Prop("Ask first (Yes / No)"); ImGui::Checkbox("##svask", &o.save.ask);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The old way: a question whether to save, before anything happens. Off: pressing E saves right away.");
-            }
-        }
-        if (o.kind == ObjKind::Enemy) EnemyInspector(o);
-        else if (o.kind != ObjKind::MapCamera && o.kind != ObjKind::Light && o.kind != ObjKind::Trigger) ScanInspector(o);
         if (o.kind == ObjKind::Prop || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup) BreakableInspector(o, ch_);
         if (o.kind == ObjKind::Prop) PhysicsInspector(o, ch_);
-        if (o.kind == ObjKind::Pickup || o.kind == ObjKind::Trigger || o.kind == ObjKind::Prop || o.scan.on) CoordsInspector(o, ch_);
         if (o.kind == ObjKind::Door) DoorInspector(o, ch_);
         else if (o.kind != ObjKind::Trigger) { float sc = (float)o.scale; Prop("Size"); if (ImGui::SliderFloat("##scale", &sc, 0.1f, 8, "x %.2f", ImGuiSliderFlags_Logarithmic)) { o.scale = sc; ch_ = true; } }
         if (m && o.kind != ObjKind::Door && o.kind != ObjKind::Trigger) {

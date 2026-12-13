@@ -15,32 +15,21 @@
 #include "../game/platform.h"
 #include "../game/particles.h"
 #include "../game/events.h"
-#include "../game/hud.h"
-#include "../game/weapons.h"
 #include "../game/materials.h"
 #include "../game/anim.h"
 #include "../game/folders.h"
-#include "../game/items.h"
-#include "../game/map.h"
 #include "../game/replay.h"
 #include "../game/heroanim.h"
-#include "../game/visors.h"
-#include "../game/menu.h"
 #include "../game/options.h"
 #include "../game/cull.h"
-#include "../game/screens.h"
-#include "../game/savegame.h"
-#include "../game/bosses.h"
 #include "../game/assets.h"
 #include "../game/looks.h"
 #include "../game/cook.h"
 #include "../game/ambient.h"
-#include "../game/rooms.h"
 #include <deque>
 #include "../game/surfaces.h"
 #include "../game/buildmodes.h"
 #include "../game/physics.h"
-#include "../game/bodyanim.h"
 #include "../game/flicker.h"
 #include "../game/forest.h"
 #ifndef PRIM_BUILD
@@ -62,7 +51,6 @@
 #include <memory>
 #include "media.h"
 #include "../world/visibility.h"
-#include "../game/enemies.h"
 #include "../game/musicloop.h"
 #include "../game/sound.h"
 #include "../game/breakable.h"
@@ -230,7 +218,6 @@ struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0
     bool fadeNew = true, fadeShown = false, fading = false, fadeGone = false; double fadeT0 = 0; };   // (fading in / out as far copies take over or give way - App::UpdateFades)   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
-struct alignas(16) MapCB { float vp[16]; float eye[4]; float center[4]; float mode[4]; float pulse[4]; float pulse2[4]; };   // the map hologram (pulse: a room being found - where from, when; pulse2.x: until when, y: blocks a second)
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
 struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
@@ -249,7 +236,6 @@ struct App {
     ComPtr<ID3D11VertexShader> vsSkyMap, vsRain, vsRainFar, vsDust, vsWaterMap, vsDrips;
     ComPtr<ID3D11Texture2D> waterMapTex; ComPtr<ID3D11DepthStencilView> waterMapDSV; ComPtr<ID3D11ShaderResourceView> waterMapSRV;   // the water's tops from above (caustics)
     float visorWet = 0, visorRain = 0;   // drops on the visor: after coming out of the water (dries off), from the rain
-    VisorGlass glass; double glassYawLast = 0; bool glassYawKnown = false;   // what else is on the visor's glass: steam, frost, splats, static, your face
     ComPtr<ID3D11PixelShader> psReflect, psAO, psAOApply, psReflComp, psAA;
     ComPtr<ID3D11Texture2D> reflLowTex; ComPtr<ID3D11RenderTargetView> reflLowRTV; ComPtr<ID3D11ShaderResourceView> reflLowSRV; int reflLowW = 0, reflLowH = 0;   // reflections traced smaller
     // reusing reflections (Settings::reflectReuse): what the last frame ended with (each pixel and its distance), two of each, in turn
@@ -276,7 +262,6 @@ struct App {
     ComPtr<ID3D11Texture2D> skyMapTex; ComPtr<ID3D11DepthStencilView> skyMapDSV; ComPtr<ID3D11ShaderResourceView> skyMapSRV;   // what is above each spot
     Weather weather; bool weatherWin = false;
     EnvState envState; bool envWin = false;
-    PlanetSet planets; bool planetsDirty = false;   // planets (planets.txt): Space backgrounds
     LookSet looks; LookState lookState; bool looksDirty = false;   // colour looks (looks.txt): the world's, a zone's
     ComPtr<ID3D11PixelShader> psLumLog, psAdapt; ComPtr<ID3D11Buffer> cbLook;
     ComPtr<ID3D11Texture2D> lumTex, adaptTex[2]; ComPtr<ID3D11RenderTargetView> lumRTV, adaptRTV[2]; ComPtr<ID3D11ShaderResourceView> lumSRV, adaptSRV[2]; int adaptCur = 0;
@@ -364,7 +349,7 @@ struct App {
     float viewerYaw = 0.6f, viewerPitch = 0.35f, viewerDist = 8; ImVec2 viewerWant{ 0, 0 }; int viewerW = 0, viewerH = 0; V3 viewerEye{ 0, 0, 0 }; XMMATRIX viewerVP = XMMatrixIdentity();
     ComPtr<ID3D11RenderTargetView> viewerRTV; ComPtr<ID3D11ShaderResourceView> viewerSRV; ComPtr<ID3D11DepthStencilView> viewerDSV;
     ComPtr<ID3D11VertexShader> vsPreview; ComPtr<ID3D11PixelShader> psPreview; ComPtr<ID3D11Buffer> cbPreview;
-    ComPtr<ID3D11BlendState> bsNoColor; ComPtr<ID3D11Buffer> cbVisor, cbFlat; ComPtr<ID3D11PixelShader> psFlat; ComPtr<ID3D11VertexShader> vsMap; ComPtr<ID3D11PixelShader> psMap; ComPtr<ID3D11InputLayout> layoutMap; ComPtr<ID3D11Buffer> cbMap;
+    ComPtr<ID3D11BlendState> bsNoColor; ComPtr<ID3D11Buffer> cbVisor;   // (cbVisor: the picture's look over the world - b6 in post.hlsl)
     std::vector<WorldObject> objects; uint32_t nextObjId = 1;
     std::string placing, selModel, newModelName; double placeYaw = 0, placeScale = 1; int movingObj = -1, dupFrom = -1; bool replaceWithObject = true;
     I3 selA{ 0, 0, 0 }, selB{ 0, 0, 0 }; int selStage = 0; BlockModel clipboard; bool hasClip = false;   // selection box (tool 2)
@@ -422,7 +407,6 @@ struct App {
     GlowAnimSettings ObjGlowAnim(const WorldObject& o) const { return o.ownGlow ? o.glowAnim : materials.of(ModelMatKey(o.model)).anim; }
     float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id); }
     double weapShotAt = -99;   // (animTime) the last shot: the cannon's glow flashes
-    float CannonGlow();
     GlowAnimSettings BlockGlowAnim(const BlockDef& d) const;
     bool GlowAnimUI(const char* id, GlowAnimSettings& a);
     void BindModelTex(const ModelGpu& g, const std::string& model, float glowNow = 1);
@@ -478,11 +462,9 @@ struct App {
 
     // ================================================================== input
     void Capture(bool on);
-    bool Playing() const;   // (saving: the station's animation first; a cutscene)
-    // ZS-Engine (Zelda Souls): the engine for a third-person action RPG, made from PRIMEngine. The Metroid parts are switched off with this
-    // (the arm cannon and helmet, the morph ball, beams and missiles, the grapple, switching visors) and stay in the code until ZS's own
-    // systems replace them; then they go. Kept as engine features: the map, lock-on, the scan visor (to become "examine"), doors with locks.
-    static constexpr bool kZS = true;
+    bool Playing() const;
+    // ZS-Engine (Zelda Souls): the engine for a third-person action RPG, made from PRIMEngine - the Metroid parts are gone (the HUD, menus,
+    // screens, the map, enemies, cutscenes come back rebuilt for it)
     static constexpr const char* kEngineName = "ZS-Engine";
     static inline const ReplayFrame* replayHeld = nullptr;   // a replay playing back: the keys it held now (instead of the keyboard and mouse)
     static bool Down(int vk) { if (replayHeld) return replayHeld->held(vk); return (GetAsyncKeyState(vk) & 0x8000) != 0; }
@@ -525,7 +507,7 @@ struct App {
     void ImportModelsDialog() { for (auto& f : PickModels()) ImportModelFile(f); }
     void BuildMeshGpu(ModelGpu& g, const MeshModel& m);
     void UploadMeshVerts(ModelGpu& g, const MeshModel& m, const std::vector<MeshVert>& verts);
-    // ---- the 3D viewer: the model on a floor grid next to the player and the morph ball, to see how big it is
+    // ---- the 3D viewer: the model on a floor grid next to the hero, to see how big it is
     void ViewerProject(const XMMATRIX& vp, V3 eye, ImVec2 o, ImVec2 sz, V3 p, ImVec2& out, bool& ok);
     void ModelViewer();
     void RenderViewer();
@@ -645,6 +627,8 @@ struct App {
     std::string PresetName(const WorldObject& o) const;
     static bool Overlaps(const Box3& b, V3 f, double hw, double H, double grow);
     void Message(const std::string& t) { bigMsg = t; bigMsgT = 3.5f; if (!t.empty()) GameSnd(&PlayerSounds::message); }
+    // the game's own sounds (Player > Sounds): messages, pickups ...
+    void GameSnd(SoundSet PlayerSounds::* which, int cat = SND_MENUS, float vol = 1) { if (playMode) PlaySoundIn(cat, playerSounds.*which, vol); }
     // ================================================================== event cards (G3): "when ... only if ... do ..."
     std::vector<EventCard> events; EventRunner evRun;
     std::set<uint32_t> evHidden, evOff, evLocked, evHeld, evKick, touchNow; bool evSolids = false;
@@ -699,32 +683,9 @@ struct App {
     void PlatformInspector(WorldObject& o, bool& ch_);
 
     // ================================================================== doors (G2 attempt 3a)
-    struct Shot { V3 pos, dir; float age = 0; ParticleEmitter trail{ particlePreset("Beam trail"), 11 };
-                  float speed = 45, size = 0.07f, range = 80, travelled = 0; V3 color{ 0.4, 1.6, 3.0 }; uint32_t tint = 0; std::string weapon, hitLook = "Impact"; bool missile = false, charged = false;
-                  int beam = -1, mtype = -1; bool orb = false; float spin = 0; uint32_t homeId = 0; bool bounced = false; };   // bounced: sent back by a door (it can hit you)   // homeId: locked on when it was fired: it steers after that one   // beam / mtype: what fired it (sounds, sphere); orb: drawn as a glowing ball; mtype: drawn as the missile's model
     std::map<uint32_t, DoorRuntime> doorRt;           // Play mode: each door's state, by object id
     std::map<uint32_t, ModelGpu> doorGpu;             // doors in the middle of an animation: their posed meshes
-    std::vector<Shot> shots; bool shootPrev = true;
-    ComPtr<ID3D11VertexShader> vsField; ComPtr<ID3D11PixelShader> psField;
-    ComPtr<ID3D11VertexShader> vsFieldMesh; ComPtr<ID3D11PixelShader> psFieldMesh; ComPtr<ID3D11InputLayout> layoutFieldMesh; ComPtr<ID3D11Buffer> vbFieldMesh; size_t vbFieldMeshCap = 0;
     struct FMVtx { float p[3], n[3]; };
-    // ---- impact spheres: glowing shells that grow from explosions and fade
-    ComPtr<ID3D11PixelShader> psSphere; ComPtr<ID3D11Buffer> vbSphere; std::vector<ImpactSphere> spheres; std::vector<FMVtx> unitSphere;
-    void AddSphere(V3 at, float across, uint32_t col, float life = 0.45f);
-    void UpdateSpheres(double dt);
-    void EnsureUnitSphere();
-    void BeginSphereDraw(ID3D11PixelShader* ps);
-    // one ball: c its middle (relative to the camera), stretched along ax / ay / az (their lengths: the radii)
-    void DrawSphereMesh(V3 c, V3 ax, V3 ay, V3 az, const ChunkCB& cc);
-    void EndSphereDraw();
-    void DrawSpheres();
-    // beam shots as glowing orbs: a bright ball stretched a little along the way it flies, with a soft halo around it
-    ComPtr<ID3D11PixelShader> psOrb;
-    void DrawOrbs();
-    // missiles fly as their 3D model, nose first, spinning slowly
-    void DrawMissiles(int pass, V3 cam);
-    // the field as a shell just outside the door's chosen moving parts (closed: as imported)
-    bool DrawFieldOnParts(const WorldObject& o, const ModelFrame& f, const DoorRuntime& r);
     static V3 Linear(uint32_t rgb) { auto c = [](uint32_t v) { return std::pow(((v) & 255) / 255.0, 2.2); }; return { c(rgb >> 16), c(rgb >> 8), c(rgb) }; }
     Box3 OpeningOf(const std::string& model);
     int ClipOf(const std::string& model, int which);
@@ -732,17 +693,11 @@ struct App {
     float ClipLen(const std::string& model, int which);
     DoorRuntime DoorNow(const WorldObject& o) const { auto it = doorRt.find(o.id); return playMode && it != doorRt.end() ? it->second : DoorRuntime{}; }
     void MakeDoor(WorldObject& o);
-    // the door's place in Play mode: animations, forcefield, collision
+    // the door's place in Play mode: it opens when you come near (a locked one only with its key), its animations, collision
     void UpdateDoors(double dt);
-    // forcefields (and the beam): glowing see-through quads, added on top of the picture
-    // weapon doors: once opened with the right weapon they open for any shot (and look like it)
-    std::set<std::string> doorsOpened;
-    std::string DoorKey(const WorldObject& o) const { return CurrentWorld() + ":" + std::to_string(o.id); }
-    bool DoorUnlocked(const WorldObject& o) const { return playMode && !o.door.openedBy.empty() && doorsOpened.count(DoorKey(o)); }
-    bool DoorOpens(const WorldObject& o, const std::string& weapon, bool missile) const { return DoorUnlocked(o) || doorOpensFor(o.door, weapon, missile); }
-    uint32_t DoorColor(const WorldObject& o) const { return DoorUnlocked(o) ? DoorSettings{}.color : o.door.color; }
-    void DrawFields();
     void DoorInspector(WorldObject& o, bool& ch_);
+    void PhysicsInspector(WorldObject& o, bool& ch_);
+    void BreakableInspector(WorldObject& o, bool& ch_);
 
     // ================================================================== objects (G2)
     ModelGpu& GpuModel(const std::string& name);
@@ -915,6 +870,7 @@ struct App {
     void StartPlay(bool grabMouse = true);
     void StopPlay();
     void PlayHud(ImDrawList* dl);
+    void PausedNote(ImDrawList* dl);   // paused in play: a plain note (until the new pause menu)
     // ---- blocks & textures window (E in game, "Blocks & textures" on the title screen)
     float GridChildWidth(float s, int cols) { ImGuiStyle& st = ImGui::GetStyle(); return cols * (s + st.ItemSpacing.x) + st.ScrollbarSize + st.WindowPadding.x * 2; }
     bool Tile(const char* id, ImVec2& p, float s, bool selected = false);
@@ -959,268 +915,46 @@ struct App {
     void Outliner();
     // ---- Inspector: the settings of whatever is selected
     void Inspector();
-    // ================================================================== Player editor, part 1: the HUD (planes with 2D elements, 3D helmet parts, Prime sway)
-    HudLayout hud; HudSway hudSway, previewSway; HudValues hudVals;
-    std::map<std::string, bool> hudShown; std::map<std::string, double> hudFlashAt;   // Play mode: event cards showing / hiding / flashing elements by name
+    // ================================================================== helpers for pictures and panels (what the old HUD and menus left behind)
+    // a picture the card draws into and reads back (a model's turntable, a 3D view in a panel)
     struct HudTarget { ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
-    HudTarget glowMask, glowA, glowB;   // a HUD part's glow behind it (a quarter of the screen's size)
-    std::vector<HudTarget> hudTargets; std::vector<std::unique_ptr<ImDrawList>> hudLists; bool hudListsReady = false;
-    ComPtr<ID3D11PixelShader> psFlatPrev, psGlowBlur, psGlowComp; ComPtr<ID3D11Buffer> cbGlow;   // a HUD part's glow behind it
-    ComPtr<ID3D11VertexShader> vsHud, vsBlit; ComPtr<ID3D11PixelShader> psHud, psBlit; ComPtr<ID3D11InputLayout> layoutHud; ComPtr<ID3D11Buffer> vbHud; ComPtr<ID3D11BlendState> bsPremul;
-    std::map<std::string, ComPtr<ID3D11ShaderResourceView>> hudImages;
-    struct HVtx { float p[3], uv[2]; };
-    static constexpr int HUD_GX = 40, HUD_GY = 20, HUD_VERTS = HUD_GX * HUD_GY * 6;
-    bool playerEdOpen = false, focusPlayerEd = false; int hudSel = 0, hudPlane = 0, hudEl = -1, hudPart = 0;   // hudSel: 0 sway, 1 plane, 2 element, 3 part
-    float hudOrbYaw = 2.45f, hudOrbPitch = 0.38f, hudOrbDist = 3.4f; XMMATRIX hudOrbVP = XMMatrixIdentity(); V3 hudOrbEye{ 0, 0, 0 };
-    ImVec2 hudViewWant{ 0, 0 }, hudPrevWant{ 0, 0 };
-    HudTarget hudView, hudPrev; ComPtr<ID3D11DepthStencilView> hudViewDSV, hudPrevDSV; int hudViewDW = 0, hudViewDH = 0, hudPrevDW = 0, hudPrevDH = 0;
-    int hudDrag = 0; ImVec2 hudDragMouse; HudElement hudDragFrom; double hudWiggle = -1; double prevEdYaw = 0, prevEdPitch = 0;
-    double prevPlayYaw = 0, prevPlayPitch = 0, prevVelY = 0; bool prevOnGround = true;
-
-    std::string HudPath() const { return projectDir + "/hud.txt"; }
-    void LoadHud();
-    void SaveHud();
-    void InitHud(const std::string& src);
-    void PlaneRes(const HudPlane& p, int& w, int& h) const;
-    float hudPx = 1;   // lines and gaps drawn on a HUD plane: their width at the plane's size (1 at 1024 wide)
-    ID3D11ShaderResourceView* HudImage(const std::string& name);
-    std::vector<std::string> HudImageFiles() const;
-    // "shows once you have": what an element waits for, and how far its glitchy entrance is
-    struct NeedSt { bool have = false; float prog = 1; };   // prog: 0..1 through the glitch (1: done)
-    std::map<std::string, NeedSt> needSt; double needClock = 0;
-    std::string NeedOf(const HudElement& e) const;
-    bool NeedMet(const std::string& n) const;
-    float NeedReveal(const std::string& n);
-    void TickNeeds();
-    static float GlitchHash(uint32_t a, uint32_t b);
-    bool ElementShown(const HudElement& e) const;
-    // one element drawn into its plane's picture (W x H pixels)
-    void DrawHudElement(ImDrawList* dl, const HudElement& e, float W, float H, const HudValues& v);
-    void DrawHudBody(ImDrawList* dl, const HudElement& e, float W, float H, const HudValues& v, float a);
-    // every plane's picture as an ImGui draw list (inside the ImGui frame: text sizes get baked)
-    void BuildHudLists();
     void MakeTarget(HudTarget& t, int w, int h, ComPtr<ID3D11DepthStencilView>* dsvOut = nullptr, bool mips = false);
-    // the draw lists -> each plane's picture (premultiplied: see-through where nothing is drawn)
-    void RenderHudPlanes();
-    // the parts and planes, seen through vp (camera space in); sway on top
-    // the HUD's parts and planes, and the arm cannon on its own layer (behind the HUD or in front of it, never cutting into it)
-    void DrawHudScene(const XMMATRIX& vp, const HudSway& sw, bool editor, ID3D11DepthStencilView* ds, bool litParts = false);
-    // the parts in the HDR picture: positions turned from camera space into the world (so the world's light falls on them),
-    // seen with the HUD's own view angle, squeezed into the front 0.2 % of the depth so the world never cuts into them
-    void DrawHudPartsLit(const FrameCB& fc, V3 f, V3 r, V3 u, ID3D11ShaderResourceView* const* srvs, ID3D11SamplerState* const* samps);
-    XMMATRIX HudProj(float aspect) const;   // its own view angle: the HUD keeps its place whatever the player's field of view
-    // Play mode: the HUD over the finished picture
-    void DrawHudInGame(ID3D11RenderTargetView* out);
-    // the editor's two pictures: around the camera (orbit), and through it (the preview, over the world as the editor camera sees it)
-    void RenderHudViews();
-    // the sway: Play mode follows the player, the editor's preview follows the editor camera (and the "Wiggle" button)
-    void UpdateHudSway(double dt);
-
-    // ---- the Player editor window (HUD tab)
-    V3 HudOrbProject(V3 p, ImVec2 o, ImVec2 sz, bool& ok) const;
-    std::vector<std::string> PartModels();
-    bool HudSelValid();
-    void HudDuplicate(bool mirror);
-    void HudMirrorInPlace();
-    void HudDelete();
-    void HudAddElement(HudKind k);
-    void HudList();
     bool DragV3(const char* label, V3& v, float speed, const char* fmt = "%.2f");
-    bool VisorMaskEdit(uint8_t& m);
-    void HudProps();
-    // the plane seen flat: drag elements to move them, their corner to size them
-    void HudLayoutCanvas(ImVec2 size);
-    void PlayerEditor();
-    // ================================================================== weapons (Samus controls, part 1): beams on arm cannons, missiles
-    WeaponSet weapons; WeaponState weapState; WeaponPose weapPose, previewPose;
-    bool chargeTlOn = false; float cannonSpeed = 1;
-    ParticleEmitter chargeFx{ particlePreset("Charge"), 77 }; V3 chargeAt{ 0, 0, 0 }; bool holdBeam = false;   // holdBeam: screenshots hold the button
-    AnimBlends animBlends; PoseBlender cannonBlend, viewerBlend; std::map<uint32_t, PoseBlender> doorBlend;   // smooth changes between animations
-    std::string cannonBlendModel; int cannonPlayId = 0; bool cannonPosed = false; int viewerPlayId = 0; std::string viewerBlendModel;
-    void SaveAnimBlends() { if (!projectDir.empty()) saveAnimBlends(projectDir + "/anim_blend.txt", animBlends); }
-    ModelGpu cannonGpu; int cannonClip = -1; float cannonT = 0; bool missilePrev = true; float firedPending = 0, previewFired = 0;
-    bool selectWeaponsTab = false, selectSoundsTab = false; bool weapTimelineView = false; bool selectBodyTab = false, selectItemsTab = false;
-    // ---- Body and movement: the player's size, moves, health (game.txt)
-    void BodyTab();
-    // ---- Items: everything Samus can find (items.txt); beams and missiles come from the Weapons tab
-    ItemSet items = defaultItems(); ItemEffects itemFx; PlayerRules playRules;
-    void SaveItems() { if (!projectDir.empty()) saveItems(projectDir + "/items.txt", items); }
-    int ItemHave(const std::string& n) const { auto it = inv.counts.find(n); return (it == inv.counts.end() ? 0 : it->second) + (inv.keys.count(n) ? 1 : 0); }
-    void UpdateItemRules();
-    int MissileMax() const;
-    bool MissilesUnlocked() const { if (MissileMax() <= 0) return false; for (const MissileType& t : weapons.missileTypes) if (OwnsMissile(t)) return true; return false; }
-    int PowerBombMax() const { return items.powerBombMax + itemFx.powerBombBonus; }
-    // ================================================================== the item pop-up ("Item get" screen; banners for small things)
-    struct ItemGetNow { std::string name, title, text, model; } itemGetNow;
-    struct ItemBanner { std::string title, text; double t = -1; } itemBanner;
-    HudTarget itemModelView; ComPtr<ID3D11DepthStencilView> itemModelDSV; int imDW = 0, imDH = 0, imWantW = 0, imWantH = 0; std::string imModel;
-    float musicDuckNow = 1; bool itemGetKeyPrev = true;
-    static constexpr int TAG_FANFARE = 38; std::set<uint32_t> poppedIds;   // the fanfare (one at a time; stops when the pop-up closes); pickups that already popped up this play
-    int PopupHintOf(const std::string& n, int pickupType = -1) const;
-    std::string ItemFill(const std::string& s) { return menuFill(s, [&](const std::string& n) { return MenuValue(n); }); }
-    void ItemGetShow(const WorldObject& o);
-    void ItemGetInput();
-    void RenderItemModel();
-    void DrawItemBanner(ImDrawList* dl);
-    bool PopupEditor(const std::string& name, int hint);
-    void PopupButton(const std::string& name, int hint, bool& ch);
-    void ItemPicked(const std::string& name);
-    void PlaceItemPickup(const std::string& name, bool counted);
-    void ItemsTab();
-
-    int weapSel = 0, weapPoint = 1;   // the beam picked in the editor; the point being edited (0 pivot, 1 muzzle, 2 emitter)
-    float weapYaw = 2.3f, weapPitch = 0.35f, weapDist = 2.2f; XMMATRIX weapVP = XMMatrixIdentity(); V3 weapEye{ 0, 0, 0 }; ImVec2 weapWant{ 0, 0 };
-    HudTarget weapView; ComPtr<ID3D11DepthStencilView> weapDSV; int weapDW = 0, weapDH = 0; int weapDrag = -1; bool playerTabWeapons = false;
-    std::string WeaponsPath() const { return projectDir + "/weapons.txt"; }
-    bool OwnsBeam(const Beam& b) const { return b.startsOwned || inv.keys.count(b.name) > 0; }
-    const Beam* CurrentBeam();
-    float ClipLenOf(const std::string& model, const std::string& clip);
-    float ClipSpeed(const std::string& model, int clip);
-    bool cannonLoop = false;
-    float PlayCannonClip(const std::string& clip, bool loop = false);
-    void UpdateCannon(double dt);
-    // where the cannon is in camera space: a point on the model (blocks from its corner) -> camera space = base + ax * l.x + ay * l.y + az * l.z
-    struct CannonXf { V3 base, ax, ay, az; };
-    bool CannonPlacement(const Beam& b, const HudSway& sw, const WeaponPose& wp, CannonXf& x);
-    V3 CannonPoint(const CannonXf& x, const Beam& b, V3 local);
-    static V3 Norm(V3 v) { double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); return l > 1e-12 ? v * (1 / l) : V3{ 0, 0, 1 }; }
-    V3 CannonDir(const CannonXf& x, V3 d) { return Norm(x.ax * d.x + x.ay * d.y + x.az * d.z); }
-    // everything fixed to the camera: the HUD's 3D parts and the arm cannon
-    struct CamPart { std::string model; V3 base, ax, ay, az; const ModelGpu* gpu = nullptr; bool cannon = false; float glow = 0, glowSize = 1; uint32_t glowColor = 0; };
-    std::vector<CamPart> CameraParts(const HudSway& sw, const WeaponPose& wp);
-    // Play mode: a shot from the cannon's emitter toward what the crosshair points at; a flash at the muzzle
-    // a point on the cannon, in the world (as it shows on screen with the player's field of view)
-    bool CannonWorld(const Beam& b, V3 local, V3& out, const V3* dirLocal = nullptr, V3* dirOut = nullptr);
-    int shotsLaunched = 0; bool scrollToBeamSounds = false;
-    void LaunchShot(const Beam& b, int beamIdx, const MissileType* m, bool charged = false);
-    // missiles: the kind picked now (one supply for all beams)
-    bool OwnsMissile(const MissileType& m) const { return m.startsOwned || inv.keys.count(m.name) > 0; }
-    const MissileType* CurrentMissile();
-    // switching mode 1 (no switching): always the best beam and missile you have
-    void PickBestWeapons();
-    void SwitchMissile(int to, bool quiet = false);
-    void NextMissile();
-    void FireWeapons(double dt);
-    void SwitchBeam(int to);
-
-    // ================================================================== visors (V): Combat, Scan, Thermal, X-Ray
-    VisorSettings visors; int visor = 0; float visorFlash = 0; int previewVisor = -1;
-    ScanLibrary scanLib;   // the scan entries (scans.txt): objects point to one by ID
-    void SaveScans() { if (!projectDir.empty()) saveScanLibrary(projectDir + "/scans.txt", scanLib); }
-    void MigrateLegacyScans();
-    const ScanDef* ScanDefOf(const WorldObject& o) const;
-    int ScanUses(int id) const { int n = 0; for (const WorldObject& o : objects) if (o.scan.on && o.scan.id == id) n++; return n; }
-    ScanLog scanLog; uint32_t scanTargetId = 0; float scanProgress = 0; bool scanOpen = false, holdScan = false; ScanEntry scanShown;
-    struct ScanSeen { uint32_t id; int scanId; V3 c; double dist, ang, radius; bool done, important; std::string name; };
-    std::vector<ScanSeen> scanCands;
-    void SaveVisors() { if (!projectDir.empty()) saveVisors(projectDir + "/visors.txt", visors); }
-    bool HasItemType(ItemType t) const { for (const ItemDef& d : items.items) if (d.used && d.type == t && (d.startsOwned || ItemHave(d.name) > 0)) return true; return false; }
-    bool VisorOwned(int v) const;
-    void SetVisor(int v);
-    void NextVisor();
-    const VisorFx& CurrentVisorFx() const;
-    bool ShownInVisor(uint8_t mask) const;
-    // what the Scan Visor sees: scannable objects in range, in view, not behind blocks
-    void UpdateScanCands();
-    void UpdateScan(double dt);
-    void OpenScan();   // (its text starts at the top)
-    std::string scanSignal, scanSignalEntry;   // (an object was just scanned: "when the player scans" cards run once its text is closed; by the object's name or its scan entry's)
-    void CloseScan();
-    void ScanTextScroll(int pane);
-    void ScanInput();
-    HudTarget scanMask;   // the Scan Visor's outlines: scannable things drawn flat in their marker colour
-    bool DrawScanMask();
-    void DrawScanMarkers(ImDrawList* dl);
-
-    // ================================================================== the pause menu (Player editor > Menu): pages as tabs, made of bent panes
-    MenuLayout menu;
-    void SaveMenu() { if (!projectDir.empty()) saveMenu(projectDir + "/menu.txt", menu); }
-    struct MenuHit { int pane; ImVec4 r; int kind; int arg; MenuAct act; std::string target; bool hidden = false; float vx0 = 0, vx1 = 0; bool noKeys = false; int trans = -1; };   // trans: a screen button's own transition (screenTrans)   // noKeys: only the mouse uses it (the options' big control in the middle)
-    // kind: 0 button, 1 tab, 2 beam, 3 missile, 4 scan entry, 5 an option, 6 an options group tab, 7 a key; hidden: scrolled out of view (keys reach it, the mouse does not);
-    // vx0 / vx1: an option's value part (a slider's track, a key's two boxes)
-    int menuOptGroup = 0, optSelTab = -1, menuBindSlot = 0, optDrag = -1;
-    // the options in columns (categories left, their options right, the picked one big in the middle): which hit is the open category,
-    // the first option, and the option last picked (the middle shows it while the mouse is on its big control)
-    int optColGroupHit = -1, optColFirstRow = -1, optColDef = -1; std::vector<MenuHit>* optColHits = nullptr; int* optColSel = nullptr; double optColAt = -1;
-    int optColPicked = -1; bool optColOnCat = false;   // (the options on separate panes: what the list and the categories had picked, for the middle)
-    std::vector<std::unique_ptr<ImDrawList>> menuLists; std::vector<HudTarget> menuTargets;
-    std::vector<MenuPane> menuPanes; std::vector<bool> menuPaneIsPage; std::vector<MenuHit> menuHits;
-    int menuPage = 0, menuSel = -2, menuScan = 0, menuSlideDir = 0, menuEdPage = 0; double menuSlideT = 1; std::vector<int> menuBack;
-    bool menuShown = false, menuPreview = false, menuWasOpen = false;
-    std::map<int, float> menuScroll;   // a list's / text's scroll (pane * 256 + item)
-    std::map<int, int> menuScrollWho;  // which scan entry a text's scroll belongs to (a new one starts at the top)
-    HudTarget scanModelView; ComPtr<ID3D11DepthStencilView> scanModelDSV; int smDW = 0, smDH = 0, smWantW = 0, smWantH = 0; std::string smModel;
-    const ScanLog& ShownScans();
-    std::string MenuValue(const std::string& n);
-    MenuPane ScanResultPane() const;
-    void GoToPage(int pg, bool remember = true);
-    void MenuDo(const MenuHit& h);
-    // one pane's picture: its glass, frame and items (and where its buttons and rows are, for the mouse and the keys)
-    // ---- the inventory, for the pause menu: everything in the game by kind (what you haven't found: ??????)
-    struct InvEntry { std::string name, group; bool have = false; int count = 0, hint = HINT_NONE; };
-    std::vector<InvEntry> InventoryEntries() const;
-    std::vector<std::string> InventoryGroups() const;
-    int menuCat = 0, menuLogCat = 0; std::string menuItemPick;   // the picked kind (items / log) and item
-    std::string ItemModelFor(const std::string& n) const;
-    void DrawMenuPane(ImDrawList* dl, const MenuPane& pn, int paneIdx);
-    // the options list (Sound, Graphics, Controls): on a pause menu pane or a flat screen; hits go into `hits` (sel: the picked one)
-    struct OptColors { uint32_t accent, text, picked, dim; float alpha; };
+    bool ColorU32(const char* id, uint32_t& v);   // a colour (0xRRGGBB) with its picker
     // text with thicker letters and an outline: the outline is drawn in rings all around the outside (behind), so the letters
     // stay whole (not a stroke over their edges); thicker letters are the letter drawn a little around itself
     struct TextLook { float weight = 0, outline = 0; uint32_t outlineColor = 0; };
     static void StyledText(ImDrawList* dl, ImFont* font, float size, ImVec2 at, ImU32 col, const char* b, const char* e, const TextLook& lk);
     static void TextInStyled(ImDrawList* dl, ImFont* font, const std::string& s, float size, ImVec2 a, ImVec2 b, int align, ImU32 col, const TextLook& lk);
     static void TextIn(ImDrawList* dl, ImFont* font, const std::string& s, float size, ImVec2 a, ImVec2 b, int align, ImU32 col);
-    // ---- the options list (Options screen, pause menu): sharp panels - slanted tabs, rows with a bright bar when picked,
-    // OFF | ON switches, < value > boxes, segmented sliders, and a panel saying what the picked option does. Texts always fit.
-    // the options in three columns (like Metroid Prime): the categories on the left, the open one's options on the right,
-    // the picked option big in the middle (its name, its value to change, what it does); the keys at the bottom
-    void DrawOptionsColumns(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const OptColors& oc, int scrollKey, std::vector<MenuHit>& hits, int sel, int pane, bool pages, int part = 3);
-    void DrawOptionsBlock(ImDrawList* dl, ImVec2 a, ImVec2 b, float ts, const OptColors& oc, const std::string& group, int scrollKey, std::vector<MenuHit>& hits, int sel, int pane, bool pages);
-    void BuildMenuLists();
-    void RenderScanModel();
-    void RenderModelSpin(HudTarget& tgt, ComPtr<ID3D11DepthStencilView>& dsvT, int& dw, int& dh, int w, int h, const std::string& model, float br, float bg, float bb2, float ba);
-    void RenderMenuPanes();
-    // a shown pane's surface right now: a new page slides in and fades up
-    HudPlane MenuPlaneNow(size_t i) const;
-    ImVec2 PlaneToScreen(const HudPlane& p, float u, float w) const;
-    bool PlaneUV(const HudPlane& p, ImVec2 m, float& uo, float& vo) const;
-    int MenuHitAt(ImVec2 m, int* paneOut = nullptr, ImVec2* pxOut = nullptr) const;
-    void MenuMouseCheck(const char* what);
-    void PauseMenu();
-    // keys and the mouse over a set of picked things (the pause menu's bent panes, or a flat screen): W / S, A / D, Enter, clicks, drags
-    void MenuControl(std::vector<MenuHit>& hits, int& sel, const std::function<int(ImVec2, int*, ImVec2*)>& hitAt, const std::function<void(const MenuHit&)>& doIt, bool pages);
-
-    // ================================================================== screens (Screens editor): main menu, options, death, credits, your own
-    ScreenSet screens; std::string screensPath;
-    int curScreen = -1, screenSel = -2; std::vector<int> screenBack; double screenT = 0, screenPrevT = -1; bool screenAudible = false;   // audible: sound cues and typing play (in play, or the timeline playing)
-    bool menuSession = false; std::string menuEditorWorld; Player menuEditorCam;   // playing from the main menu (and what to go back to)
-    std::vector<MenuHit> screenHits; std::unique_ptr<ImDrawList> screenList;
-    void LoadScreens();
-    void SaveScreens() { if (!projectDir.empty()) saveScreens(screensPath, screens); }
-    std::string ScreensDir() { std::string d = projectDir + "/screens"; std::error_code ec; if (!gameOnly) fs::create_directories(fs::u8path(d), ec); return d; }
-    mc::Screen* CurScreen() { return curScreen >= 0 && curScreen < (int)screens.screens.size() ? &screens.screens[curScreen] : nullptr; }
-
-    // ---- pictures, GIFs and videos (in the game's "screens" folder)
+    // a picture of size iw x ih on a W x H screen: where it sits (u0, v0, u1, v1); fit 0 fill, 1 all of it, 2 stretch
+    static void FitRect(int iw, int ih, int W, int H, int fit, float* r);
+    XMMATRIX skyBase = XMMatrixIdentity(), waterBase = XMMatrixIdentity(); V3 skyCam{ 0, 0, 0 }, waterCam{ 0, 0, 0 }; int skyAge = 1000, waterAge = 1000;   // the rain's and the water's maps from above: kept a few frames, shifted to the camera
+    static V3 Norm(V3 v) { double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); return l > 1e-12 ? v * (1 / l) : V3{ 0, 0, 1 }; }
+    double uiClock = 0;   // seconds since the start, also while paused
+    ImFont* fontDisplay = nullptr; ImFont* fontBody = nullptr; ImFont* fontMono = nullptr;   // (assets/fonts: the loading screen's, the F3 overlay's)
+    // event cards' screen shake and countdown
+    float camShake = 0, countdownT = -1, countdownMax = 0; std::string countdownLabel;
+    // ---- smooth changes between animations (anim.h): the 3D viewer's and the doors' (anim_blend.txt: each clip's speed and blend times)
+    AnimBlends animBlends; PoseBlender viewerBlend; std::map<uint32_t, PoseBlender> doorBlend;
+    int viewerPlayId = 0; std::string viewerBlendModel;
+    void SaveAnimBlends() { if (!projectDir.empty()) saveAnimBlends(projectDir + "/anim_blend.txt", animBlends); }
+    float ClipLenOf(const std::string& model, const std::string& clip);   // seconds, at its own speed
+    float ClipSpeed(const std::string& model, int clip);                  // the speed set for one of a model's animations (3D viewer)
+    // ---- pictures, GIFs and videos (the asset manager's previews)
+    std::string PicturesDir() const { return projectDir + "/screens"; }
+    std::vector<std::string> PictureFiles(bool video);   // (the folder the old screens used: pictures stay where they were)
     struct PicTex { media::Frames f; std::vector<ComPtr<ID3D11ShaderResourceView>> tex; bool failed = false, told = false; double failedAt = 0; };   // told: its error shown once (it is looked for again now and then)
     std::map<std::string, PicTex> pics;
     ID3D11ShaderResourceView* PictureAt(const std::string& file, double t, bool loop, int* w = nullptr, int* h = nullptr);
     struct VidTex { media::Video v; ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11ShaderResourceView> srv; bool failed = false; double lastT = 0; };
     std::map<std::string, std::unique_ptr<VidTex>> vids;
     ID3D11ShaderResourceView* VideoAt(const std::string& file, double t, bool loop, int* w, int* h);
-
-    // ---- the compositor: one full-screen pass per node, into float pictures
-    struct CompRT { ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
-    struct alignas(16) CompCB { float p0[4], p1[4], c0[4], c1[4], c2[4], size[4], misc[4], rect[4], extra[4]; };   // extra: x seconds into the screen, yz the shake (uv)
-    std::map<int, CompRT> compRT; CompRT compBg, compBg2, compUi, compA, compB, compC, screenPreview;
-    ComPtr<ID3D11PixelShader> psComp; ComPtr<ID3D11Buffer> cbComp; ComPtr<ID3D11ShaderResourceView> blackSRV;
-    void MakeCompRT(CompRT& r, int w, int h, DXGI_FORMAT f = DXGI_FORMAT_R16G16B16A16_FLOAT);
-    void InitCompositor();
-    static void CompColor(float* o, uint32_t c) { o[0] = ((c >> 16) & 255) / 255.f; o[1] = ((c >> 8) & 255) / 255.f; o[2] = (c & 255) / 255.f; o[3] = 1; }
-    void CompPass(ID3D11RenderTargetView* dst, int w, int h, int op, ID3D11ShaderResourceView* a, ID3D11ShaderResourceView* b, CompCB cb);
-    // a picture of size iw x ih on a W x H screen: where it sits (u0, v0, u1, v1); fit 0 fill, 1 all of it, 2 stretch
-    static void FitRect(int iw, int ih, int W, int H, int fit, float* r);
-    // a screen into `out` (W x H): background, its items (ui: an ImDrawList at W x H), then the node graph; fade 0..1
+    // ---- the Player window: the hero's body and moves, his health (game.txt)
+    bool playerEdOpen = false, focusPlayerEd = false;
+    PlayerRules playRules;
+    void PlayerEditor();
+    void BodyTab();
     // ---- cooking (for export): a top-down map of the world; pick the chunk columns; the engine finds the rooms (test-cook)
     std::vector<uint32_t> layerAvg;
     bool cookOpenW = false, focusCook = false, cookHave = false, cookMapDirty = true, cookLayerView = false, cookDragging = false;
@@ -1319,62 +1053,24 @@ struct App {
     struct AmbGpuC { float c[6][4]; float fog[4]; };
     uint64_t AmbSig(const AmbRt& r) const;
     void UpdateAmbient(double dt);
+    mutable std::unordered_map<I3, std::unique_ptr<Chunk>, I3Hash> roomPeek;   // chunks that are not loaded, read from disk for the ambient lights' fills (whole rooms, even far ones)
+    mutable int peekBudget = 6;   // chunks read from disk a frame (more would stutter: the fills wait for the next frame)
     const AmbientSettings* AmbientAt(V3 p) const;
-    // ================================================================== rooms (the Room Manager): found by the map cameras - the air closed in by walls and doors round each
-    // and doors (a room without a roof: by its floor) - or marked by hand. Each has a name, its own ambient light and music; the map shows a room
-    // once you walk in, and Map Stations reveal the rooms they are set to
-    RoomSet rooms; bool roomsOpenW = false, focusRooms = false, showRooms = true; int roomSel = -1; double roomCheckT = 0, roomSeedT = 0; size_t roomHist = 0;
-    uint32_t curRoom = 0; double roomNameAt = -99; std::string roomNameText;
-    struct RoomReveal { uint32_t id = 0; bool own = true; std::vector<I3> cells; size_t at = 0; V3 from{ 0, 0, 0 }; double t0 = -1; };   // (from, t0: the pulse - cells nearest first)
-    static constexpr double PULSE_SPEED = 26;   // blocks a second
-    V3 pulseFrom{ 0, 0, 0 }; double pulseT0 = -1000, pulseEnd = -1000;   // the last pulse (the map draws its ring)
-    std::deque<RoomReveal> roomReveals;
-    void SaveRooms() { if (world && !worldDir.empty()) saveRooms(worldDir + "/rooms.txt", rooms.list); }
-    void LoadRooms() { roomPeek.clear(); rooms = RoomSet{}; if (!worldDir.empty()) loadRooms(worldDir + "/rooms.txt", rooms.list); curRoom = 0; roomSel = -1; roomReveals.clear(); }
-    mutable std::unordered_map<I3, std::unique_ptr<Chunk>, I3Hash> roomPeek;   // chunks that are not loaded, read from disk for the room search (whole rooms, even far ones)
-    mutable int peekBudget = 6;   // chunks read from disk a frame (more would stutter: the searches wait for the next frame)
-    RoomWorld RoomWorldNow() const;
-    I3 RoomProbe() const { V3 p = playMode && !cutRun.on ? player.eye() : camPos; return { ifloor(p.x), ifloor(p.y), ifloor(p.z) }; }   // (a cutscene: the room its camera is in)
-    uint32_t RoomHere() const;   // (the room you are in: found by itself)
-    // ---- map cameras: what a Map Station fires (same ID): each looks all around and puts what it sees on the map (downloaded), its room whole
-    I3 CameraBlock(const WorldObject& o) const;
-    std::vector<I3> CameraSeeds() const { std::vector<I3> v; for (const WorldObject& o : objects) if (o.kind == ObjKind::MapCamera) v.push_back(CameraBlock(o)); return v; }
-    bool CameraRoom(uint32_t id) const;
-    const WorldObject* CameraOf(uint32_t id) const;
-    void UpdateRooms(double dt);
-    // ---- in play: walking into a room - its name, its music, the map shows it
-    std::string RoomFlag(const char* kind, uint32_t id) const { return std::string(kind) + ":" + CurrentWorld() + ":" + std::to_string(id); }
-    void QueueRoomReveal(uint32_t id, bool own);
-    void UpdateRoomReveals();
-    bool RoomRevealed(uint32_t id) const { return evRun.flags.count(RoomFlag("roomseen", id)) > 0; }
-    void RoomsInPlay();
-    void ApplyRoomMusic(const RoomDef* d);
-    // ---- Samus appears (a new game, a loaded file): her fanfare once; the room's music after it
-    static constexpr int TAG_SPAWNFAN = 38; double spawnUntil = -1; uint32_t roomMusicLater = 0;
-    void SpawnFanfare();
-    // ================================================================== loading: before playing, everything gets ready - the world and its meshes, the far copies, the
-    // rooms, the ambient lights, every lamp's baked shadow - then the visor boots up (black, the helmet, cyan outlines, colour, the HUD)
-    bool loadingOn = false, bootOn = false, loadBoot = true, fanfareLater = false; int loadStep = 0, loadStable = 0, lshStaticBaked = 0; size_t loadLastLoaded = 0;
-    double loadT = 0, loadStepT = 0, bootT = 0; std::string loadWhat; float loadFrac = 0, loadShown = 0; int loadLampsDone = 0, loadLampsAll = 0;
-    bool Frozen() const { return (playMode || bench.loading) && (loadingOn || bootOn); }
-    void BeginLoading(bool boot);
+    // ================================================================== loading: before playing, everything gets ready - the world and its meshes, the far copies,
+    // the ambient lights, every lamp's baked shadow
+    bool loadingOn = false; int loadStep = 0, loadStable = 0, lshStaticBaked = 0; size_t loadLastLoaded = 0;
+    double loadT = 0, loadStepT = 0; std::string loadWhat; float loadFrac = 0, loadShown = 0; int loadLampsDone = 0, loadLampsAll = 0;
+    bool Frozen() const { return (playMode || bench.loading) && loadingOn; }
+    void BeginLoading();
     void NextLoadStep() { loadStep++; loadStepT = 0; loadStable = 0; }
-    double BootLen() const { return std::max(0.f, screens.bootHelmet) + std::max(0.f, screens.bootWire) + std::max(0.f, screens.bootColor) + std::max(0.f, screens.bootHud); }
     void FinishLoading();
     void UpdateLoading(double dt);
     void DrawLoading(ImDrawList* dl, float vx, float vy, float cw, float ch);
-    float BootPhase(int k) const;
-    void UpdateSpawnFanfare();
-    void DrawRoomName(ImDrawList* dl, float vx, float vy, float cw);
-    void DrawRoomsInWorld(ImDrawList* dl);
-    int leakShow = -1;   // a door's leak drawn in the world (rooms.leaks)
     BlockId HoleFiller(I3 c) const;
     void FillHole(I3 c);
     void GoNear(I3 c) { player.feet = { c.x + 0.5, c.y + 1.5, c.z + 0.5 - 3 }; player.flying = true; player.yaw = 0; player.pitch = -0.35; }
     void LeakUI(const char* id, int leak, I3 at, const std::vector<I3>& gaps, bool roofless);
     void DrawLeak(ImDrawList* dl, const std::vector<I3>& path, const std::vector<I3>& gaps, I3 at);
-    std::string RoomStatus(const RoomDef& d) const;
-    void RoomsWindow();
     // ---- lava lights what is around it: a top-down map of the lava near you (128 x 128 blocks: how much of each column is lava and how
     // high its top is), blurred by its smaller copies on the graphics card. Made again when you move or every half a second
     static constexpr int LAVAN = 128;
@@ -1406,222 +1102,23 @@ struct App {
     void StartBuild();
     void BuildWindow();
     void CookWindow();
-    void PlanetsEditor();
-    void RenderScreenPicture(const mc::Screen& sc, ID3D11RenderTargetView* out, int W, int H, ImDrawList* ui, float fade, bool sceneReady);
 
-    // ---- the Corruption look's items: a visor frame (the scan visor or a metal plate), rings turning, scan target lines, a picture gallery, the visor pointer
-    static ImU32 CorCol(uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); }
-    static uint32_t CorMix(uint32_t a, uint32_t b, float k);
-    static float CorHash(uint32_t v) { v ^= v * 0x9E3779B9u; v ^= v >> 15; v *= 0x85EBCA6Bu; v ^= v >> 13; return (v & 0xFFFF) / 65535.f; }
-    static void CorHatch(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImU32 c, float step, float th);
-    void DrawFrame(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawCodeCloud(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawFlare(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawShadow(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawDust(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawSignal(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawVeins(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawRings(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawTargetLines(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    std::map<std::string, std::pair<double, std::vector<std::string>>> galleryFiles;   // a gallery's folder -> when it was looked at, its pictures (sorted)
-    int galleryPick = 0;   // the picture the gallery on the shown screen shows
-    const std::vector<std::string>& GalleryFiles(const std::string& folder);
-    void DrawGallery(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float ts, float al, bool live);
-    double pointerMovedAt = -100; ImVec2 pointerLast{ -1, -1 };
-    void DrawPointer(ImDrawList* dl, int W, int H);
-    // ---- the items of a screen: drawn into screenList (W x H), buttons and options into screenHits
-    std::string pickedTip;   // the picked button's tip (a text's {tip})
-    // ---- screen transitions: the last picture is kept; when the screen changes (another screen, the game, a pop-up) the old and the new are put together for a moment
-    struct alignas(16) TransCB { float tr[4], col[4], size[4]; };
-    ComPtr<ID3D11PixelShader> psTrans; ComPtr<ID3D11Buffer> cbTrans; CompRT transFromRT, transToRT;
-    bool transHave = false, transOn = false, transOut = false, pendingTransSet = false; float transT = 0; int transPrev = -2; Transition transNow, pendingTrans;
-    std::vector<Transition> screenTrans;   // the shown screen's buttons' own transitions (MenuHit::trans)
-    void TransitionStep(double dt, bool ev);
-    ImFont* fontDisplay = nullptr; ImFont* fontBody = nullptr; ImFont* fontMono = nullptr;   // Chakra Petch (titles, buttons), Barlow (sentences), Liberation Mono (terminals); null: not found next to the program
-    ImFont* FontOf(int k) const { return k == 1 && fontDisplay ? fontDisplay : k == 2 && fontBody ? fontBody : k == 3 && fontMono ? fontMono : ImGui::GetIO().Fonts->Fonts[0]; }
-    // the save files as cards side by side: FILE k and its %, where it was saved, energy tanks, time and missiles (an empty one: a new game)
-    void SaveCards(ImDrawList* dl, ImFont* font, const ScreenItem& it, ImVec2 a, ImVec2 b, float ts, float al, bool live);
-    void BuildScreenList(const mc::Screen& sc, int W, int H, bool live);
-    // an item coming in with an effect: drawn several times, each through its own window (a scan line, glitch slices)
-    void ItemComeIn(ImDrawList* dl, const ScreenItem& it, float p, ImVec2 a, ImVec2 b, float al, const std::function<void(ImVec2, ImVec2, float)>& draw);
-    // a typed text's extras: the blinking cursor after its letters, the made-up scanner code around it
-    void TextExtras(ImDrawList* dl, const ScreenItem& it, int ii, ImVec2 a, ImVec2 b, float al, ImVec2 typedEnd, float ts);
-    int ScreenHitAt(ImVec2 m, ImVec2* px) const;
-
-    // ---- moving between screens
-    void PlaceScreenCamera(const mc::Screen& sc);
-    void ShowScreen(int idx, bool remember);
-    void CloseScreens() { curScreen = -1; screenBack.clear(); bindCapture = -1; inNewGameIntro = false; }
-    void PlayFromMenu();
-    void LeaveMenuSession();
-    void BackToMainMenu();
-    void ScreenAction(ScreenAct a, const std::string& target);
-    void ScreenBack();
-    void ScreenInput();
-    std::map<int, size_t> typed;   // typed texts: how much has shown (for the letter sound)
-    std::set<int> appeared, scrAppeared;   // texts that have appeared on the shown screen (its "text appears" sound once each); the editor's preview's own
-    void ScreenNext();
-    void UpdateScreens(double dt);
-    // ---- the death sequence (Player > Rules > Health and dying): the hit, static, the suit shutting down, the picture switching off
-    struct DeathFx { float slow = 1, stat = 0, shut = 0, tv = 0, black = 0, drop = 0, roll = 0, hud = 1, hudGlitch = 0; float statPhase = -1; };
-    DeathFx DeathNow() const;
-    float DeathHudAlpha(const HudElement& e) const;
-    int deathPhaseWas = -1; IXAudio2SourceVoice* deathStaticVoice = nullptr; SoundUse deathStaticUse; IXAudio2SourceVoice* powerVoice = nullptr; SoundUse powerUse;
-    static constexpr int TAG_DEATHSTATIC = 34, TAG_POWERDOWN = 35;
-    void UpdateDeathSounds();
-    bool deathSkipHeld = true;
-    void DeathSkip();
-    void CheckDeathScreen();
-
-    // ================================================================== save files (Prime style: only at Save Stations)
-    int curSlot = -1;          // the file being played (1, 2, 3...; 0: the editor's own test file when playing with F5; -1: none yet)
-    double playTime = 0;       // seconds played in this file
-    bool savePrompt = false; uint32_t saveStationId = 0;
-    std::map<int, SaveGame> slotInfo; int eraseArm = 0; double eraseArmT = 0;
-    std::string SlotDir(int slot) const { return SavesRoot() + "/" + (slot <= 0 ? std::string("editor") : "file" + std::to_string(slot)); }
-    int SlotCount() const { for (const mc::Screen& s : screens.screens) for (const ScreenItem& i : s.items) if (i.kind == ScreenItemKind::SaveSlots) return i.slots; return 3; }
-    void RefreshSlots() { slotInfo.clear(); for (int k = 1; k <= std::max(SlotCount(), 12); k++) { SaveGame g; if (loadGame(SlotDir(k), g)) slotInfo[k] = g; } }
-    int NewestSlot() const;
-    // the items found (pickups that stay taken: keys, collectibles) of all there are, in every world
-    float Completion(int* found = nullptr, int* total = nullptr);
-    static std::string SaveTitle(const WorldObject* st) { return st && !st->save.title.empty() ? st->save.title : std::string("Game Saved!"); }
-    static std::string SaveText(const WorldObject* st);
-    void RefillAmmo();
-    double savedBannerAt = -10; std::string savedBannerTitle, savedBannerText;
-    void ShowSaved(const WorldObject* st);
-    void DrawSavedBanner(ImDrawList* dl);
-    void UseSaveStation(const WorldObject& st);
-    uint32_t saveSeqId = 0; float saveSeqT = 0;   // a Save Station at work: its animation, then saving and the pop-up (you can't move meanwhile)
-    void UpdateSaveSequence(double dt);
-    void CloseSavePrompt() { savePrompt = false; paused = false; Capture(true); }
-    // after saving: the station plays its animation (from its model), and only then can you move again
-    uint32_t saveAnimId = 0; int saveAnimClip = -1; float saveAnimT = 0, saveAnimLen = 0;
-    int SaveClipOf(const WorldObject& st);
-    void StartSaveAnim(const WorldObject& st);
-    void UpdateSaveAnim(double dt);
-    MenuPane SavePromptPane();
-    bool quickSaving = false;
-    bool WriteSave(bool quiet = false);
-    void GoToWorld(const std::string& w);
-    void StartSlot(int slot);
-    bool LoadSlot(int slot);
-    int fileMenuSlot = 0, codexPick = 0; float codexScroll = 0;   // the file picked on the Files screen (its menu and codex), the codex entry shown
-    void SlotPicked(int slot);
-    // ---- starting a file: the game-start sound, the screen fades to black, then the game (a new one: its intro first, if there is one)
-    bool startOn = false, inNewGameIntro = false; double startT = 0, startLen = 1.5; int startSlotN = 0, pendingSlot = 0; bool startLoad = false; float blackIn = 0;
-    float BlackLevel() const { return startOn ? (float)std::clamp(startT / std::max(0.05, startLen), 0.0, 1.0) : blackIn; }
-    void BeginStart(int slot, bool load);
-    void UpdateStart(double dt);
-    void SlotErase(int slot);
-
-    // ================================================================== the Screens editor: screens, their items on a 2D canvas, background, compositor
-    bool screensEdOpen = false, focusScreensEd = false; int scrEd = 0, scrItem = -1, scrNode = 0; float scrPrevW = 0, scrPrevH = 0;
-    // the timeline (Screens > Layout): the playhead, playing, zoom; dragging bars, edges, keyframes, the playhead, the screen's end
-    double scrPlayT = 0, scrPrevT = -1, scrClock = -1; bool scrPlaying = true, scrAudible = false, tlSnap = true; std::map<int, size_t> scrTyped;
-    float tlPps = 60, tlScroll = 0, tlRowScroll = 0; int stDrag = 0, tlDragItem = -1, tlDragKey = -1, tlKeySel = -1; float tlGrabT = 0, tlOrigA = 0, tlOrigB = 0; std::vector<float> tlOrigKeys;
-    float scrDragX = 0, scrDragY = 0, scrOrig[6] = {}; int scrDragMode = 0;   // 1 move, 2 resize; where the mouse took it, and what it was (x y w h scale alpha)
-    ImVec2 nodePan{ 40, 40 }; float nodeZoom = 1; int linkFrom = 0, linkTo = 0, linkSlot = -1; bool linkDragging = false;
-    mc::Screen* EdScreen() { return scrEd >= 0 && scrEd < (int)screens.screens.size() ? &screens.screens[scrEd] : nullptr; }
-    std::vector<std::string> ScreenFiles(bool video);
-    std::string ImportScreenFile(bool video);
-    bool FileCombo(const char* id, std::string& file, bool video);
-    // ---- the DS render mode's bottom screen: a screen (role "DS bottom screen", else a ready-made one), drawn under the game in its own picture
-    // the private draw lists (HUD, menus, screens, DS) belong to ImGui's context: let go of them before ImGui::DestroyContext - each one
-    // takes itself off the context's list when destroyed, and after the context is gone that read freed memory (a crash on closing)
-    void FreeDrawLists() { hudLists.clear(); hudListsReady = false; menuLists.clear(); screenList.reset(); dsList.reset(); }
-    std::unique_ptr<ImDrawList> dsList; CompRT dsBotRT; double dsT = 0, dsPrevT = -1; std::map<int, size_t> dsTyped; std::set<int> dsAppeared;
-    mc::Screen dsDefault; bool dsDefaultMade = false, dsBotReady = false;
-    float ScrAspect(const mc::Screen* sc);   // (the editor's canvas: the DS bottom screen is 4:3)
-    const mc::Screen& DsScreen();
-    bool DsTakes(ScreenItemKind k, const std::string& name = "");
-    bool DsTakesHud(const HudElement& e) { return dsFrame && (DsTakes(ScreenItemKind::HudPart, e.name) || (e.kind == HudKind::Minimap && DsTakes(ScreenItemKind::Minimap))); }
-    void DsLayout();
-    void BuildDsBottom(double dt);
-    void RenderDsBottom();
-    void DsShow(ImDrawList* dl);
-    static ImU32 ScrCol(uint32_t c, float a) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); }
-    void ScrPlaceholder(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al, const std::string& label);
-    void DrawScreenMinimap(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void DrawScreenMessages(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, ImFont* font, float ts, float al);
-    void DrawScreenHudPart(ImDrawList* dl, const ScreenItem& it, ImVec2 a, ImVec2 b, float al);
-    void BuildScreenPreview();
-    void RenderScreenPreview();
-    bool TransEdit(const char* label, Transition& t);
-    void ApplyLayoutNow(ScreenLayout l);
-    static void ApplyReadyLook(mc::Screen& sc);
-    void ScreensEditor();
-    void ScreenPreviewImage(float w, float h);
-    // ---- the timeline: one row per item (back to front), its bar from when it appears to when it goes, fades as slopes,
-    // keyframes as diamonds; the playhead (what the canvas shows), the screen's end. Drag bars, their ends, keys, the playhead.
-    static ImU32 TlKindColor(ScreenItemKind k, int a);
-    void ScreenTimeline(mc::Screen& sc, bool& ch, float height);
-    // ---- the stack (intros): steps one after another - a picture (stays / zooms in), a text typed, a wait, a sound, clear
-    int stackSel = -1;
-    static ImU32 StepColor(StepKind k);
-    std::string StepSummary(const StackStep& s);
-    StackStep NewStep(const mc::Screen& sc, StepKind k, int after);
-    void StackChanged(mc::Screen& sc, bool& ch) { sc.duration = buildStack(sc.stack).length; ch = true; }
-    void ScreenStack(mc::Screen& sc, bool& ch, float height);
-    bool TextLookUI(float& weight, float& outline, uint32_t& outlineColor, int* font = nullptr);
-    void StepProps(mc::Screen& sc, StackStep& s, bool& ch);
-    void ScreenLayoutTab(mc::Screen& sc, bool& ch);
-    int ch_() const { return ch; }
-    void ScreenItemProps(ScreenItem& it, bool& ch);
-    void ScreenSoundTab(mc::Screen& sc, bool& ch);
-    void ScreenBgTab(mc::Screen& sc, bool& ch);
-
-    // ---- the compositor's node editor (like Blender's): drag nodes, drag from an output to an input, right click to add
-    void NodeEditor(mc::Screen& sc, bool& ch);
-
-    // ---- Player editor > Menu: pages (tabs), their panes, the panes' items
-    bool menuEdAlways = false; int menuEdPane = 0, menuEdItem = -1; bool selectMenuTab = false, selectVisorsTab = false; int visorEd = 1;
-    float menuDragX = 0, menuDragY = 0; int menuDragMode = 0;   // 1 move, 2 resize
-    std::vector<MenuPane>* MenuEdPanes();
-    MenuPane* MenuEdPane() { auto* v = MenuEdPanes(); return v && menuEdPane >= 0 && menuEdPane < (int)v->size() ? &(*v)[menuEdPane] : nullptr; }
-    MenuItem* MenuEdItem() { MenuPane* p = MenuEdPane(); return p && menuEdItem >= 0 && menuEdItem < (int)p->items.size() ? &p->items[menuEdItem] : nullptr; }
-    static bool ColorU32(const char* id, uint32_t& v);
-    void MenuList(bool& ch);
-    void MenuCanvas(ImVec2 avail, bool& ch);
-    void MenuProps(bool& ch);
-    void MenuTab();
-    // ---- Player editor > Visors: each visor's look (over the world picture, never the HUD) and the Scan Visor's settings
-    void VisorsTab();
-    void PhysicsInspector(WorldObject& o, bool& ch_);
-    void BreakableInspector(WorldObject& o, bool& ch_);
-    void ScanInspector(WorldObject& o);
-    // ================================================================== enemies (Player editor > Enemies): types by ID, placed as Enemy objects
-    EnemySet enemies;
-    void SaveEnemies() { if (!projectDir.empty()) saveEnemies(projectDir + "/enemies.txt", enemies); }
-    std::map<uint32_t, EnemyState> enemyRt;                 // Play mode: each enemy's state, by object id
-    std::set<std::string> enemyGone;                        // "world#id": defeated for good (respawn: never)
-    std::set<std::string> zonesCleared;                     // "world#id": the zone's "cleared" card has fired
-    std::map<uint32_t, float> enemyAnimT; std::map<uint32_t, int> enemyAnimClip;
-    struct EnemyShot { V3 pos, dir; float speed, damage, life; uint32_t color; std::string from; float gravity = 0, homing = 0, size = 0.22f; };
-    std::vector<EnemyShot> enemyShots;
-    struct EnemyDropRt { V3 pos; std::string what; int amount; float life; uint32_t id; V3 vel{ 0, 0, 0 }; };
-    std::vector<EnemyDropRt> enemyDrops; uint32_t dropSeq = 0;
+    // ================================================================== the hero in play: hurt, his body model
     float playerInvuln = 0; uint32_t enemyRand = 12345;
     float Rand01() { enemyRand = enemyRand * 1664525u + 1013904223u; return (enemyRand >> 8) / 16777216.f; }
-    // the model, fitted to the type's size (its largest side)
-    double EnemyFit(const EnemyType& t);
-    void ApplyEnemyType(WorldObject& o);
-    bool EnemySolid(int x, int y, int z) const;
-    V3 PlayerMiddle() const { return player.ball ? BallCentreC() : player.feet + V3{ 0, player.height * 0.55, 0 }; }
-    V3 BallCentreC() const { return player.feet + V3{ 0, std::max(0.05f, game.player.ballSize * 0.5f), 0 }; }
+    V3 PlayerMiddle() const { return player.feet + V3{ 0, player.height * 0.55, 0 }; }
     Box3 PlayerBox() const;
+    bool SolidAt(int x, int y, int z) const;   // a solid block (not loaded yet: solid too, so nothing falls out of the world)
+    std::set<std::string> goneForGood;   // "world#id": broken for good this play (breakables that never come back)
     static bool BoxesTouch(const Box3& a, const Box3& b) { return a.lo.x < b.hi.x && a.hi.x > b.lo.x && a.lo.y < b.hi.y && a.hi.y > b.lo.y && a.lo.z < b.hi.z && a.hi.z > b.lo.z; }
     void HurtPlayer(float dmg, V3 from, const std::string& by);
     const WorldObject* ObjById(uint32_t id) const { for (const WorldObject& o : objects) if (o.id == id) return &o; return nullptr; }
     std::string GoneKey(uint32_t id) const { return CurrentWorld() + "#" + std::to_string(id); }
-    // a hit on an enemy: what it does depends on its weaknesses
-    void DamageEnemy(uint32_t id, float base, const std::string& weapon, bool missile, bool charged, bool bomb, V3 from, const std::string& part = "");
-    void KillEnemy(const WorldObject& o, EnemyState& s, const EnemyType& t, bool drops = true);
-    // ---- her own body in first person: looking down you see her legs and torso; shadows and mirrors show all of her (the camera's own view leaves out
-    // the head, shoulders and arms). Walks, runs, falls, lands with the model's animations; the jump and morphing are poses made here
-    BodyState bodySt; ModelGpu bodyFull, bodyFp; WorldObject bodyAt; bool bodyReady = false, bodyFpView = false; double bodyYawOff = 0, bodyMorphIn = -10, bodyMorphOut = -10;
+    // ---- the hero's body: the Player window's body model, posed by the hero animator (heroanim.h), shown whole (third person)
+    ModelGpu bodyFull; WorldObject bodyAt; bool bodyReady = false;
     void UpdateBody(double dt);
     void DrawBody(int pass, V3 cam, bool cameraView);
-    // ---- physics: dynamic objects fall, tip over, roll, bounce, stack, float or sink; shots, bombs and Samus push them (play only: back where they were put after)
+    // ---- physics: dynamic objects fall, tip over, roll, bounce, stack, float or sink; the hero pushes them (play only: back where they were put after)
     struct PhysRt { RigidBody b; V3 mid{ 0, 0, 0 }; float hitCool = 0; };
     struct PhysHomeT { V3 pos; double yaw = 0, pitch = 0, roll = 0; };
     std::map<uint32_t, PhysRt> physRt; std::map<uint32_t, PhysHomeT> physHome; double physAcc = 0, physIdle = 0;
@@ -1633,160 +1130,27 @@ struct App {
     void PhysBlast(V3 at, double reach, double strength);
     void UpdatePhysics(double dt);
     // ---- breakable objects: hit with what they need, they shake, then shatter (pieces of their own model, a burst, a sound); what was in them comes out
-    struct BreakRt { float hp = -1; bool broken = false; float back = -1, shake = 0; uint32_t room = 0; };
+    struct BreakRt { float hp = -1; bool broken = false; float back = -1, shake = 0; };
     std::map<uint32_t, BreakRt> breakRt;
     bool BrokenNow(const WorldObject& o) const;
     WorldObject* BreakableAt(V3 at, double g);
     ParticleSettings BreakBurst(const BreakSettings& B, bool big);
     void HitBreakable(WorldObject& o, const std::string& weapon, bool missile, bool charged, float base, V3 at, V3 dir);
-    void BombBreakables(V3 at, double reach, float dmg, bool power);
     void SpawnObjectDebris(const WorldObject& o, bool explode, V3 push);
     void BreakObject(WorldObject& o, V3 dir);
     void BreakableState();
-    // every door of a room closed: nothing in it can be seen from outside (a door is in a room's wall: the air beside its opening is that room's)
-    bool RoomShut(uint32_t room, std::map<uint32_t, bool>& known);
     void UpdateBreakables(double dt);
-    // ---- dying: the model in pieces (explode: little cubes; fracture: a few big chunks), flung and tumbling
+    // ---- broken things: the model in pieces (explode: little cubes; fracture: a few big chunks), flung and tumbling
     struct DebrisSet { std::vector<ModelGpu> pieces; std::vector<V3> centres; };
     std::map<std::string, DebrisSet> debrisSets;
     struct Debris { std::string set, model; int piece; V3 pos, vel, ax, ay, az, spinAxis; double spin, scale; float life, maxLife; };
     std::vector<Debris> debris;
     bool ModelTriangles(const std::string& name, std::vector<Vtx>& out, bool& mesh);
     DebrisSet& DebrisOf(const std::string& model, bool explode);
-    void SpawnDebris(const WorldObject& o, const EnemyState& s, const EnemyType& t, bool explode);
-    // ---- block chips: little cubes of the block a shot hits, knocked off its face (a beam: a few, slow; charged: more, faster; a missile: a burst)
-    struct Chip { V3 pos, vel, ax, ay, az, spinAxis; double spin, size; float life, maxLife; BlockId block; };
-    std::vector<Chip> chips; std::map<BlockId, ModelGpu> chipGpu;
-    const ModelGpu* ChipMesh(BlockId b);
-    void ChipsFrom(int x, int y, int z, V3 at, V3 dir, float strength);
-    void BombChips(V3 at, float strength, int faces);
-    float ShotChips(const Shot& s);
-    void UpdateChips(double dt);
-    void DrawChips(int pass, V3 cam);
     void UpdateDebris(double dt);
     // draws a model's mesh (or a piece of it) with any axes: pos is where its pivot goes
     void DrawModelPiece(const std::string& model, int pass, V3 cam, V3 pos, V3 ax, V3 ay, V3 az, const ModelGpu& g);
-    bool EnemyDrawable(const WorldObject& o);
-    void DrawEnemy(const WorldObject& o, int pass, V3 cam);
     void DrawDebris(int pass, V3 cam);
-    void DrawEnemyDrops(int pass, V3 cam);
-    void EnemyAnimate(const WorldObject& o, const EnemyState& s, const EnemyType& t, double dt, const std::string* force = nullptr);
-    void UpdateEnemies(double dt);
-    void DrawEnemyShots();
-    // the hurt flash: hit enemies drawn once more, bright, over themselves
-    void DrawEnemyFlashes();
-    // ================================================================== bosses (Player editor > Bosses): an enemy type made a boss
-    BossSet bosses; int bossEd = 0; bool selectBossesTab = false; int bossPhaseEd = 0;
-    void SaveBosses() { if (!projectDir.empty()) saveBosses(projectDir + "/bosses.txt", bosses); }
-    std::map<uint32_t, BossState> bossRt;                   // Play mode: each boss's fight, by object id
-    std::map<uint32_t, std::map<std::string, Box3>> bossPose;   // its model parts where the animation has them now (model blocks)
-    std::map<std::string, Box3> bossRest;                   // "model#part": where the part is without animation
-    uint32_t bossShown = 0, fightNowId = 0; float bossBarLag = 1, bossBarFade = 0;   // the boss bar: whose; its white part catching up; fading out
-    std::set<uint32_t> bossSealed;                          // doors the fight locked
-    std::set<uint32_t> spawnedIds;                          // enemies a boss called in (not saved with the world)
-    std::vector<std::pair<int, V3>> spawnQueue;
-    float camShake = 0, countdownT = -1, countdownMax = 0; std::string countdownLabel;
-    std::vector<WorldObject> SavedObjects() const;
-    void ClearSpawned();
-    std::string BossTitle(const BossDef& d) const { if (!d.title.empty()) return d.title; const EnemyType* t = enemies.find(d.enemyType); return t ? t->name : "Boss"; }
-    static Box3 ZoneBox(const WorldObject& z) { Box3 zb{ z.pos - z.size * 0.5, z.pos + z.size * 0.5 }; zb.lo.y = z.pos.y; zb.hi.y = z.pos.y + z.size.y; return zb; }
-    static V3 Mid(const Box3& b) { return (b.lo + b.hi) * 0.5; }
-    void StartBossFight(const WorldObject& o);
-    void UnsealDoors() { for (uint32_t id : bossSealed) evLocked.erase(id); bossSealed.clear(); }
-    void ResetBossFights();
-    void UpdateBoss(const WorldObject& o, EnemyState& s, const EnemyType& t, const BossDef& d, const SolidFn& solid, V3 you, bool sees, double dt);
-    void HitBoss(const WorldObject& o, EnemyState& s, const EnemyType& t, const BossDef& d, float dmg, const std::string& part, V3 from);
-    void BossPoseBoxes(uint32_t id, const MeshModel& m, const std::vector<MeshVert>& posed, const BossDef& d);
-    bool BossPartWorld(uint32_t id, const EnemyState& s, const EnemyType& t, const BossPart& p, Box3& out);
-    bool BossGlow(uint32_t id, float gl[3]);
-    void SpawnQueued();
-    void UpdateBossBar(double dt);
-    void DrawBossBar(ImDrawList* dl);
-    void DrawCountdown(ImDrawList* dl);
-    // ---- Player editor > Bosses
-    void FightNow(int type);
-    bool PartCombo(const char* id, const BossDef& d, std::string& v, bool weakOnly, const char* none);
-    bool BossMoveEdit(BossMove& m, const BossDef& d, const EnemyType* t, PickOrder order);
-    void BossesTab();
-    // ---- Player editor > Enemies: the enemy types
-    int enemyEd = 1; bool selectEnemiesTab = false;
-    HudTarget enemyView; ComPtr<ID3D11DepthStencilView> enemyViewDSV; int evDW = 0, evDH = 0; ImVec2 enemyViewWant{ 0, 0 }; std::string enemyViewModel;
-    int EnemyUses(int id) const { int n = 0; for (const WorldObject& o : objects) if (o.kind == ObjKind::Enemy && o.enemyType == id) n++; return n; }
-    void RenderEnemyView();
-    std::vector<std::string> WeaponNames();
-    bool ClipField(const char* id, const std::string& model, std::string& v);
-    bool SoundFileField(const char* id, std::string& file);
-    void DropSound(const EnemyDropRt& d, SoundSet PlayerSounds::* fallback);
-    std::vector<std::string> DropKinds() const;
-    bool enemyDropsPage = false;
-    void DropLooksUI(bool& ch);
-    void EnemiesTab();
-    void EnemyInspector(WorldObject& o);
-    // ================================================================== the map (M): a hologram of what you have seen
-    // Seen blocks come from your eyes (a few hundred rays a frame), the floor you walk on, and Map Stations: touching one
-    // wakes every map camera with the same ID, and each looks all around from where it is. Seen doors show in their own
-    // colour and size. The seen blocks are kept per world for this play session.
-    struct MapVert { float p[3], n[3], uv[2], size[2], born, col[4]; };
-    struct MapGpuChunk { ComPtr<ID3D11Buffer> vb; UINT count = 0, mine = 0, lineFirst = 0, lineCount = 0, lineMine = 0; };   // surfaces (yours first, then downloaded: count), then lines from lineFirst (yours first)
-    std::unordered_map<std::string, SeenMap> seenMaps;
-    std::set<std::string> stationsUsed;
-    std::unordered_map<I3, MapGpuChunk, I3Hash> mapGpu; std::string mapGpuWorld;
-    ComPtr<ID3D11Buffer> mapMarks; UINT mapMarksCap = 0;
-    HudTarget mapView; ComPtr<ID3D11DepthStencilView> mapDSV; int mapDW = 0, mapDH = 0; ImVec2 mapWant{ 0, 0 };
-    bool mapOpen = false; float mapYaw = 0, mapPitch = 0.8f, mapDist = 40; V3 mapCenter{ 0, 0, 0 }; double mapOpenT = 0; uint32_t mapFrame = 0;
-    static constexpr uint32_t MAP_TINT = 0x3AC8FF, MAP_DOWN = 0xFFB040, MAP_YOU = 0xFF4A6A;   // seen yourself, downloaded (not visited yet), you
-    SeenMap& Seen() { return seenMaps[CurrentWorld()]; }
-    struct MapLook { V3 eye{ 0, 0, 0 }; double range = 48; uint32_t seq = 0; int left = 0; };   // a map camera looking all around (a Map Station fired it)
-    static constexpr uint32_t MAP_LOOK_DIRS = 65536;   // (its rays: enough that walls 48 blocks off are hit about every block)
-    std::deque<MapLook> mapLooks; uint32_t sightSeq = 0, nearSeq = 0;
-    XMMATRIX skyBase = XMMatrixIdentity(), waterBase = XMMatrixIdentity(); V3 skyCam{ 0, 0, 0 }, waterCam{ 0, 0, 0 }; int skyAge = 1000, waterAge = 1000;   // the rain's and the water's maps from above: kept a few frames, shifted to the camera
-    MapPulse mapPulse; I3 mapChunkIn{ INT_MIN, 0, 0 };   // mapPulse: only its list of chunks already on the map (the radar pulse itself is off); mapChunkIn: the chunk Samus is in (entering one maps the chunks around it)   // the radar pulse in play: every few seconds a ring from Samus puts what it reaches on the map (map.h)   // sightSeq, nearSeq: where your own looking's rays carry on
-    void UpdateMapLooks();
-    double uiClock = 0;   // seconds since the start, also while paused (the map's fade-ins)
-    double MapClock() const { return uiClock; }
-    bool DoorRect(const WorldObject& o, V3& c, V3& across);
-    void UpdateMapSight();
-    WorldObject* StationInReach();
-    void UseMapStation(const WorldObject& st);
-    void OpenMap();
-    void CloseMap() { if (!mapOpen) return; mapOpen = false; paused = false; Capture(true); GameSnd(&PlayerSounds::mapClose); }
-    void BuildMapChunk(I3 cp, const SeenMap& m);
-    void MapMarkQuad(std::vector<MapVert>& v, V3 c, V3 u, V3 w, double hu, double hw, uint32_t rgb, float kind);
-    void MapMarkTri(std::vector<MapVert>& v, V3 a, V3 b, V3 c, uint32_t rgb);
-    void UpdateMapGpu();
-    // the doors you have seen (their colour, their size) and you: into the marks buffer; returns how many are doors (the rest is you)
-    UINT UploadMapMarks(UINT& total, double youSize = 1.1);
-    void RenderMap();
-    void RenderMapScreen(ID3D11RenderTargetView* out);
-    void MapScreen();
-    // ---- the radar on the HUD (a Radar element): enemies around you as dots, straight ahead up
-    std::set<int> radarIn; double radarSoundAt = -1;
-    void DrawRadarElement(ImDrawList* dl, const HudElement& e, ImVec2 p0, ImVec2 p1, float a);
-    // ---- the minimap on the HUD (a Minimap element): the same map, around you, see-through
-    HudTarget miniView; ComPtr<ID3D11DepthStencilView> miniDSV; int miniDW = 0, miniDH = 0, miniWantW = 0, miniWantH = 0; bool miniUsed = false; HudElement miniEl;
-    static void PremulBlend(const ImDrawList*, const ImDrawCmd*) { g_app->ctx->OMSetBlendState(g_app->bsPremul.Get(), nullptr, 0xFFFFFFFF); }
-    void DrawMinimapElement(ImDrawList* dl, const HudElement& e, ImVec2 p0, ImVec2 p1, float a);
-    void RenderMinimap();
-    // ---- the Rooms window's 3D view: every room's walls, floors and ceilings in its colour (the map's look). Drag: turn, right-drag: move,
-    // wheel: zoom, double-click: pick the room under the mouse
-    SeenMap rvMap; std::unordered_map<I3, MapGpuChunk, I3Hash> rvGpu; uint32_t rvGen = UINT32_MAX; int rvSelBuilt = -2; std::deque<RoomReveal> rvJobs;
-    HudTarget rvTarget; ComPtr<ID3D11DepthStencilView> rvDSV; int rvW = 0, rvH = 0; ImVec2 rvWant{ 0, 0 }; bool rvOn = true, rvShown = false;
-    float rvYaw = 0.7f, rvPitch = 0.75f, rvDist = 90; V3 rvCenter{ 0, 0, 0 }; bool rvCentered = false;
-    void RoomViewUpdate();
-    void RoomViewCamera(V3& eye, V3& fwd) const;
-    void RenderRoomView();
-    void RoomViewCenterOn(uint32_t id);
-    void RoomViewUI(float height);
-    void MapInspector(WorldObject& o);
-
-    // ---- the Weapons tab: the cannon in its own 3D view, its three points (drag them), what it shoots
-    void RenderWeaponView();
-    bool WeapPointEdit(const char* label, WeaponPoint& p, bool dir);
-    bool LookCombo(const char* id, std::string& v);
-    bool ClipCombo(const char* id, const std::string& model, std::string& v);
-    void WeaponsTab();
-    int weapMis = -1;   // the missile kind picked in the Weapons tab (-1: a beam is picked)
-    bool MissilePanel(MissileType& m);
     // ================================================================== sounds (WAV, played with XAudio2, built into Windows)
     IXAudio2* xa = nullptr; IXAudio2MasteringVoice* master = nullptr; bool audioOk = false; int masterChannels = 2;
     std::map<std::string, std::shared_ptr<WavData>> soundCache;
@@ -1860,80 +1224,30 @@ struct App {
     void AeLoadTrack();
     void AudioEditor();
     void SavePlayerSounds() { if (!projectDir.empty()) savePlayerSounds(projectDir + "/player_sounds.txt", playerSounds); }
-    // ---- surfaces: what the block under Samus is made of changes her steps (Surfaces tab)
+    // ---- surfaces: what the block under the hero is made of changes his steps (Surfaces tab)
     SurfaceSet surfaces = defaultSurfaces(); int surfEd = 0;
     void SaveSurfaces() { if (!projectDir.empty()) saveSurfaces(projectDir + "/surfaces.txt", surfaces); }
     Surface* SurfaceUnder();
-    IXAudio2SourceVoice* surfRollVoice = nullptr; SoundUse surfRollUse; std::string surfRollOf; static constexpr int TAG_SURFROLL = 36;
-    void StopSurfRoll() { if (surfRollVoice) StopSounds(TAG_SURFROLL); surfRollVoice = nullptr; surfRollOf.clear(); }
     void SoundsTab();
-    // the game's own sounds (Player editor > Sounds): visors, scanning, the menus, pickups, alerts
-    void GameSnd(SoundSet PlayerSounds::* which, int cat = SND_MENUS, float vol = 1) { if (playMode) PlaySoundIn(cat, playerSounds.*which, vol); }
-    IXAudio2SourceVoice* scanVoice = nullptr; SoundUse scanUse; float lowHealthT = 0;
-    static constexpr int TAG_SCAN = 31;
-    void StopScanLoop() { if (scanVoice) StopSounds(TAG_SCAN); scanVoice = nullptr; }
-    IXAudio2SourceVoice* lowVoice = nullptr; SoundUse lowUse; float lowLastHealth = 0; static constexpr int TAG_LOWALARM = 33;
-    void StopLowAlarm() { if (lowVoice) StopSounds(TAG_LOWALARM); lowVoice = nullptr; }
-    IXAudio2SourceVoice* visorVoice = nullptr; SoundUse visorUse; int visorLoopOf = -1; float visorLoopVol = 0;
-    static constexpr int TAG_VISORLOOP = 32;
-    void StopVisorLoop() { if (visorVoice) StopSounds(TAG_VISORLOOP); visorVoice = nullptr; visorLoopOf = -1; visorLoopVol = 0; }
-    void UpdateVisorLoop(double dt);
-    void UpdateGameSounds(double dt);
-    // ---- the Surfaces tab: what blocks are made of, and how Samus sounds on each
+    // ---- the Surfaces tab: what blocks are made of, and how the hero sounds on each
     void SurfacesTab();
     // Play mode: steps, jumping, landing
-    bool scrollToRoll = false;
-    IXAudio2SourceVoice* rollVoice = nullptr; SoundUse rollUse; float rollVol = 0; int rollTests = 0;   // the morph ball's rolling loop
-    void StopRoll() { if (rollVoice) StopSounds(TAG_ROLL); rollVoice = nullptr; rollVol = 0; }
-    void UpdateRoll(double dt, bool replaced = false);
     void UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumped);
 
-    // ---- free aim (Wii style)
-    FreeAim freeAim; float aimYaw = 0, aimPitch = 0;   // aimYaw / aimPitch: how far the cannon has turned toward the cursor (degrees)
-
-    // ---- lock-on (right mouse, like Prime's L): the view stays on the target, strafing circles it, shots go to it
-    uint32_t lockId = 0, lockHint = 0;   // locked onto (an object id: an enemy, or in the Scan Visor what is being scanned); what a press would pick
-    float lockLost = 0, lockAge = 0; bool lockBtnPrev = false, lockToggled = false, lockHeld = false, holdLock = false, lockJumpPrev = false;   // holdLock: screenshots hold the button
+    // ---- screenshots: walk with these keys
     bool demoDrive = false; Controls demoCtl;   // screenshots: walk with these keys
-    bool LockPoint(uint32_t id, V3& c, double* radius = nullptr) const;
-    uint32_t PickLock();
-    bool UpdateLockOn(double dt);
-    void DrawLockMarkers(ImDrawList* dl);
-    bool FreeAiming() const { return playMode && !weapons.empty() && weapons.aimMode == 1; }
-    V3 AimDir();
-    void UpdateAimCannon(double dt);
-
-    // ---- timelines: what a beam does over time (its animation's speed, its sounds, when the shot leaves)
-    struct ActiveTl { TimelinePlay play; int beam = 0, kind = 0; double until = 0; };
-    std::vector<ActiveTl> activeTl;
-    static constexpr int TAG_CHARGE = 7;
-    static constexpr int TAG_ROLL = 8;
-    static constexpr int TAG_CHARGED = 9;
     static constexpr int TAG_MUSIC = 12;
-    // ---- music (screens: the main menu...): one plays, the one before fades out
+    // ---- music: one plays, the one before fades out
     IXAudio2SourceVoice* musicV = nullptr; SoundUse musicUse; float musicLevel = 0, musicFadeS = 1;
     struct MusicOut { IXAudio2SourceVoice* v; float level, fade, vol; }; std::vector<MusicOut> musicOut;
     void StopVoice(IXAudio2SourceVoice* v);
     void PlayMusic(const SoundUse& m, float fade);
     void StopMusic(float fade);
     void UpdateMusic(double dt);
-    // ---- interface sounds: 0 picking something, 1 using it, 2 going back (a screen's own, else the game's)
+    // ---- interface sounds: 0 picking something, 1 using it, 2 going back
     double uiSoundAt[5] = { -1, -1, -1, -1, -1 };   // (when each kind last played: not twice at once)
     void PlayUi(int k);
-    float AnimLen(const Beam& b, int kind);
-    float TimelineLen(const Beam& b, int kind);
-    void StartTimeline(int beam, int kind);
-    void UpdateTimelines(double dt, bool shoot);
-    void StopChargeTimeline();
-    // full charge: the charging sounds stop, a "done" sound plays once and a loop hums (and the cannon's "charged" animation loops) until you let go
-    bool chargedOn = false, forceMissile = false;   // forceMissile: screenshots press the missile button
-    void StartCharged(const Beam& b);
-    void StopCharged() { if (!chargedOn) return; StopSounds(TAG_CHARGED); if (cannonLoop) { cannonClip = -1; cannonLoop = false; } chargedOn = false; }
-
-    // ---- the timeline editor (Weapons tab): drag the animation's end (its speed), the shot marker and the sounds
-    int tlKind = 0, tlSel = -1, tlDrag = 0; float tlZoom = 220; float tlDragFrom[3] = {}; ImVec2 tlDragMouse;
-    void TimelineEditor(Beam& b, ImVec2 size, bool& ch);
-    // ================================================================== the morph ball, bombs, breakable blocks
+    // ================================================================== the forest tool, flickering lamps, breakable blocks, water
     // the forest tool (slot 10, key 0): paints trees; its presets live in the project (forests.txt)
     ForestSettings forest; std::vector<ForestSettings> forestPresets; std::string forestFor = "\x01"; std::string forestNewName;
     uint32_t forestSeed = 0x2545F491u; bool forestRemoving = false;
@@ -1945,69 +1259,21 @@ struct App {
     void DrawForestPreview(ImDrawList* dl);
     FlickerMarks flickers; FlickerMark flickTool;            // flickering lamp blocks (the Flicker tool, slot 7); what it marks with
     ComPtr<ID3D11Buffer> flickBuf; ComPtr<ID3D11ShaderResourceView> flickSRV;
-    Breakables breakables; std::string breakTool;            // breakTool: what the "Breakable blocks" tool marks with ("" any shot)
-    struct Broken { int x, y, z; BlockId was; }; std::vector<Broken> broken;   // Play mode: blocks broken (they come back when Play ends)
-    struct Bomb { V3 pos; float fuse; ParticleEmitter fx; bool power = false; }; std::vector<Bomb> bombsOut;
-    struct Flash { V3 pos; float t; V3 col; double range; }; std::vector<Flash> flashes;
-    V3 ballAx{ 1, 0, 0 }, ballAy{ 0, 1, 0 }, ballAz{ 0, 0, 1 }; V3 ballCamEye{ 0, 0, 0 }; bool ballCamSet = false;
-    bool HasMorphBall() const { int m = game.player.morphBall; return m == 1 || (m == 2 && inv.keys.count("Morph Ball")); }
-    bool HasBombs() const { int m = game.player.bombs; return HasMorphBall() && (m == 1 || (m == 2 && inv.keys.count("Bombs"))); }
-    void BoostBallFx(double dt);
-    bool diveOn = false; double diveT = 0; float diveAimX = -1, diveAimY = -1;   // (the dive's aim: the planet's impact point on the screen, -1: the screen's own spot)
-    bool ImpactOnScreen(const mc::Screen& sc, double t, float aspect, float& x, float& y);   // where a space background's planet shows its impact point (false: none, or round the back)   // (press start on a title with a dive: diving into the planet, this far in - seconds)
-    bool bbWasCharging = false; float bbChargeFx = 0; std::unordered_set<uint32_t> bbHitIds;   // (the Boost Ball: charging last frame; the next charge sparkle; what this boost has hit)
-    V3 BallCentre() const { return { player.feet.x, player.feet.y + player.height * 0.5, player.feet.z }; }
+    Breakables breakables; std::string breakTool;            // breakTool: what the "Breakable blocks" tool marks with ("" anything)
+    struct Broken { int x, y, z; BlockId was; }; std::vector<Broken> broken;
+    struct Flash { V3 pos; float t; V3 col; double range; }; std::vector<Flash> flashes;   // short bright lights (cable sparks ...)   // Play mode: blocks broken (they come back when Play ends)
+    // which way a ribbon's width goes at a point: d the way it runs, view from the camera; 0 facing the camera, 1 upright, 2 flat (particles' electric arcs)
+    static V3 RibbonSide(int facing, V3 d, V3 view, V3 prev);
     // the nearest spot (a little sideways, or up onto a step) where a body this size fits - never through a wall
     bool FreeSpotNear(V3 feet, double halfW, double height, V3& out);
-    float morphFlash = -10;   // when you last morphed (the HUD's glow)
-    void MorphFx(bool in);
-    float MorphHudGlow() const;
-    // ---- water: splashes (shots, jumping in), rings on the surface, muffled sounds under it
+    // ---- water: splashes (jumping in), rings on the surface, muffled sounds under it
     struct SplashRt { V3 pos; float t; }; std::vector<SplashRt> splashes; bool feetWet = false, headWet = false;
     IXAudio2SourceVoice* underVoice = nullptr; SoundUse underUse; static constexpr int TAG_UNDERWATER = 37;
     void WaterSplash(V3 at, float strength, bool shot);
     void UpdateWater(double dt);
-    // ---- the Grapple Beam (out of the arm cannon, like the 2D games): hold its key. It latches onto grapple points (swing: a pendulum, jump
-    // lets go flying on; pull: it pulls you there), onto enemies (light ones are pulled to you and stunned, heavy ones pull you to them), and
-    // onto blocks marked breakable by "Grapple" (they are torn out)
-    struct GrappleRt {
-        int state = 0;          // 0 off, 1 flying out, 2 latched, 3 coming back
-        int what = 0;           // latched: 1 swing point, 2 pull point, 3 an enemy pulled to you, 4 an enemy pulling you, 5 a block torn out
-        V3 dir{ 0, 0, 1 }, tip{ 0, 0, 0 }, anchor{ 0, 0, 0 }; double out = 0, len = 0, rope = 0, t = 0;
-        uint32_t obj = 0; int bx = 0, by = 0, bz = 0; bool has = false;   // has: flying at a target it found (else straight)
-    } grap;
-    std::unordered_map<uint32_t, float> grapStun;   // enemies held / stunned by it (seconds left)
-    bool grapPrev = false, grapJumpPrev = false; IXAudio2SourceVoice* grapVoice = nullptr; SoundUse grapUse;
-    static constexpr int TAG_GRAPPLE = 39;
-    static constexpr double GRAP_SPEED = 70, GRAP_RANGE = 22, GRAP_CONE = 0.9877;   // blocks a second out, how far, the auto-aim cone (about 9 degrees)
-    V3 GrappleFrom();
-    V3 GrappleTargetPos(const GrappleRt& g);
-    bool GrappleFind(GrappleRt& g);
-    uint32_t grapHintObj = 0; V3 grapHintAt{ 0, 0, 0 }; double grapHintAge = 0;
-    void DrawGrappleMarker(ImDrawList* dl);
-    void GrappleLetGo(bool fling);
-    void UpdateGrapple(double dt, const Controls& c);
-    void ToggleBall();
     void BreakBlock(int x, int y, int z);
     void RestoreBroken() { for (auto it = broken.rbegin(); it != broken.rend(); ++it) world->set(it->x, it->y, it->z, it->was); broken.clear(); }
     bool TryBreak(int x, int y, int z, const std::string& weapon, bool missile, bool charged);
-    void DropBomb();
-    void DropPowerBomb();
-    void BombEnemies(V3 at, double reach, float dmg, const char* what);
-    void Explode(V3 at, bool power);
-    void UpdateBall(double dt);
-    V3 ballHeading{ 0, 0, 1 }; ParticleEmitter ballTrailFx{ ParticleSettings{}, 77 };
-    struct RibbonPt { V3 pos; double age; }; std::vector<RibbonPt> ballRibbon;   // the ribbon trail: where the trail point was, newest last
-    // one step of rolling: turn around the axis across the way it goes; then the axle is pulled onto that axis (balancing)
-    static void RollBall(V3& ax, V3& ay, V3& az, V3 heading, double speed, double dt, const PlayerRules& r);
-    static V3 BallTrailPoint(const PlayerRules& r, V3 centre, V3 heading);
-    static ParticleSettings BallTrailLook(const PlayerRules& r, double speed);
-    // which way a ribbon's width goes at a point: d the way it runs, view from the camera; 0 facing the camera, 1 upright, 2 flat
-    static V3 RibbonSide(int facing, V3 d, V3 view, V3 prev);
-    // the ball model's point it turns around: its middle, moved by the pivot (in ball sizes)
-    V3 BallPivotIn(const ModelFrame& m) const;
-    // the third-person camera behind the ball (it does not go through walls)
-    void BallCamera(V3& eye, V3& fwd);
     // ZS-Engine: the third-person hero. The mouse turns the camera (player.yaw / pitch, as before); walking goes where the camera looks, and the
     // hero turns to face the way he walks (heroYaw). The camera sits behind and above his head and comes in when a wall is in the way.
     double heroYaw = 0; bool heroYawSet = false; V3 heroCamEye{ 0, 0, 0 }; bool heroCamSet = false; float heroCamDist = 3.6f;
@@ -2017,16 +1283,7 @@ struct App {
     bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false;
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
     void HeroControls(Controls& c, bool lockedOn);
-    void DrawBall(int pass, V3 cam);
-    // ---- the Morph Ball 3D editor: the ball rolls on the spot (the floor runs past), with handles for its axle, its turning point and the trail
-    HudTarget ballEdView; ComPtr<ID3D11DepthStencilView> ballEdDSV; int beDW = 0, beDH = 0; int beWantW = 0, beWantH = 0; bool beShown = false;
-    float beYaw = 2.3f, bePitch = 0.32f, beZoom = 1; float beSpeedK = 0.6f; bool bePause = false; double beScroll = 0;
-    V3 beAx{ 1, 0, 0 }, beAy{ 0, 1, 0 }, beAz{ 0, 0, 1 }; int beDrag = 0;   // 1 axle, 2 turning point, 3 trail point, 4 orbit
-    struct BeDot { V3 pos; float age, life, seed; }; std::vector<BeDot> beTrail; float beAcc = 0; std::vector<RibbonPt> beRibbon;
-    V3 BeCentre() const { return V3{ 0, std::max(0.05f, game.player.ballSize * 0.5f), 0 }; }
-    void BeCamera(int w, int h, V3& eye, XMMATRIX& vp, V3& right, V3& up, V3& fwd) const;
-    bool BallEditorUI(PlayerRules& r);
-    void RenderBallEditor();
+    // the block editor: a face glowing on its own, a face varying from block to block
     bool FaceVaryUI(FaceVary& v, const char* label, int baseLayer, const std::string& baseName);
     bool FaceGlowUI(FaceGlow& g, const char* label);
     // a model with its middle at centre (world), turned and sized by the axes (each one block of the model)
@@ -2087,7 +1344,7 @@ struct App {
     template <class E> bool KindCombo(const char* id, E& k) {
         int v = (int)k; bool ch = false;
         if (ImGui::BeginCombo(id, needOf(k).label)) {
-            for (int i = 0; i < (int)E::COUNT; i++) if (ImGui::Selectable(needOf((E)i).label, v == i)) { k = (E)i; ch = true; }
+            for (int i = 0; i < (int)E::COUNT; i++) if ((!mc::retired((E)i) || v == i) && ImGui::Selectable(needOf((E)i).label, v == i)) { k = (E)i; ch = true; }   // (the retired Metroid kinds: not offered)
             ImGui::EndCombo();
         }
         return ch;
@@ -2131,6 +1388,7 @@ struct App {
     void RunFolderAction() { if (folderAction) { auto a = folderAction; folderAction = nullptr; a(); SaveAssetFolders(); } }
     std::string BlockFolderOf(BlockId id) const { return FolderTree::clean(reg.get(id).category); }
     void SetBlockFolder(BlockId id, const std::string& folder);
+    std::vector<WorldObject> SavedObjects() const;   // the objects as placed (physics moved some: saved where they were put)
     void SaveObjectsNow() { if (world && !worldDir.empty()) saveObjects(worldDir + "/objects.txt", SavedObjects()); }
     FolderKind ObjectFolders();
     std::string objFolderSel;

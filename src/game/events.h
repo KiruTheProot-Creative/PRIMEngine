@@ -20,7 +20,12 @@ enum class Do { Message, OpenDoor, CloseDoor, LockDoor, UnlockDoor, MovePlatform
 // cutscenes, the gunship's landing sites). The editor doesn't offer them and the game does nothing for them (enemies, the HUD and
 // cutscenes come back rebuilt)
 inline bool retiredWhen(When w) { return w == When::Shot || w == When::Defeated || w == When::ZoneCleared || w == When::FightStarts || w == When::BossPhase || w == When::Scanned; }
+inline bool retired(If) { return false; }
+inline bool retired(When w);
+inline bool retired(Do d);
 inline bool retiredDo(Do d) { return d == Do::HudShow || d == Do::HudHide || d == Do::HudFlash || d == Do::StartFight || d == Do::VisorEffect || d == Do::PlayCutscene || d == Do::UnlockSite || d == Do::LockSite; }
+inline bool retired(When w) { return retiredWhen(w); }
+inline bool retired(Do d) { return retiredDo(d); }
 
 // what each kind needs: an object (and which kind of object), a name, a text, a number
 struct Need { const char* label; bool object = false, name = false, text = false, number = false; const char* objectKind = ""; const char* numberLabel = ""; };

@@ -1,6 +1,11 @@
 // app_ball_cables.cpp : part of App (app.h)
 #include "app.h"
 
+static bool SeesThrough(const mc::World& w, mc::V3 a, mc::V3 b, double) {   // nothing solid between a and b
+    mc::V3 d = b - a; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); if (L < 1e-6) return true;
+    mc::Hit h; return !w.raycast(a, d * (1 / L), L, h);
+}
+
 bool App::FreeSpotNear(V3 feet, double halfW, double height, V3& out) {
         double best = 1e9; bool found = false;
         for (int ring = 1; ring <= 8 && !found; ring++) {
@@ -10,7 +15,7 @@ bool App::FreeSpotNear(V3 feet, double halfW, double height, V3& out) {
                 for (double up : { 0.0, 0.25, 0.5 }) {
                     V3 p = feet + off + V3{ 0, up, 0 };
                     if (!world->boxFree(p, halfW, height)) continue;
-                    if (!canSee(*world, feet + V3{ 0, std::min(0.3, height * 0.5), 0 }, p + V3{ 0, std::min(0.3, height * 0.5), 0 }, r + 1)) continue;   // (not through a wall)
+                    if (!SeesThrough(*world, feet + V3{ 0, std::min(0.3, height * 0.5), 0 }, p + V3{ 0, std::min(0.3, height * 0.5), 0 }, r + 1)) continue;   // (not through a wall)
                     double d = r + up * 1.5; if (d < best) { best = d; out = p; found = true; }
                 }
             }
@@ -18,31 +23,13 @@ bool App::FreeSpotNear(V3 feet, double halfW, double height, V3& out) {
         return found;
     }
 
-void App::MorphFx(bool in) {   // an energy shell (collapsing onto the ball, or bursting from it), sparks, a flash of light, the HUD glowing
-        const PlayerRules& r = game.player; morphFlash = (float)animTime; if (r.morphFx <= 0) return;
-        V3 c = BallCentre(); double rad = std::max(0.3, (double)r.ballSize * 0.5); uint32_t col = r.morphColor;
-        ImpactSphere sp; sp.pos = c; sp.color = col; sp.life = 0.45f; sp.radius = (float)(in ? rad * 2.6 : rad * 3.0); sp.inward = in; spheres.push_back(sp);
-        ParticleSettings p = particlePreset("Sparks"); p.burst = (int)(40 * r.morphFx); p.color0 = 0xFFFFFF; p.color1 = col; p.speed = in ? 3.5f : 6; p.spread = 180; p.gravity = -4; p.life = 0.5f; p.collide = false; p.glow = 6; p.area = PArea::Sphere; p.areaSize = { rad, rad, rad };
-        SpawnFx(p, c, { 0, 1, 0 });
-        flashes.push_back({ c, 0.f, Linear(col) * (2.5 * r.morphFx), 5.0 });
-        if (r.morphHudFx) {   // the visor's energy going too: sparks in front of where your eyes were
-            V3 eye = player.feet + V3{ 0, game.player.eyeHeight, 0 }, fw = player.forward();
-            ParticleSettings h = particlePreset("Sparks"); h.burst = (int)(30 * r.morphFx); h.color0 = 0xFFFFFF; h.color1 = col; h.speed = 2.5f; h.spread = 180; h.gravity = 0; h.life = 0.4f; h.collide = false; h.glow = 5; h.size0 = 0.03f; h.size1 = 0.01f;
-            h.area = PArea::Box; h.areaSize = { 0.5, 0.3, 0.05 }; SpawnFx(h, eye + fw * 0.7, fw * -1.0);
-        }
-    }
 
-float App::MorphHudGlow() const {   // the HUD flaring up as you morph (fades in 0.6 s)
-        if (!game.player.morphHudFx || game.player.morphFx <= 0) return 0;
-        float t = (float)animTime - morphFlash; if (t < 0 || t > 0.6f) return 0; return (1 - t / 0.6f) * (1 - t / 0.6f) * game.player.morphFx;
-    }
 
 void App::WaterSplash(V3 at, float strength, bool shot) {
         splashes.push_back({ at, 0.f }); if (splashes.size() > 8) splashes.erase(splashes.begin());
         ParticleSettings p = particlePreset("Drips"); p.rate = 0; p.burst = (int)(10 + 30 * strength); p.burstEvery = 99; p.speed = 2.5f + 3.5f * strength; p.speedVar = 1.5f; p.spread = 35;
         p.dir = { 0, 1, 0 }; p.gravity = -14; p.life = 0.8f; p.size0 = 0.06f; p.size1 = 0.03f; p.color0 = 0xE8F4FF; p.color1 = 0x9CC8E8; p.glow = 0; p.collide = false;
         SpawnFx(p, at + V3{ 0, 0.05, 0 }, { 0, 1, 0 });
-        if (shot) PlaySoundIn(SND_WORLD, playerSounds.shotWater, std::clamp(0.5f + strength * 0.5f, 0.f, 1.f), &at);
     }
 
 void App::UpdateWater(double dt) {
@@ -55,27 +42,7 @@ void App::UpdateWater(double dt) {
             if (feet) { WaterSplash(at, 0.4f + sp, false); PlaySoundIn(SND_MOVEMENT, playerSounds.waterIn, 0.6f + 0.4f * sp); }
             else { WaterSplash(at, 0.3f, false); PlaySoundIn(SND_MOVEMENT, playerSounds.waterOut); }
         }
-        if (head) visorWet = 0; else if (headWet && playMode) visorWet = 1;   // up out of the water: the visor is covered in drops ...
-        visorWet = std::max(0.f, visorWet - (float)dt / 4.5f);                 // ... that dry off over a few seconds
-        {   // rain: drops come and go while you stand in it (not under a roof) - more when you look up, fewer looking down
-            float look = 0.35f + 0.65f * std::clamp(0.5f + glass.lookUp * 0.9f, 0.f, 1.f);
-            float want = playMode && !head ? std::clamp(weather.now.rain * camOpen * 1.4f * look, 0.f, 1.f) : 0.f;
-            visorRain += (want - visorRain) * std::min(1.f, (float)dt * 1.5f);
-        }
-        if (playMode) {   // the rest on the glass: steam (from emitters that fog the visor), the cold, a bright flash
-            V3 eye = player.eye(); float steam = 0;
-            for (auto& kv : emitters) {
-                const ParticleEmitter& e = kv.second; if (e.s.fogsVisor <= 0) continue;
-                for (const Particle& p : e.ps) {
-                    ParticleLook l = lookOf(e, p); V3 d = l.pos - eye; double r = std::max(0.3, (double)l.size * 0.6);
-                    double dd = d.x * d.x + d.y * d.y + d.z * d.z; if (dd < r * r) steam = std::max(steam, e.s.fogsVisor * std::clamp(l.a * 2.5f, 0.f, 1.f) * (float)(1 - std::sqrt(dd) / r * 0.5));
-                }
-            }
-            const EnvLook& E = envState.now; float cold = E.cold > 0.5f ? std::clamp(E.cold, 0.f, 1.f) * 0.55f * (0.5f + 0.5f * camOpen) * E.atmosphere : 0.f;
-            double yawRate = glassYawKnown && dt > 1e-5 ? std::remainder(player.yaw - glassYawLast, 6.283185307) / dt * 57.29578 : 0.0;
-            glassYawLast = player.yaw; glassYawKnown = true;
-            glass.update(dt, steam, cold, weather.flash * envState.now.atmosphere, head, (float)(player.pitch * 57.29578), (float)yawRate);
-        } else if (glassYawKnown) { glass.clear(); glassYawKnown = false; }
+        visorWet = visorRain = 0;   // (no visor: a third-person camera)
         feetWet = feet; headWet = head;
         UpdateMuffle(dt, head && !paused);
         if (head && !paused && !playerSounds.underwater.empty()) {
@@ -84,173 +51,12 @@ void App::UpdateWater(double dt) {
         } else if (underVoice) { StopSounds(TAG_UNDERWATER); underVoice = nullptr; }
     }
 
-V3 App::GrappleFrom() {   // the arm cannon's muzzle (as it shows on screen)
-        V3 from = player.eye() + player.forward() * 0.6;
-        if (const Beam* b = CurrentBeam()) { V3 m; if (CannonWorld(*b, b->muzzle.pos, m)) from = m; }
-        return from;
-    }
 
-V3 App::GrappleTargetPos(const GrappleRt& g) {   // where its target is now (enemies move)
-        if (g.what == 3 || g.what == 4 || (g.state == 1 && g.has && g.obj && !g.what)) {
-            auto it = enemyRt.find(g.obj);
-            if (it != enemyRt.end()) for (const WorldObject& o : objects) if (o.id == g.obj && o.kind == ObjKind::Enemy) { if (const EnemyType* t = enemies.find(o.enemyType)) { Box3 b = enemyBox(it->second, *t); return (b.lo + b.hi) * 0.5; } }
-        }
-        return g.anchor;
-    }
 
-bool App::GrappleFind(GrappleRt& g) {   // the grapple point or enemy nearest the crosshair (within about 9 degrees, in reach, in sight)
-        V3 eye = player.eye(), ad = AimDir(); double best = GRAP_CONE;
-        for (const WorldObject& o : objects) {
-            V3 p; double reach;
-            if (o.kind == ObjKind::GrapplePoint) { if (Hid(o.id)) continue; p = o.pos + V3{ 0, 0.5, 0 }; reach = o.grapple.reach; }
-            else if (o.kind == ObjKind::Enemy) {
-                auto it = enemyRt.find(o.id); if (it == enemyRt.end() || !it->second.alive()) continue;
-                const EnemyType* t = enemies.find(o.enemyType); if (!t || t->grapple == 2) continue;
-                Box3 b = enemyBox(it->second, *t); p = (b.lo + b.hi) * 0.5; reach = GRAP_RANGE;
-            } else continue;
-            V3 d = p - eye; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); if (L < 0.5 || L > reach) continue;
-            double cs = (d.x * ad.x + d.y * ad.y + d.z * ad.z) / L; if (cs < best) continue;
-            if (!canSee(*world, eye, p, L + 0.5)) continue;
-            best = cs; g.has = true; g.obj = o.id; g.anchor = p; g.what = 0;
-        }
-        return g.has;
-    }
 
-void App::DrawGrappleMarker(ImDrawList* dl) {   // where a press of the Grapple Beam would latch: a small spinning hook ring (and a line while latched)
-        if (!playMode || paused || mapOpen || hideHud || player.ball || !HasItemType(ItemType::GrappleBeam)) return;
-        float ui = settings.uiScale, t = (float)uiClock; ImVec2 p;
-        if (grap.state == 2 && Project(grap.anchor, p)) { dl->AddCircle(p, 13 * ui, IM_COL32(127, 232, 255, 220), 24, 2.5f * ui); return; }
-        if (grap.state != 0) return;
-        GrappleRt g; if (!GrappleFind(g)) { grapHintObj = 0; return; }
-        if (g.obj != grapHintObj) { grapHintObj = g.obj; grapHintAge = 0; } grapHintAge += ImGui::GetIO().DeltaTime;
-        if (!Project(g.anchor, p)) return;
-        float in = std::clamp((float)grapHintAge / 0.15f, 0.f, 1.f), R = (16 + (1 - in) * 14) * ui; ImU32 k = IM_COL32(127, 232, 255, (int)(200 * in + 40));
-        for (int i = 0; i < 4; i++) { float a0 = t * 2.2f + i * 1.5708f; dl->PathArcTo(p, R, a0, a0 + 0.9f, 10); dl->PathStroke(k, 0, 2.f * ui); }   // four arcs, turning
-        dl->AddCircleFilled(p, 2.5f * ui, k);
-    }
 
-void App::GrappleLetGo(bool fling) {
-        if (grap.state == 2) {
-            if (fling && grap.what == 1) player.vel.y = std::max(player.vel.y, 0.0) + 5.5;   // (jumping off a swing: up and on)
-            if (grap.what == 3) grapStun[grap.obj] = 1.6f;   // (a pulled enemy: dizzy a moment longer)
-            if (grap.what == 4) grapStun.erase(grap.obj);
-            PlaySoundIn(SND_WEAPONS, playerSounds.grappleLetGo);
-        }
-        if (grap.state != 0) grap.state = 3;
-        if (grapVoice) { StopSounds(TAG_GRAPPLE); grapVoice = nullptr; }
-    }
 
-void App::UpdateGrapple(double dt, const Controls& c) {
-        bool can = !kZS && playMode && Playing() && !play.dead() && !player.ball && HasItemType(ItemType::GrappleBeam);   // (ZS-Engine: no grapple)
-        bool held = can && ActDown(Act::Grapple), pressed = held && !grapPrev; grapPrev = held;
-        bool jumpNow = c.jump && !grapJumpPrev; grapJumpPrev = c.jump;
-        V3 from = GrappleFrom();
-        if (!can && grap.state != 0) { GrappleLetGo(false); grap.state = 0; return; }
-        if (grap.state == 0 && pressed) {   // fire: at the grapple point or enemy nearest the crosshair (within a few degrees), else straight
-            GrappleRt g; g.state = 1; g.dir = AimDir(); g.out = 0; GrappleFind(g);
-            if (g.has) { V3 d = g.anchor - from; double L = std::max(1e-3, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z)); g.dir = d * (1 / L); }
-            g.tip = from; grap = g;
-            PlaySoundIn(SND_WEAPONS, playerSounds.grappleFire);
-        }
-        if (grap.state == 1) {   // flying out
-            if (!held) { grap.state = 3; }
-            else {
-                double step = GRAP_SPEED * dt;
-                if (grap.has) {
-                    V3 tp = GrappleTargetPos(grap); V3 d = tp - from; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-                    grap.dir = L > 1e-3 ? d * (1 / L) : grap.dir; grap.out = std::min(grap.out + step, L); grap.tip = from + grap.dir * grap.out;
-                    if (grap.out >= L - 0.05) {   // there: latch on
-                        const WorldObject* o = nullptr; for (const WorldObject& q : objects) if (q.id == grap.obj) { o = &q; break; }
-                        if (!o) grap.state = 3;
-                        else {
-                            grap.state = 2; grap.anchor = tp; grap.t = 0;
-                            if (o->kind == ObjKind::GrapplePoint) {
-                                grap.what = o->grapple.mode == 1 ? 2 : 1;
-                                V3 dm = PlayerMiddle() - tp; grap.rope = std::sqrt(dm.x * dm.x + dm.y * dm.y + dm.z * dm.z);
-                                if (o->grapple.length > 0) grap.len = o->grapple.length; else grap.len = grap.rope;
-                            } else {
-                                const EnemyType* t = enemies.find(o->enemyType); grap.what = t && t->grapple == 1 ? 4 : 3;
-                                grapStun[grap.obj] = 99;   // (held: it doesn't move on its own)
-                            }
-                            SpawnFx(particlePreset("Impact"), tp, grap.dir * -1, 0x7FE8FF);
-                            PlaySoundIn(SND_WEAPONS, playerSounds.grappleLatch, 1, &tp);
-                            if (!grapVoice) if (const SoundUse* u = playerSounds.grappleHum.pick(soundSeed)) { grapUse = *u; grapVoice = PlaySoundIn(SND_WEAPONS, grapUse, 1, nullptr, TAG_GRAPPLE, true); }
-                        }
-                    }
-                } else {   // straight: a block marked breakable by the Grapple Beam is torn out, anything else stops it
-                    Hit h; double prev = grap.out; grap.out += step;
-                    if (world->raycast(from + grap.dir * prev, grap.dir, step, h)) {
-                        grap.tip = from + grap.dir * (prev + h.t);
-                        const std::string* br = breakables.breaker(h.x, h.y, h.z);
-                        if (br && *br == "Grapple") { grap.state = 2; grap.what = 5; grap.bx = h.x; grap.by = h.y; grap.bz = h.z; grap.anchor = grap.tip; grap.t = 0; PlaySoundIn(SND_WEAPONS, playerSounds.grappleLatch, 1, &grap.tip); }
-                        else { SpawnFx(particlePreset("Impact"), grap.tip, grap.dir * -1, 0x7FE8FF); grap.state = 3; grap.out = prev + h.t; }
-                    } else { grap.tip = from + grap.dir * grap.out; if (grap.out >= GRAP_RANGE) grap.state = 3; }
-                }
-            }
-        }
-        if (grap.state == 2) {   // latched
-            grap.t += dt;
-            if (!held) GrappleLetGo(false);
-            else if (grap.what == 1 && jumpNow) GrappleLetGo(true);
-            else {
-                V3 mid = PlayerMiddle();
-                if (grap.what == 1) {   // swing: a rope - never further than its length (reeling in to a set length), gravity and your steering do the rest
-                    grap.rope += (grap.len - grap.rope) * std::min(1.0, dt * 3);
-                    V3 d = mid - grap.anchor; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-                    if (L > 1e-3) {
-                        V3 n = d * (1 / L); double vr = player.vel.x * n.x + player.vel.y * n.y + player.vel.z * n.z;
-                        if (L >= grap.rope - 0.02) {
-                            if (vr > 0) player.vel = player.vel - n * vr;                         // the rope holds
-                            if (L > grap.rope) player.vel = player.vel - n * ((L - grap.rope) * 6); // (pulled back to its length; by speed, so walls still stop you)
-                        }
-                    }
-                } else if (grap.what == 2 || grap.what == 4) {   // pulled there
-                    if (grap.what == 4) grap.anchor = GrappleTargetPos(grap);
-                    V3 d = grap.anchor - mid; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-                    if (L < (grap.what == 4 ? 2.2 : 1.4) || grap.t > 3) { player.vel = player.vel * 0.35; player.vel.y = std::max(player.vel.y, 4.0); GrappleLetGo(false); }
-                    else player.vel = d * (std::min(20.0, 4 + grap.t * 40) / L);
-                } else if (grap.what == 3) {   // an enemy pulled to you
-                    auto it = enemyRt.find(grap.obj);
-                    if (it == enemyRt.end() || !it->second.alive()) GrappleLetGo(false);
-                    else {
-                        EnemyState& es = it->second; V3 d = mid - GrappleTargetPos(grap); double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-                        if (L < 2.2 || grap.t > 2.5) GrappleLetGo(false);
-                        else { double sp = std::min(16.0, 3 + grap.t * 40) * dt; es.pos = es.pos + d * (std::min(sp, L - 2.0) / L); es.vel = { 0, 0, 0 }; es.attached = false; }
-                    }
-                    grap.anchor = GrappleTargetPos(grap);
-                } else if (grap.what == 5) {   // a block torn out
-                    if (grap.t > 0.35) { TryBreak(grap.bx, grap.by, grap.bz, "Grapple", false, false); GrappleLetGo(false); }
-                }
-                if (grap.state == 2) grap.tip = grap.anchor;
-            }
-        }
-        if (grap.state == 3) {   // coming back to the cannon
-            V3 d = grap.tip - from; double L = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-            double nl = L - GRAP_SPEED * 1.3 * dt;
-            if (nl <= 0.05) grap.state = 0; else grap.tip = from + d * (nl / L);
-        }
-        if (grapVoice && grap.state != 2) { StopSounds(TAG_GRAPPLE); grapVoice = nullptr; }
-        if (grapVoice) grapVoice->SetVolume(grapUse.volume * CatVolume(SND_WEAPONS));
-    }
 
-void App::ToggleBall() {
-        if (kZS) return;   // (ZS-Engine: no morph ball)
-        if (!playMode || play.dead()) return;
-        if (!player.ball) {
-            if (!HasMorphBall()) { Toast(game.player.morphBall == 0 ? "No morph ball in this game" : "You have not found the Morph Ball yet"); return; }
-            player.ball = true; player.applySize(game.player); ballCamSet = false; PlaySoundIn(SND_MOVEMENT, playerSounds.morph);
-            if (!world->boxFree(player.feet, player.halfW, player.height)) { V3 to; if (FreeSpotNear(player.feet, player.halfW, player.height, to)) player.feet = to; }   // a ball bigger than you: pushed out of the walls
-            MorphFx(true); bodyMorphIn = animTime;
-            StopChargeTimeline(); chargeTlOn = false; weapState.charging = false; weapState.charge = 0;
-        } else {
-            PlayerRules r = game.player; Player stand = player; stand.ball = false; stand.applySize(r);
-            V3 at = player.feet;
-            if (!world->boxFree(at, stand.halfW, stand.height) && !FreeSpotNear(player.feet, stand.halfW, stand.height, at)) { Toast("No room to stand up here"); return; }   // a little off a wall or a step: pushed to where you fit
-            player.feet = at; player.ball = false; player.applySize(game.player);
-            if (!playerSounds.unmorph.empty()) PlaySoundIn(SND_MOVEMENT, playerSounds.unmorph); else PlaySoundIn(SND_MOVEMENT, playerSounds.morph, 0.8f);
-            MorphFx(false); bodyMorphOut = animTime;
-        }
-    }
 
 void App::BreakBlock(int x, int y, int z) {
         BlockId was = world->get(x, y, z); if (was == AIR) return;
@@ -266,159 +72,16 @@ bool App::TryBreak(int x, int y, int z, const std::string& weapon, bool missile,
         BreakBlock(x, y, z); return true;
     }
 
-void App::DropBomb() {
-        if (!HasBombs()) { if (game.player.bombs == 2) Toast("You have not found the Bombs yet"); return; }
-        if ((int)bombsOut.size() >= std::max(1, game.player.bombsAtOnce)) return;
-        ParticleSettings p = particlePreset("Charge"); p.color0 = 0xFFFFFF; p.color1 = 0xFFC040; p.areaSize = { 0.06, 0.06, 0.06 }; p.rate = 40; p.size1 = 0.06f;
-        bombsOut.push_back({ BallCentre(), std::max(0.1f, game.player.bombFuse), ParticleEmitter(p, (uint32_t)(GetTickCount() + bombsOut.size())) });
-        PlaySoundIn(SND_MOVEMENT, playerSounds.bomb);
-    }
 
-void App::DropPowerBomb() {   // rolled up, F (the missile key): a Power Bomb (one at a time)
-        if (!itemFx.powerBombs) return;
-        for (const Bomb& b : bombsOut) if (b.power) return;
-        int& n = inv.counts[items.powerBombCounter]; if (n <= 0) { Toast("No " + items.powerBombCounter + " left"); GameSnd(&PlayerSounds::empty, SND_WEAPONS); return; }
-        n--;
-        ParticleSettings p = particlePreset("Charge"); p.color0 = 0xFFFFFF; p.color1 = 0xFFF0A0; p.areaSize = { 0.1, 0.1, 0.1 }; p.rate = 60; p.size1 = 0.09f;
-        Bomb b{ BallCentre(), itemFx.pbFuse, ParticleEmitter(p, (uint32_t)(GetTickCount() + 99)) }; b.power = true; bombsOut.push_back(b);
-        PlaySoundIn(SND_MOVEMENT, playerSounds.bomb);
-    }
 
-void App::BombEnemies(V3 at, double reach, float dmg, const char* what) {
-        std::vector<uint32_t> hit;
-        for (auto& kv : enemyRt) {
-            if (!kv.second.alive()) continue; const EnemyType* et = enemies.find(kv.second.type); if (!et) continue; Box3 b = enemyBox(kv.second, *et);
-            V3 c{ std::clamp(at.x, b.lo.x, b.hi.x), std::clamp(at.y, b.lo.y, b.hi.y), std::clamp(at.z, b.lo.z, b.hi.z) }, d = c - at;
-            if (d.x * d.x + d.y * d.y + d.z * d.z <= (reach + 0.3) * (reach + 0.3)) hit.push_back(kv.first);
-        }
-        for (uint32_t id : hit) DamageEnemy(id, dmg, what, false, false, true, at);
-    }
 
-void App::Explode(V3 at, bool power) {   // a bomb (or a Power Bomb) goes off
-        if (power) {
-            double reach = itemFx.pbReach;
-            ParticleSettings b = particlePreset("Impact"); b.burst = 160; b.speed = 14; b.color0 = 0xFFFFFF; b.color1 = 0xFFE080; b.size0 = 0.14f; SpawnFx(b, at, { 0, 1, 0 });
-            flashes.push_back({ at, 0, { 6.0, 5.0, 3.0 }, (float)(reach * 3) });
-            AddSphere(at, itemFx.pbSphere, 0xFFF4C0, 1.4f);
-            PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
-            BombChips(at, 4.5f, 8);
-            for (auto& p : blocksInReach(at, reach)) { TryBreak(p[0], p[1], p[2], "Power Bomb", false, false); TryBreak(p[0], p[1], p[2], "Bomb", false, false); }
-            BombEnemies(at, reach, 60, "Power Bomb"); PhysBlast(at, reach * 1.3, 30); CableBlast(at, reach * 1.5, 25); BombBreakables(at, reach, 60, true);
-            for (WorldObject& o : objects) {   // Power Bomb (and bomb) doors
-                if (o.kind != ObjKind::Door || (o.door.openedBy != "Power Bomb" && o.door.openedBy != "Bomb") || Gone(o)) continue;
-                FrameRef f = ModelOf(o); if (!f) continue; Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
-                V3 c{ std::clamp(at.x, fb.lo.x, fb.hi.x), std::clamp(at.y, fb.lo.y, fb.hi.y), std::clamp(at.z, fb.lo.z, fb.hi.z) }, d = c - at;
-                if (d.x * d.x + d.y * d.y + d.z * d.z <= (reach + 0.4) * (reach + 0.4) && DoorNow(o).blocks()) doorRt[o.id].shoot(0.5f, 0.5f);
-            }
-            for (const WorldObject& o : objects) {
-                if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger) continue;
-                FrameRef f = ModelOf(o); if (!f) continue; Box3 bb = objectBounds(o, *f); double g = reach;
-                if (at.x > bb.lo.x - g && at.x < bb.hi.x + g && at.y > bb.lo.y - g && at.y < bb.hi.y + g && at.z > bb.lo.z - g && at.z < bb.hi.z + g) Signal(When::Shot, o.name);
-            }
-            return;
-        }
 
-        ParticleSettings b = particlePreset("Impact"); b.burst = 70; b.speed = 6; b.color0 = 0xFFFFE0; b.color1 = 0xFF9020; b.size0 = 0.08f; SpawnFx(b, at, { 0, 1, 0 });
-        ParticleSettings f = particlePreset("Fire"); f.rate = 0; f.burst = 30; f.burstEvery = 99; f.life = 0.4f; SpawnFx(f, at, { 0, 1, 0 });
-        flashes.push_back({ at, 0, { 3.0, 1.8, 0.6 }, 7 });
-        AddSphere(at, game.player.bombSphere, 0xFFB850, 0.5f);
-        PlaySoundIn(SND_MOVEMENT, playerSounds.boom, 1, &at);
-        double reach = std::max(0.3f, game.player.bombReach);
-        BombChips(at, 2.2f, 3);
-        for (auto& p : blocksInReach(at, reach)) TryBreak(p[0], p[1], p[2], "Bomb", false, false);
-        BombEnemies(at, reach, 15, "Bomb"); PhysBlast(at, reach + 1.2, 7); CableBlast(at, reach + 1.5, 9); BombBreakables(at, reach, 15, false);
-        if (player.ball) { double up = bombLift(at, BallCentre(), reach + 0.35, game.player.bombJumpSpeed()); if (up > 0) { player.vel.y = std::max(player.vel.y, up); player.onGround = false; } }
-        for (WorldObject& o : objects) {   // bomb doors
-            if (o.kind != ObjKind::Door || o.door.openedBy != "Bomb" || Gone(o)) continue;
-            FrameRef f = ModelOf(o); if (!f) continue; Box3 fb = fieldBox(o, *f, OpeningOf(o.model));
-            V3 c{ std::clamp(at.x, fb.lo.x, fb.hi.x), std::clamp(at.y, fb.lo.y, fb.hi.y), std::clamp(at.z, fb.lo.z, fb.hi.z) }, d = c - at;
-            if (d.x * d.x + d.y * d.y + d.z * d.z <= (reach + 0.4) * (reach + 0.4) && DoorNow(o).blocks()) doorRt[o.id].shoot(0.5f, 0.5f);
-        }
-        for (const WorldObject& o : objects) {   // "when something is shot" counts bombs too
-            if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger) continue;
-            FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f); double g = reach * 0.6;
-            if (at.x > b.lo.x - g && at.x < b.hi.x + g && at.y > b.lo.y - g && at.y < b.hi.y + g && at.z > b.lo.z - g && at.z < b.hi.z + g) Signal(When::Shot, o.name);
-        }
-    }
 
-void App::UpdateBall(double dt) {   // bombs tick, flashes fade, and the ball turns as it rolls
-        for (Bomb& b : bombsOut) { b.fuse -= (float)dt; b.fx.update(dt, b.pos, 0, nullptr, b.fuse > 0); }
-        for (size_t i = 0; i < bombsOut.size();) { if (bombsOut[i].fuse <= 0) { V3 at = bombsOut[i].pos; bool pw = bombsOut[i].power; fx.push_back(bombsOut[i].fx); bombsOut.erase(bombsOut.begin() + i); Explode(at, pw); } else i++; }
-        for (Flash& f : flashes) f.t += (float)dt;
-        flashes.erase(std::remove_if(flashes.begin(), flashes.end(), [](const Flash& f) { return f.t > 0.35f; }), flashes.end());
-        double sp = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
-        bool rolling = playMode && player.ball && sp > 0.3;
-        if (player.ball) {
-            if (sp > 1e-4) ballHeading = V3{ player.vel.x / sp, 0, player.vel.z / sp };
-            else if (std::fabs(ballHeading.x) + std::fabs(ballHeading.z) < 1e-6) ballHeading = V3{ std::sin(player.yaw), 0, std::cos(player.yaw) };
-            RollBall(ballAx, ballAy, ballAz, ballHeading, sp, dt, game.player);
-        }
-        {   // the tail: from the trail point while it rolls
-            const PlayerRules& r = game.player; ballTrailFx.s = BallTrailLook(r, sp);
-            V3 tp = BallTrailPoint(r, BallCentre(), ballHeading);
-            ballTrailFx.update(dt, tp, 0, nullptr, rolling && r.ballTrail && r.trailStyle != 1);
-            double keep = std::max(0.05f, r.trailLife) * (r.ribbonStreaks ? 1.5 : 1.0);
-            for (RibbonPt& p : ballRibbon) p.age += dt;
-            while (!ballRibbon.empty() && ballRibbon.front().age > keep) ballRibbon.erase(ballRibbon.begin());
-            if (rolling && r.ballTrail && r.trailStyle != 0) {
-                ballRibbon.push_back({ tp, 0 }); if (ballRibbon.size() > 500) ballRibbon.erase(ballRibbon.begin());
-            }
-        }
-    }
 
-void App::RollBall(V3& ax, V3& ay, V3& az, V3 heading, double speed, double dt, const PlayerRules& r) {
-        double rad = std::max(0.05, r.ballSize * 0.5);
-        V3 axis = Norm(cross({ 0, 1, 0 }, heading));
-        auto turn = [](V3& x, V3& y, V3& z, V3 k, double a) {
-            double c = std::cos(a), s = std::sin(a);
-            auto rot = [&](V3 v) { V3 kxv = cross(k, v); double kd = k.x * v.x + k.y * v.y + k.z * v.z; return v * c + kxv * s + k * (kd * (1 - c)); };
-            x = Norm(rot(x)); y = Norm(rot(y)); z = Norm(cross(x, y)); y = cross(z, x);
-        };
-        if (speed > 1e-4) turn(ax, ay, az, axis, speed * dt / rad);
-        if (r.ballBalance > 0 && speed > 0.05) {   // balancing: the axle (in the model's own directions) comes round to the rolling axis (the nearer end)
-            V3 m = Norm(r.ballAxle), a = Norm(ax * m.x + ay * m.y + az * m.z);
-            V3 t = (a.x * axis.x + a.y * axis.y + a.z * axis.z) < 0 ? axis * -1.0 : axis;
-            V3 c = cross(a, t); double sn = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z), cs = a.x * t.x + a.y * t.y + a.z * t.z;
-            double k = 1 - std::exp(-r.ballBalance * dt * std::min(1.0, speed / 2.0));
-            if (sn > 1e-6) turn(ax, ay, az, c * (1 / sn), std::atan2(sn, cs) * k);
-        }
-    }
 
-V3 App::BallTrailPoint(const PlayerRules& r, V3 centre, V3 heading) {   // behind, up, to the side of the ball's middle
-        V3 side = Norm(cross({ 0, 1, 0 }, heading));
-        return centre - heading * r.trailPoint.x + V3{ 0, r.trailPoint.y, 0 } + side * r.trailPoint.z;
-    }
 
-ParticleSettings App::BallTrailLook(const PlayerRules& r, double speed) {
-        ParticleSettings p = particlePreset("Beam trail");
-        p.rate = (float)std::clamp(40 + speed * 18, 40.0, 260.0); p.life = std::max(0.05f, r.trailLife); p.lifeVar = p.life * 0.25f;
-        p.size0 = std::max(0.01f, r.trailSize); p.size1 = 0; p.color0 = r.trailColor; p.color1 = r.trailColor; p.speed = 0.2f; p.speedVar = 0.15f;
-        return p;
-    }
 
-V3 App::RibbonSide(int facing, V3 d, V3 view, V3 prev) {
-        auto nrm = [&](V3 v) { double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); return l > 1e-9 ? v * (1 / l) : prev; };
-        double dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); if (dl < 1e-9) return prev; d = d * (1 / dl);
-        if (facing == 1) { V3 up{ 0, 1, 0 }; return nrm(up - d * d.y); }
-        if (facing == 2) return nrm(cross({ 0, 1, 0 }, d));
-        return nrm(cross(view, d));
-    }
 
-V3 App::BallPivotIn(const ModelFrame& m) const {
-        double big = std::max({ m.sx, m.sy, m.sz });
-        return V3{ 0, m.sy * 0.5, 0 } + game.player.ballPivot * big;
-    }
-
-void App::BallCamera(V3& eye, V3& fwd) {
-        V3 c = BallCentre(); double cp = std::clamp(player.pitch, -1.1, 0.4);
-        V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
-        double dist = 2.6 + game.player.ballSize; V3 want = c - d * dist + V3{ 0, 0.5 + game.player.ballSize * 0.3, 0 };
-        V3 e = want - c; double L = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z); e = e * (1 / std::max(1e-6, L));
-        Hit h; if (world->raycast(c, e, L, h)) want = c + e * std::max(0.25, h.t - 0.25);
-        if (!ballCamSet) { ballCamEye = want; ballCamSet = true; }
-        ballCamEye = ballCamEye + (want - ballCamEye) * 0.35;
-        eye = ballCamEye; fwd = Norm(c + V3{ 0, 0.25, 0 } - eye);
-    }
 
 void App::HeroControls(Controls& c, bool lockedOn) {   // ZS-Engine: what the keys make the hero do (with his body model; without one, the plain jump)
         heroLocked = lockedOn;
@@ -468,297 +131,11 @@ void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, 
         eye = heroCamEye; fwd = Norm(d);
     }
 
-void App::DrawBall(int pass, V3 cam) {
-        if (!playMode || !player.ball) return;
-        const std::string& model = game.player.ballModel.empty() ? std::string("@morph-ball") : game.player.ballModel;
-        FrameRef m = ModelNamed(model); if (!m) return;
-        double s = game.player.ballSize / std::max(0.05, std::max({ m->sx, m->sy, m->sz }));   // scaled so its biggest side is the ball size
-        V3 pv = BallPivotIn(*m); DrawModelAxes(pass, model, BallCentre(), ballAx * s, ballAy * s, ballAz * s, cam, &pv);
-    }
 
-void App::BeCamera(int w, int h, V3& eye, XMMATRIX& vp, V3& right, V3& up, V3& fwd) const {
-        V3 c = BeCentre(); double dist = (game.player.ballSize * 2.4 + 0.9) * beZoom;
-        V3 d{ std::sin(beYaw) * std::cos(bePitch), std::sin(bePitch), std::cos(beYaw) * std::cos(bePitch) };
-        eye = c + d * dist; fwd = Norm(c - eye); right = Norm(cross({ 0, 1, 0 }, fwd)); up = cross(fwd, right);
-        vp = XMMatrixLookToLH(XMVectorZero(), XMVectorSet((float)fwd.x, (float)fwd.y, (float)fwd.z, 0), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH(XMConvertToRadians(40), (float)w / std::max(1, h), 0.02f, (float)(dist * 6 + 20));
-    }
 
-bool App::BallEditorUI(PlayerRules& r) {
-        bool ch = false; ImGuiIO& io = ImGui::GetIO(); float dt = std::min(0.05f, io.DeltaTime);
-        float W = std::min(ImGui::GetContentRegionAvail().x, 420.f), H = std::floor(W * 0.75f);
-        if (W < 40) return false;
-        beShown = true; beWantW = (int)W; beWantH = (int)H;
-        // the ball rolls forward (+z) on the spot
-        double speed = bePause ? 0.0 : r.ballSpeed * beSpeedK;
-        RollBall(beAx, beAy, beAz, V3{ 0, 0, 1 }, speed, dt, r); beScroll += speed * dt;
-        V3 C = BeCentre(), fwdH{ 0, 0, 1 };
-        {   // the example trail: dots leave the trail point and the floor carries them away behind
-            float life = std::max(0.05f, r.trailLife), rate = (float)std::clamp(40 + speed * 18, 40.0, 260.0);
-            if (speed > 0.05) { beAcc += rate * dt; while (beAcc >= 1) { beAcc -= 1; float sd = (float)((beTrail.size() * 7919 + (size_t)(beScroll * 1000)) % 1000) / 1000.f; beTrail.push_back({ BallTrailPoint(r, C, fwdH), 0, life * (0.8f + 0.4f * sd), sd }); } }
-            for (BeDot& d : beTrail) { d.age += dt; d.pos.z -= speed * dt; d.pos.y += (d.seed - 0.5) * 0.3 * dt; d.pos.x += (std::fmod(d.seed * 7.3f, 1.f) - 0.5) * 0.3 * dt; }
-            beTrail.erase(std::remove_if(beTrail.begin(), beTrail.end(), [](const BeDot& d) { return d.age >= d.life; }), beTrail.end());
-            if (beTrail.size() > 600) beTrail.erase(beTrail.begin(), beTrail.begin() + (beTrail.size() - 600));
-            double keep = life * (r.ribbonStreaks ? 1.5 : 1.0);   // the ribbon: the trail point's path, carried away by the floor
-            for (RibbonPt& p : beRibbon) { p.age += dt; p.pos.z -= speed * dt; }
-            while (!beRibbon.empty() && beRibbon.front().age > keep) beRibbon.erase(beRibbon.begin());
-            if (speed > 0.05) { beRibbon.push_back({ BallTrailPoint(r, C, fwdH), 0 }); if (beRibbon.size() > 400) beRibbon.erase(beRibbon.begin()); }
-        }
-        ImVec2 p0 = ImGui::GetCursorScreenPos();
-        if (ballEdView.srv && beDW == (int)W && beDH == (int)H) ImGui::Image((ImTextureID)(intptr_t)ballEdView.srv.Get(), ImVec2(W, H)); else ImGui::Dummy(ImVec2(W, H));
-        ImGui::SetCursorScreenPos(p0); ImGui::InvisibleButton("##balled", ImVec2(W, H), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
-        bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
-        V3 eye, right, up, fwd; XMMATRIX vp; BeCamera((int)W, (int)H, eye, vp, right, up, fwd);
-        double focal = H * 0.5 / std::tan(XMConvertToRadians(20));
-        auto proj = [&](V3 p, ImVec2& out, double* depth = nullptr) {
-            V3 q = p - eye; XMVECTOR v = XMVector4Transform(XMVectorSet((float)q.x, (float)q.y, (float)q.z, 1), vp); float w = XMVectorGetW(v); if (w < 0.02f) return false;
-            out = ImVec2(p0.x + (XMVectorGetX(v) / w * 0.5f + 0.5f) * W, p0.y + (0.5f - XMVectorGetY(v) / w * 0.5f) * H); if (depth) *depth = w; return true;
-        };
-        // the handles
-        double big = 1;   // ball sizes -> world
-        V3 m = Norm(r.ballAxle), axW = Norm(beAx * m.x + beAy * m.y + beAz * m.z), axTip = C + axW * (r.ballSize * 0.8);
-        V3 midW = C - (beAx * r.ballPivot.x + beAy * r.ballPivot.y + beAz * r.ballPivot.z) * (r.ballSize * big);   // where the model's middle is now
-        V3 trW = BallTrailPoint(r, C, fwdH);
-        ImVec2 sTip, sMid, sTr, sC; bool okTip = proj(axTip, sTip), okMid = proj(midW, sMid), okTr = proj(trW, sTr), okC = proj(C, sC);
-        auto near2 = [&](ImVec2 a) { float dx = io.MousePos.x - a.x, dy = io.MousePos.y - a.y; return dx * dx + dy * dy < 11 * 11; };
-        if (ImGui::IsItemActivated()) {
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) beDrag = 4;
-            else if (okTr && r.ballTrail && near2(sTr)) beDrag = 3;
-            else if (okTip && near2(sTip)) beDrag = 1;
-            else if (okMid && near2(sMid)) beDrag = 2;
-            else beDrag = 4;
-        }
-        if (!act) beDrag = 0;
-        if (act && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
-            auto moved = [&](V3 p) { double depth = (p - eye).x * fwd.x + (p - eye).y * fwd.y + (p - eye).z * fwd.z, k = std::max(0.05, depth) / focal; return p + right * (io.MouseDelta.x * k) - up * (io.MouseDelta.y * k); };
-            if (beDrag == 4) { beYaw += io.MouseDelta.x * 0.01f; bePitch = std::clamp(bePitch + io.MouseDelta.y * 0.01f, -1.2f, 1.45f); }
-            else if (beDrag == 1) {   // the axle: its end follows the mouse; stored in the model's own directions
-                V3 d = Norm(moved(axTip) - C); r.ballAxle = V3{ d.x * beAx.x + d.y * beAx.y + d.z * beAx.z, d.x * beAy.x + d.y * beAy.y + d.z * beAy.z, d.x * beAz.x + d.y * beAz.y + d.z * beAz.z }; ch = true;
-            } else if (beDrag == 2) {   // the model's middle, dragged off the turning point
-                V3 o = (moved(midW) - C) * (-1.0 / std::max(0.05f, r.ballSize));
-                r.ballPivot = V3{ std::clamp(o.x * beAx.x + o.y * beAx.y + o.z * beAx.z, -1.0, 1.0), std::clamp(o.x * beAy.x + o.y * beAy.y + o.z * beAy.z, -1.0, 1.0), std::clamp(o.x * beAz.x + o.y * beAz.y + o.z * beAz.z, -1.0, 1.0) }; ch = true;
-            } else if (beDrag == 3) {   // the trail point: behind, up, to the side
-                V3 o = moved(trW) - C; r.trailPoint = V3{ std::clamp(-o.z, -3.0, 3.0), std::clamp(o.y, -3.0, 3.0), std::clamp(o.x, -3.0, 3.0) }; ch = true;
-            }
-        }
-        if (hov && io.MouseWheel != 0) beZoom = std::clamp(beZoom * (io.MouseWheel > 0 ? 0.88f : 1.0f / 0.88f), 0.35f, 4.f);
-        ImDrawList* dl = ImGui::GetWindowDrawList(); dl->PushClipRect(p0, ImVec2(p0.x + W, p0.y + H), true);
-        {   // the floor: lines running past
-            const int N = 8; double step = std::max(0.25, r.ballSize * 0.5), off = std::fmod(beScroll, step);
-            for (int i = -N; i <= N; i++) {
-                ImVec2 a, b; double z = i * step - off;
-                if (proj(V3{ -N * step, 0, z }, a) && proj(V3{ N * step, 0, z }, b)) dl->AddLine(a, b, IM_COL32(120, 140, 170, 60));
-                if (proj(V3{ i * step, 0, -N * step }, a) && proj(V3{ i * step, 0, N * step }, b)) dl->AddLine(a, b, IM_COL32(120, 140, 170, 60));
-            }
-            ImVec2 a, b; if (proj(C - V3{ 0, C.y, 0 }, a) && proj(C - V3{ 0, C.y, 0 } + fwdH * (r.ballSize * 1.4), b)) { dl->AddLine(a, b, IM_COL32(255, 255, 255, 110), 2); dl->AddCircleFilled(b, 3, IM_COL32(255, 255, 255, 140)); }
-        }
-        if (r.trailStyle != 0 && beRibbon.size() >= 2) {   // the example ribbon: a strip facing you, in layers (soft outside, bright middle)
-            uint32_t tc = r.trailColor; float on = r.ballTrail ? 1.f : 0.25f; double life = std::max(0.05f, r.trailLife);
-            auto strip = [&](double width, double lifeK, double offset, float bright, int facing, int offFacing) {   // in 3D like the game's: each corner projected
-                size_t n = beRibbon.size(); std::vector<V3> sd(n), od(n); std::vector<float> f(n);
-                for (size_t i = 0; i < n; i++) {
-                    V3 a = beRibbon[i > 0 ? i - 1 : 0].pos, b = beRibbon[i + 1 < n ? i + 1 : n - 1].pos;
-                    sd[i] = RibbonSide(facing, b - a, beRibbon[i].pos - eye, i ? sd[i - 1] : V3{ 0, 1, 0 });
-                    od[i] = RibbonSide(offFacing, b - a, beRibbon[i].pos - eye, i ? od[i - 1] : V3{ 0, 1, 0 });
-                    f[i] = (float)std::min(1.0, beRibbon[i].age / (life * lifeK));
-                }
-                for (int layer = 0; layer < 3; layer++) {
-                    float wk = layer == 0 ? 1.f : layer == 1 ? 0.6f : 0.18f, ak = layer == 0 ? 0.35f : layer == 1 ? 0.45f : 0.8f;
-                    for (size_t i = 0; i + 1 < n; i++) {
-                        if (f[i] >= 1 && f[i + 1] >= 1) continue;
-                        ImVec2 q[4]; bool good = true;
-                        for (int k = 0; k < 2 && good; k++) {
-                            size_t j = i + k; double tk = 1 - r.ribbonTaper * f[j], w = width * tk * 0.5 * wk; V3 m = beRibbon[j].pos + od[j] * (offset * tk);
-                            good = proj(m - sd[j] * w, q[k == 0 ? 0 : 1]) && proj(m + sd[j] * w, q[k == 0 ? 3 : 2]);
-                        }
-                        if (!good) continue;
-                        float al = (float)std::pow(1.0 - (f[i] + f[i + 1]) * 0.5, 1.6) * ak * bright * on * std::min(1.f, r.ribbonGlow);
-                        ImU32 col = IM_COL32((tc >> 16) & 255, (tc >> 8) & 255, tc & 255, (int)std::clamp(al * 255.f, 0.f, 255.f));
-                        dl->AddQuadFilled(q[0], q[1], q[2], q[3], col);
-                        if (facing == 0 && width < 0.1) dl->AddLine(ImVec2((q[0].x + q[3].x) * 0.5f, (q[0].y + q[3].y) * 0.5f), ImVec2((q[1].x + q[2].x) * 0.5f, (q[1].y + q[2].y) * 0.5f), col, 1.f);   // thin streaks: at least a line
-                    }
-                }
-            };
-            int fc = std::clamp(r.ribbonFacing, 0, 3); double W = std::max(0.02f, r.ribbonWidth);
-            if (fc == 3) { strip(W, 1, 0, 0.6f, 1, 1); strip(W, 1, 0, 0.6f, 2, 2); } else strip(W, 1, 0, 1, fc, fc);
-            if (r.ribbonStreaks) { int of = fc == 3 ? 1 : fc; double t = std::max(0.015, r.ribbonWidth * 0.06), e = r.ribbonWidth * 0.42; strip(t, 1.5, e, 1.2f, 0, of); strip(t, 1.5, -e, 1.2f, 0, of); }
-        }
-        if (r.trailStyle != 1) {   // the example trail (faint when the trail is off)
-            uint32_t tc = r.trailColor; float on = r.ballTrail ? 1.f : 0.25f;
-            for (const BeDot& d : beTrail) {
-                ImVec2 s; double dep; if (!proj(d.pos, s, &dep)) continue; float k = 1 - d.age / d.life;
-                float rad = (float)std::max(0.6, r.trailSize * 0.5 * k * focal / dep);
-                dl->AddCircleFilled(s, rad, IM_COL32((tc >> 16) & 255, (tc >> 8) & 255, tc & 255, (int)(200 * k * on)));
-            }
-        }
-        {   // the handles: axle (yellow), the model's middle (pink) on its line to the turning point (white), the trail point (trail colour)
-            ImVec2 sTail; if (okC && proj(C - axW * (r.ballSize * 0.8), sTail) && okTip) { dl->AddLine(sTail, sTip, IM_COL32(255, 210, 60, 230), 2.5f); }
-            if (okTip) dl->AddCircleFilled(sTip, beDrag == 1 || near2(sTip) ? 8.f : 6.f, IM_COL32(255, 210, 60, 255));
-            if (okC) dl->AddCircle(sC, 5, IM_COL32(255, 255, 255, 220), 0, 2);
-            if (okC && okMid) dl->AddLine(sC, sMid, IM_COL32(255, 120, 200, 160), 1.5f);
-            if (okMid) dl->AddCircleFilled(sMid, beDrag == 2 || near2(sMid) ? 7.f : 5.f, IM_COL32(255, 120, 200, 255));
-            if (okTr && r.ballTrail) { uint32_t tc = r.trailColor; dl->AddCircle(sTr, beDrag == 3 || near2(sTr) ? 9.f : 7.f, IM_COL32((tc >> 16) & 255, (tc >> 8) & 255, tc & 255, 255), 0, 2.5f); dl->AddCircleFilled(sTr, 3, IM_COL32(255, 255, 255, 255)); }
-        }
-        dl->AddText(ImVec2(p0.x + 6, p0.y + 4), IM_COL32(220, 225, 235, 200), "drag the handles  -  drag empty space / right mouse: turn  -  wheel: zoom");
-        dl->PopClipRect();
-        ImGui::Checkbox("Pause rolling", &bePause); ImGui::SameLine(); ImGui::SetNextItemWidth(140); ImGui::SliderFloat("##bes", &beSpeedK, 0.05f, 2.f, "speed x%.2f");
-        ImGui::SameLine(); if (ImGui::SmallButton("Reset turn")) { beAx = { 1, 0, 0 }; beAy = { 0, 1, 0 }; beAz = { 0, 0, 1 }; }
-        ImGui::TextColored(ImVec4(1, 0.82f, 0.25f, 1), "Axle"); ImGui::SameLine(); ImGui::TextDisabled("(yellow: the line it should roll around, like a wheel)");
-        Prop("Axle (model)"); { float a[3] = { (float)r.ballAxle.x, (float)r.ballAxle.y, (float)r.ballAxle.z }; if (ImGui::DragFloat3("##bax", a, 0.01f, -1, 1, "%.2f")) { r.ballAxle = V3{ a[0], a[1], a[2] }; ch = true; } }
-        Prop("... snap to"); for (int i = 0; i < 3; i++) { ImGui::SameLine(); if (ImGui::SmallButton(i == 0 ? "X" : i == 1 ? "Y" : "Z")) { r.ballAxle = V3{ i == 0 ? 1.0 : 0, i == 1 ? 1.0 : 0, i == 2 ? 1.0 : 0 }; ch = true; } }
-        Prop("Balancing"); ch |= ImGui::SliderFloat("##bbal", &r.ballBalance, 0, 20, r.ballBalance <= 0 ? "off (tumbles freely)" : "%.1f");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How fast the ball rights itself while rolling: the axle comes round across the way it rolls,\nso the ball rolls around it and its middle stays in the middle.");
-        ImGui::TextColored(ImVec4(1, 0.47f, 0.78f, 1), "Turning point"); ImGui::SameLine(); ImGui::TextDisabled("(pink: the model's middle - drag it off the white point it turns around)");
-        Prop("Offset (ball sizes)"); { float a[3] = { (float)r.ballPivot.x, (float)r.ballPivot.y, (float)r.ballPivot.z }; if (ImGui::DragFloat3("##bpv", a, 0.005f, -1, 1, "%.3f")) { r.ballPivot = V3{ a[0], a[1], a[2] }; ch = true; } }
-        if (ImGui::SmallButton("Middle")) { r.ballPivot = V3{ 0, 0, 0 }; ch = true; }
-        ImGui::SeparatorText("Trail");
-        Prop("Trail while rolling"); ch |= ImGui::Checkbox("##btr", &r.ballTrail);
-        if (r.ballTrail) {
-            Prop("Behind / up / side"); { float a[3] = { (float)r.trailPoint.x, (float)r.trailPoint.y, (float)r.trailPoint.z }; if (ImGui::DragFloat3("##btp", a, 0.01f, -3, 3, "%.2f")) { r.trailPoint = V3{ a[0], a[1], a[2] }; ch = true; } }
-            float c[3] = { ((r.trailColor >> 16) & 255) / 255.f, ((r.trailColor >> 8) & 255) / 255.f, (r.trailColor & 255) / 255.f }; Prop("Colour");
-            if (ImGui::ColorEdit3("##btc", c, ImGuiColorEditFlags_NoInputs)) { r.trailColor = ((uint32_t)std::lround(c[0] * 255) << 16) | ((uint32_t)std::lround(c[1] * 255) << 8) | (uint32_t)std::lround(c[2] * 255); ch = true; }
-            Prop("Style"); { static const char* st[] = { "Glowing dots", "Ribbon of light", "Both" }; ImGui::SetNextItemWidth(180); ch |= ImGui::Combo("##bsty", &r.trailStyle, st, 3); }
-            Prop("Length"); ch |= ImGui::SliderFloat("##btl", &r.trailLife, 0.05f, 2, "%.2f s");
-            if (r.trailStyle != 1) { Prop("Dot size"); ch |= ImGui::SliderFloat("##bts", &r.trailSize, 0.02f, 1, "%.2f blocks"); }
-            if (r.trailStyle != 0) {
-                Prop("Ribbon width"); ch |= ImGui::SliderFloat("##brw", &r.ribbonWidth, 0.05f, 3, "%.2f blocks");
-                Prop("Thinner at the end"); ch |= ImGui::SliderFloat("##brt", &r.ribbonTaper, 0, 1, "%.2f");
-                Prop("Glow"); ch |= ImGui::SliderFloat("##brg", &r.ribbonGlow, 0.1f, 5, "%.2f");
-                Prop("Turned"); { static const char* fn[] = { "Facing the camera", "Upright (a standing band)", "Flat (lying down)", "Cross (upright + flat)" }; ImGui::SetNextItemWidth(200); ch |= ImGui::Combo("##brf", &r.ribbonFacing, fn, 4); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Upright / flat / cross stay put in the world (they don't turn with the camera).\nCross looks solid from every side.");
-                Prop("Edge streaks"); ch |= ImGui::Checkbox("##brs", &r.ribbonStreaks);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Two thin lines along the ribbon's edges that stay a little longer (like a light streak).");
-                ImGui::TextDisabled("Tip: put the trail point in the ball's middle (0 / 0 / 0) and the ribbon as wide as the ball,\nfor a streak of light the ball pulls behind it.");
-            }
-        } else ImGui::TextDisabled("(the faint dots: what it would look like)");
-        return ch;
-    }
 
-void App::RenderBallEditor() {
-        bool shown = beShown; beShown = false;
-        if (!shown || beWantW < 16 || beWantH < 16) return;
-        const std::string& model = game.player.ballModel.empty() ? std::string("@morph-ball") : game.player.ballModel;
-        FrameRef m = ModelNamed(model); if (!m) return;
-        int w = beWantW, h = beWantH;
-        if (w != beDW || h != beDH) { MakeTarget(ballEdView, w, h, &ballEdDSV); beDW = w; beDH = h; }
-        const float clear[4] = { 0.10f, 0.11f, 0.14f, 1 };
-        ctx->OMSetRenderTargets(1, ballEdView.rtv.GetAddressOf(), ballEdDSV.Get()); ctx->ClearRenderTargetView(ballEdView.rtv.Get(), clear); ctx->ClearDepthStencilView(ballEdDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-        D3D11_VIEWPORT v{ 0, 0, (float)w, (float)h, 0, 1 }; ctx->RSSetViewports(1, &v);
-        V3 eye, right, up, fwd; XMMATRIX vp; BeCamera(w, h, eye, vp, right, up, fwd);
-        ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsNoCull.Get());
-        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, vp); pc.light[0] = -0.45f; pc.light[1] = 0.8f; pc.light[2] = -0.4f;
-        ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
-        ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
-        ctx->IASetInputLayout(layout.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx->VSSetShader(vsPreview.Get(), nullptr, 0); ctx->PSSetShader(psPreview.Get(), nullptr, 0);
-        ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
-        double s = game.player.ballSize / std::max(0.05, std::max({ m->sx, m->sy, m->sz }));
-        V3 pv = BallPivotIn(*m);
-        for (int pass = 0; pass < 2; pass++) DrawModelAxes(pass, model, BeCentre(), beAx * s, beAy * s, beAz * s, eye, &pv);
-        ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none); ctx->RSSetState(rsCull.Get());
-        ctx->OMSetRenderTargets(0, nullptr, nullptr);
-    }
 
-bool App::FaceVaryUI(FaceVary& v, const char* label, int baseLayer, const std::string& baseName) {   // a block face that varies from block to block (block editor)
-        bool ch = false; float ui = settings.uiScale;
-        ImGui::SeparatorText((std::string("Variation: ") + label).c_str());
-        const char* tn[] = { "No", "Half turns (0 or 180 degrees)", "Quarter turns (any way)" };
-        Prop("Random turns"); ImGui::SetNextItemWidth(230 * ui); ch |= ImGui::Combo("##fvt", &v.turns, tn, 3);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Half turns: for textures with a direction (bricks, panels) - they stay lying the right way.\nQuarter turns: for textures without one (stone, dirt, sand, grates).");
-        Prop("Mirrored too"); ch |= ImGui::Checkbox("##fvm", &v.mirror);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("About half of them are mirrored as well (with quarter turns: 8 looks out of one texture).");
-        ImGui::SeparatorText("Other textures");
-        Prop(baseName.empty() ? "Its own" : baseName.c_str()); ImGui::SetNextItemWidth(160 * ui); ch |= ImGui::SliderFloat("##fvo", &v.ownWeight, 0, 10, "how often: %.1f");
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How often its own texture comes up, against the others below (e.g. 7 : 2 : 1).");
-        v.weights.resize(v.others.size(), 1.f);
-        for (size_t i = 0; i < v.others.size(); i++) {
-            ImGui::PushID((int)i);
-            int t = reg.textureIndex(v.others[i]); ImVec2 q = ImGui::GetCursorScreenPos(); float s = 22 * ui;
-            ImGui::Dummy(ImVec2(s, s)); if (t > 0) TextureImage(t, q, s, 1); ImGui::SameLine();
-            ImGui::TextUnformatted(t > 0 ? v.others[i].c_str() : (v.others[i] + " (not there)").c_str()); ImGui::SameLine(200 * ui);
-            ImGui::SetNextItemWidth(130 * ui); ch |= ImGui::SliderFloat("##fvw", &v.weights[i], 0, 10, "how often: %.1f"); ImGui::SameLine();
-            bool drop = ImGui::SmallButton("x");
-            ImGui::PopID();
-            if (drop) { v.others.erase(v.others.begin() + i); v.weights.erase(v.weights.begin() + i); ch = true; break; }
-        }
-        if (ImGui::Button("+ Add a texture")) ImGui::OpenPopup("fvpick");
-        if (ImGui::BeginPopup("fvpick")) {
-            float s = 48 * ui; int n = 0;
-            ImGui::BeginChild("fvgrid", ImVec2(GridChildWidth(s, 8), (s + ImGui::GetStyle().ItemSpacing.y) * 4 + 12), ImGuiChildFlags_Borders);
-            for (int t = 1; t < (int)reg.textureCount(); t++) {
-                if (reg.image(t).variant()) continue;
-                ImGui::PushID(t); ImVec2 q;
-                if (Tile("t", q, s)) { v.others.push_back(reg.image(t).name); v.weights.push_back(1.f); ch = true; ImGui::CloseCurrentPopup(); }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reg.image(t).name.c_str());
-                TextureImage(t, q, s, 3);
-                ImGui::PopID(); if (++n % 8) ImGui::SameLine();
-            }
-            ImGui::EndChild(); ImGui::EndPopup();
-        }
-        ImGui::SeparatorText("How it looks");
-        {   // a 6 x 6 patch of this face, picked exactly as the world picks it
-            BlockDef tmp; tmp.vary[F_PY] = v; reg.resolveVary(tmp);
-            const int N = 6; float cell = 30 * ui; ImVec2 o = ImGui::GetCursorScreenPos(); ImDrawList* dl = ImGui::GetWindowDrawList();
-            ImGui::Dummy(ImVec2(cell * N, cell * N));
-            dl->AddCallback(PointSampling, nullptr);
-            for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
-                float cu[4] = { 0, 1, 1, 0 }, cv[4] = { 0, 0, 1, 1 }; int layer = baseLayer;
-                for (int k = 0; k < 4; k++) layer = varyFace(tmp, F_PY, x, 0, z, baseLayer, cu[k], cv[k]);
-                ImVec2 p0(o.x + x * cell, o.y + z * cell);
-                dl->AddImageQuad(Icon(layer), p0, ImVec2(p0.x + cell, p0.y), ImVec2(p0.x + cell, p0.y + cell), ImVec2(p0.x, p0.y + cell),
-                                 ImVec2(cu[0], cv[0]), ImVec2(cu[1], cv[1]), ImVec2(cu[2], cv[2]), ImVec2(cu[3], cv[3]));
-            }
-            dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-            ImGui::SameLine();
-            ImGui::BeginGroup();
-            if (ImGui::Button("Shuffle")) { v.seed = v.seed * 1103515245u + 12345u + (uint32_t)(uiClock * 1000); ch = true; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Another pick for every block (if a wall turned out with a pattern you don't like).");
-            if (v.on() && ImGui::Button("Turn it off")) { v = FaceVary{}; ch = true; }
-            ImGui::EndGroup();
-        }
-        Hint("Each block picks by its place in the world: the same spot always looks the same. Costs no speed (it is picked when the chunk is built). Save the block to see it.");
-        return ch;
-    }
 
-bool App::FaceGlowUI(FaceGlow& g, const char* label) {   // a block face's own glow (block editor)
-        bool ch = false; float ui = settings.uiScale;
-        ImGui::SeparatorText((std::string("Glow: ") + label).c_str());
-        const char* modes[] = { "Off (the texture's own)", "The whole face", "Only its bright parts", "An emission picture" };
-        Prop("Glows"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::Combo("##fgm", &g.mode, modes, 4);
-        if (g.on()) {
-            float c[3] = { ((g.color >> 16) & 255) / 255.f, ((g.color >> 8) & 255) / 255.f, (g.color & 255) / 255.f }; Prop("Colour");
-            if (ImGui::ColorEdit3("##fgc", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel)) { g.color = ((uint32_t)std::lround(c[0] * 255) << 16) | ((uint32_t)std::lround(c[1] * 255) << 8) | (uint32_t)std::lround(c[2] * 255); ch = true; }
-            ImGui::SameLine(); if (ImGui::SmallButton("Its own")) { g.color = 0xFFFFFF; ch = true; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("White: it glows in the texture's own colours. Any other colour tints the glow.");
-            Prop("Brightness"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderFloat("##fgs", &g.strength, 0.05f, 6, "%.2f");
-            if (g.mode == 2) { Prop("Brighter than"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderFloat("##fgf", &g.from, 0, 1, "%.2f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only the texture's pixels brighter than this glow (like a lamp's bulb, or runes)."); }
-            if (g.mode == 3) {
-                Prop("Picture"); ImGui::SetNextItemWidth(220 * ui);
-                if (ImGui::BeginCombo("##fgp", g.map.empty() ? "(choose one)" : g.map.c_str())) {
-                    std::error_code ec; std::vector<std::string> files;
-                    for (auto& e : fs::directory_iterator(fs::u8path(EmissionDir()), ec)) if (e.is_regular_file(ec)) { std::string x = ExtOf(e.path().u8string()); if (x == ".png" || x == ".jpg" || x == ".jpeg") files.push_back(e.path().filename().u8string()); }
-                    std::sort(files.begin(), files.end());
-                    for (const std::string& f : files) if (ImGui::Selectable(f.c_str(), g.map == f)) { g.map = f; ch = true; }
-                    ImGui::Separator();
-                    if (ImGui::Selectable("Pick a picture...")) {
-                        auto pick = PickFiles("Pictures\0*.png;*.jpg;*.jpeg\0", "The emission picture (black: nothing glows)");
-                        if (!pick.empty()) {
-                            fs::create_directories(fs::u8path(EmissionDir()), ec);
-                            std::string to = fs::u8path(pick[0]).filename().u8string();
-                            fs::copy_file(fs::u8path(pick[0]), fs::u8path(EmissionDir() + "/" + to), fs::copy_options::overwrite_existing, ec);
-                            g.map = to; ch = true;
-                        }
-                    }
-                    if (ImGui::Selectable("Open the emission folder")) { fs::create_directories(fs::u8path(EmissionDir()), ec); ShowInExplorer(EmissionDir()); }
-                    ImGui::EndCombo();
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("A picture laid out like the texture: black where nothing glows, colours where it does.");
-            }
-            Prop("Lights up around it"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderInt("##fgl", &g.lights, 0, 15, g.lights ? "light level %d" : "no");
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The block lights up what is around it, in the colour this face glows (the block's own \"Glows\" setting comes first).");
-        }
-        Hint("Only this block's face glows. Other blocks with the same texture stay as they are. Save the block to see it.");
-        return ch;
-    }
 
 void App::DrawModelAxes(int pass, const std::string& model, V3 centre, V3 ax, V3 ay, V3 az, V3 cam, const V3* turnAt) {
         FrameRef m = ModelNamed(model); if (!m) return;
@@ -783,8 +160,6 @@ ImU32 App::BreakerColour(const std::string& b) {
         if (b == "Bomb") return IM_COL32(255, 170, 60, 230);
         if (b == "Missile") return IM_COL32(255, 70, 70, 230);
         if (b == "Charged shot") return IM_COL32(255, 230, 90, 230);
-        for (const Beam& w : weapons.beams) if (w.name == b) return IM_COL32((w.color >> 16) & 255, (w.color >> 8) & 255, w.color & 255, 230);
-        for (const MissileType& m : weapons.missileTypes) if (m.name == b) return IM_COL32((m.color >> 16) & 255, (m.color >> 8) & 255, m.color & 255, 230);
         return IM_COL32(200, 120, 255, 230);
     }
 
@@ -804,9 +179,9 @@ void App::DrawBreakables(ImDrawList* dl) {
         }
     }
 
-std::vector<std::string> App::Breakers() { std::vector<std::string> v{ "", "Bomb", "Power Bomb", "Speed Booster", "Boost Ball", "Grapple", "Missile", "Charged shot" }; for (const Beam& b : weapons.beams) v.push_back(b.name); for (const MissileType& m : weapons.missileTypes) if (m.name != "Missile") v.push_back(m.name); return v; }
+std::vector<std::string> App::Breakers() { return { "", "Bomb" }; }   // (what can break a marked block: anything; or bombs only - the sword and the hero's other things come with the combat)
 
-std::string App::BreakerLabel(const std::string& b) { return b.empty() ? "Any shot (or bomb, or missile)" : b == "Bomb" ? "Bombs only" : b == "Missile" ? "Missiles only (any kind)" : b == "Charged shot" ? "Charged shots only" : b + " only"; }
+std::string App::BreakerLabel(const std::string& b) { return b.empty() ? "Anything that hits it" : b == "Bomb" ? "Bombs only" : b == "Missile" ? "Missiles only (any kind)" : b == "Charged shot" ? "Charged shots only" : b + " only"; }
 
 bool App::BreakerCombo(const char* id, std::string& v) {
         bool ch = false;
@@ -1002,7 +377,7 @@ void App::CableToolInspector() {
             else { ImGui::SameLine(); if (ImGui::SmallButton("Keep this one##lc")) looseTool.block = HeldBlockName(); }
             LooseLook(looseTool); CableLook(looseTool, true);
             Hint("Left click a ceiling or wall where it hangs from: it hangs free from there (Ctrl: on a quarter-block grid).\n"
-                 "Click a cable to change it; right click one to take it down.\nIn play it swings when Samus walks through it, shots and bombs hit it - and its end sparks if it is live.");
+                 "Click a cable to change it; right click one to take it down.\nIn play it swings when the hero walks through it - and its end sparks if it is live.");
             return;
         }
         ImGui::SeparatorText("New cables");
@@ -1012,7 +387,7 @@ void App::CableToolInspector() {
         CableLook(cableTool);
         Hint("Left click a wall where it starts, then where it goes (more clicks: more nodes, it hangs between each). Right click: hung. Ctrl: on a quarter-block grid.\n"
              "It takes the look of the block in your hand (T, pick a block, T back). Click a cable to change it; right click one to take it down.\n"
-             "In play it sways when Samus walks through it, and when shots and bombs hit it.");
+             "In play it sways when the hero walks through it.");
         if (!cableDraft.empty()) ImGui::Text("%d node%s so far - right click to hang it", (int)cableDraft.size(), cableDraft.size() == 1 ? "" : "s");
         ImGui::Text("%d cables in this world", (int)cables.cables.size());
     }
@@ -1032,7 +407,7 @@ void App::DrawCablesEditor(ImDrawList* dl) {   // the editor, with the Cable too
         if (toolValid) { V3 p = CablePoint(); const double g = 0.06; Line3D(dl, p - V3{ g, 0, 0 }, p + V3{ g, 0, 0 }, IM_COL32(255, 230, 120, 255)); Line3D(dl, p - V3{ 0, g, 0 }, p + V3{ 0, g, 0 }, IM_COL32(255, 230, 120, 255)); Line3D(dl, p - V3{ 0, 0, g }, p + V3{ 0, 0, g }, IM_COL32(255, 230, 120, 255)); }
     }
 
-void App::UpdateCables(double dt) {   // play: Samus, shots and the wind move them
+void App::UpdateCables(double dt) {   // play: the hero and the wind move them
         if (cables.cables.empty()) return;
         double t = animTime; V3 feet = player.feet; double rad = player.halfW + 0.05;
         int steps = std::clamp((int)std::ceil(dt / (1.0 / 60)), 1, 4); double h = dt / steps;
@@ -1040,10 +415,6 @@ void App::UpdateCables(double dt) {   // play: Samus, shots and the wind move th
             CableSim& s = CableSimOf(c); Box3 b = s.bounds(); double pad = c.thick + 1.0;
             bool nearHer = feet.x > b.lo.x - pad && feet.x < b.hi.x + pad && feet.z > b.lo.z - pad && feet.z < b.hi.z + pad && feet.y < b.hi.y + pad && feet.y + player.height > b.lo.y - pad;
             if (nearHer) s.pushCapsule(feet, player.height, rad + c.thick, player.vel);
-            for (const Shot& sh : shots) {
-                V3 a = sh.pos - sh.dir * (sh.speed * dt); if (std::max(a.x, sh.pos.x) < b.lo.x - 1 || std::min(a.x, sh.pos.x) > b.hi.x + 1 || std::max(a.z, sh.pos.z) < b.lo.z - 1 || std::min(a.z, sh.pos.z) > b.hi.z + 1) continue;
-                s.impulse(a, sh.pos, 0.35 + c.thick, sh.dir * (sh.missile ? 14.0 : sh.charged ? 9.0 : 4.0));
-            }
             if (c.loose() && c.spark && !s.p.empty()) {   // a live wire: its end sparks now and then (a flash, a shower, a twitch)
                 float& in = cableSparkIn[c.id]; if (in <= 0 || in > c.sparkEvery * 3) in = c.sparkEvery * (0.3f + 1.4f * (float)((c.id * 2654435761u >> 8) % 1000) / 1000.f);
                 in -= (float)dt;
@@ -1142,14 +513,13 @@ bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "door") return o.kind == ObjKind::Door;
         if (k == "platform") return o.kind == ObjKind::Platform;
         if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles;
-        if (k == "enemy") return o.kind == ObjKind::Enemy;
         if (k == "breakable") return o.brk.on;
         return true;
     }
 
 std::vector<std::string> App::NamesOf(const std::string& kind) const {
         std::vector<std::string> v;
-        for (const WorldObject& o : objects) if (!o.name.empty() && (kind == "scannable" ? ScanDefOf(o) != nullptr : KindFits(o, kind)) && std::find(v.begin(), v.end(), o.name) == v.end()) v.push_back(o.name);
+        for (const WorldObject& o : objects) if (!o.name.empty() && KindFits(o, kind) && std::find(v.begin(), v.end(), o.name) == v.end()) v.push_back(o.name);
         std::sort(v.begin(), v.end()); return v;
     }
 
@@ -1162,7 +532,6 @@ std::vector<std::string> App::KnownNames(char what) const {
         }
         if (what == 'f') for (const EventCard& c : events) { for (auto& i : c.ifs) if (i.kind == If::FlagOn || i.kind == If::FlagOff) add(i.name); for (auto& d : c.dos) if (d.kind == Do::FlagOn || d.kind == Do::FlagOff) add(d.text); }
         if (what == 'k') for (const EventCard& c : events) for (auto& d : c.dos) if (d.kind == Do::GiveKey) add(d.text);
-        if (what == 'h') for (const HudPlane& p : hud.planes) for (const HudElement& e : p.elements) add(e.name);
         if (what == 'c') for (const EventCard& c : events) for (auto& d : c.dos) if (d.kind == Do::AddCount) add(d.text);
         std::sort(v.begin(), v.end()); return v;
     }
@@ -1290,10 +659,7 @@ void App::CardEditor(EventCard& c, bool& ch) {
                 KindRow(d.kind, btn, kc);
                 if (kc) { const Need& n = needOf(d.kind); if (n.object && d.target.empty()) d.target = FirstName(n.objectKind); if (d.kind == Do::Wait) d.number = 1; ch = true; }
                 if (d.kind == Do::PlayMusic) { ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - btn); { SoundUse u; u.file = d.text; if (MusicEdit("evmus", u)) { d.text = u.file; ch = true; } } }
-                else { static const std::vector<std::string> glassNames = glassHitNames();
-                       std::vector<std::string> cutNames = CutsceneNames();
-                       inlineTextHint = d.kind == Do::Countdown ? "label (Escape!)" : d.kind == Do::PlayCutscene ? "cutscene name" : nullptr; inlineChoices = d.kind == Do::VisorEffect ? &glassNames : d.kind == Do::PlayCutscene && !cutNames.empty() ? &cutNames : nullptr;
-                       if (kc && d.kind == Do::VisorEffect) { d.text = glassNames[0]; d.number = 1; }
+                else { inlineTextHint = d.kind == Do::Countdown ? "label (Escape!)" : nullptr;
                        ch |= InlineFields(needOf(d.kind), d.target, d.text, d.text, d.number, NameKind(d.kind), false, false, d.kind == Do::Particles, ImGui::GetContentRegionAvail().x - btn); inlineTextHint = nullptr; inlineChoices = nullptr; }
                 ImGui::SameLine(); ImGui::BeginDisabled(k == 0); if (ImGui::ArrowButton("##up", ImGuiDir_Up)) up = k; ImGui::EndDisabled();
                 ImGui::SameLine(); if (ImGui::Button("x", ImVec2(bw, 0))) drop = k;
@@ -1489,41 +855,3 @@ void App::FolderRoot(FolderKind& k, const char* label, int count) {   // "All ..
         ImGui::PopID();
     }
 
-void App::BoostBallFx(double dt) {   // the Boost Ball while playing: charging (energy drawn in, a sound), the burst, and what a boosted ball smashes into
-        V3 c = BallCentre(); double r = player.height * 0.5;
-        if (player.bbCharging) {
-            if (!bbWasCharging) PlaySoundIn(SND_MOVEMENT, playerSounds.boostCharge);
-            bbChargeFx -= (float)dt;
-            if (bbChargeFx <= 0) {   // (energy drawn into the ball, more the fuller the charge)
-                ParticleSettings p = particlePreset("Charge"); p.rate = 0; p.burst = 3 + (int)(player.bbCharge * 6); p.color0 = 0xFFFFFF; p.color1 = 0x80C8FF;
-                p.areaSize = { r * 2.2, r * 2.2, r * 2.2 }; SpawnFx(p, c, V3{ 0, 1, 0 });
-                bbChargeFx = 0.05f;
-            }
-            if (player.bbCharge > 0.3f) flashes.push_back({ c, 0.f, { 0.5 * player.bbCharge, 0.8 * player.bbCharge, 1.2 * player.bbCharge }, 2.0 + 2.0 * player.bbCharge });
-        }
-        bbWasCharging = player.bbCharging;
-        if (player.bbJust) {   // the burst
-            bbHitIds.clear();
-            PlaySoundIn(SND_MOVEMENT, playerSounds.boostGo);
-            double hs = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z); V3 d = hs > 0.1 ? V3{ player.vel.x / hs, 0, player.vel.z / hs } : V3{ 0, 0, 1 };
-            ParticleSettings p = particlePreset("Sparks"); p.burst = 18 + (int)(player.bbLevel * 22); p.color0 = 0xFFFFFF; p.color1 = 0x60B0FF; p.gravity = 0; p.speed = 3 + 4 * player.bbLevel;
-            SpawnFx(p, c - d * r, d * -1);
-            flashes.push_back({ c, 0.f, { 1.0, 1.4, 2.0 }, 5.0 + 3.0 * player.bbLevel });
-        }
-        double hs = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
-        if (!player.bbBoosted || hs < playRules.ballSpeed * 1.3) return;
-        V3 d{ player.vel.x / hs, 0, player.vel.z / hs }; V3 front = c + d * (r + 0.15);
-        for (int y = (int)std::floor(player.feet.y + 0.05); y <= (int)std::floor(player.feet.y + player.height - 0.05); y++)   // blocks marked "Boost Ball" in front of it
-            for (int x = (int)std::floor(front.x - r * 0.8); x <= (int)std::floor(front.x + r * 0.8); x++)
-                for (int z = (int)std::floor(front.z - r * 0.8); z <= (int)std::floor(front.z + r * 0.8); z++) TryBreak(x, y, z, "Boost Ball", false, false);
-        for (WorldObject& o : objects) {   // breakable objects it rams
-            if (!o.brk.on || Gone(o) || bbHitIds.count(o.id | 0x80000000u)) continue; FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f);
-            V3 q{ std::clamp(c.x, b.lo.x, b.hi.x), std::clamp(c.y, b.lo.y, b.hi.y), std::clamp(c.z, b.lo.z, b.hi.z) }; if (length(q - c) > r + 0.25) continue;
-            bbHitIds.insert(o.id | 0x80000000u); HitBreakable(o, "Boost Ball", false, false, playRules.bbDamage, q, d);
-        }
-        for (auto& kv : enemyRt) {   // enemies it slams into (once each per boost)
-            if (!kv.second.alive() || bbHitIds.count(kv.first)) continue; const EnemyType* et = enemies.find(kv.second.type); if (!et) continue; Box3 b = enemyBox(kv.second, *et);
-            V3 q{ std::clamp(c.x, b.lo.x, b.hi.x), std::clamp(c.y, b.lo.y, b.hi.y), std::clamp(c.z, b.lo.z, b.hi.z) }; if (length(q - c) > r + 0.3) continue;
-            bbHitIds.insert(kv.first); DamageEnemy(kv.first, playRules.bbDamage * (float)std::max(0.5, (double)player.bbLevel), "Boost Ball", false, false, false, c);
-        }
-    }

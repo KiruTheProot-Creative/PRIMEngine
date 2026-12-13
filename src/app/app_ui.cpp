@@ -74,29 +74,7 @@ void App::DrawLiftPrompt(ImDrawList* dl, const WorldObject& o, float cw, float c
 void App::DrawHud(ImDrawList* dl) {
         const float cw = (float)rw, ch = (float)rh;   // the 3D picture's size (it sits at vx, vy in the window)
         if ((playMode || bench.loading) && loadingOn) { DrawLoading(dl, vx, vy, cw, ch); return; }   // the loading screen over everything
-        if (CutOverlay(dl, vx, vy, cw, ch)) return;   // a cutscene: its bars, texts and fades (a film camera: nothing else)
-        if (playMode && bootOn && BootPhase(3) <= 0) return;   // (booting up: no crosshair, no messages until the HUD comes)
-        if (!kZS && playMode && !paused && !mapOpen && !hideHud) if (WorldObject* sh = ShipInReach()) {   // "E: Board the gunship"
-            std::string t = "E   Board the gunship"; float ui = settings.uiScale; (void)sh;
-            ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 c(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
-            ImVec2 a(c.x - ts.x * 0.5f - pad.x, c.y - pad.y), b(c.x + ts.x * 0.5f + pad.x, c.y + ts.y + pad.y);
-            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 216, 255, 200), 6 * ui, 1.5f * ui, 0);
-            ImVec2 kp(a.x + pad.x - 5 * ui, c.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
-            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 216, 255, 255), 3 * ui, 1.5f * ui, 0);
-            dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(210, 240, 255, 255), t.c_str());
-        }
-        if (playMode && !paused && !mapOpen && !hideHud && !ShipInReach()) if (WorldObject* st = StationInReach()) {   // "E: Map Station"
-            std::string used = stationsUsed.count(CurrentWorld() + "#" + std::to_string(st->id)) ? " (downloaded)" : "";
-            std::string t = st->kind == ObjKind::SaveStation ? "E   Save Station" : "E   Use Map Station" + used; float ui = settings.uiScale;
-            ImVec2 ts = ImGui::CalcTextSize(t.c_str()); ImVec2 c(vx + cw * 0.5f, vy + ch * 0.64f), pad(14 * ui, 8 * ui);
-            ImVec2 a(c.x - ts.x * 0.5f - pad.x, c.y - pad.y), b(c.x + ts.x * 0.5f + pad.x, c.y + ts.y + pad.y);
-            dl->AddRectFilled(a, b, IM_COL32(4, 18, 28, 170), 6 * ui); dl->AddRect(a, b, IM_COL32(110, 255, 160, 200), 6 * ui, 1.5f * ui, 0);
-            ImVec2 kp(a.x + pad.x - 5 * ui, c.y - 3 * ui); ImVec2 kw = ImGui::CalcTextSize("E");
-            dl->AddRect(kp, ImVec2(kp.x + kw.x + 10 * ui, kp.y + kw.y + 6 * ui), IM_COL32(110, 255, 160, 255), 3 * ui, 1.5f * ui, 0);
-            dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y), IM_COL32(200, 255, 220, 255), t.c_str());
-        }
-        if (playMode && !paused && !mapOpen && !hideHud && !ShipInReach() && !StationInReach()) if (WorldObject* lf = LiftUnderYou()) DrawLiftPrompt(dl, *lf, cw, ch);   // "E: Up to Level 2"
-        DrawRoomsInWorld(dl);
+        if (playMode && !paused && !hideHud) if (WorldObject* lf = LiftUnderYou()) DrawLiftPrompt(dl, *lf, cw, ch);   // "E: Up to Level 2"
         if (envWin || (!playMode && showZones)) {   // zone boxes, coloured by environment
             static const ImU32 cols[] = { IM_COL32(120, 220, 120, 255), IM_COL32(255, 200, 90, 255), IM_COL32(150, 220, 255, 255), IM_COL32(200, 160, 255, 255), IM_COL32(255, 90, 50, 255), IM_COL32(120, 255, 170, 255), IM_COL32(230, 140, 90, 255) };
             for (const EnvZone& z : info.zones) {
@@ -154,8 +132,7 @@ void App::DrawHud(ImDrawList* dl) {
             ImVec2 ts = ImGui::CalcTextSize(t); dl->AddRectFilled(ImVec2(m.x - ts.x * 0.5f - 10, vy + 10), ImVec2(m.x + ts.x * 0.5f + 10, vy + 16 + ts.y), IM_COL32(0, 0, 0, 140), 4);
             dl->AddText(ImVec2(m.x - ts.x * 0.5f, vy + 13), IM_COL32(255, 255, 255, 230), t);
         }
-        if (FreeAiming()) m = ImVec2(vx + cw * (0.5f + 0.5f * freeAim.x), vy + ch * (0.5f - 0.5f * freeAim.y));   // free aim: the cursor
-        if (!(playMode && (kZS || player.ball)) && !(playMode && DrawPlayCrosshair(dl, m, ch))) {   // (ZS-Engine: no crosshair in play - a third-person game)   // (no crosshair in the morph ball; play: the visor's own crosshair, if one is made)
+        if (!playMode) {   // (no crosshair in play: a third-person game)
             dl->AddRectFilled(ImVec2(m.x - 9, m.y - 1), ImVec2(m.x + 9, m.y + 1), IM_COL32(240, 240, 240, 220));
             dl->AddRectFilled(ImVec2(m.x - 1, m.y - 9), ImVec2(m.x + 1, m.y + 9), IM_COL32(240, 240, 240, 220));
         }
@@ -181,7 +158,6 @@ void App::DrawHud(ImDrawList* dl) {
             if (manualRot) label += "   [turned by hand: R turn, Shift+R tip, G automatic]";
             ImVec2 ts = ImGui::CalcTextSize(label.c_str()); dl->AddText(ImVec2(vx + (cw - ts.x) * 0.5f, o.y - ts.y - 8), IM_COL32(255, 255, 255, 230), label.c_str());
         }
-        DrawRoomName(dl, vx, vy, cw);
         if (toastT > 0) { ImVec2 ts = ImGui::CalcTextSize(toast.c_str()); dl->AddRectFilled(ImVec2(vx + (cw - ts.x) * 0.5f - 10, vy + 60), ImVec2(vx + (cw + ts.x) * 0.5f + 10, vy + 66 + ts.y + 6), IM_COL32(0, 0, 0, 150), 4); dl->AddText(ImVec2(vx + (cw - ts.x) * 0.5f, vy + 66), IM_COL32(255, 255, 255, 240), toast.c_str()); }
     }
 
@@ -240,7 +216,7 @@ void App::PresetEditor() {   // (editor) rename the presets, set one from your o
 
 void App::OptionChanged(const OptionDef& d) {   // after an option changed (here or in the visor menu): kept
         if (d.key == "guess_materials") matsDirty = true;
-        if (CurScreen() || (playMode && paused)) PlayUi(1);
+        if (playMode && paused) PlayUi(1);
         settings.save(settingsPath);
     }
 
@@ -314,7 +290,7 @@ void App::OpenProject(const std::string& dir, int firstWorldType) {
         projectDir = dir;
         library = Library{}; library.dir = dir; library.load(reg); UploadTextures(); ghostKey = 0xFFFFFFFFu;   // this game's blocks and textures
         models.loadAll(dir + "/models"); modelGpu.clear(); LoadMeshModels(); viewerOpen = false;
-        game = GameSettings{}; gamePath = dir + "/game.txt"; game.load(gamePath); LoadHud(); LoadScreens(); pics.clear(); vids.clear(); CloseScreens(); menuSession = false;
+        game = GameSettings{}; gamePath = dir + "/game.txt"; game.load(gamePath); pics.clear(); vids.clear();
         UploadTextures(); ApplyEmissionLights(); modelEmit.clear();   // (now with the materials: their emission maps)
         RefreshWorlds(); LoadAssetTree();
         auto has = [&](const std::string& n) { return !n.empty() && std::find(worldList.begin(), worldList.end(), n) != worldList.end(); };
@@ -325,7 +301,7 @@ void App::OpenProject(const std::string& dir, int firstWorldType) {
 
 void App::CloseProject() {
         if (world) CloseWorld();
-        if (!gamePath.empty()) { game.save(gamePath); SaveHud(); }
+        if (!gamePath.empty()) game.save(gamePath);
         screen = Screen::Title; Capture(false); editorOpen = false; sel = Sel::World; RefreshProjects();
         SetWindowTextA(hwnd, kEngineName);
     }
@@ -407,52 +383,37 @@ void App::ProjectManager() {
 void App::StartPlay(bool grabMouse) {
         {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0) fs_.push_back(f); SoundsInBackground(fs_, false); }
-        mapChunkIn = { INT_MIN, 0, 0 }; mapPulse.t0 = -1e9; mapPulse.mapped.clear();   // (the chunk you start in goes on the map; a pulse right away)
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false;
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
-        inv = PlayInventory{}; poppedIds.clear(); StopSounds(TAG_FANFARE);
-        if (!weapons.missileTypes.empty() && !weapons.missileCounter.empty()) inv.counts[weapons.missileCounter] = MissilesUnlocked() ? std::min(weapons.missileStart, MissileMax()) : 0;   // no launcher yet: none
-        weapState.missile = 0; chargedOn = false;
-        sitesOpen.clear(); sitesClosed.clear(); sitesVisited.clear(); shipRun = ShipRun{}; shipMenu = false;
+        inv = PlayInventory{};
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
-        enemyRt.clear(); enemyGone.clear(); doorsOpened.clear(); zonesCleared.clear(); enemyShots.clear(); enemyDrops.clear(); debris.clear(); chips.clear(); enemyAnimT.clear(); enemyAnimClip.clear(); playerInvuln = 0;
-        bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; bossBarFade = 0; spawnQueue.clear(); camShake = 0; countdownT = -1;
-        curSlot = -1; playTime = 0; savePrompt = false;
-        visor = 0; visorFlash = 0; scanLog.clear(); scanOpen = false; scanProgress = 0; scanTargetId = 0; menuScan = 0; menuScroll.clear(); menuScrollWho.clear();
-        seenMaps.clear(); stationsUsed.clear(); mapGpu.clear(); mapGpuWorld.clear(); mapOpen = false; curRoom = 0; roomReveals.clear(); roomNameAt = -99;
+        debris.clear(); goneForGood.clear(); playerInvuln = 0; camShake = 0; countdownT = -1;
         takenByWorld.clear(); insideNow.clear(); firedOnce.clear(); teleportLock = 0; bigMsgT = 0; playStartWorld = CurrentWorld(); startEditCam = editCam;
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
-        UpdateItemRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
-        StopMusic(1.2f);   // (the menu's music fades as the game starts)
-        for (const ItemDef& d : items.items) if (d.used && d.type == ItemType::PowerBomb && d.startsOwned) inv.counts[items.powerBombCounter] = items.powerBombStart;
-        weapState = WeaponState{}; weapPose = WeaponPose{}; cannonClip = -1; firedPending = 0; missilePrev = true;
-        activeTl.clear(); chargeTlOn = false; freeAim = FreeAim{}; aimYaw = aimPitch = 0; stepDist = 0;
-        lockId = lockHint = 0; lockToggled = lockHeld = false; lockBtnPrev = true; player.dashT = 0;
-        player.ball = false; bombsOut.clear(); flashes.clear(); broken.clear(); ballCamSet = false; heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; ballTrailFx.ps.clear(); ballRibbon.clear();
-        for (int i = 0; i < (int)weapons.beams.size(); i++) if (weapons.beams[i].startsOwned) { weapState.current = i; break; }
-        hudSway.reset(); hudShown.clear(); hudFlashAt.clear(); needSt.clear(); prevPlayYaw = player.yaw; prevPlayPitch = player.pitch; prevOnGround = true; prevVelY = 0;
+        play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
+        stepDist = 0; player.dashT = 0;
+        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false;
         EvStart();
         if (grabMouse) { Capture(false); captureNext = true; }   // grabbed next frame, once the picture fills the window
         Toast(info.hasSpawn ? "Playing. Esc: menu, F5: back to the editor" : "Playing from where the camera was (set a spawn point in the Outliner). F5: back to the editor");
-        BeginLoading(true);
+        BeginLoading();
     }
 
 void App::StopPlay() {
         if (!playMode) return;
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
         if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
-        if (gameOnly && !menuSession) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game with no menus: stopping is quitting)
-        StopSounds(TAG_SPAWNFAN); roomMusicLater = 0; spawnUntil = -1;
+        if (gameOnly) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
         }
-        RestoreBroken(); bombsOut.clear(); flashes.clear(); StopRoll(); StopScanLoop(); CablesReset();   // broken blocks come back (cables hang still again)
+        RestoreBroken(); CablesReset();   // broken blocks come back (cables hang still again)
         PhysicsHome();   // (what physics moved: back where it was put)
         for (LshSlot& sl : lshSlots) sl.staticOk = false; for (bool& o : cascStaticOk) o = false; edObjSig.clear();   // (the editor: every object stands still again - the baked shadows drawn with them)
-        ClearSpawned(); bossRt.clear(); bossPose.clear(); bossSealed.clear(); bossShown = 0; camShake = 0; countdownT = -1;
-        playMode = false; paused = false; player = editCam; player.ball = false; Capture(false); captureNext = false; platRun.clear();
+        camShake = 0; countdownT = -1;
+        playMode = false; paused = false; player = editCam; Capture(false); captureNext = false; platRun.clear();
         if (editClock >= 0) { settings.timeOfDay = editClock; editClock = -1; }   // (the editor's clock as it was)
         evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evFlash.clear(); RebuildSolids(); worldMem.clear();
         Toast("Back in the editor");
@@ -460,8 +421,7 @@ void App::StopPlay() {
 
 void App::PlayHud(ImDrawList* dl) {
         const float W = (float)rw, H = (float)rh, ui = settings.uiScale;
-        bool dsMsg = DsTakes(ScreenItemKind::Messages);   // (the DS: the text pop-ups are on the bottom screen)
-        if (!dsMsg) DrawItemBanner(dl);
+        const bool dsMsg = false;
         if (play.hurtFlash > 0) {   // red edges when hurt
             ImU32 r = IM_COL32(200, 0, 0, (int)(play.hurtFlash / 0.4 * 120)), z = IM_COL32(200, 0, 0, 0); float e = 90 * ui;
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + W, vy + e), r, r, z, z);
@@ -469,7 +429,7 @@ void App::PlayHud(ImDrawList* dl) {
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + e, vy + H), r, z, z, r);
             dl->AddRectFilledMultiColor(ImVec2(vx + W - e, vy), ImVec2(vx + W, vy + H), z, r, r, z);
         }
-        if (hud.empty()) {
+        {
         float bw = 300 * ui, bh = 18 * ui; ImVec2 o(vx + (W - bw) * 0.5f, vy + H - bh - 24 * ui);   // health bar (until the game has its own HUD)
         float f = playRules.maxHealth > 0 ? std::clamp(play.health / playRules.maxHealth, 0.f, 1.f) : 0.f;
         dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + bw + 3, o.y + bh + 3), IM_COL32(0, 0, 0, 160), 4.f);
@@ -478,19 +438,18 @@ void App::PlayHud(ImDrawList* dl) {
         char hb[64]; snprintf(hb, sizeof hb, "%.0f / %.0f", play.health, playRules.maxHealth);
         ImVec2 ts = ImGui::CalcTextSize(hb); dl->AddText(ImVec2(o.x + (bw - ts.x) * 0.5f, o.y + (bh - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), hb);
         }
-        if (hud.empty()) {   // what you carry
+        {   // what you carry
             float y = vy + 10 + ImGui::GetTextLineHeight() + 6;
             for (const std::string& k : inv.keys) { dl->AddRectFilled(ImVec2(vx + 12, y + 3), ImVec2(vx + 22, y + 13), IM_COL32(255, 210, 60, 255), 2.f); dl->AddText(ImVec2(vx + 28, y), IM_COL32(255, 230, 150, 240), k.c_str()); y += ImGui::GetTextLineHeight() + 4; }
             for (auto& c : inv.counts) { std::string t = c.first + "  x " + std::to_string(c.second); dl->AddCircleFilled(ImVec2(vx + 17, y + 8), 5, IM_COL32(90, 230, 255, 255)); dl->AddText(ImVec2(vx + 28, y), IM_COL32(180, 240, 255, 240), t.c_str()); y += ImGui::GetTextLineHeight() + 4; }
         }
-        DrawBossBar(dl); DrawCountdown(dl);
         if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle
             float a = std::min(1.f, bigMsgT / 0.6f);
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.8f); ImVec2 ts = ImGui::CalcTextSize(bigMsg.c_str()); ImVec2 p(vx + (W - ts.x) * 0.5f, vy + H * 0.25f);
             dl->AddRectFilled(ImVec2(p.x - 18, p.y - 10), ImVec2(p.x + ts.x + 18, p.y + ts.y + 10), IM_COL32(0, 0, 0, (int)(130 * a)), 6.f);
             dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), p, IM_COL32(255, 255, 255, (int)(255 * a)), bigMsg.c_str()); ImGui::PopFont();
         }
-        if (play.dead() && screens.byRole(ScreenRole::Death) < 0 && (!game.player.deathFx || play.deadFor >= game.player.deathLength())) {   // (the game's own death screen shows instead, if it has one; after the death sequence)
+        if (play.dead()) {
             dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(60, 0, 0, 140));
             std::string a = "You died", b = std::string("You ") + play.cause + ". Back in " + std::to_string((int)std::ceil(std::max(0.0, game.player.respawnDelay - play.deadFor))) + " s";
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.5f); ImVec2 t1 = ImGui::CalcTextSize(a.c_str());
@@ -536,76 +495,6 @@ void App::NewBlock() {
         for (auto& f : draft.faces) f = first;
     }
 
-void App::InventoryScreen() {
-        bool inGame = screen == Screen::Game; float ui = settings.uiScale, s = 52 * ui; const int cols = 10;
-        ImGui::SetNextWindowPos(ImVec2(cw * 0.5f, ch * 0.45f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::Begin(inGame ? "Blocks###inv" : "Blocks & textures###inv", inGame ? nullptr : &libraryOpen, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-        if (ImGui::Button("Import images...")) { auto f = PickImages(); if (!f.empty()) { importFiles = f; wantPopup = "Import images"; } }
-        ImGui::SameLine(); if (ImGui::Button("New block")) NewBlock();
-        ImGui::SameLine(); if (ImGui::Button("Open textures folder")) ShellExecuteA(nullptr, "open", library.texturesDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        ImGui::SameLine(); ImGui::TextDisabled("or drop PNG files onto the window");
-        if (ImGui::BeginTabBar("tabs")) {
-            if (ImGui::BeginTabItem("Blocks")) {
-                ImGui::BeginChild("blocks", ImVec2(GridChildWidth(s, cols), (s + ImGui::GetStyle().ItemSpacing.y) * 5 + 12), ImGuiChildFlags_Borders);
-                int n = 0;
-                for (BlockId id = 1; id < reg.count(); id++) {
-                    if (!reg.has(id)) continue;
-                    ImGui::PushID(id); ImVec2 p;
-                    if (Tile("b", p, s)) {
-                        if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) || !inGame) EditBlock(id); else hotbar[hotSel] = id;
-                    }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", reg.get(id).name.c_str(), inGame ? "Left click: put in the hotbar.  Right click: edit." : "Click to edit.");
-                    BlockIcon(ImGui::GetWindowDrawList(), id, ImVec2(p.x + s * 0.5f, p.y + s * 0.5f), s * 0.7f);
-                    ImGui::PopID();
-                    if (++n % cols) ImGui::SameLine();
-                }
-                ImGui::EndChild();
-                ImGui::TextDisabled(inGame ? "Left click: put it in hotbar slot %d.   Right click: edit the block." : "Click a block to edit it.", hotSel + 1);
-                ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem("Textures", nullptr, selectTexturesTab ? ImGuiTabItemFlags_SetSelected : 0)) {
-                ImGui::BeginChild("textures", ImVec2(GridChildWidth(s, cols), (s + ImGui::GetStyle().ItemSpacing.y) * 5 + 12), ImGuiChildFlags_Borders);
-                for (int t = 1, n = 0; t < (int)reg.textureCount(); t++) {
-                    if (reg.image(t).variant()) continue;   // (glowing faces' copies)
-                    ImGui::PushID(t); ImVec2 p;
-                    const TexImage& im = reg.image(t);
-                    if (Tile("t", p, s, im.name == matTex)) { if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) ImGui::OpenPopup("tex"); else matTex = im.name; }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s  (%d x %d%s)\nClick: its material   Right-click: options", im.name.c_str(), im.w, im.h, im.transparent ? ", see-through" : "");
-                    TextureImage(t, p, s, 4);
-                    if (ImGui::BeginPopup("tex")) {
-                        ImGui::TextDisabled("%s", im.name.c_str());
-                        std::string name = im.name;
-                        if (ImGui::MenuItem("Make a block")) MakeBlockFrom(name, ImportAs::Blocks);
-                        if (ImGui::MenuItem("Make a cross plane (like flowers)")) MakeBlockFrom(name, ImportAs::CrossPlanes);
-                        if (ImGui::MenuItem("Make a flat plane (like ladders)")) MakeBlockFrom(name, ImportAs::FlatPlanes);
-                        ImGui::Separator();
-                        if (ImGui::MenuItem("Delete texture...")) { deleteTexAsk = name; wantPopup = "Delete texture?"; }
-                        ImGui::EndPopup();
-                    }
-                    ImGui::PopID();
-                    if (++n % cols) ImGui::SameLine();
-                }
-                ImGui::EndChild();
-                ImGui::SameLine();
-                ImGui::BeginChild("material", ImVec2(std::max(300.f * settings.uiScale, ImGui::GetContentRegionAvail().x), (s + ImGui::GetStyle().ItemSpacing.y) * 5 + 12), ImGuiChildFlags_Borders);
-                ImGui::SeparatorText("Material"); MaterialPanel(matTex);
-                ImGui::EndChild();
-                ImGui::TextDisabled("Textures are the PNG files in the textures folder. Repaint one and it updates here by itself.");
-                ImGui::EndTabItem();
-            }
-            ImGui::EndTabBar();
-        }
-        if (inGame) {
-            ImGui::Separator(); ImGui::TextDisabled("Hotbar (click a slot to choose it, right-click to empty it)");
-            for (int i = 0; i < 9; i++) {
-                ImGui::PushID(1000 + i); ImVec2 p;
-                if (Tile("h", p, s, i == hotSel)) { if (ImGui::IsMouseReleased(ImGuiMouseButton_Right)) hotbar[i] = AIR; else hotSel = i; }
-                BlockIcon(ImGui::GetWindowDrawList(), hotbar[i], ImVec2(p.x + s * 0.5f, p.y + s * 0.5f), s * 0.7f);
-                ImGui::PopID(); if (i < 8) ImGui::SameLine();
-            }
-        }
-        ImGui::End();
-    }
 
 void App::EnvCombo(const char* label, std::string& key) {
         const auto& types = envTypes(); int cur = std::max(0, findEnv(key));
@@ -1020,7 +909,6 @@ void App::BlockEditorBody() {
         if (ImGui::Button(draftId ? "Save" : "Create", ImVec2(bw, 0))) {
             draft.name = reg.uniqueName(draft.name, draftId); bool isNew = draftId == AIR;
             ChangeBlocks([&] { if (draftId) reg.put(draftId, draft); else draftId = reg.add(draft); });
-            for (auto& sm : seenMaps) for (auto& kv : sm.second.chunks) sm.second.dirty.insert(kv.first);   // (the map again: "Show on map" may have changed)
             library.saveBlocks(reg);
             if (isNew && draftId && screen == Screen::Game) hotbar[hotSel] = draftId;
             Toast(isNew ? "Made the block \"" + draft.name + "\"" : "Saved \"" + draft.name + "\"");
@@ -1101,8 +989,7 @@ void App::MenuBar() {
         if (ImGui::BeginMenu("Game")) {
             if (ImGui::MenuItem("Play", "F5")) StartPlay();
             if (ImGui::MenuItem("Game settings")) Select(Sel::Game);
-            if (ImGui::MenuItem("Player editor (HUD)")) { playerEdOpen = true; focusPlayerEd = true; }
-            if (ImGui::MenuItem("Crosshairs")) xhEdOpen = true;
+            if (ImGui::MenuItem("Player (body, moves, health)")) { playerEdOpen = true; focusPlayerEd = true; }
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
             ImGui::EndMenu();
         }
@@ -1123,12 +1010,7 @@ void App::Toolbar() {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 5));
         if (ImGui::BeginViewportSideBar("##toolbar", vp, ImGuiDir_Up, ImGui::GetFrameHeight() + 10, fl)) {
             if (PlayButton(false)) StartPlay();
-            ImGui::SameLine(); if (ImGui::Button("From the menu")) PlayFromMenu();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("F6: play as a player would: from the main menu (Screens editor).\nF5 there: back to the editor.");
             ImGui::SameLine(); if (ImGui::Button("Player")) { playerEdOpen = !playerEdOpen; focusPlayerEd = playerEdOpen; }
-            ImGui::SameLine(); if (ImGui::Button("Screens")) { screensEdOpen = !screensEdOpen; focusScreensEd = screensEdOpen; }
-            ImGui::SameLine(); if (ImGui::Button("Cutscenes")) { cutsEdOpen = !cutsEdOpen; focusCutsEd = cutsEdOpen; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Cutscenes editor: a camera gliding through keys, actors (Samus, the gunship) moving and animating, texts, sounds, fades, actions");
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");
             ImGui::SameLine(); if (ImGui::Button(bench.on || bench.loading ? "Benchmark ..." : "Benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("flatbench");
@@ -1165,10 +1047,6 @@ void App::Toolbar() {
                 ImGui::EndPopup();
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("30 seconds, the same flight every time (from the spawn point): every frame measured.\nThe result is kept in benchmarks.txt, to compare with the next run.");
-            ImGui::SameLine(); if (ImGui::Button("Rooms")) { roomsOpenW = !roomsOpenW; focusRooms = roomsOpenW; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Room Manager: the rooms found by themselves, their names, ambient light, music");
-            ImGui::SameLine(); if (ImGui::Button("Planets")) { planetsEdOpen = !planetsEdOpen; focusPlanetsEd = planetsEdOpen; if (planetsEdOpen && planets.planets.empty()) { planets.planets.push_back(defaultPlanet()); planetsDirty = true; } }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Planets editor: design planets in layers for Space backgrounds (main menu)");
             ImGui::SameLine(); if (ImGui::Button("Audio")) { if (audioEdOpen) audioEdOpen = false; else OpenAudioEditor(""); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Audio editor: each piece of music's loop points (an intro, then a loop), its tempo as a grid, the seam");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The Screens editor: main menu, options, death screen, credits, your own screens, their compositor");
@@ -1371,9 +1249,8 @@ void App::Inspector() {
                 ImGui::EndCombo();
             }
             title("Player");
-            if (ImGui::Button("Body and movement...")) { playerEdOpen = true; focusPlayerEd = true; selectBodyTab = true; }
-            ImGui::SameLine(); if (ImGui::Button("Items...")) { playerEdOpen = true; focusPlayerEd = true; selectItemsTab = true; }
-            Hint("The player's size, moves, health and everything Samus can find are in the Player editor.");
+            if (ImGui::Button("Body and movement...")) { playerEdOpen = true; focusPlayerEd = true; }
+            Hint("The hero's size, body model, moves and health are in the Player window.");
             if (ch_) game.save(gamePath);
             Hint("Saved by itself. Press F5 to try it.");
             break; }
@@ -1436,4 +1313,116 @@ void App::Inspector() {
         default: Hint("Pick something in the Outliner or the Assets."); break;
         }
         ImGui::End();
+    }
+
+bool App::FaceVaryUI(FaceVary& v, const char* label, int baseLayer, const std::string& baseName) {   // a block face that varies from block to block (block editor)
+        bool ch = false; float ui = settings.uiScale;
+        ImGui::SeparatorText((std::string("Variation: ") + label).c_str());
+        const char* tn[] = { "No", "Half turns (0 or 180 degrees)", "Quarter turns (any way)" };
+        Prop("Random turns"); ImGui::SetNextItemWidth(230 * ui); ch |= ImGui::Combo("##fvt", &v.turns, tn, 3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Half turns: for textures with a direction (bricks, panels) - they stay lying the right way.\nQuarter turns: for textures without one (stone, dirt, sand, grates).");
+        Prop("Mirrored too"); ch |= ImGui::Checkbox("##fvm", &v.mirror);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("About half of them are mirrored as well (with quarter turns: 8 looks out of one texture).");
+        ImGui::SeparatorText("Other textures");
+        Prop(baseName.empty() ? "Its own" : baseName.c_str()); ImGui::SetNextItemWidth(160 * ui); ch |= ImGui::SliderFloat("##fvo", &v.ownWeight, 0, 10, "how often: %.1f");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How often its own texture comes up, against the others below (e.g. 7 : 2 : 1).");
+        v.weights.resize(v.others.size(), 1.f);
+        for (size_t i = 0; i < v.others.size(); i++) {
+            ImGui::PushID((int)i);
+            int t = reg.textureIndex(v.others[i]); ImVec2 q = ImGui::GetCursorScreenPos(); float s = 22 * ui;
+            ImGui::Dummy(ImVec2(s, s)); if (t > 0) TextureImage(t, q, s, 1); ImGui::SameLine();
+            ImGui::TextUnformatted(t > 0 ? v.others[i].c_str() : (v.others[i] + " (not there)").c_str()); ImGui::SameLine(200 * ui);
+            ImGui::SetNextItemWidth(130 * ui); ch |= ImGui::SliderFloat("##fvw", &v.weights[i], 0, 10, "how often: %.1f"); ImGui::SameLine();
+            bool drop = ImGui::SmallButton("x");
+            ImGui::PopID();
+            if (drop) { v.others.erase(v.others.begin() + i); v.weights.erase(v.weights.begin() + i); ch = true; break; }
+        }
+        if (ImGui::Button("+ Add a texture")) ImGui::OpenPopup("fvpick");
+        if (ImGui::BeginPopup("fvpick")) {
+            float s = 48 * ui; int n = 0;
+            ImGui::BeginChild("fvgrid", ImVec2(GridChildWidth(s, 8), (s + ImGui::GetStyle().ItemSpacing.y) * 4 + 12), ImGuiChildFlags_Borders);
+            for (int t = 1; t < (int)reg.textureCount(); t++) {
+                if (reg.image(t).variant()) continue;
+                ImGui::PushID(t); ImVec2 q;
+                if (Tile("t", q, s)) { v.others.push_back(reg.image(t).name); v.weights.push_back(1.f); ch = true; ImGui::CloseCurrentPopup(); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reg.image(t).name.c_str());
+                TextureImage(t, q, s, 3);
+                ImGui::PopID(); if (++n % 8) ImGui::SameLine();
+            }
+            ImGui::EndChild(); ImGui::EndPopup();
+        }
+        ImGui::SeparatorText("How it looks");
+        {   // a 6 x 6 patch of this face, picked exactly as the world picks it
+            BlockDef tmp; tmp.vary[F_PY] = v; reg.resolveVary(tmp);
+            const int N = 6; float cell = 30 * ui; ImVec2 o = ImGui::GetCursorScreenPos(); ImDrawList* dl = ImGui::GetWindowDrawList();
+            ImGui::Dummy(ImVec2(cell * N, cell * N));
+            dl->AddCallback(PointSampling, nullptr);
+            for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
+                float cu[4] = { 0, 1, 1, 0 }, cv[4] = { 0, 0, 1, 1 }; int layer = baseLayer;
+                for (int k = 0; k < 4; k++) layer = varyFace(tmp, F_PY, x, 0, z, baseLayer, cu[k], cv[k]);
+                ImVec2 p0(o.x + x * cell, o.y + z * cell);
+                dl->AddImageQuad(Icon(layer), p0, ImVec2(p0.x + cell, p0.y), ImVec2(p0.x + cell, p0.y + cell), ImVec2(p0.x, p0.y + cell),
+                                 ImVec2(cu[0], cv[0]), ImVec2(cu[1], cv[1]), ImVec2(cu[2], cv[2]), ImVec2(cu[3], cv[3]));
+            }
+            dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            if (ImGui::Button("Shuffle")) { v.seed = v.seed * 1103515245u + 12345u + (uint32_t)(uiClock * 1000); ch = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Another pick for every block (if a wall turned out with a pattern you don't like).");
+            if (v.on() && ImGui::Button("Turn it off")) { v = FaceVary{}; ch = true; }
+            ImGui::EndGroup();
+        }
+        Hint("Each block picks by its place in the world: the same spot always looks the same. Costs no speed (it is picked when the chunk is built). Save the block to see it.");
+        return ch;
+    }
+
+bool App::FaceGlowUI(FaceGlow& g, const char* label) {   // a block face's own glow (block editor)
+        bool ch = false; float ui = settings.uiScale;
+        ImGui::SeparatorText((std::string("Glow: ") + label).c_str());
+        const char* modes[] = { "Off (the texture's own)", "The whole face", "Only its bright parts", "An emission picture" };
+        Prop("Glows"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::Combo("##fgm", &g.mode, modes, 4);
+        if (g.on()) {
+            float c[3] = { ((g.color >> 16) & 255) / 255.f, ((g.color >> 8) & 255) / 255.f, (g.color & 255) / 255.f }; Prop("Colour");
+            if (ImGui::ColorEdit3("##fgc", c, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel)) { g.color = ((uint32_t)std::lround(c[0] * 255) << 16) | ((uint32_t)std::lround(c[1] * 255) << 8) | (uint32_t)std::lround(c[2] * 255); ch = true; }
+            ImGui::SameLine(); if (ImGui::SmallButton("Its own")) { g.color = 0xFFFFFF; ch = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("White: it glows in the texture's own colours. Any other colour tints the glow.");
+            Prop("Brightness"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderFloat("##fgs", &g.strength, 0.05f, 6, "%.2f");
+            if (g.mode == 2) { Prop("Brighter than"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderFloat("##fgf", &g.from, 0, 1, "%.2f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only the texture's pixels brighter than this glow (like a lamp's bulb, or runes)."); }
+            if (g.mode == 3) {
+                Prop("Picture"); ImGui::SetNextItemWidth(220 * ui);
+                if (ImGui::BeginCombo("##fgp", g.map.empty() ? "(choose one)" : g.map.c_str())) {
+                    std::error_code ec; std::vector<std::string> files;
+                    for (auto& e : fs::directory_iterator(fs::u8path(EmissionDir()), ec)) if (e.is_regular_file(ec)) { std::string x = ExtOf(e.path().u8string()); if (x == ".png" || x == ".jpg" || x == ".jpeg") files.push_back(e.path().filename().u8string()); }
+                    std::sort(files.begin(), files.end());
+                    for (const std::string& f : files) if (ImGui::Selectable(f.c_str(), g.map == f)) { g.map = f; ch = true; }
+                    ImGui::Separator();
+                    if (ImGui::Selectable("Pick a picture...")) {
+                        auto pick = PickFiles("Pictures\0*.png;*.jpg;*.jpeg\0", "The emission picture (black: nothing glows)");
+                        if (!pick.empty()) {
+                            fs::create_directories(fs::u8path(EmissionDir()), ec);
+                            std::string to = fs::u8path(pick[0]).filename().u8string();
+                            fs::copy_file(fs::u8path(pick[0]), fs::u8path(EmissionDir() + "/" + to), fs::copy_options::overwrite_existing, ec);
+                            g.map = to; ch = true;
+                        }
+                    }
+                    if (ImGui::Selectable("Open the emission folder")) { fs::create_directories(fs::u8path(EmissionDir()), ec); ShowInExplorer(EmissionDir()); }
+                    ImGui::EndCombo();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("A picture laid out like the texture: black where nothing glows, colours where it does.");
+            }
+            Prop("Lights up around it"); ImGui::SetNextItemWidth(220 * ui); ch |= ImGui::SliderInt("##fgl", &g.lights, 0, 15, g.lights ? "light level %d" : "no");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The block lights up what is around it, in the colour this face glows (the block's own \"Glows\" setting comes first).");
+        }
+        Hint("Only this block's face glows. Other blocks with the same texture stay as they are. Save the block to see it.");
+        return ch;
+    }
+
+void App::PausedNote(ImDrawList* dl) {   // paused in play: a plain note in the middle (until the new pause menu)
+        const char* t = "Paused";
+        const char* h = "Esc: back to the game     F5: back to the editor";
+        float W = (float)rw, H = (float)rh;
+        dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(0, 0, 0, 90));
+        ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.2f); ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(vx + (W - ts.x) * 0.5f, vy + H * 0.4f), IM_COL32(255, 255, 255, 240), t); ImGui::PopFont();
+        ImVec2 hs = ImGui::CalcTextSize(h); dl->AddText(ImVec2(vx + (W - hs.x) * 0.5f, vy + H * 0.4f + ts.y + 12), IM_COL32(220, 225, 235, 220), h);
     }

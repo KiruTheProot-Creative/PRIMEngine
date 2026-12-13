@@ -137,7 +137,6 @@ const AmbientSettings& App::AmbEff(const AmbientSettings& A) const {   // what a
 
 int App::AmbientPresetUsers(const std::string& n) const {
         int k = 0; for (const WorldObject& o : objects) if (o.kind == ObjKind::Ambient && o.ambient.preset == n) k++;
-        for (const RoomDef& r : rooms.list.rooms) if (r.amb.preset == n) k++;
         return k;
     }
 
@@ -145,9 +144,8 @@ void App::DeleteAmbientPreset(const std::string& n) {   // the ones following it
         const AmbientPreset* p = nullptr; for (const AmbientPreset& q : ambPresets) if (q.name == n) p = &q; if (!p) return;
         auto keep = [&](AmbientSettings& A) { if (A.preset != n) return; float rc = A.reach; int bl = A.blend; A = p->s; A.reach = rc; A.blend = bl; A.preset.clear(); };
         for (WorldObject& o : objects) if (o.kind == ObjKind::Ambient) keep(o.ambient);
-        for (RoomDef& r : rooms.list.rooms) keep(r.amb);
         ambPresets.erase(std::remove_if(ambPresets.begin(), ambPresets.end(), [&](const AmbientPreset& q) { return q.name == n; }), ambPresets.end());
-        ambPresetsDirty = true; SaveRooms(); Toast("Preset deleted (the lights that followed it keep its settings)");
+        ambPresetsDirty = true; Toast("Preset deleted (the lights that followed it keep its settings)");
     }
 
 void App::AmbientInspector(WorldObject& o) {
@@ -237,11 +235,6 @@ void App::Init() {
         b = Compile(src, "VS_Rain", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsRain));
         b = Compile(src, "VS_RainFar", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsRainFar));
         b = Compile(src, "VS_Drips", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsDrips));
-        b = Compile(src, "PS_Comp", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psComp));   // the screens' compositor
-        b = Compile(src, "PS_Trans", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psTrans));   // screen transitions
-        b = Compile(src, "PS_HudDepth", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psHudDepth));   // the helmet's depth into the depth without water
-        b = Compile(src, "PS_Planet", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPlanet));   // Space backgrounds: stars and a planet
-        b = Compile(src, "PS_SkySpace", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psSkySpace));   // a cutscene out in space: the sky all round
         b = Compile(src, "VS_Dust", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsDust));
         b = Compile(src, "PS_Rain", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psRain));
         b = Compile(src, "PS_Bolt", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psBolt));
@@ -268,25 +261,8 @@ void App::Init() {
             { "TEXCOORD", 2, DXGI_FORMAT_R32G32B32_FLOAT, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0 } };
           HR(dev->CreateInputLayout(pe, 5, b->GetBufferPointer(), b->GetBufferSize(), &layoutParticle)); }
         b = Compile(src, "PS_Particle", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psParticle));
-        b = Compile(src, "VS_Field", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsField));
-        b = Compile(src, "PS_Field", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psField));
-        b = Compile(src, "VS_FieldMesh", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsFieldMesh));
-        { D3D11_INPUT_ELEMENT_DESC fe[] = { { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 } };
-          HR(dev->CreateInputLayout(fe, 2, b->GetBufferPointer(), b->GetBufferSize(), &layoutFieldMesh)); }
-        b = Compile(src, "PS_FieldMesh", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psFieldMesh));
-        b = Compile(src, "PS_ImpactSphere", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psSphere));
-        b = Compile(src, "PS_BeamOrb", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psOrb));
-        b = Compile(src, "VS_Map", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsMap));
-        { D3D11_INPUT_ELEMENT_DESC me[] = {
-            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            { "TEXCOORD", 2, DXGI_FORMAT_R32_FLOAT, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0 }, { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 } };
-          HR(dev->CreateInputLayout(me, 6, b->GetBufferPointer(), b->GetBufferSize(), &layoutMap)); }
-        b = Compile(src, "PS_Map", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psMap));
-        b = Compile(src, "PS_Flat", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psFlat));
         b = Compile(src, "VS_Preview", "vs_5_0"); HR(dev->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &vsPreview));
         b = Compile(src, "PS_Preview", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPreview));
-        InitHud(src);
         InitAudio();
         b = Compile(src, "PS_AO", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psAO));
         b = Compile(src, "PS_AOApply", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psAOApply));
@@ -323,7 +299,7 @@ void App::Init() {
             { "TEXCOORD", 6, DXGI_FORMAT_R32_UINT, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 } };      // (an overlay texture)
         HR(dev->CreateInputLayout(el, 8, vb->GetBufferPointer(), vb->GetBufferSize(), &layout));
         auto cb = [&](UINT size, ComPtr<ID3D11Buffer>& out) { D3D11_BUFFER_DESC d{}; d.ByteWidth = size; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &out)); };
-        cb(sizeof(FrameCB), cbFrame); cb(sizeof(ChunkCB), cbChunk); cb(sizeof(PreviewCB), cbPreview); cb(sizeof(MeshMatCB), cbMeshMat); cb(sizeof(MapCB), cbMap); cb(sizeof(VisorCB), cbVisor); cb(16, cbFlat); cb(sizeof(LookCB), cbLook);
+        cb(sizeof(FrameCB), cbFrame); cb(sizeof(ChunkCB), cbChunk); cb(sizeof(PreviewCB), cbPreview); cb(sizeof(MeshMatCB), cbMeshMat); cb(sizeof(VisorCB), cbVisor); cb(sizeof(LookCB), cbLook);
 
         D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_BACK; rd.FrontCounterClockwise = FALSE; rd.DepthClipEnable = TRUE; HR(dev->CreateRasterizerState(&rd, &rsCull));
         rd.CullMode = D3D11_CULL_FRONT; HR(dev->CreateRasterizerState(&rd, &rsCullFront));   // mirrored views turn every triangle around
@@ -500,8 +476,6 @@ const App::ModelEmit& App::ModelEmitOf(const std::string& model) {
         return e;
     }
 
-float App::CannonGlow() { const Beam* b = CurrentBeam(); if (!b) return 1; return weaponGlowAt(b->glow, GlowTime(), playMode ? animTime - weapShotAt : 99.0, playMode && weapState.charging ? weapState.charge : 0.f); }
-
 GlowAnimSettings App::BlockGlowAnim(const BlockDef& d) const { for (int f = 0; f < 6; f++) if (!d.faces[f].empty()) { TexMaterial m = materials.of(d.faces[f]); if (m.anim.on()) return m.anim; } return {}; }
 
 bool App::GlowAnimUI(const char* id, GlowAnimSettings& a) {   // the animation, how fast, how dim at its lowest, out of step - with a live preview
@@ -536,7 +510,7 @@ void App::BindModelTex(const ModelGpu& g, const std::string& model, float glowNo
             ID3D11ShaderResourceView* pic = m.fake == FakeShine::Picture && m.fakePreset >= SHINE_PRESETS ? ShinePic(m.fakeMap) : nullptr;
             ID3D11ShaderResourceView* mask = ShinePic(m.fakeMask);
             d.fs0[0] = (float)(int)m.fake; d.fs0[1] = m.fakeStrength; d.fs0[2] = m.fakeWorld ? 1.f : 0.f; d.fs0[3] = mask ? 1.f : 0.f;
-            uint32_t tint = m.fakeTint; if (m.fakeBeam) if (const Beam* b = CurrentBeam()) tint = b->color;
+            uint32_t tint = m.fakeTint;
             for (int k = 0; k < 3; k++) d.fsTint[k] = std::pow(((tint >> (16 - 8 * k)) & 255) / 255.f, 2.2f);
             d.fsTint[3] = m.fakePreset >= SHINE_PRESETS && !pic ? 0.f : (float)m.fakePreset;   // (your own picture missing: the first built-in one)
             for (int g = 0; g < 3; g++) {
@@ -907,7 +881,7 @@ void App::OpenWorld(const std::string& folder) {
         world->store = std::make_unique<RegionStore>(worldDir + "/region");
         workers = std::make_unique<MeshWorkers>(reg); workers->start(Threads());
         player = info.player; history.clear(); gpu.clear(); meshWait.clear(); tidyUnloads = ~0ull; latestSeq.clear(); LodClear(); chunkMeshed.clear(); lampCache.clear(); lavaTops.clear();
-        LoadWorldObjects(); LoadRooms(); selStage = 0;
+        LoadWorldObjects(); selStage = 0;
         for (int i = 0; i < 9; i++) {   // "stone" or "stone@stairs"
             std::string e = info.hotbar[i], shape; size_t at = e.rfind('@'); if (at != std::string::npos) { shape = e.substr(at + 1); e = e.substr(0, at); }
             BlockId t = reg.find(e); hotbar[i] = t ? makeBlock(t, Shapes::get().find(shape)) : AIR;
@@ -923,20 +897,19 @@ void App::OpenWorld(const std::string& folder) {
 void App::SaveWorld() {
         if (!world || gameOnly) return;   // (a built game: its worlds are read-only - progress goes into its saves)
         info.player = playMode ? editCam : player; info.hotSel = hotSel; info.weather = weather.type().key; info.autoWeather = weather.autoChange; for (int i = 0; i < 9; i++) info.hotbar[i] = !reg.has(hotbar[i]) ? "" : reg.get(hotbar[i]).name + (shapeOf(hotbar[i]) ? "@" + Shapes::get().info(shapeOf(hotbar[i])).key : "");
-        info.save(worldDir); SaveRooms();
+        info.save(worldDir);
         { std::vector<Broken> keep = broken; RestoreBroken(); world->saveAll(); for (const Broken& b : keep) world->set(b.x, b.y, b.z, AIR); broken = keep; }   // Play mode: broken blocks are not saved broken
         if (!playMode) { std::vector<std::array<int, 3>> gone; for (auto& kv : breakables.marks) if (world->get(kv.first[0], kv.first[1], kv.first[2]) == AIR && world->loaded(kv.first[0], kv.first[1], kv.first[2])) gone.push_back(kv.first); for (auto& g : gone) breakables.marks.erase(g); }
         { std::error_code e2; if (breakables.marks.empty()) fs::remove(fs::u8path(worldDir + "/breakable.txt"), e2); else saveBreakables(worldDir + "/breakable.txt", breakables); }
         { std::error_code e2; if (flickers.marks.empty()) fs::remove(fs::u8path(worldDir + "/flicker.txt"), e2); else saveFlickers(worldDir + "/flicker.txt", flickers); }
         { std::error_code e2; if (cables.cables.empty()) fs::remove(fs::u8path(worldDir + "/cables.txt"), e2); else saveCables(worldDir + "/cables.txt", cables); }
-        saveObjects(worldDir + "/objects.txt", SavedObjects()); SaveHud();
+        saveObjects(worldDir + "/objects.txt", SavedObjects());
         std::error_code ec; if (!events.empty()) saveEvents(worldDir + "/events.txt", events); else fs::remove(worldDir + "/events.txt", ec);
-        SaveCutscenes();
     }
 
 void App::CloseWorld() {   // the project stays open
         if (playMode && !travelling) StopPlay();
-        SaveWorld(); rooms = RoomSet{}; roomPeek.clear(); roomReveals.clear(); workers.reset(); world.reset(); gpu.clear(); skyMasks.clear(); meshWait.clear(); tidyUnloads = ~0ull; latestSeq.clear(); LodClear(); chunkMeshed.clear(); lampCache.clear(); lavaTops.clear(); Capture(false);
+        SaveWorld(); workers.reset(); world.reset(); gpu.clear(); skyMasks.clear(); meshWait.clear(); tidyUnloads = ~0ull; latestSeq.clear(); LodClear(); chunkMeshed.clear(); lampCache.clear(); lavaTops.clear(); Capture(false);
     }
 
 void App::RenameWorld(const std::string& from, const std::string& to) {
@@ -973,22 +946,15 @@ void App::Capture(bool on) {
         mouseDX = mouseDY = 0;
     }
 
-bool App::Playing() const { return screen == Screen::Game && (captured || (bench.replay && bench.on)) && !paused && !inventory && !shapeMenu && !brushMenu && !saveAnimId && !saveSeqId && !CutBlocksInput(); }   // (saving: the station's animation first; a cutscene)
+bool App::Playing() const { return screen == Screen::Game && (captured || (bench.replay && bench.on)) && !paused && !inventory && !shapeMenu && !brushMenu; }
 
 void App::PlayKeys() {   // the play keys that do something once per press (any key or mouse button: Options > Controls)
         bool now[(int)Act::COUNT]; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);
         for (int i = 0; i < (int)Act::COUNT; i++) now[i] = fg && ActDown((Act)i);
-        bool quiet = !playMode || cutRun.on || bindCapture >= 0 || GetTickCount64() < keysQuiet || ImGui::GetIO().WantTextInput || screen != Screen::Game;
+        bool quiet = !playMode || bindCapture >= 0 || GetTickCount64() < keysQuiet || ImGui::GetIO().WantTextInput || screen != Screen::Game;
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
-        if (saveSeqId) {}   // (a Save Station at work: nothing until it is done)
-        else if (pressed(Act::Map)) { if (mapOpen) CloseMap(); else if (!showSettings) OpenMap(); }   // the map (also from the pause menu)
-        else if (!paused) {
-            if (!kZS && pressed(Act::Use) && ShipInReach()) BoardShip(*ShipInReach());   // (ZS-Engine: no gunship)   // the gunship: onto its lift, its menu
-            else if (pressed(Act::Use) && StationInReach()) { WorldObject* st = StationInReach(); if (st->kind == ObjKind::SaveStation) UseSaveStation(*st); else UseMapStation(*st); }   // use: a Map / Save Station
-            else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
-            if (!kZS && pressed(Act::Visor) && !player.ball) NextVisor();                                     // the visors (ZS-Engine: off)
-            if (!kZS && pressed(Act::Ball) && (!Down(VK_CONTROL) || settings.keys.uses(Act::Ball, VK_CONTROL))) ToggleBall();   // the morph ball (ZS-Engine: off)
-            if (!kZS && pressed(Act::NextMissile) && weapons.missileTypes.size() > 1 && !player.ball) { if (weapons.switchMode == 0) NextMissile(); else if (weapons.switchMode == 2) Toast("Pick missiles in the menu (Esc)"); }
+        if (!paused) {
+            if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
         }
         std::memcpy(actPrev, now, sizeof now);
     }
@@ -1020,29 +986,15 @@ void App::OnKey(WPARAM k, bool repeat) {
         if (k == VK_F8 && recOn && !repeat) { StopRecording(true); return; }   // F8: the replay being recorded ends (and is kept)
         if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 0, (int32_t)k, (uint8_t)(repeat ? 1 : 0) });   // (recording: the press, before the next frame)
         if (gameOnly && (k == VK_F5 || k == VK_F6)) return;   // (a built game: no editor to go back to)
-        if (k == VK_F5 && !repeat) { if (menuSession) LeaveMenuSession(); else if (playMode) StopPlay(); else StartPlay(); return; }
-        if (k == VK_F6 && !repeat && !playMode && !menuSession) { PlayFromMenu(); return; }
+        if (k == VK_F5 && !repeat) { if (playMode) StopPlay(); else StartPlay(); return; }
         if (Frozen()) return;   // (loading, booting up: wait)
         if (k == VK_ESCAPE && bindCapture >= 0) { bindCapture = -1; keysQuiet = GetTickCount64() + 250; return; }   // setting a key: Esc says never mind
-        if (k == VK_ESCAPE && optColHits && optColSel && uiClock - optColAt < 0.25 && optColGroupHit >= 0) {   // the options in columns: from an option back to the categories
-            int sl = *optColSel; if (sl >= 0 && sl < (int)optColHits->size() && ((*optColHits)[sl].kind == 5 || (*optColHits)[sl].kind == 7)) { *optColSel = optColGroupHit; PlayUi(2); return; }
-        }
-        if (k == VK_ESCAPE && CurScreen()) {   // a screen is up: Esc goes back (not from the main menu or the death screen)
-            if (startOn) return;
-            ScreenRole r = CurScreen()->role;
-            if (!screenBack.empty() || (playMode && r != ScreenRole::Death)) ScreenBack();
-            return;
-        }
         if (k == VK_ESCAPE && bStage > 0 && !playMode) { bStage = 0; Toast("Shape cancelled"); return; }   // build modes: never mind this shape
         if (k == VK_ESCAPE) {
             if (shapeMenu) { shapeMenu = false; Capture(true); }
             else if (brushMenu) { brushMenu = false; Capture(true); }
             else if (inventory) { inventory = false; Capture(true); }
             else if (showSettings) showSettings = false;
-            else if (mapOpen) CloseMap();
-            else if (scanOpen) CloseScan();
-            else if (savePrompt) CloseSavePrompt();
-            else if (shipMenu) { if (shipRun.map) { shipRun.map = false; menuSel = -2; } else LeaveShip(); }   // the gunship's menu: back, or step off the lift
             else if (playMode) { paused = !paused; Capture(!paused); GameSnd(paused ? &PlayerSounds::menuOpen : &PlayerSounds::menuClose); }
             else if (captured) Capture(false);            // editor: the mouse goes back to the panels
             else if (editorOpen && !EditorView()) editorOpen = false;
@@ -1050,11 +1002,7 @@ void App::OnKey(WPARAM k, bool repeat) {
         }
         if (k == VK_F3) { showF3 = !showF3; return; }
         if (k == VK_F1) { hideHud = !hideHud; return; }
-        if (CurScreen()) return;   // a screen is up: it takes the keys itself (no building keys under the main menu)
-        if (playMode && !typing && !repeat && !paused) {   // play mode keys (before the return below, which keeps the building tools out of play; the others: PlayKeys)
-            if (!weapons.empty() && k >= '1' && k <= '9') { if (weapons.switchMode == 0) SwitchBeam((int)(k - '1')); else if (weapons.switchMode == 2) Toast("Pick beams in the menu (Esc)"); return; }   // the beams
-            if (playMode && settings.keys.uses(Act::Map, (int)k) | settings.keys.uses(Act::Use, (int)k) | settings.keys.uses(Act::Visor, (int)k) | settings.keys.uses(Act::Ball, (int)k) | settings.keys.uses(Act::NextMissile, (int)k)) return;
-        }
+        if (playMode && !typing && !repeat && !paused && settings.keys.uses(Act::Use, (int)k)) return;   // (a play key: not a building key too)
         if (typing || playMode || gameOnly) return;       // playing: no building tools
         if (Down(VK_CONTROL) && k == 'Z') { if (history.undo(*world)) Toast("Undo"); return; }
         if (Down(VK_CONTROL) && k == 'Y') { if (history.redo(*world)) Toast("Redo"); return; }
@@ -1114,13 +1062,7 @@ void App::OnKey(WPARAM k, bool repeat) {
 
 void App::OnWheel(int delta) {
         if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 1, (int32_t)delta, 0 });
-        if (kZS && Playing() && playMode) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
-        if (Playing() && playMode && weapons.beams.size() > 1) {   // Play mode: the next / previous beam you have (only when switching freely)
-            if (weapons.switchMode != 0) return;
-            int n = (int)weapons.beams.size();
-            for (int k = 1; k < n; k++) { int i = ((weapState.current + (delta > 0 ? -k : k)) % n + n) % n; if (OwnsBeam(weapons.beams[i])) { SwitchBeam(i); break; } }
-            return;
-        }
+        if (Playing() && playMode) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
         if (Playing() && !playMode && toolMode) {
             int& rad = toolSel == 9 ? forest.radius : brush.radius;
             if (Down(VK_SHIFT)) rad = std::clamp(rad + (delta > 0 ? 1 : -1), 0, 32);

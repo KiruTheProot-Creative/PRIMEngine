@@ -118,26 +118,6 @@ int App::RunQuickLook() {
                 }
                 DemoShot rolling{ "rolling_rain", { rx + 0.5, 9.0, rz - 15.0 }, { rx + 0.5, 1.0, (double)rz + 2 }, 15.0f }; rolling.weather = "rain";
                 shotPuddles = 1; take(rolling, "rain_rolling_ground", LightStyle::Classic, false); shotPuddles = -1;
-                {   // the map hologram: the hill (cave mouth, brick wall) and the rolling ground with a few trees, charted as if Samus had looked all around
-                    // from above them; seen from above at an angle. Should show: surfaces lit from above, lines only at bends (the wall, the cave mouth,
-                    // the cliff), smooth slopes as slopes, no trees
-                    BlockId LG = reg.find("log"), LV = reg.find("leaves");
-                    if (LG && LV) for (int t = 0; t < 4; t++) { int tx = rx - 10 + t * 6, tz = rz - 8; int h = rh(tx, tz);
-                        for (int y = h; y < h + 4; y++) world->set(tx, y, tz, LG); for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) world->set(tx + dx, h + 4, tz + dz, LV); }
-                    waitLoaded();
-                    SeenMap& sm = Seen(); sm.clear(); uint32_t sq = 0;
-                    for (V3 e : { V3{ -34.5, 14, 6 }, V3{ -34.5, 14, 30 }, V3{ -80.5, 16, 10 }, V3{ -80.5, 16, 30 }, V3{ -57, 18, 20 } }) mapSight(*world, sm, e, { 0, -1, 0 }, -1, 48, 65536, sq, uiClock, true, 65536);
-                    uiClock += 5; mapOpenT = uiClock - 20; mapGpu.clear(); mapGpuWorld.clear();
-                    mapWant = ImVec2((float)this->rw, (float)this->rh); mapCenter = { -57, 2, 24 }; mapYaw = 3.3f; mapPitch = 0.75f; mapDist = 70;
-                    V3 keepFeet = player.feet; player.feet = { -57, 4, 14 };
-                    for (int k = 0; k < 80 && !(sm.dirty.empty() && k > 2); k++) RenderMap();
-                    RenderMapScreen(backRTV.Get());
-                    char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "map_hologram");
-                    Pic pm; pm.name = "map_hologram"; pm.night = false; pm.loose = true; SaveShot(path, &pm.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(pm)); Log(path);
-                    { size_t tris = 0, lines = 0; for (auto& kv : mapGpu) { tris += kv.second.count / 3; lines += kv.second.lineCount / 2; }
-                      Log("map hologram: " + std::to_string(sm.total) + " blocks charted, " + std::to_string(tris) + " triangles, " + std::to_string(lines) + " lines, " + std::to_string(mapGpu.size()) + " chunks"); }
-                    player.feet = keepFeet; sm.clear(); mapGpu.clear(); mapGpuWorld.clear(); mapWant = ImVec2(0, 0);
-                }
             }
         }
         {   // connected textures: grass (connecting, 8 wide) creeping over a stone patch, cobblestone and grass both creeping - seen from just above
@@ -205,36 +185,6 @@ int App::RunQuickLook() {
             settleLod();
             take(farShot, "forest_far_real", LightStyle::Classic, false);
             settings.renderDistance = keepRD; settings.distantDetail = keepDD; lodSelForce = true;
-        }
-        {   // the Terminal menus: the intro typing, the title waiting for start, the dive into the planet, the booted main menu
-            ApplyLayoutNow(ScreenLayout::Terminal);
-            int ti = screens.byRole(ScreenRole::Intro), mi = screens.byRole(ScreenRole::MainMenu);
-            auto takeScreen = [&](int idx, double t, double diveP, const std::string& name, bool live = false) {   // (live: as it shows in the game - the first button picked)
-                if (idx < 0) return;
-                ShowScreen(idx, false); mc::Screen& sc = screens.screens[idx]; screenSel = -2;
-                diveOn = diveP >= 0; diveT = diveOn ? diveP * sc.dive : 0;
-                if (diveOn) { diveAimX = diveAimY = -1; float ax, ay; if (ImpactOnScreen(sc, t, (float)cw / std::max(1, ch), ax, ay)) { diveAimX = ax; diveAimY = ay; } }
-                for (int f = 0; f < 3; f++) {
-                    screenT = screenPrevT = t + f * 0.02;
-                    ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
-                    BuildScreenList(sc, cw, ch, live);
-                    ImGui::Render(); ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());   // (the letters' pictures go up first)
-                    RenderScreenPicture(sc, backRTV.Get(), cw, ch, screenList.get(), 1.f, false);
-                    if (f < 2) { swap->Present(0, 0); retired.clear(); }
-                }
-                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name.c_str());
-                Pic p; p.name = name; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
-                diveOn = false;
-            };
-            if (ti >= 0) {
-                const mc::Screen& s = screens.screens[ti]; double line2 = 0; int k = 0;
-                for (const ScreenItem& i : s.items) if (i.inFx == 5 && i.hideAt > 0 && ++k == 2) line2 = i.showAt;
-                takeScreen(ti, line2 + 2.4, -1, "menu_intro_typing");
-                takeScreen(ti, s.duration + 0.5, -1, "menu_title");
-                takeScreen(ti, s.duration + 0.5, 0.7, "menu_dive");
-            }
-            takeScreen(mi, 2.5, -1, "menu_terminal", true);
-            CloseScreens();
         }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
@@ -465,92 +415,6 @@ void App::RunScreenshots() {
                 }
             }
         }
-        {   // cutscenes (before the editor shots: the run has a time limit)
-            auto poseAt = [&](const DemoShot& sh) {
-                V3 dlt = sh.target - sh.eye; double hz = std::sqrt(dlt.x * dlt.x + dlt.z * dlt.z);
-                player.feet = { sh.eye.x, sh.eye.y - player.eyeH, sh.eye.z }; player.yaw = std::atan2(dlt.x, dlt.z); player.pitch = std::atan2(dlt.y, hz); player.vel = { 0, 0, 0 };
-                settings.timeOfDay = sh.hour; info.environment = "temperate"; envState.update(0, player.eye(), info.environment, info.zones, true);
-                weather.set(findWeather("partly_cloudy"), true); weather.autoChange = false; weather.wetness = 0; weather.puddles = 0; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
-            };
-            auto frames = [&](int k, const char* name) {
-                for (int f = 0; f < k; f++) { FrameBody(1.0 / 60); if (f + 1 < k) { swap->Present(0, 0); retired.clear(); } waitLoaded(); }
-                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name);
-                SaveShot(std::string(path)); swap->Present(0, 0); retired.clear(); Log(std::string(path));
-            };
-            settings.timeOfDay = 14.5f; info.environment = "temperate"; info.zones.clear();
-            // a ship of blocks flies in and lands on a pad, a figure (the test mannequin) drops out and walks off; bars, texts, a fade; then the editor
-            bool mq = ImportModelFile(ExeDir() + "assets/examples/Mannequin.fbx");
-            auto ground = [&](int x, int z) { for (int y = 60; y > -60; y--) { BlockId v = world->get(x, y, z); if (v != AIR && !reg.get(v).liquid) return y; } return 0; };
-            int px = 112, pz = 44; player.feet = { px + 0.5, 40, pz - 20.0 }; waitLoaded();
-            int gy = ground(px, pz) + 1;
-            BlockId met = reg.find("metal"), cob = reg.find("cobblestone"), gls = reg.find("glass"), lmp = reg.find("lamp");
-            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) { world->set(px + x, gy - 1, pz + z, std::abs(x) == 6 || std::abs(z) == 6 ? met : cob); for (int y = gy; y < gy + 8; y++) world->set(px + x, y, pz + z, AIR); }
-            // the ship: a wedge of metal, a glass cockpit at the front (+Z), lamps for engines at the back
-            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) world->set(px + x, gy + 1, pz + z, met);
-            for (int z = -2; z <= 2; z++) { world->set(px - 2, gy, pz + z, met); world->set(px + 2, gy, pz + z, met); }
-            for (int x = -2; x <= 2; x++) for (int z = -3; z <= 2; z++) world->set(px + x, gy + 2, pz + z, met);
-            for (int x = -1; x <= 1; x++) { world->set(px + x, gy + 2, pz + 3, gls); world->set(px + x, gy + 3, pz + 2, gls); for (int z = -2; z <= 1; z++) world->set(px + x, gy + 3, pz + z, met); }
-            world->set(px - 2, gy + 1, pz - 4, lmp); world->set(px + 2, gy + 1, pz - 4, lmp);
-            selA = { px - 3, gy, pz - 4 }; selB = { px + 3, gy + 3, pz + 3 }; selStage = 2; MakeIntoObject("Gunship", true);
-            V3 pad = objects.back().pos; std::string ship = objects.back().name; double top = pad.y + 4;
-            Cutscene c; c.name = "Arrival"; c.length = 16; c.handOff = true;
-            auto ck = [&](float t, V3 p, V3 look, float fov, bool ease = false, bool cut = false) {
-                V3 d = look - p; CamKey k; k.t = t; k.pos = p; k.yaw = (float)(std::atan2(d.x, d.z) * 180 / 3.14159265358979); k.pitch = (float)(std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)) * 180 / 3.14159265358979); k.fov = fov; k.ease = ease; k.cut = cut; c.cam.push_back(k); };
-            CutActor sh; sh.name = "Gunship"; sh.object = ship;
-            sh.keys = { { 0, pad + V3{ 45, 40, 70 }, 210 }, { 6, pad + V3{ 8, 10, 12 }, 200 }, { 9, pad + V3{ 0, 3.5, 0 }, 182 }, { 10.5f, pad, 180, true } };
-            c.actors.push_back(sh);
-            ck(0, pad + V3{ -26, 16, -18 }, pad + V3{ 45, 40, 70 }, 55, true); ck(6, pad + V3{ -16, 7, -12 }, pad + V3{ 8, 10, 12 }, 60);
-            ck(10.5f, pad + V3{ -8, 1.4, -7 }, pad + V3{ 0, 1.5, 0 }, 62, true);
-            ck(11, pad + V3{ 7, 5.5, -6 }, pad + V3{ 0, 4, 0 }, 55, true, true); ck(14, pad + V3{ 7.5, 3.5, -7.5 }, pad + V3{ 2, 1.5, -2 }, 55);
-            CutActor sa; sa.name = "Samus"; sa.model = mq ? "Mannequin" : ""; sa.scale = 0.65f; sa.showFrom = 11.2f;
-            V3 drop = pad + V3{ 0, 4, -1.5 }, land = pad + V3{ 4, 0, -1.5 }, walkTo = pad + V3{ 4, 0, -3.4 };
-            sa.keys = { { 11.2f, drop, 90 }, { 12.3f, drop, 90 }, { 12.6f, pad + V3{ 2.4, 4.7, -1.5 }, 90 }, { 12.95f, land, 90, false, false }, { 14, land, 120, true }, { 14.6f, land, 180 }, { 16, walkTo, 180 } };
-            sa.clips = { { 11.2f, 1.1f, "idle" }, { 12.3f, 0.65f, "fall" }, { 12.95f, 1.1f, "land" }, { 14.05f, 2, "walk" } };
-            c.actors.push_back(sa);
-            ck(16, walkTo + V3{ 0, 1.62, 0.25 }, walkTo + V3{ 0, 1.5, -6 }, 70, true);   // into her visor: the hand-off
-            CutText rd; rd.t = 1; rd.length = 4.5f; rd.style = CutTextStyle::Readout; rd.text = "PLANET: UNCHARTED\nOUTPOST: ONLINE\nPHAZON: TRACE SIGNAL"; rd.typeSpeed = 25; c.texts.push_back(rd);
-            CutText cm; cm.t = 7; cm.length = 3.2f; cm.style = CutTextStyle::Comms; cm.speaker = "Outpost Control"; cm.text = "Gunship, pad two is clear. Welcome, Hunter."; c.texts.push_back(cm);
-            c.fades = { { 0, 1.2f, CutFadeKind::FromBlack } };
-            c.events = { { 10.5f, { Do::Shake, "", "", 0.5f } }, { 10.5f, { Do::Particles, ship, "Smoke" } }, { 10.6f, { Do::FlagOn, "", "landed" } } };
-            Cutscene v; v.name = "Look up"; v.view = CutView::Visor; v.length = 3; v.lookOnly = true; v.fromPlayer = true; v.blendOut = 0.6f;
-            { CamKey k; k.t = 2; k.pitch = 35; k.yaw = 30; k.ease = true; v.cam.push_back(k); }
-            v.texts = { { 0.5f, 2.4f, "Something moves above you...", "", CutTextStyle::Subtitle, 0 } };
-            Cutscene sp; sp.name = "Space"; sp.length = 6; sp.letterbox = true;   // out in space: a planet, the ship; then burning in; then back to the world
-            { CutSpace s1; s1.t = 0; s1.length = 3; s1.yaw = 40; s1.pitch = -4; s1.size = 16; s1.stars = 0.8f; s1.nebula = 0.4f; sp.space.push_back(s1);
-              CutSpace s2 = s1; s2.t = 3; s2.length = 2; s2.pitch = -89.5f; s2.size = 70; s2.stars = 0.4f; sp.space.push_back(s2);
-              CutActor ss; ss.name = "Gunship"; ss.object = ship;
-              ss.keys = { { 0, pad + V3{ 4, 300, 6 }, 90 }, { 3, pad + V3{ 30, 300, 6 }, 90 }, { 3.01f, pad + V3{ 100, 300, 100 }, 90, false, true }, { 5, pad + V3{ 140, 292, 100 }, 90 }, { 5.01f, pad, 180, false, true } };
-              sp.actors.push_back(ss);
-              CutActor rock; rock.name = "Rock"; rock.model = mq ? "Mannequin" : ""; rock.scale = 2.5f; rock.showTo = 3; rock.keys = { { 0, pad + V3{ -4, 298, 14 }, 30 }, { 3, pad + V3{ -3, 298.3, 14 }, 60 } }; sp.actors.push_back(rock);
-              { CamKey k; k.t = 0; k.pos = pad + V3{ -12, 302, -10 }; k.yaw = 40; k.pitch = -3; k.fov = 60; sp.cam.push_back(k); k.t = 3; k.pos = pad + V3{ -11, 302, -9 }; sp.cam.push_back(k); }
-              { CamKey k; k.t = 3.01f; k.pos = pad + V3{ 100, 303, 86 }; k.yaw = 0; k.pitch = -6; k.fov = 55; k.cut = true; sp.cam.push_back(k); k.t = 5; k.pos = pad + V3{ 140, 295, 86 }; k.cut = false; sp.cam.push_back(k); }
-              { CamKey k; k.t = 5.01f; k.pos = pad + V3{ -14, 6, -12 }; k.yaw = 50; k.pitch = -12; k.fov = 60; k.cut = true; sp.cam.push_back(k); k.t = 6; sp.cam.push_back(k); k.cut = false; }
-              CutEffect fe; fe.t = 3; fe.length = 2; fe.actor = "Gunship"; fe.preset = "Re-entry fire"; fe.offset = { 0, 1.5, 0 }; fe.size = 1.2f; sp.effects.push_back(fe); }
-            cutscenes = { c, v, sp };
-            Log(std::string("cutscene test: the mannequin ") + (mq ? "imported" : "is missing") + ", the ship " + ship);
-            StartPlay(false); loadingOn = false; bootOn = false; toastT = 0; player.feet = pad + V3{ -20, 0, -20 }; player.feet.y = gy;
-            PlayCutscene("Arrival");
-            auto at = [&](double t, int k, const char* name) { cutRun.t = t; cutRt.clear(); frames(k, name); };
-            at(2.5, 2, "cutscene_orbit_readout");
-            at(10.3, 2, "cutscene_landing_low_angle");
-            at(15.2, 3, "cutscene_figure_walks");
-            at(15.97, 3, "cutscene_hand_off");
-            Log("after the cutscene: " + std::string(cutRun.on ? "still playing" : "over") + ", feet " + std::to_string(player.feet.x - walkTo.x) + " " + std::to_string(player.feet.y - walkTo.y) + " " + std::to_string(player.feet.z - walkTo.z)
-                + ", flag landed " + (evRun.flags.count("landed") ? "on" : "off"));
-            frames(2, "cutscene_after_hand_off");
-            PlayCutscene("Space"); at(1.5, 3, "cutscene_space_planet_and_ship"); at(3.6, 30, "cutscene_space_reentry_fire"); at(5.4, 4, "cutscene_space_back_in_the_world");
-            Log(std::string("space: ") + (spaceMode ? "still on" : "off") + ", air " + std::to_string(envState.now.atmosphere) + ", effects " + std::to_string(cutFx.size()) + " (" + std::to_string(cutFx.empty() ? 0 : cutFx[0].ps.size()) + " particles)");
-            if (cutRun.on) EndCutscene();
-            player.feet = pad + V3{ -10, 0, -10 }; player.feet.y = gy; player.yaw = 0.8; player.pitch = 0;
-            PlayCutscene("Look up"); cutRun.t = 2.4; frames(2, "cutscene_visor_view");
-            StopPlay(); plainView = false;
-            cutsEdOpen = true; focusCutsEd = true; cutEd = 0; cutT = 12.6; CutSelect(2, 1, 2); cutLook = false;
-            poseAt(DemoShot{ "c", pad + V3{ -22, 14, -26 }, pad + V3{ 2, 3, 2 }, 14.5f });
-            frames(5, "cutscene_editor");
-            cutLook = true; cutT = 10.3; frames(3, "cutscene_editor_through_the_camera");
-            cutsEdOpen = false; cutLook = false; cutscenes.clear(); cutRt.clear();
-            plainView = true;
-        }
         {   // the editor around the world, then Play mode's HUD
             auto poseAt = [&](const DemoShot& sh) {
                 V3 dlt = sh.target - sh.eye; double hz = std::sqrt(dlt.x * dlt.x + dlt.z * dlt.z);
@@ -624,7 +488,6 @@ void App::RunScreenshots() {
                     poseAt(DemoShot{ "d", { 25.5, gy + 1.7, 33 }, { 25.5, gy + 1.3, 40 }, 15.5f });
                     doorRt[a].shoot(0.3f, 0.6f); doorRt[a].t = 0.02f;
                     doorRt[c].state = DoorRuntime::Open; doorRt[c].t = 0;
-                    { Shot sh; sh.pos = player.eye() + V3{ 0.4, -0.2, 2.0 }; sh.dir = { 0.07, -0.03, 1 }; this->shots.push_back(sh); }
                     play.health = game.player.maxHealth; toastT = 0;
                     frames(3, "doors_play");
                     StopPlay();
@@ -642,7 +505,7 @@ void App::RunScreenshots() {
                         animBlends.byModel.erase("DOOR_02"); viewerBlend.reset();
                         viewerClip = meshModels["DOOR_02"].findClip("open"); viewerTime = 0.9f;
                     }
-                    { PlayerRules keep = game.player; game.player.height = 1.2f; game.player.width = 0.5f; game.player.eyeHeight = 1.05f; game.player.ballSize = 0.75f; viewerClip = -1;
+                    { PlayerRules keep = game.player; game.player.height = 1.2f; game.player.width = 0.5f; game.player.eyeHeight = 1.05f; viewerClip = -1;
                       frames(1, "viewer_smaller_player_and_ball"); game.player = keep; }
                     viewerOpen = false; viewerClip = -1;
                     auto door2 = [&](double x, bool parts, uint32_t col) { WorldObject o; o.id = nextObjId++; o.model = "DOOR_02"; o.name = UniqueObjectName("Door"); MakeDoor(o);
@@ -724,7 +587,6 @@ void App::RunScreenshots() {
                     (void)smoke; (void)emb; (void)st; (void)mg; (void)sp; (void)pl;
                     StartPlay(false);
                     poseAt(DemoShot{ "l", { -9.5, g4 + 1.62, -40 }, { -14, g4 + 1.4, -31.2 }, 19.8f });
-                    { Shot sh; sh.pos = player.eye() + player.forward() * 0.6; sh.dir = player.forward(); this->shots.push_back(sh); }
                     play.health = game.player.maxHealth; toastT = 0;
                     frames(12, "beam_impact_sparks");
                     StopPlay(); sel = Sel::World;
@@ -768,165 +630,11 @@ void App::RunScreenshots() {
                 Log("folders: " + std::to_string(assetFolders.textures.paths.size()) + " texture folders, " + std::to_string(TextureFolders().count("Nature")) + " textures in Nature");
                 assetKind = 0; assetCat.clear();
             }
-            {   // the Player editor (HUD): the example visor with two struts (one a mirrored copy), then in Play mode, then while turning (the sway)
-                hud = defaultHud(); playerEdOpen = true; focusPlayerEd = true; hudSel = 1; hudPlane = 0; sel = Sel::World;
-                poseAt(demoShots()[1]);
-                frames(8, "player_editor_hud");
-                hudSel = 3; hudPart = 1; hudOrbYaw = 3.6f; hudOrbPitch = 0.25f; hudOrbDist = 2.6f;
-                frames(3, "player_editor_mirrored_strut");
-                hudSel = 2; hudPlane = 0; hudEl = 2; hudWiggle = 0.25;
-                frames(3, "player_editor_element_and_wiggle");
-                playerEdOpen = false;
-                StartPlay(false); poseAt(demoShots()[1]);
-                inv.counts["Missile"] = 25; play.health = game.player.maxHealth * 0.76f; toastT = 0;
-                hudSway.reset(); prevPlayYaw = player.yaw; prevPlayPitch = player.pitch;
-                frames(4, "hud_play");
-                for (int mode = 0; mode < 3; mode++) {   // shadow edges: sharp, smooth, soft like sunlight
-                    settings.shadowSoft = mode; const char* nm[] = { "shadows_sharp", "shadows_smooth", "shadows_soft_like_sunlight" };
-                    hud.planes[0].visible = false; frames(2, nm[mode]); hud.planes[0].visible = true;
-                }
-                settings.shadowSoft = 2;
-                for (int k = 0; k < 6; k++) { player.yaw += 0.06; FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); }
-                Log("HUD sway while turning: " + std::to_string(hudSway.yaw) + " degrees");
-                frames(1, "hud_play_turning_sway");
-                StopPlay(); hud = HudLayout{}; SaveHud(); hudSway.reset();
-            }
-            {   // weapons: the Weapons tab (the cannon and its three points), then in Play mode: the Power Beam, a missile, the Wave Beam
-                hud = defaultHud(); weapons = defaultWeapons(); playerEdOpen = true; focusPlayerEd = true; selectWeaponsTab = true; weapSel = 0; weapPoint = 1;
-                poseAt(demoShots()[1]);
-                frames(8, "weapons_tab");
-                weapPoint = 2; weapYaw = 1.2f; frames(2, "weapons_tab_emitter"); scrollToBeamSounds = true; frames(3, "weapons_tab_sounds");
-                selectBodyTab = true; frames(3, "player_body_tab"); selectItemsTab = true; frames(3, "player_items_tab"); selectWeaponsTab = true; frames(2, "back_to_weapons_2");
-                {   // sounds: a few made-up WAVs in the project, on the player and on the Power Beam's timelines
-                    std::error_code ec; fs::create_directories(fs::u8path(SoundsDir()), ec);
-                    auto tone = [&](const char* name, float secs, float f0, float f1, float noise) {
-                        WavData w; w.channels = 1; w.rate = 22050; int n = (int)(secs * w.rate); uint32_t r = 99; double ph = 0;
-                        for (int i = 0; i < n; i++) { float t = (float)i / n, f = f0 + (f1 - f0) * t; ph += 6.2831853 * f / w.rate; r = r * 1664525u + 1013904223u;
-                            float env = std::min(1.f, t * 40) * (1 - t); w.samples.push_back(env * ((1 - noise) * (float)std::sin(ph) + noise * (((r >> 9) & 0xFFFF) / 32768.f - 1)) * 0.6f); }
-                        std::vector<uint8_t> b = wavBytes(w); std::ofstream f(fs::u8path(SoundsDir() + "/" + name), std::ios::binary); f.write((const char*)b.data(), (std::streamsize)b.size());
-                    };
-                    tone("beam zap.wav", 0.25f, 1600, 300, 0.1f); tone("charge hum.wav", 1.4f, 150, 900, 0.05f); tone("charged blast.wav", 0.7f, 500, 60, 0.5f);
-                    tone("missile launch.wav", 0.9f, 220, 90, 0.7f); tone("missile click.wav", 0.12f, 900, 700, 0.3f); tone("step.wav", 0.09f, 120, 80, 0.8f); tone("jump.wav", 0.2f, 300, 600, 0.3f); tone("land.wav", 0.3f, 90, 40, 0.8f); tone("ball roll.wav", 1.0f, 70, 70, 0.4f); tone("ball bounce.wav", 0.15f, 400, 200, 0.5f);
-                    soundCache.clear();
-                    Beam& pb = weapons.beams[0];
-                    { SoundClip c; c.sound.file = "beam zap.wav"; pb.timelines[Beam::Fire].sounds = { c }; }
-                    { SoundClip c; c.sound.file = "charge hum.wav"; c.sound.pitchVar = 0; pb.timelines[Beam::Charging].sounds = { c }; }
-                    { SoundClip c; c.sound.file = "charged blast.wav"; pb.timelines[Beam::Charged].sounds = { c }; }
-                    { Timeline& t = pb.timelines[Beam::MissileShot]; t.shotAt = 0.18f; SoundClip a; a.sound.file = "missile click.wav"; a.at = 0; SoundClip b2; b2.sound.file = "missile launch.wav"; b2.at = 0.18f; b2.sound.trimStart = 0.05f; b2.sound.length = 0.6f; t.sounds = { a, b2 }; }
-                    { SoundUse a; a.file = "step.wav"; a.pitchVar = 0.12f; SoundUse b3 = a; b3.pitch = 0.9f; playerSounds.step.sounds = { a, b3 }; SoundUse j; j.file = "jump.wav"; playerSounds.jump.sounds = { j }; SoundUse l; l.file = "land.wav"; playerSounds.land.sounds = { l };
-                      SoundUse r; r.file = "ball roll.wav"; r.pitchVar = 0; playerSounds.roll.sounds = { r }; SoundUse bb; bb.file = "ball bounce.wav"; playerSounds.ballLand.sounds = { bb }; }
-                    weapTimelineView = true; tlKind = Beam::MissileShot; tlSel = 1; weapPoint = 1; weapYaw = 2.3f;
-                    frames(3, "weapons_timeline");
-                    weapTimelineView = false; selectSoundsTab = true;
-                    frames(3, "player_sounds_tab");
-                    scrollToRoll = true; frames(3, "player_sounds_morph_ball");
-                    selectWeaponsTab = true; frames(1, "back_to_weapons");
-                    weapMis = 1; frames(3, "weapons_missile_kind"); weapMis = -1;
-                }
-                playerEdOpen = false;
-                StartPlay(false); poseAt(demoShots()[1]); hudSway.reset(); prevPlayYaw = player.yaw; prevPlayPitch = player.pitch; play.health = game.player.maxHealth; toastT = 0;
-                frames(3, "weapons_play_cannon");
-                auto run = [&](int n) { for (int k = 0; k < n; k++) { FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); } };
-                LaunchShot(weapons.beams[0], 0, nullptr); PlayCannonClip(weapons.beams[0].fireClip); firedPending += 1; run(3); LaunchShot(weapons.beams[0], 0, nullptr); firedPending += 1; run(4);
-                frames(1, "weapons_power_beam");
-                run(40); inv.counts["Missile"]--; LaunchShot(weapons.beams[0], 0, &weapons.missileTypes[0]); PlayCannonClip(weapons.beams[0].missileClip); firedPending += 2.5f; run(5);
-                frames(1, "weapons_missile");
-                run(40); inv.keys.insert("Super Missile"); inv.counts["Missile"] = 20; weapState.missile = 1; weapState.cooldown = 0; weapState.animLeft = 0;
-                { int before = inv.counts["Missile"]; missilePrev = false; forceMissile = true; run(1); forceMissile = false; run(1);
-                  Log("super missile: " + std::to_string(before - inv.counts["Missile"]) + " missiles used, kind " + weapons.missileTypes[weapState.missile].name); }
-                run(7); frames(1, "weapons_super_missile");
-                run(30); frames(1, "weapons_super_missile_hit");
-                weapState.missile = 0;
-                run(40); weapState.current = 1; LaunchShot(weapons.beams[1], 1, nullptr); firedPending += 1; run(6); LaunchShot(weapons.beams[1], 1, nullptr); firedPending += 1; run(3);
-                frames(1, "weapons_wave_beam");
-                {   // quick taps (with a slow firing animation and waiting off): every tap is a shot, none waits for the animation
-                    run(40); weapState.current = 0; Beam& b0 = weapons.beams[0]; bool keepWait = b0.waitForAnim; b0.waitForAnim = false;
-                    int before = shotsLaunched; holdBeam = false; run(2);
-                    for (int k = 0; k < 4; k++) { holdBeam = true; run(1); holdBeam = false; run(14); }   // a tap every quarter second (the rate allows 5 a second)
-                    Log("quick taps: " + std::to_string(shotsLaunched - before) + " shots from 4 taps");
-                    {   // items found: the rules change (2 Energy Tanks, the Space Jump Boots, the Gravity Suit)
-                        inv.counts["Energy Tank"] = 2; inv.keys.insert("Space Jump Boots"); inv.keys.insert("Gravity Suit"); UpdateItemRules();
-                        char ib[200]; snprintf(ib, sizeof ib, "items: health %.0f, air jumps %d, damage taken x%.2f, free in water %d", playRules.maxHealth, playRules.airJumps, playRules.damageTaken, (int)playRules.freeInLiquid); Log(ib);
-                        inv.counts.erase("Energy Tank"); inv.keys.erase("Space Jump Boots"); inv.keys.erase("Gravity Suit"); UpdateItemRules();
-                    }
-                    b0.waitForAnim = keepWait; run(20);
-                }
-                run(40); weapState.current = 0; holdBeam = true; run(80);
-                frames(1, "weapons_charging");
-                Log("charge: " + std::to_string(weapState.charge) + (chargedOn ? ", full: the charging sound stopped, 'done' and the charged loop started" : ", NOT full yet"));
-                holdBeam = false; run(5);
-                frames(1, "weapons_charged_shot");
-                run(40); weapons.aimMode = 1; freeAim.x = 0.55f; freeAim.y = 0.3f; run(20);   // free aim: the cursor up and to the right, the cannon turns to it
-                LaunchShot(weapons.beams[0], 0, nullptr); firedPending += 1; run(5);
-                frames(1, "weapons_free_aim");
-                Log("free aim: cannon turned " + std::to_string(aimYaw) + " / " + std::to_string(aimPitch) + " degrees; sounds " + (audioOk ? "on" : "off (no device)"));
-                weapons.aimMode = 0;
-                {   // close-ups in the open air: shots held still in front of the camera (movement is off here, so nothing falls)
-                    V3 keepF = player.feet; double ky = player.yaw, kp = player.pitch;
-                    this->shots.clear(); spheres.clear(); player.feet.y += 7; player.yaw += 1.1; player.pitch = -0.12; hudSway.reset(); run(2);
-                    V3 e = player.eye(), f = player.forward(), r = Norm(cross({ 0, 1, 0 }, f)), u = cross(f, r);
-                    auto still = [&](int bi, int mi, bool charged, V3 at, V3 dir) {
-                        Shot sh; sh.pos = at; sh.dir = Norm(dir); sh.speed = 0; sh.beam = bi; sh.charged = charged;
-                        if (mi >= 0) { const MissileType& m = weapons.missileTypes[mi]; sh.mtype = mi; sh.missile = true; sh.size = m.size; sh.tint = m.color; }
-                        else { const Beam& b = weapons.beams[bi]; sh.orb = true; sh.size = b.size * (charged ? b.chargeSize : 1.f); sh.tint = b.color; }
-                        sh.color = Linear(sh.tint) * (charged ? 6.0 : 3.0); sh.trail.s.rate = 0; sh.trail.s.burst = 0; this->shots.push_back(sh);
-                    };
-                    still(0, -1, false, e + f * 1.3 - r * 0.32 - u * 0.05, f); still(1, -1, false, e + f * 1.9 + r * 0.05 + u * 0.1, f); still(0, -1, true, e + f * 2.6 + r * 0.75 + u * 0.05, f);
-                    run(1); frames(2, "beam_orbs_closeup");
-                    this->shots.clear();
-                    still(0, 0, false, e + f * 1.25 - r * 0.35 + u * 0.08, r * 1.0 + f * 0.35); still(0, 1, false, e + f * 1.9 + r * 0.25 - u * 0.05, r * 1.0 - f * 0.25);
-                    run(1); frames(2, "missile_models_closeup");
-                    this->shots.clear();
-                    AddSphere(e + f * 7 - r * 1.5, 4.5f, 0xFF8A3A, 1.4f); AddSphere(e + f * 9 + r * 3, 3.5f, 0x60FF70, 1.4f); run(14);
-                    frames(1, "impact_sphere_plasma");
-                    spheres.clear(); player.feet = keepF; player.yaw = ky; player.pitch = kp; hudSway.reset(); run(2);
-                }
-                weapons.switchMode = 2; paused = true; Capture(false); frames(2, "pause_menu_pick_beam"); paused = false; weapons.switchMode = 0;
-                weapons.switchMode = 1; inv.keys.insert("Wave Beam"); run(2); Log(std::string("no switching: using the ") + weapons.beams[weapState.current].name + " (the best one owned)"); weapons.switchMode = 0;
-                Log("weapons: " + std::to_string(shots.size()) + " shots flying, missiles left " + std::to_string(inv.counts["Missile"]));
-                StopPlay(); hud = HudLayout{}; weapons = WeaponSet{}; SaveHud();
-            }
             {   // a texture's material, next to the texture list
                 BlockId mb = reg.find("metal"); matTex = mb ? reg.get(mb).faces[0] : std::string("stone");
                 inventory = true; selectTexturesTab = true; frames(2, "textures_material"); selectTexturesTab = false; frames(1, "textures_material_settled");
                 Log("material of " + matTex + ": metal " + std::to_string(materials.of(matTex).metal) + ", shiny " + std::to_string(materials.of(matTex).shine));
                 inventory = false; matTex.clear();
-            }
-            {   // breakable blocks, the morph ball and bombs: mark a little wall in the editor, then roll up to it and bomb it
-                poseAt(demoShots()[1]);
-                V3 e = player.eye(), fw = player.forward(); fw.y = 0; fw = Norm(fw); V3 side = Norm(cross({ 0, 1, 0 }, fw));
-                int sx = (int)std::lround(side.x), sz = (int)std::lround(side.z);
-                int gx = (int)std::floor(e.x + fw.x * 4.5), gz = (int)std::floor(e.z + fw.z * 4.5), gyy = (int)std::floor(e.y);
-                while (gyy > e.y - 12 && world->get(gx, gyy - 1, gz) == AIR) gyy--;
-                BlockId stone = reg.find("stone");
-                for (int i = -1; i <= 1; i++) for (int j = 0; j < 2; j++) { world->set(gx + sx * i, gyy + j, gz + sz * i, stone); breakables.mark(gx + sx * i, gyy + j, gz + sz * i, i == 0 && j == 0 ? "Bomb" : j == 1 ? "" : "Missile"); }
-                world->set(gx + sx * 2, gyy, gz + sz * 2, stone);   // one more that is not marked
-                toolMode = true; toolSel = 4; sel = Sel::Tool; breakTool = "Bomb";
-                frames(6, "breakable_tool");
-                toolMode = false; sel = Sel::World;
-                StartPlay(false); poseAt(demoShots()[1]); play.health = game.player.maxHealth; toastT = 0;
-                player.feet = { gx + 0.5 - fw.x * 1.0, (double)gyy, gz + 0.5 - fw.z * 1.0 }; player.vel = { 0, 0, 0 }; player.pitch = -0.25;
-                auto run = [&](int n) { for (int k = 0; k < n; k++) { FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); } };
-                OnKey('C', false); run(30);   // the real key, the way a player presses it
-                Log(std::string("C key in play mode: ") + (player.ball ? "rolled up" : "NOT rolled up"));
-                { V3 keep = player.feet; int before = rollTests; std::string why;   // a little roll backwards (away from the walls), to check the rolling loop wants to play
-                  bool cap = captured; captured = true; run(10); before = rollTests;   // movement only runs with the mouse captured (as when really playing); settle on the ground first
-                  player.vel.x = -fw.x * 5.0; player.vel.z = -fw.z * 5.0;
-                  for (int k = 0; k < 4; k++) { run(1);
-                      char b[96]; snprintf(b, sizeof b, " [speed %.2f ground %d ball %d paused %d]", std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z), (int)player.onGround, (int)player.ball, (int)paused); why += b; }
-                  Log("roll loop wanted on " + std::to_string(rollTests - before) + " of 4 rolling frame(s)" + why); captured = cap; player.feet = keep; player.vel = { 0, 0, 0 }; run(10); }
-                frames(1, "morph_ball");
-                holdBeam = true; run(2); holdBeam = false; run(25);
-                frames(1, "bomb_laid");
-                run(30);
-                frames(1, "bomb_went_off");
-                run(6); frames(1, "bomb_impact_sphere_growing");
-                run(30); ToggleBall(); run(10); AddSphere(player.eye() + fw * 4.5 + V3{ 0, -0.3, 0 }, 3.5f, 0xFF8A3A, 0.55f); run(9);
-                frames(1, "impact_sphere_missile_size");
-                ToggleBall();
-                Log("bomb: " + std::to_string(broken.size()) + " block(s) broken, ball " + (player.ball ? "rolled up" : "standing"));
-                ToggleBall(); StopPlay();
-                for (int i = -1; i <= 2; i++) for (int j = 0; j < 2; j++) { world->set(gx + sx * i, gyy + j, gz + sz * i, AIR); breakables.unmark(gx + sx * i, gyy + j, gz + sz * i); }
             }
             {   // tools: sculpt a little landscape with the terrain brush, then show it with the brush options open
                 auto ground = [&](int x, int z) { for (int y = 40; y > -40; y--) { BlockId v = world->get(x, y, z); if (v != AIR && !reg.get(v).liquid) return y; } return 0; };
@@ -948,123 +656,6 @@ void App::RunScreenshots() {
                 frames(6, "terrain_tools");
                 brushMenu = true; frames(3, "terrain_brush_options");
                 brushMenu = false; toolMode = false; sel = Sel::World;
-            }
-            {   // the map: look around a little (what you see goes on the map), then a Map Station wakes its camera; the hologram after each
-                const WorldObject* d0 = nullptr; for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) { d0 = &o; break; }
-                V3 base = d0 ? d0->pos : V3{ 26, 0, 40 };
-                DemoShot look{ "m", { base.x + 3, base.y + player.eyeH, base.z - 11 }, { base.x + 3, base.y + 1.2, base.z }, 15.5f };
-                HudLayout keepHud0 = hud; hud = defaultHud();   // the starter visor: it stays on the map screen (its frame, energy, helmet struts)
-                WorldObject cam; cam.id = nextObjId++; cam.model = "@map-camera"; ApplyPreset(cam); cam.name = UniqueObjectName("Map camera"); cam.pos = { base.x + 4, base.y + 2.5, base.z + 8 }; cam.map.id = 7; cam.map.range = 40; objects.push_back(cam);
-                WorldObject st; st.id = nextObjId++; st.model = "@map-station"; ApplyPreset(st); st.name = UniqueObjectName("Map Station"); st.pos = { base.x - 3.5, base.y, base.z - 8.5 }; st.map.id = 7; objects.push_back(st);
-                RebuildSolids(); sel = Sel::Object; selIndex = (int)objects.size() - 1;
-                poseAt(look); frames(4, "map_station_and_camera_editor"); sel = Sel::World;
-                StartPlay(false); poseAt(look); play.health = game.player.maxHealth; toastT = 0;
-                auto runM = [&](int k) { for (int f = 0; f < k; f++) { FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); } };
-                double y0 = player.yaw, p0 = player.pitch;
-                for (int k = 0; k < 120; k++) { player.yaw = y0 + std::sin(k * 0.06) * 1.0; player.pitch = p0 - 0.1 + std::sin(k * 0.13) * 0.25; UpdateMapSight(); uiClock += 1.0 / 60; }   // (the eyes only: no need to draw each frame)
-                player.yaw = y0; player.pitch = p0; runM(2);
-                Log("map after looking around: " + std::to_string(Seen().total) + " blocks, " + std::to_string(Seen().doors.size()) + " door(s) seen");
-                OnKey('M', false); runM(1); Log(std::string("M key: map ") + (mapOpen ? "open" : "NOT open"));
-                uiClock += 3; frames(2, "map_seen_by_looking");   // (as if a few seconds went by: the map has built up)
-                mapYaw += 0.9f; mapPitch = 1.05f; mapDist = 48; frames(2, "map_seen_by_looking_turned");
-                OnKey(VK_ESCAPE, false); runM(2);
-                size_t beforeSt = Seen().total;
-                player.feet = { st.pos.x, st.pos.y, st.pos.z - 1.7 }; player.vel = { 0, 0, 0 }; player.yaw = 0; player.pitch = -0.3; runM(3);   // step up to the station
-                Log(std::string("station in reach: ") + (StationInReach() ? "yes" : "NO")); frames(2, "map_station_press_e");
-                OnKey('E', false); runM(1);   // E: download
-                Log("map station: " + std::to_string(Seen().total - beforeSt) + " blocks added, map " + (mapOpen ? "opened" : "NOT opened"));
-                frames(6, "map_station_download_building");
-                uiClock += 3; frames(2, "map_station_download");
-                mapYaw += 0.7f; mapPitch = 0.6f; mapDist = 30; mapCenter = base + V3{ 0, 1.5, 0 }; frames(2, "map_doors_closeup");
-                CloseMap();
-                {   // the minimap on the HUD: see-through, around you (blue: seen, orange: from the station)
-                    HudLayout keepHud = hud; hud = defaultHud(); poseAt(look); player.yaw += 0.5; hudSway.reset(); toastT = 0;
-                    frames(3, "minimap_hud");
-                    for (auto& pl : hud.planes) for (auto& el : pl.elements) if (el.kind == HudKind::Minimap) { el.mapTilt = 90; el.mapRange = 34; }
-                    frames(3, "minimap_hud_top_down");
-                    Log("minimap: " + std::to_string(miniDW) + " x " + std::to_string(miniDH) + " pixels; map " + std::to_string(Seen().total) + " blocks, " + std::to_string(Seen().mineTotal) + " seen yourself");
-                    for (auto& pl : hud.planes) for (auto& el : pl.elements) if (el.kind == HudKind::Minimap) { el.mapTilt = 55; el.mapRange = 22; el.onPause = false; }
-                    paused = true; Capture(false); frames(3, "pause_menu_visor_stays");   // paused: the visor stays, the minimap (set not to) does not
-                    MenuMouseCheck("pause menu");
-                    paused = false;
-                    hud = keepHud;
-                }
-                StopPlay(); hud = keepHud0;
-                objects.erase(std::remove_if(objects.begin(), objects.end(), [&](const WorldObject& o) { return o.id == cam.id || o.id == st.id; }), objects.end()); RebuildSolids();
-            }
-            {   // visors and scanning: markers, a scan and its text, the menu's tabs (the Logbook: the scan index), the other visors' looks, the editor tabs
-                const WorldObject* d0 = nullptr; for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) { d0 = &o; break; }
-                V3 base = d0 ? d0->pos : V3{ 26, 0, 40 };
-                DemoShot look{ "s", { base.x + 3, base.y + player.eyeH, base.z - 12 }, { base.x + 3, base.y + 1.2, base.z }, 15.5f };
-                HudLayout keepHud = hud; hud = defaultHud(); MenuLayout keepMenu = menu; menu = defaultMenu(); ItemSet keepItems = items;
-                for (ItemDef& d : items.items) if (d.type == ItemType::ThermalVisor || d.type == ItemType::XRayVisor) d.used = true;
-                int n = 0; std::vector<uint32_t> scanned; ScanLibrary keepLib = scanLib; scanLib = ScanLibrary{};
-                ScanDef dd; dd.name = "Blast Shield"; dd.text = "A heavy door. Its lock is still working."; int doorId = scanLib.add(dd);
-                dd.name = "Wave Door"; dd.important = true; dd.text = "A door sealed by a wave of energy.\nOnly a Wave Beam shot can open it."; int waveId = scanLib.add(dd);
-                dd.name = "Chozo Terminal"; dd.important = false; dd.category = "Lore"; dd.text = "A Chozo data terminal, still humming.\n\nThe glyphs speak of a great darkness that fell from the sky, and of the hunter who would one day come to end it.\n\nThe lower rows are worn away by time. What is left tells of a temple in the north, sealed by twelve keys, and of a poison that crept into the water and the stone.\n\nThe last line is newer than the rest, carved in haste: \"It is awake. Do not open the door.\"";
-                int termId = scanLib.add(dd);
-                for (WorldObject& o : objects) if (o.kind == ObjKind::Door && n < 4) { o.scan.on = true; o.scan.id = n == 1 ? waveId : doorId; scanned.push_back(o.id); n++; }   // three doors share one entry
-                WorldObject tm; tm.id = nextObjId++; tm.model = "@map-station"; ApplyPreset(tm); tm.kind = ObjKind::Prop; tm.name = UniqueObjectName("Chozo Terminal"); tm.pos = { base.x + 3, base.y, base.z - 6.5 };
-                tm.scan.on = true; tm.scan.id = termId;
-                objects.push_back(tm); RebuildSolids();
-                sel = Sel::Object; selIndex = (int)objects.size() - 1; poseAt(look); frames(4, "scan_entry_inspector"); sel = Sel::World;
-                StartPlay(false); poseAt(look); play.health = game.player.maxHealth; toastT = 0;
-                inv.keys.insert("Thermal Visor"); inv.keys.insert("X-Ray Visor");   // (as if found)
-                auto runS = [&](int k) { for (int f = 0; f < k; f++) { FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); } };
-                auto aimAt = [&](V3 c) { V3 d = c - player.eye(); player.yaw = std::atan2(d.x, d.z); player.pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)); };
-                OnKey('V', false); runS(20); Log(std::string("V: ") + visorName((VisorKind)visor) + ", " + std::to_string(scanCands.size()) + " scannable in view");
-                frames(2, "scan_visor_markers");
-                aimAt(tm.pos + V3{ 0, 1.0, 0 }); runS(2);
-                holdScan = true; runS(30); frames(1, "scan_visor_scanning");
-                runS(60); holdScan = false; Log(std::string("scan: ") + (scanOpen ? "done, " : "NOT done, ") + std::to_string(scanLog.entries.size()) + " in the index");
-                frames(3, "scan_result");
-                menuScroll[0] = 1e6f; frames(2, "scan_result_scrolled_down");   // (the wheel / W / S: all the way down)
-                CloseScan(); runS(2);
-                for (const WorldObject& o : objects) if (o.kind == ObjKind::Door && o.scan.id == waveId) { V3 c, ac; if (DoorRect(o, c, ac)) aimAt(c); }
-                holdScan = true; runS(100); holdScan = false; frames(2, "scan_result_important"); CloseScan(); runS(2);
-                for (const WorldObject& o : objects) if (o.kind == ObjKind::Door && o.scan.id == doorId) { V3 c, ac; if (DoorRect(o, c, ac)) { aimAt(c); break; } }
-                holdScan = true; runS(100); holdScan = false; CloseScan(); runS(2);
-                poseAt(look); runS(3);
-                { int blue = 0, all = 0; for (const ScanSeen& sc : scanCands) if (sc.scanId == doorId) { all++; if (sc.done) blue++; }
-                  Log("one Blast Shield scanned: " + std::to_string(blue) + " of " + std::to_string(all) + " Blast Shield doors in view count as scanned"); }
-                frames(2, "scan_one_door_marks_all");
-                Log("scan index: " + std::to_string(scanLog.entries.size()) + " entries in " + std::to_string(scanLog.categories().size()) + " categories");
-                poseAt(look); runS(2);
-                OnKey(VK_ESCAPE, false); runS(1); menuSlideT = 10; frames(3, "menu_main");
-                MenuMouseCheck("menu");
-                GoToPage(1); menuSlideT = 0.08; frames(1, "menu_sliding_to_inventory"); menuSlideT = 10; frames(2, "menu_inventory");
-                GoToPage(2); menuScan = 0; for (int i = 0; i < (int)scanLog.entries.size(); i++) if (scanLog.entries[i].name == "Chozo Terminal") menuScan = i;
-                menuSlideT = 10; frames(4, "menu_logbook");
-                if (int op = menu.optionsPage(); op >= 0) {   // the Options page: Sound, Graphics (shadow resolution), Controls (setting a key)
-                    Settings keepSet = settings;
-                    auto pickRow = [&](int kind, int arg) { for (int i = 0; i < (int)menuHits.size(); i++) if (menuHits[i].kind == kind && menuHits[i].arg == arg) { menuSel = i; return true; } return false; };
-                    MenuHit go{ 0, ImVec4(0, 0, 0, 0), 0, 0, MenuAct::Settings, "" }; MenuDo(go); menuOptGroup = 0; menuSel = -2; menuSlideT = 10; runS(1); pickRow(5, findOption("vol_weapons")); frames(3, "menu_options_sound");
-                    MenuMouseCheck("options");
-                    menuOptGroup = 1; menuSel = -2; frames(3, "menu_options_graphics");
-                    int sr = findOption("shadow_res"); bool found = pickRow(5, sr); frames(3, "menu_options_shadow_res");
-                    optionStep(settings, optionDefs()[sr], 1); frames(3, "menu_options_shadow_res_3072");
-                    Log("options: shadow resolution row " + std::string(found ? "reached" : "NOT reached") + " (it scrolls into view), now " + optionText(settings, optionDefs()[sr]) + ", the shadow maps are " + std::to_string(shadowSize) + " px");
-                    menuOptGroup = 2; menuSel = -2; frames(3, "menu_options_controls");
-                    pickRow(7, findOption("key_jump")); menuBindSlot = 1; StartBindCapture((int)Act::Jump, 1); frames(2, "menu_options_key_waiting");
-                    bindCapture = -1; settings.keys.set(Act::Jump, 1, 'X'); frames(2, "menu_options_key_set");
-                    Log(std::string("options: Jump is now ") + KeyLabel(settings.keys.key[(int)Act::Jump][0]) + " / " + KeyLabel(settings.keys.key[(int)Act::Jump][1]) + ", Lock-on " + KeyLabel(settings.keys.key[(int)Act::LockOn][0]));
-                    settings = keepSet; settings.save(settingsPath); menuOptGroup = 0;
-                }
-                OnKey(VK_ESCAPE, false); runS(2);
-                SetVisor(2); visorFlash = 0; frames(2, "visor_thermal");
-                SetVisor(3); visorFlash = 0; frames(2, "visor_xray");
-                SetVisor(0); visorFlash = 0;
-                StopPlay();
-                showSettings = true; frames(3, "settings_window"); showSettings = false;
-                playerEdOpen = true; focusPlayerEd = true; selectMenuTab = true; menuEdAlways = false; menuEdPage = 2; menuEdPane = 0; menuEdItem = 2; frames(5, "menu_editor_tab");
-                menuEdPage = 0; menuEdPane = 0; menuEdItem = 4; frames(3, "menu_editor_button");
-                selectVisorsTab = true; visorEd = 1; frames(4, "visors_tab_scan");
-                visorEd = 2; frames(2, "visors_tab_thermal");
-                playerEdOpen = false; frames(1, "after_visor_tabs");
-                for (WorldObject& o : objects) if (std::find(scanned.begin(), scanned.end(), o.id) != scanned.end()) o.scan = ScanInfo{};
-                scanLib = keepLib;
-                objects.erase(std::remove_if(objects.begin(), objects.end(), [&](const WorldObject& o) { return o.id == tm.id; }), objects.end()); RebuildSolids();
-                hud = keepHud; menu = keepMenu; items = keepItems;
             }
             {   // turned blocks turn their textures: a test block with an arrow (pointing up) on each face, in six turns; a log and grass tipped over
                 const WorldObject* d0 = nullptr; for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) { d0 = &o; break; }
@@ -1103,101 +694,6 @@ void App::RunScreenshots() {
                 DemoShot sh2{ "t2", { bx - 3.0, by + 3.5, bz + 6.5 }, { bx + 5.0, by + 0.5, bz + 1.0 }, 12.f };
                 poseAt(sh2); frames(4, "turned_block_textures_other_side");
             }
-            {   // enemies: the six placeholder types placed, moving, shooting, hit, dying (explode / fracture), a Skree dropping, what they leave, the Enemies tab
-                const WorldObject* d0 = nullptr; for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) { d0 = &o; break; }
-                V3 base = d0 ? d0->pos : V3{ 26, 0, 40 }; int ax = (int)std::floor(base.x) + 34, ay = (int)std::floor(base.y), az = (int)std::floor(base.z) - 34;
-                EnemySet keepEnemies = enemies; enemies = defaultEnemies(); HudLayout keepHud = hud; hud = defaultHud();
-                BlockId stone = reg.find("stone");
-                for (int y = 0; y < 3; y++) world->set(ax + 1, ay + y, az + 6, stone);                      // a pillar for the Zoomer
-                for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) world->set(ax + 9 + x, ay + 5, az + 4 + z, stone);   // a ceiling for the Skree
-                std::vector<uint32_t> placed;
-                auto put = [&](const char* model, V3 at, double yaw) { WorldObject o; o.id = nextObjId++; o.model = model; ApplyPreset(o); o.name = UniqueObjectName(PresetName(o)); o.pos = at; o.yaw = yaw; objects.push_back(o); placed.push_back(o.id); return o.id; };
-                uint32_t zoomer = put("@enemy-crawler", { ax + 1.5, ay + 3.0, az + 6.5 }, 90);
-                uint32_t hornoad = put("@enemy-hopper", { ax + 4.5, (double)ay, az + 3.5 }, 0);
-                uint32_t reo = put("@enemy-flyer", { ax + 6.5, (double)ay, az + 8.5 }, 0);
-                uint32_t trooper = put("@enemy-walker", { ax + 3.5, (double)ay, az + 10.5 }, 180);
-                uint32_t skree = put("@enemy-skree", { ax + 9.5, (double)ay, az + 4.5 }, 0);
-                uint32_t turret = put("@enemy-turret", { ax + 12.5, (double)ay, az + 7.5 }, -90);
-                RebuildSolids();
-                DemoShot look{ "e", { ax + 6.5, ay + player.eyeH + 0.5, az - 4.0 }, { ax + 6.5, ay + 1.5, az + 6.0 }, 15.5f };
-                poseAt(look); sel = Sel::Object; selIndex = (int)objects.size() - 3; frames(4, "enemies_placed_editor"); sel = Sel::World;
-                StartPlay(false); poseAt(look); play.health = game.player.maxHealth; toastT = 0;
-                auto runE = [&](int k) { for (int f = 0; f < k; f++) { FrameBody(1.0 / 60); swap->Present(0, 0); retired.clear(); } };
-                runE(90);
-                for (uint32_t id : placed) { auto it = enemyRt.find(id); const WorldObject* o = ObjById(id); if (it != enemyRt.end() && o) { const EnemyState& es = it->second;
-                    Log("enemy " + o->name + ": at " + std::to_string(es.pos.x - ax).substr(0, 5) + " " + std::to_string(es.pos.y - ay).substr(0, 5) + " " + std::to_string(es.pos.z - az).substr(0, 5) + ", mode " + std::to_string((int)es.mode) + (es.attached ? ", clinging" : "")); } }
-                frames(2, "enemies_moving");
-                runE(30); frames(1, "enemies_moving_later");
-                Log("enemy shots in the air: " + std::to_string(enemyShots.size()) + ", health " + std::to_string((int)play.health));
-                {   // lock-on: the marker on what a press would pick, locked (the view swings to it), circling it, a missile steering after it, a dash
-                    DemoShot off{ "l", { ax + 11.5, ay + player.eyeH, az + 0.5 }, { ax + 7.0, ay + 1.4, az + 9.0 }, 15.5f };   // the turret to the right (it stands still: good to circle)
-                    if (auto it = enemyRt.find(reo); it != enemyRt.end()) { it->second.pos = { ax + 3.5, ay + 3.0, az + 14.5 }; it->second.vel = { 0, 0, 0 }; }   // (the Reo out of the way)
-                    WeaponSet keepWeapons = weapons; weapons = defaultWeapons(); weapState = WeaponState{};   // (this demo has no weapons: the starter ones)
-                    weapState.missile = 0; inv.counts[weapons.missileCounter] = 5; playerInvuln = 30;
-                    poseAt(off); runE(3); frames(1, "lockon_marker");
-                    { const WorldObject* h = ObjById(lockHint); Log("lock-on: a press would pick " + std::string(h ? h->name : "nothing")); }
-                    holdLock = true; demoDrive = true; demoCtl = Controls{}; runE(1); lockId = turret; lockAge = 0; runE(3); frames(1, "lockon_locking");
-                    runE(20); frames(1, "lockon_locked");
-                    V3 rc; double d0 = LockPoint(lockId, rc) ? std::hypot(player.feet.x - rc.x, player.feet.z - rc.z) : -1;
-                    Log("lock-on: locked onto " + std::string(ObjById(lockId) ? ObjById(lockId)->name : "nothing") + ", " + std::to_string(angleTo(player.eye(), player.yaw, player.pitch, rc)).substr(0, 4) + " deg off the middle");
-                    demoCtl.right = true; V3 st = player.feet;
-                    runE(60); frames(1, "lockon_circling");
-                    double d1 = LockPoint(lockId, rc) ? std::hypot(player.feet.x - rc.x, player.feet.z - rc.z) : -1;
-                    Log("lock-on: circled " + std::to_string(length(player.feet - st)).substr(0, 4) + " blocks; distance " + std::to_string(d0).substr(0, 4) + " -> " + std::to_string(d1).substr(0, 4) + ", " + std::to_string(angleTo(player.eye(), player.yaw, player.pitch, rc)).substr(0, 4) + " deg off the middle");
-                    demoCtl.right = false; missilePrev = false; forceMissile = true; runE(1); forceMissile = false;
-                    { const MissileType* mt = CurrentMissile(); Log("lock-on: missile button: " + std::to_string(inv.counts[weapons.missileCounter]) + " left, kind " + (mt ? mt->name : "-") + (mt && OwnsMissile(*mt) ? " (owned)" : " (not owned)") + ", cooldown " + std::to_string(weapState.cooldown).substr(0, 4) + ", anim " + std::to_string(weapState.animLeft).substr(0, 4) + ", missiles in the air " + std::to_string(std::count_if(this->shots.begin(), this->shots.end(), [](const Shot& q) { return q.missile; })));
-                    }
-                    runE(9); int homing = 0; for (const Shot& sh : this->shots) if (sh.homeId) homing++;
-                    frames(1, "lockon_missile_steering");
-                    Log("lock-on: shots steering after it: " + std::to_string(homing));
-                    runE(30);
-                    if (lockId) {   // (the missile may have got it: lock onto what is left)
-                        V3 s0 = player.feet; demoCtl.right = true; demoCtl.jump = true; runE(1); demoCtl.jump = false; runE(9); frames(1, "lockon_dash");
-                        runE(40); Log("lock-on: dash went " + std::to_string(length(player.feet - s0)).substr(0, 4) + " blocks (lands: " + (player.dashT <= 0 ? "yes" : "no") + ")");
-                    } else {
-                        Log("lock-on: the turret is gone, the lock let go"); holdLock = false; runE(1); holdLock = true; runE(3);
-                        V3 s0 = player.feet; demoCtl.right = true; demoCtl.jump = true; runE(1); demoCtl.jump = false; runE(9); frames(1, "lockon_dash");
-                        runE(40); Log("lock-on: (relocked " + std::string(lockId ? "yes" : "no") + ") dash went " + std::to_string(length(player.feet - s0)).substr(0, 4) + " blocks");
-                    }
-                    holdLock = false; demoDrive = false; demoCtl = Controls{}; runE(1);
-                    Log(std::string("lock-on: let go: ") + (lockId ? "still locked" : "free"));
-                    if (auto it = enemyRt.find(turret); it != enemyRt.end() && it->second.alive()) it->second.health = enemies.find(it->second.type)->health;   // (whole again for the tests below)
-                    weapons = keepWeapons; weapState = WeaponState{};
-                    poseAt(look); play.health = game.player.maxHealth; playerInvuln = 0; runE(2);
-                }
-                {   // shoot the turret with the beam: immune (only missiles, charge and bombs hurt it)
-                    auto it = enemyRt.find(turret); float before = it != enemyRt.end() ? it->second.health : -1;
-                    DamageEnemy(turret, 10, "Power Beam", false, false, false, player.eye());
-                    float after = it != enemyRt.end() ? it->second.health : -1;
-                    DamageEnemy(turret, 30, "Missile", true, false, false, player.eye());
-                    Log("turret: a beam shot " + std::to_string((int)before) + " -> " + std::to_string((int)after) + " (immune), a missile -> " + std::to_string((int)(it != enemyRt.end() ? it->second.health : -1)));
-                }
-                DamageEnemy(hornoad, 8, "Power Beam", false, false, false, player.eye()); frames(1, "enemy_hit_flash");
-                DamageEnemy(trooper, 999, "Missile", true, false, false, player.eye()); runE(4); frames(1, "enemy_fracture");
-                DamageEnemy(zoomer, 999, "Power Beam", false, true, false, player.eye()); runE(3); frames(1, "enemy_explode");
-                runE(20); frames(1, "enemy_debris_falling");
-                Log("debris pieces flying: " + std::to_string(debris.size()) + ", drops: " + std::to_string(enemyDrops.size()));
-                {   // walk under the Skree
-                    DemoShot side{ "s", { ax + 9.5, ay + player.eyeH, az - 1.5 }, { ax + 9.5, ay + 2.2, az + 4.5 }, 15.5f };
-                    poseAt(side); runE(2); frames(1, "skree_hanging");
-                    auto it = enemyRt.find(skree); Log("Skree: " + std::string(it != enemyRt.end() && it->second.mode == EnemyMode::Idle ? "hanging" : "not hanging") + " at " + std::to_string(it != enemyRt.end() ? it->second.pos.y - ay : -1).substr(0, 5));
-                    player.feet = { ax + 9.5, (double)ay, az + 4.0 }; runE(1);   // a step under it ...
-                    poseAt(side); playerInvuln = 0;                               // ... and back
-                    runE(14); frames(1, "skree_falling");
-                    runE(30); frames(1, "skree_digging_in");
-                    runE(25); Log(std::string("Skree: ") + (it != enemyRt.end() && !it->second.alive() ? "burst" : "still there") + ", health " + std::to_string((int)play.health));
-                    frames(1, "skree_burst");
-                }
-                for (auto& kv : enemyRt) if (kv.second.alive()) { const EnemyType* t = enemies.find(kv.second.type); const WorldObject* o = ObjById(kv.first); if (t && o) KillEnemy(*o, kv.second, *t); }
-                for (EnemyDropRt& d : enemyDrops) d.life = 11;
-                poseAt(look); runE(60); frames(2, "enemy_drops");
-                StopPlay();
-                playerEdOpen = true; focusPlayerEd = true; selectEnemiesTab = true; enemyEd = 4; frames(5, "enemies_tab");
-                enemyEd = 5; frames(2, "enemies_tab_skree");
-                playerEdOpen = false;
-                objects.erase(std::remove_if(objects.begin(), objects.end(), [&](const WorldObject& o) { return std::find(placed.begin(), placed.end(), o.id) != placed.end(); }), objects.end()); RebuildSolids();
-                enemies = keepEnemies; hud = keepHud;
-            }
             poseAt(demoShots()[1]);
             StartPlay(false); play.health = game.player.maxHealth * 0.65f; play.hurtFlash = 0.25; toastT = 0;
             frames(4, "play_hud");
@@ -1224,8 +720,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         if (resized) OnResize();
         if (pending) { auto f = std::move(pending); pending = nullptr; f(); }
         bool ev = EditorView();
-        dsFrame = settings.renderMode == 1 && screen == Screen::Game && playMode && !ev && !mapOpen && !CurScreen() && !VrBench() && !FlatBench() && !bench.on && !bench.loading;
-        if (dsFrame) DsLayout();
+        dsFrame = false;   // (the DS render mode's bottom screen was one of the old screens: it comes back with the new ones)
         int wantW = ev ? (int)viewSize.x : cw, wantH = ev ? (int)viewSize.y : ch;   // the editor draws the world at the viewport panel's size
         if (dsFrame) { wantW = (int)dsTop[2]; wantH = (int)dsTop[3]; }   // (the DS: the top screen's size)
         if (VrBench()) { wantW = VrW(); wantH = VrH(); }   // (the VR benchmark: each eye at the headset's size)
@@ -1250,24 +745,20 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         if (dsFrame) { vx = dsTop[0]; vy = dsTop[1]; }   // (the DS: the 3D picture sits in the top screen)
         if (captureNext && screen == Screen::Game) { captureNext = false; Capture(true); }
         if (toastT > 0) toastT -= dt;
-        uiClock += dt; menuSlideT += dt;
+        uiClock += dt;
         fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
         PollTextures(dt);
         if (screen == Screen::Game) {
             CpuMark("game: replay's keys");
             if (bench.replay && bench.on) ReplayStep(dt);   // (a replay: this moment's keys and presses, before the game sees them)
             CpuMark("game: player, objects");
-            float slow = DeathNow().slow; double gdt = dt * slow; UpdateGame(gdt);
+            UpdateGame(dt);
             RecordFrame(dt);   // (recording a replay: this frame)
             if (bench.loading) { if (bench.replay) ReplayPlace(); else BenchPlace();
                 if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; playClock = 0;
                     Toast(bench.replay ? "Replay benchmark: " + bench.replayName + " - hands off ..." : bench.cost ? "Cost check: each effect off in turn, hands off ..." : "Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight / the replay)
             else if (bench.on && bench.cost) CostStep();   // (the cost check: standing still, one effect off after the other)
             else if (bench.on && !bench.replay) { bench.t += dt; BenchPlace(); if (bench.t >= BENCH_LEN) FinishBench(); }   // (the benchmark's flight: the camera where it should be now)
-            CpuMark("screens, death");
-            if (slow < 1 && playMode && !paused && play.dead()) play.deadFor += dt - gdt;   // (slow motion: the world slows, the sequence does not)
-            DeathSkip(); UpdateDeathSounds();
-            UpdateScreens(dt); UpdateStart(dt); CheckDeathScreen(); if (playMode && !paused && !CurScreen()) playTime += dt;
             CookBakeStep();
             CpuMark("far copies"); UpdateLod(); }
 
@@ -1278,60 +769,37 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         ev = EditorView();
         if (screen == Screen::Title) ProjectManager();
         else if (ev) {
-            menuPreview = false; previewVisor = -1;   // (the Menu / Visors tabs turn these on while they are open)
             EditorUI();
             if (showF3) DrawF3();
-            if (inventory) InventoryScreen();
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); CrosshairEditor();
-            ScreensEditor(); CutscenesEditor(); GeneratorWindow(); PlanetsEditor(); AudioEditor(); CookWindow(); BuildWindow(); RoomsWindow(); BenchWindow(); DrawVrEyes();
+            PlayerEditor();
+            GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
-            if (dsFrame) DsShow(ImGui::GetBackgroundDrawList());   // the two screens (the HUD goes over the top one)
-            DrawSavedBanner(ImGui::GetForegroundDrawList());
-            if (!mapOpen && !CurScreen()) { DrawHud(ImGui::GetForegroundDrawList()); if (!Frozen() && !CutHidesHud()) { DrawScanMarkers(ImGui::GetForegroundDrawList()); DrawLockMarkers(ImGui::GetForegroundDrawList()); DrawGrappleMarker(ImGui::GetForegroundDrawList()); } }
+            DrawHud(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
-            if (CurScreen()) { if (!showSettings) ScreenInput(); }
-            else if (mapOpen) MapScreen();
-            else if (scanOpen) ScanInput();
-            else if (paused && !showSettings) PauseMenu();
+            if (paused && !showSettings) PausedNote(ImGui::GetForegroundDrawList());   // (the pause menu comes back rebuilt)
         }
         if (showSettings) SettingsWindow();
         Popups();
-        BuildHudLists(); BuildMenuLists();
-        if (dsFrame) BuildDsBottom(dt);
-        if (mc::Screen* sc = CurScreen(); sc && !ev) BuildScreenList(*sc, cw, ch, true);
-        if (float bl = BlackLevel(); bl > 0.001f && !ev) ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)cw, (float)ch), IM_COL32(0, 0, 0, (int)(bl * 255)));   // starting a file: to black and back
-        if (ev && screensEdOpen) BuildScreenPreview();
         ImGui::Render();
-        GpuBegin(); GpuMark("minimap, HUD and menu pictures");   // (each mark: the graphics card's time and the processor's)
-        RenderMinimap();
-        RenderHudPlanes(); RenderScanModel(); RenderEnemyView(); RenderBallEditor(); RenderItemModel(); RenderMenuPanes(); RenderPlanetPreview();
+        GpuBegin();   // (each mark: the graphics card's time and the processor's)
 
         const float bg[4] = { 0.10f, 0.11f, 0.13f, 1 };
-        if (screen == Screen::Game && !playMode) RenderRoomView();   // (the Rooms window's 3D view, when it shows)
-        if (screen == Screen::Game && rw > 0 && mapOpen && !ev) { RenderMap(); RenderMapScreen(backRTV.Get()); }   // the map screen: the map instead of the world, the visor over it
-        else if (screen == Screen::Game && rw > 0 && CurScreen() && !ev) {   // a screen (main menu, death...): its background, items and compositor
-            mc::Screen* sc = CurScreen(); bool world = sc->bg.kind == BgKind::World || sc->bg.kind == BgKind::Game;
-            if (world) RenderWorld(sceneRTV.Get());
-            RenderScreenPicture(*sc, backRTV.Get(), cw, ch, screenList.get(), sc->fadeIn > 0.01f && sc->in.kind == TransKind::None ? (float)std::clamp(screenT / sc->fadeIn, 0.0, 1.0) : 1.f, world);   // (a screen with a transition: no fade of its own)
-        }
-        else if (screen == Screen::Game && rw > 0 && VrBench() && !bench.loading) {   // the VR benchmark: each eye drawn whole, one after the other (as a simple VR renderer would)
+        if (screen == Screen::Game && rw > 0 && VrBench() && !bench.loading) {   // the VR benchmark: each eye drawn whole, one after the other (as a simple VR renderer would)
             VrTargets();
             for (int e = 0; e < 2; e++) { vrEye = e; RenderWorld(vrRTV[e].Get()); }
             vrEye = -1;
         }
         else if (screen == Screen::Game && rw > 0) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());
-        if (dsFrame) RenderDsBottom();
-        if (ev) { RenderViewer(); RenderHudViews(); RenderWeaponView(); RenderScreenPreview(); }
+        if (ev) RenderViewer();
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
         if (screen != Screen::Game || ev) ctx->ClearRenderTargetView(backRTV.Get(), bg);
         else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
         D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
         GpuMark("editor and interface");
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        GpuMark("screen transitions"); TransitionStep(dt, ev);
         GpuEnd();
     }
 
@@ -1378,7 +846,7 @@ void App::StartBench(bool vr, bool cost) {
         bench = Bench{}; bench.vr = vr; bench.cost = cost; bench.keepS = settings; bench.loading = true; bench.keepFeet = player.feet; bench.keepYaw = player.yaw; bench.keepPitch = player.pitch; bench.keepFly = player.flying;
         bench.start = info.hasSpawn ? info.spawn + V3{ 0, 0.5, 0 } : player.feet; bench.yaw0 = info.hasSpawn ? info.spawnYaw : player.yaw;
         Capture(false); BenchPlace();   // (at the start of the flight: everything around it loaded first, the same way every run)
-        BeginLoading(false);
+        BeginLoading();
     }
 
 void App::BenchPlace() {   // where the camera is now on the flight

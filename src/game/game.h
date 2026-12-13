@@ -1,5 +1,7 @@
 // game.h : creative-mode player, undo history, world info file and settings. No Windows code: testable anywhere.
 #pragma once
+#include <set>
+#include <array>
 #include "../world/world.h"
 #include "environment.h"
 #include <cmath>
@@ -9,7 +11,7 @@
 namespace mc {
 
 // what the player's keys do (Options > Controls): two keys each (Windows key codes: 1 left mouse, 2 right mouse, 'W'...; 0: none)
-enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Fire, Missile, LockOn, Use, Visor, Ball, NextMissile, Map, Grapple, Dodge, Crouch, COUNT };   // (new ones at the end: keys are saved by name)
+enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Attack, LockOn, Use, Map, Dodge, Crouch, COUNT };   // (keys are saved by name: the order may change)
 const char* actName(Act a);   // "Move forward"...
 const char* actKey(Act a);    // "forward"... (in settings.txt)
 struct KeyBinds {
@@ -120,53 +122,19 @@ struct PlayerRules {
     float maxHealth = 100;
     float lavaDamage = 40;                            // health per second in lava
     float voidDepth = -64;                            // fall below this height and you die
-    float respawnDelay = 2;                           // seconds before you come back at the spawn point (at least as long as the death sequence)
-    // the death sequence (like Metroid Prime): the hit (slow motion), the visor filling with static, the suit shutting down, the picture switching off
-    bool deathFx = true;
-    float deathHit = 0.4f, deathStatic = 1.2f, deathShutdown = 1.5f, deathOff = 0.5f;   // seconds of each part (0: left out)
-    bool deathSlowMo = true, deathDrop = true, deathTvOff = true, deathSkip = true;     // slow motion; the view sinks and tilts; an old TV switching off; any button skips to the end
-    float deathStaticAmount = 1; uint32_t deathStaticColor = 0x9FE8FF;
-    float deathLength() const { return deathFx ? std::max(0.f, deathHit) + std::max(0.f, deathStatic) + std::max(0.f, deathShutdown) + std::max(0.f, deathOff) : 0.f; }
+    float respawnDelay = 2;                           // seconds before you come back at the spawn point
     float fallDamage = 0;                             // health per block fallen beyond 4 blocks (0 = off)
     bool canSprint = true;
     float width = 0.6f, height = 1.8f, eyeHeight = 1.62f;   // the player's size (blocks): it fits through gaps wider and taller than this
     float stepHeight = 0.6f;                          // walks up ledges this high by itself
-    float ballSize = 1.0f;                            // the morph ball's size (blocks)
-    uint32_t morphColor = 0xFFB040; float morphFx = 1; bool morphHudFx = true;   // morphing: an energy shell, sparks and a flash in this colour (0: none); the HUD glows too
-    bool quickSave = false;                           // the pause menu's Quick save works anywhere (off: only Save Stations save, like Prime)
-    float bounceDamage = 0.5f;                        // a shot bounced back by a door that needs another weapon: hurts you this much of its damage (0: never)
-    int morphBall = 1, bombs = 1;                     // 0 none, 1 from the start, 2 found later (a key pickup called "Morph Ball" / "Bombs")
-    float ballSpeed = 7;                              // rolling speed (blocks / s)
-    float bombJump = 2.2f;                            // how high a bomb right under the ball throws it (blocks)
-    int bombsAtOnce = 3; float bombFuse = 0.9f, bombReach = 1.3f, bombSphere = 3.0f;   // bombSphere: the impact sphere (blocks across, 0: none)   // bombs out at the same time; seconds until they go off; how far they reach (blocks)
-    std::string ballModel = "@morph-ball";
-    // her own body in first person (an imported model with moving parts): looking down you see it; shadows and mirrors show all of her
+    // the hero's body (an imported model with bones), posed by the hero animator (heroanim.h)
     std::string bodyModel;                            // "": none
-    float bodyScale = 0;                              // 0: as tall as the player
-    float bodyBack = 0.12f;                           // pushed back behind the eye (blocks): the camera never inside her chest
-    float bodyTurn = 180;                             // added to where she faces (degrees): 180 for a model whose front is its own -z
-    std::vector<std::string> bodyHide;                // the parts the camera leaves out (none listed: head, shoulders, arms, hands, cannon - by their names)
-    std::string bodyClips[6] = { "idle", "walk", "run", "fall", "land", "look" };
-    // how the ball rolls (Morph Ball 3D editor): the model's axle (its own directions) is pulled across the way it rolls,
-    // so it rolls like a wheel around it and always comes back to the middle; pivot: the point it turns around (from the model's middle, in ball sizes)
-    V3 ballAxle{ 1, 0, 0 }; float ballBalance = 0; V3 ballPivot{ 0, 0, 0 };   // balance: how fast it rights itself (0: tumbles freely)
-    bool ballTrail = false; V3 trailPoint{ 0.5, 0, 0 };   // a glowing tail while rolling; where it starts: behind, up, to the side (blocks, from the ball's middle)
-    uint32_t trailColor = 0x60C8FF; float trailSize = 0.16f, trailLife = 0.35f;
-    int trailStyle = 0;                               // 0 glowing dots, 1 a ribbon of light (a streak behind the ball), 2 both
-    float ribbonWidth = 0.8f, ribbonTaper = 0.6f, ribbonGlow = 1.5f; bool ribbonStreaks = true;
-    int ribbonFacing = 3;                             // the ribbon's turn: 0 always facing the camera, 1 upright (a standing band), 2 flat (lying on the floor), 3 a cross of both (solid from every side)   // the ribbon: how wide (blocks), how much thinner at its end (0..1), how bright; thin lines along its edges that last longer
-    // set while playing by the items you have (Items tab); not saved with the rules
-    float damageTaken = 1;                            // suits: how much of the damage gets through
-    bool freeInLiquid = false;                        // the Gravity Suit: water and lava do not slow you
-    int airJumps = 0;                                 // Space Jump: jumps in the air
-    bool speedBooster = false; float boostAfter = 1.5f, boostSpeed = 2;   // run this long, then this much faster
-    bool springBall = false; float springJump = 1.2f; // jump while rolled up
-    // the Boost Ball: rolled up, hold Sprint to charge, let go to boost (a full charge adds bbSpeed); steering turns the boost without braking it,
-    // the extra speed fades over about bbFade seconds; a boosted ball climbing a ramp keeps rising, rides up steep walls and rolls back (half-pipes)
-    bool bbOn = false; float bbSpeed = 16, bbCharge = 1.0f, bbDamage = 30;   // (from the item)
-    float bbCool = 0.5f, bbFade = 1.2f;              // between boosts (s); how long the extra speed lasts (s)
+    float bodyScale = 0;                              // 0: as tall as the hero
+    float bodyTurn = 180;                             // added to where he faces (degrees): 180 for a model whose front is its own -z
+    // set while playing (armour, gear - from the hero's things later); not saved with the rules
+    float damageTaken = 1;                            // how much of the damage gets through
+    bool freeInLiquid = false;                        // water and lava do not slow him
     float jumpSpeed() const { return std::sqrt(2 * gravity * std::max(0.1f, jumpHeight)); }
-    float bombJumpSpeed() const { return std::sqrt(2 * gravity * std::max(0.f, bombJump)); }
 };
 
 // the game being made: its name, where it starts, the player's rules (game/game.txt)
@@ -183,12 +151,8 @@ struct Player {
     static constexpr double HALF_W = 0.3, HEIGHT = 1.8, EYE = 1.62;    // the default size (blocks)
     double halfW = HALF_W, height = HEIGHT, eyeH = EYE, stepH = 0.6;   // this player's size (from the game's player rules)
     void applySize(const PlayerRules& r);
-    bool ball = false;                                // rolled up into the morph ball (a small round body that keeps rolling)
-    int airJumpsUsed = 0; bool jumpPrev = false;       // Space Jump
+    bool jumpPrev = false;
     bool jumpedOut = false;                           // this update: jumped up out of water / lava (for the jump sound)
-    float runTime = 0; bool boosting = false;          // Speed Booster: how long you have been running; at full speed
-    float bbCharge = 0, bbCoolT = 0, bbLevel = 0;      // the Boost Ball: charged so far (0..1); until the next may charge; how strong the last boost was
-    bool bbCharging = false, bbBoosted = false, bbJust = false, bbRiding = false; V3 bbRideDir{ 0, 0, 0 };   // boosted (faster than rolling); a boost this frame; riding up a wall (and which way back)
     V3 feet{ 0.5, 0, 0.5 }, vel{ 0, 0, 0 };
     double yaw = 0, pitch = 0;      // radians; yaw 0 looks toward +Z
     bool flying = true, onGround = false;
@@ -197,7 +161,7 @@ struct Player {
     void look(double dx, double dy);                     // mouse movement in radians
     void update(const World& w, const Controls& c, double dt, const PlayerRules& rules = PlayerRules{});
     void toggleFly() { flying = !flying; vel.y = 0; }
-    V3 dashVel{ 0, 0, 0 }; double dashT = 0; bool dashAir = false;   // lock-on dash: a hop to the side until you land
+    V3 dashVel{ 0, 0, 0 }; double dashT = 0; bool dashAir = false;   // a hop to the side (locked on) until you land
     void dash(V3 sideways, double maxTime = 0.9) { dashVel = { sideways.x, 0, sideways.z }; dashT = maxTime; dashAir = false; }
 };
 
@@ -254,5 +218,17 @@ struct WorldInfo {
 // text in a one-line file field: spaces, % and line breaks escaped ("-": empty)
 std::string escText(const std::string& s);
 std::string unescText(const std::string& s);
+
+// what happened in a world this play session (going to another world and coming back keeps it): blocks broken, event cards
+// that ran (an "only once" one never again), objects events hid / showed / switched off / locked, doors events opened, platforms
+// they set moving, trigger zones used up
+struct WorldMemory {
+    struct Fired { int card = 0; std::string name; int count = 0; bool counted = false; };   // (the card's name: still the same card?)
+    std::vector<std::array<int, 4>> broken;            // x, y, z, the block that was there
+    std::vector<Fired> fired;
+    std::set<uint32_t> hidden, off, locked, held, kicked;   // object ids
+    std::set<uint32_t> triggered;                       // trigger zones that work only once, used up
+    bool empty() const { return broken.empty() && fired.empty() && hidden.empty() && off.empty() && locked.empty() && held.empty() && kicked.empty() && triggered.empty(); }
+};
 
 } // namespace mc

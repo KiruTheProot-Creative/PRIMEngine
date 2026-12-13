@@ -275,54 +275,21 @@ bool App::VoxObject(std::vector<ObjVoxGpu>& out, const WorldObject& o) {   // a 
 void App::UpdateObjectVoxels() {   // the nearest objects and things that move (enemies, the Morph Ball, missiles, drops) for this frame's reflection rays
         objVoxCount = 0; if (!voxReady || !world) return;
         if (!objVoxBuf) objVoxBuf = MakeStructured(48, sizeof(ObjVoxGpu), objVoxSRV);
-        struct Near { double dist; int what; size_t i; };   // what: 0 object, 1 enemy, 2 the ball, 3 a missile, 4 a drop
+        struct Near { double dist; int what; size_t i; };   // what: 0 object
         std::vector<Near> nearList;
         auto consider = [&](V3 p, int what, size_t i) { double dist = length(p - camPos); if (dist < 72) nearList.push_back({ dist, what, i }); };
         for (size_t i = 0; i < objects.size(); i++) {
             const WorldObject& o = objects[i];
-            if (o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::MapCamera || Gone(o) || IsBuiltin(o.model)) continue;
+            if (o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || Gone(o) || IsBuiltin(o.model)) continue;
             if (o.kind == ObjKind::Pickup && playMode && inv.has(o.id)) continue;
-            if (o.kind == ObjKind::Enemy) { if (playMode && EnemyDrawable(o)) consider(enemyRt[o.id].pos, 1, i); continue; }
             consider(o.pos, 0, i);
         }
-        if (playMode && player.ball) consider(BallCentre(), 2, 0);
-        for (size_t i = 0; i < shots.size(); i++) if (shots[i].mtype >= 0 && shots[i].age < 50 && shots[i].mtype < (int)weapons.missileTypes.size()) consider(shots[i].pos, 3, i);
-        for (size_t i = 0; i < enemyDrops.size(); i++) consider(enemyDrops[i].pos, 4, i);
         std::sort(nearList.begin(), nearList.end(), [](const Near& a, const Near& b) { return a.dist < b.dist; });
         std::vector<ObjVoxGpu> out;
         for (const Near& n : nearList) {
             if (out.size() >= 48) break;
             if (n.what == 0) { const WorldObject& src = objects[n.i]; WorldObject o = src; o.pos = src.pos + PlatformOffsets(src)[0];
-                WorldObject cat; bool chid; if (!cutRt.empty() && CutObjectActor(src, cat, chid)) { if (chid) continue; o = cat; }   // (moved by a cutscene: where it is now, not where it stands)
                 VoxObject(out, o); }
-            else if (n.what == 1) {   // an enemy where it is now, turned and leaning as drawn (its model at rest)
-                const WorldObject& o = objects[n.i]; const EnemyState& st = enemyRt[o.id]; const EnemyType* t = enemies.find(st.type); if (!t) continue;
-                double sc = EnemyFit(*t); V3 up = Norm(st.up), fw = st.fwd, rt = Norm(cross(up, fw)); fw = cross(rt, up);
-                VoxAxes(out, t->model, st.pos, rt * sc, up * sc, fw * sc);
-            }
-            else if (n.what == 2) {   // the Morph Ball, rolling
-                const std::string& model = game.player.ballModel.empty() ? std::string("@morph-ball") : game.player.ballModel;
-                FrameRef m = ModelNamed(model); if (!m) continue;
-                double sz = game.player.ballSize / std::max(0.05, std::max({ m->sx, m->sy, m->sz })); V3 pv = BallPivotIn(*m), ax = ballAx * sz, ay = ballAy * sz, az = ballAz * sz;
-                VoxAxes(out, model, BallCentre() - (ax * pv.x + ay * pv.y + az * pv.z), ax, ay, az);
-            }
-            else if (n.what == 3) {   // a missile, flying
-                const Shot& sh = shots[n.i]; const MissileType& mt = weapons.missileTypes[sh.mtype]; const std::string& model = mt.model.empty() ? std::string("@missile") : mt.model;
-                FrameRef f = ModelNamed(model); if (!f) continue;
-                double k = std::max(0.05f, mt.size) / std::max(0.05, f->sz); V3 d = sh.dir;
-                V3 side = std::fabs(d.y) > 0.95 ? V3{ 1, 0, 0 } : Norm(cross({ 0, 1, 0 }, d)), up = cross(d, side);
-                double a = sh.spin, ca = std::cos(a), sa = std::sin(a); V3 ax = (side * ca + up * sa) * k, ay = (up * ca - side * sa) * k, az = d * k;
-                V3 centre = sh.pos - d * (mt.size * 0.5);
-                VoxAxes(out, model, centre - ay * (f->sy * 0.5), ax, ay, az);
-            }
-            else {   // a drop (energy, missiles), bobbing and spinning
-                const EnemyDropRt& d = enemyDrops[n.i]; const DropLook* lk = enemies.drop(d.what);
-                WorldObject at; at.model = d.what == "Energy" ? "@health" : "@gem"; at.scale = 0.55;
-                if (lk) { bool big = lk->bigFrom > 0 && d.amount >= lk->bigFrom && !lk->bigModel.empty(); if (big) { at.model = lk->bigModel; at.scale = lk->bigScale; } else { if (!lk->model.empty()) at.model = lk->model; at.scale = lk->scale; } }
-                if (!ModelOf(at)) at.model = d.what == "Energy" ? "@health" : "@gem";
-                at.pos = d.pos + V3{ 0, (lk ? lk->bob : 0.1) * std::sin(animTime * 3 + d.id), 0 }; at.yaw = animTime * (lk ? lk->spin : 120.f) + d.id * 37;
-                VoxObject(out, at);
-            }
         }
         if (!out.empty()) Upload(objVoxBuf.Get(), out.data(), out.size() * sizeof(ObjVoxGpu));
         objVoxCount = (int)out.size();
@@ -534,7 +501,7 @@ void App::UpdateParticles(double dt) {
         for (auto it = emitters.begin(); it != emitters.end();) { if (!seen.count(it->first)) it = emitters.erase(it); else ++it; }
         for (ParticleEmitter& e : fx) e.update(dt, { 0, 0, 0 }, 0, world.get(), false);
         fx.erase(std::remove_if(fx.begin(), fx.end(), [](const ParticleEmitter& e) { return e.ps.empty(); }), fx.end());
-        for (Shot& s : shots) { V3 from = s.mtype >= 0 ? s.pos - s.dir * (double)s.size : s.pos; s.spin += (float)dt * 5; s.trail.update(dt, from, 0, nullptr, s.age < 50); }   // beam tails (missiles: from the back)
+   // beam tails (missiles: from the back)
     }
 
 void App::CollectLights() {
@@ -553,7 +520,7 @@ void App::CollectLights() {
                 V3 half = type == 2 ? d * (double)(s.length * 0.5f) : V3{ 0, 0, 0 };
                 if (type == 2) c = c * std::max(1.0, std::sqrt((double)s.length) * 0.8);   // a long tube gives more light
                 all.push_back({ p, std::max(0.5f, s.range), c, type, d, std::cos(s.cone * 3.14159265358979 / 180), half, false, s.shadows, dist(p) });
-            } else if (o.kind != ObjKind::Enemy && !o.model.empty() && o.model[0] != '@' && !Hid(o.id)) {   // a model with an emission map: a light at its middle
+            } else if (!o.model.empty() && o.model[0] != '@' && !Hid(o.id)) {   // a model with an emission map: a light at its middle
                 const ModelEmit& me = ModelEmitOf(o.model); if (!me.on) continue;
                 TexMaterial m = materials.of(ModelMatKey(o.model)); if (m.lights <= 0 || m.emit <= 0) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f); V3 p = (b.lo + b.hi) * 0.5;
@@ -566,18 +533,7 @@ void App::CollectLights() {
                 simple(p, std::max(0.5f, s.lightRange), c);
             }
         }
-        for (const Shot& s : shots) if (s.age < 50) simple(s.pos, s.missile ? 6.0 : 4.5, s.color * 0.6);
-        for (const ParticleEmitter& e : cutFx) if (e.s.light && e.emittingNow && !e.ps.empty()) {   // a cutscene's effects that glow (re-entry fire lights the ship)
-            V3 c0 = ColorOf(e.s.color0), c1 = ColorOf(e.s.color1); double k = e.s.lightIntensity;
-            simple(e.lastOrigin, std::max(0.5f, e.s.lightRange), V3{ std::pow((c0.x + c1.x) / 2, 2.2) * k, std::pow((c0.y + c1.y) / 2, 2.2) * k, std::pow((c0.z + c1.z) / 2, 2.2) * k });
-        }
-        for (const Bomb& b : bombsOut) simple(b.pos, 2.5, V3{ 1.6, 1.0, 0.3 } * (0.6 + 0.4 * std::sin(animTime * 18)));
         for (const Flash& fl : flashes) simple(fl.pos, fl.range, fl.col * (1 - fl.t / 0.35));
-        for (const ImpactSphere& sp : spheres) { double a = sp.alphaNow(); if (a > 0.02) simple(sp.pos, 1.5 + sp.radiusNow() * 2.5, Linear(sp.color) * (3.5 * a)); }
-        if (playMode && weapState.charging && weapState.charge > 0) if (const Beam* b = CurrentBeam()) simple(chargeAt, 2.0 + 2.5 * weapState.charge, Linear(b->color) * (0.6 + 1.6 * weapState.charge));
-        for (const EnemyDropRt& d : enemyDrops) if (const DropLook* lk = enemies.drop(d.what)) if (lk->light > 0) {   // glowing drops
-            V3 c = ColorOf(lk->lightColor); simple(d.pos, lk->light, V3{ std::pow(c.x, 2.2), std::pow(c.y, 2.2), std::pow(c.z, 2.2) } * (double)lk->lightPower);
-        }
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
         {   // real lamp blocks, fading out toward their distance (no popping as you walk away)
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);
@@ -619,16 +575,12 @@ void App::CollectLights() {
             for (size_t k = 0; k < cand.size(); k++) slotOf[cand[k].i] = got[k];
             for (const Cand& c : cand) { double f = 1 - std::clamp((all[c.i].dist - D * 0.8) / (D * 0.2), 0.0, 1.0); keepOf[c.i] = (float)(f * f * (3 - 2 * f)); }
         }
-        // what moves (its lamps' maps are drawn again each frame): enemies, the Morph Ball, missiles, doors on the move, platforms, debris, drops
+        // what moves (its lamps' maps are drawn again each frame): the hero, doors on the move, platforms, debris, tumbling objects, cables
         TrackEditorChanges();   // (the editor: what changed since the frame before)
         lshMovers.clear();
         if (playMode) {
-            for (auto& kv : enemyRt) if (kv.second.alive()) { const EnemyType* t = enemies.find(kv.second.type); lshMovers.push_back({ kv.second.pos, t ? std::max(1.0, (double)t->size) : 2.0 }); }
-            if (player.ball) lshMovers.push_back({ BallCentre(), 1.0 });
-            if (bodyReady && (length(player.vel) > 0.05 || !player.onGround || animTime - bodyMorphOut < 0.5)) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });   // (her body moving: the lamps' shadows of her follow)
-            for (const Shot& sh : shots) if (sh.mtype >= 0 && sh.age < 50) lshMovers.push_back({ sh.pos, 1.0 });
+            if (bodyReady && (length(player.vel) > 0.05 || !player.onGround || heroRollOn)) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });   // (his body moving: the lamps' shadows of him follow)
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
-            for (const EnemyDropRt& d : enemyDrops) lshMovers.push_back({ d.pos, 0.6 });
             for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
             for (auto& kv : cableSim) if (!kv.second.asleep) { Box3 b = kv.second.bounds(); lshMovers.push_back({ (b.lo + b.hi) * 0.5, length(b.hi - b.lo) * 0.5 + 0.5 }); }   // (swaying cables)
             for (const WorldObject& o : objects) {
@@ -763,41 +715,6 @@ void App::DrawParticles() {
         };
         for (auto& kv : emitters) push(kv.second);
         for (auto& e : fx) push(e);
-        for (auto& e : cutFx) push(e);   // a cutscene's effects (re-entry fire, landing dust)
-        if (playMode) push(chargeFx);   // the charge gathering at the muzzle
-        for (auto& b : bombsOut) push(b.fx);
-        if (playMode && (game.player.trailStyle != 1)) push(ballTrailFx);   // the morph ball's tail
-        if (playMode && game.player.trailStyle != 0 && ballRibbon.size() >= 2) {   // ... or its ribbon of light: a strip facing you, fading away behind
-            const PlayerRules& R = game.player; V3 lc = Linear(R.trailColor);
-            auto strip = [&](double width, float lifeK, double offset, float bright, int facing, int offFacing) {
-                size_t n = ballRibbon.size(); double life = std::max(0.05f, R.trailLife) * lifeK;
-                std::vector<V3> sides(n), offs(n); std::vector<float> f(n);
-                for (size_t i = 0; i < n; i++) {
-                    V3 a = ballRibbon[i > 0 ? i - 1 : 0].pos, b = ballRibbon[i + 1 < n ? i + 1 : n - 1].pos;
-                    sides[i] = RibbonSide(facing, b - a, ballRibbon[i].pos - camPos, i ? sides[i - 1] : V3{ 0, 1, 0 }); f[i] = (float)std::min(1.0, ballRibbon[i].age / life);
-                    offs[i] = offset != 0 ? RibbonSide(offFacing, b - a, ballRibbon[i].pos - camPos, i ? offs[i - 1] : V3{ 0, 1, 0 }) : V3{ 0, 0, 0 };
-                }
-                for (size_t i = 0; i + 1 < n; i++) {
-                    if (f[i] >= 1 && f[i + 1] >= 1) continue;
-                    V3 c[4]; float al[2], ys[2] = { f[i], f[i + 1] };
-                    for (int k = 0; k < 2; k++) {
-                        size_t j = i + k; double w = width * (1 - R.ribbonTaper * f[j]) * 0.5; V3 m = ballRibbon[j].pos - camPos + offs[j] * (offset * (1 - R.ribbonTaper * f[j]));
-                        c[k * 2] = m - sides[j] * w; c[k * 2 + 1] = m + sides[j] * w; al[k] = (float)std::pow(1.0 - f[j], 1.6) * bright * R.ribbonGlow;
-                    }
-                    auto vtx = [&](int q) { int k = q / 2; float col[4] = { (float)lc.x * al[k], (float)lc.y * al[k], (float)lc.z * al[k], 1 };
-                        return PVtx{ { (float)c[q].x, (float)c[q].y, (float)c[q].z }, { (q & 1) ? 1.f : -1.f, ys[k] }, { col[0], col[1], col[2], col[3] }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };
-                    add.push_back(vtx(0)); add.push_back(vtx(1)); add.push_back(vtx(3)); add.push_back(vtx(0)); add.push_back(vtx(3)); add.push_back(vtx(2));
-                }
-            };
-            int fc = std::clamp(R.ribbonFacing, 0, 3);
-            if (fc == 3) { strip(std::max(0.02f, R.ribbonWidth), 1, 0, 0.6f, 1, 1); strip(std::max(0.02f, R.ribbonWidth), 1, 0, 0.6f, 2, 2); }   // a cross: each half as bright
-            else strip(std::max(0.02f, R.ribbonWidth), 1, 0, 1, fc, fc);
-            if (R.ribbonStreaks) {   // thin lines at the band's edges (a cross: top and bottom), turned to the camera so they never vanish edge-on
-                int of = fc == 3 ? 1 : fc; double t = std::max(0.015, R.ribbonWidth * 0.06), e = R.ribbonWidth * 0.42;
-                strip(t, 1.5f, e, 1.4f, 0, of); strip(t, 1.5f, -e, 1.4f, 0, of);
-            }
-        }
-        for (auto& s : shots) push(s.trail);
         for (auto& kv : emitters) {   // electric arcs: jagged bolts from the emitter to where it points, new ones many times a second (a bright core in a glow)
             const ParticleEmitter& e = kv.second; const ParticleSettings& S = e.s; if (!S.arc || !e.emittingNow) continue;
             double cy = std::cos(e.lastYaw * 3.14159265 / 180), sy = std::sin(e.lastYaw * 3.14159265 / 180);
@@ -825,33 +742,6 @@ void App::DrawParticles() {
                 };
                 strip(0.22, bright * 0.25);   // the glow
                 strip(0.05, bright * 1.2);    // the core
-            }
-        }
-        if (playMode && grap.state != 0) {   // the Grapple Beam: a glowing, crackling chain from the muzzle to its tip (a bright core in a soft glow)
-            V3 a = GrappleFrom(), b = grap.tip, ab = b - a; double L = std::sqrt(ab.x * ab.x + ab.y * ab.y + ab.z * ab.z);
-            if (L > 0.05) {
-                int n = std::clamp((int)(L * 3), 6, 90); V3 dn = ab * (1 / L);
-                V3 s1 = Norm(cross(dn, std::fabs(dn.y) < 0.9 ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 })), s2 = cross(dn, s1);
-                double slack = grap.state == 2 && grap.what == 1 ? 0.0 : 0.05;
-                std::vector<V3> pts(n + 1);
-                for (int i = 0; i <= n; i++) {
-                    double u = (double)i / n, env = std::sin(u * 3.14159265);   // (still at both ends)
-                    double w1 = std::sin(u * 21 + animTime * 31) * 0.045 + std::sin(u * 47 - animTime * 53) * 0.02, w2 = std::cos(u * 17 - animTime * 27) * 0.04;
-                    pts[i] = a + ab * u + (s1 * w1 + s2 * w2) * (env * (1 + slack * 10));
-                }
-                auto strip = [&](double width, V3 col) {
-                    V3 prevSide{ 0, 1, 0 };
-                    std::vector<V3> sides(n + 1);
-                    for (int i = 0; i <= n; i++) { V3 d = pts[std::min(i + 1, n)] - pts[std::max(i - 1, 0)]; sides[i] = RibbonSide(0, d, pts[i] - camPos, prevSide); prevSide = sides[i]; }
-                    for (int i = 0; i < n; i++) {
-                        V3 cq[4] = { pts[i] - camPos - sides[i] * (width * 0.5), pts[i] - camPos + sides[i] * (width * 0.5), pts[i + 1] - camPos - sides[i + 1] * (width * 0.5), pts[i + 1] - camPos + sides[i + 1] * (width * 0.5) };
-                        float flick = (float)(0.8 + 0.2 * std::sin(i * 2.3 + animTime * 40));
-                        auto vtx = [&](int q) { return PVtx{ { (float)cq[q].x, (float)cq[q].y, (float)cq[q].z }, { (q & 1) ? 1.f : -1.f, 0.f }, { (float)col.x * flick, (float)col.y * flick, (float)col.z * flick, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };
-                        add.push_back(vtx(0)); add.push_back(vtx(1)); add.push_back(vtx(3)); add.push_back(vtx(0)); add.push_back(vtx(3)); add.push_back(vtx(2));
-                    }
-                };
-                strip(0.26, V3{ 0.12, 0.45, 0.6 });   // the glow
-                strip(0.07, V3{ 1.2, 2.4, 2.8 });     // the core
             }
         }
         particleCount = (int)((add.size() + soft.size()) / 6);
@@ -985,4 +875,12 @@ void App::TrackEditorChanges() {   // the editor, once a frame: what changed amo
         if (edObjSig.empty() && !now.empty()) edChanged.clear();   // (the first frame: nothing "changed" - everything is simply there)
         edObjSig = std::move(now);
         if (!edChanged.empty()) for (bool& o : cascStaticOk) o = false;   // (the sun's far maps keep what stands still: drawn again)
+    }
+
+V3 App::RibbonSide(int facing, V3 d, V3 view, V3 prev) {
+        auto nrm = [&](V3 v) { double l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); return l > 1e-9 ? v * (1 / l) : prev; };
+        double dl = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); if (dl < 1e-9) return prev; d = d * (1 / dl);
+        if (facing == 1) { V3 up{ 0, 1, 0 }; return nrm(up - d * d.y); }
+        if (facing == 2) return nrm(cross({ 0, 1, 0 }, d));
+        return nrm(cross(view, d));
     }
