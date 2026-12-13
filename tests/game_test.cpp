@@ -1187,6 +1187,28 @@ int main() {
         for (int s7 = 10; s7 < 30 && d.hp > 0; s7++) d.hit(Move::Heavy, s7, where, 0);
         bool downNow = d.down > 0; for (int i = 0; i < 5 * 60; i++) d.update(1 / 60.f);
         CHECK(downNow && d.hp == d.maxHp && d.down == 0, "at 0 health it goes down, then stands up again with full health");
+        {   // Lorey's finishers JSON: cameras, hit stops, slow motion, shakes, flashes, blood (a made-up one in the same shape)
+            std::string js = R"({"fps":24,"finishers":{"kneel":{"hero_clip":"fin_kneel_hero","victim_clip":"fin_kneel_victim","frames":85,
+              "victim_start":{"position":[0,0,-18],"yaw_deg":180},
+              "events":{"cut":47,"blood_flick":62,"end_offset_hero":[0,0,6],"hit_stop":[[7,2]],"slow_motion":[[46,49,0.3]],"head_velocity":[30,20,-10],"head_spin_deg_s":[1,2,3],
+                "shake":[[47,52,0.5]],"flash":[[47,49,0.18]],"blood":[{"frame":47,"bone":"head","local_point":null,"velocity_px_s":[34,14,4],"count":60,"spread":9},
+                                                                       {"frame":50,"bone":"torso","local_point":[0.5,24.4,-3],"velocity_px_s":[0,6,20],"count":40,"spread":7}]},
+              "camera":[{"frame":0,"pos":[10,31,44],"target":[0,18,-9],"fov_v_deg":46},{"frame":10,"pos":[20,31,24],"target":[0,18,-9],"fov_v_deg":40}]},
+              "new_one":{"hero_clip":"fin_new_hero","victim_clip":"fin_new_victim","victim_start":{"position":[0,0,-15]},"events":{}}}})";
+            std::vector<FinisherDef> fl = finisherList(); std::string err; bool ok = loadFinishers(js, fl, &err);
+            const FinisherDef& k = fl[0]; V3 cp, ct; float fov = 0; bool cam = k.cameraAt(5, cp, ct, fov);
+            CHECK(ok && fl.size() == 3 && k.name == "Kneel" && k.offPx == 18 && k.endPx.z == 6 && k.cutVel.x == 30 && k.hitStops.size() == 1 && k.hitStops[0].second == 2
+                  && k.blood.size() == 2 && k.blood[0].atJoint && !k.blood[1].atJoint && k.blood[1].point.y > 24 && k.bloodFlick == 62 && fl[2].name == "New one" && fl[2].offPx == 15,
+                  "finishers JSON: the Kneel's numbers replace the built-in ones (distance, end, head throw, hit stop, blood at a joint or a point), a new one is added");
+            CHECK(cam && std::fabs(cp.x - 15) < 1e-6 && std::fabs(cp.z - 34) < 1e-6 && std::fabs(fov - 43) < 1e-4 && std::fabs(k.speedAt(47) - 0.3f) < 1e-6 && k.speedAt(40) == 1
+                  && k.shakeAt(47) > 0.45f && k.shakeAt(60) == 0 && k.flashAt(47) > 0.15f && k.flashAt(51) == 0,
+                  "its camera between keys (half way: x %.1f, view %.0f degrees), slow motion at the cut (30 %%), shake and flash on their frames", cp.x, fov);
+            std::vector<FinisherDef> fl2 = finisherList(); CHECK(!loadFinishers("{ not json", fl2) && fl2.size() == 2, "a broken file changes nothing");
+            MeshModel bd = bloodDropModel(); bool outward = true;
+            for (size_t t = 0; t + 2 < bd.idx.size(); t += 3) { const MeshVert& A = bd.raw[bd.idx[t]], & B = bd.raw[bd.idx[t + 1]], & C = bd.raw[bd.idx[t + 2]];
+                V3 a{ A.p[0], A.p[1], A.p[2] }, b{ B.p[0], B.p[1], B.p[2] }, c{ C.p[0], C.p[1], C.p[2] }, nn{ A.n[0], A.n[1], A.n[2] }; outward &= dot(cross(b - a, c - a), nn) > 0; }
+            CHECK(bd.triangles() == 12 && outward && std::fabs(bd.sx * 16 - 1) < 1e-9, "a blood drop: a cube one pixel across, every face facing out");
+        }
         {   // a part cut off (the finisher's head): its own triangles, placed exactly where the posed part was, then flying, landing, resting
             MeshModel pm = partModel(m, 1);
             CHECK(pm.raw.size() == 3 && pm.idx.size() == 3 && pm.tex == m.tex, "the cut-off part is just its own triangles (3 corners), with the same picture");

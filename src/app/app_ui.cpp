@@ -394,7 +394,7 @@ void App::StartPlay(bool grabMouse) {
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
         play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
-        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); swingTrail.clear(); bladePrevHas = false;
+        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         EvStart();
         if (grabMouse) { Capture(false); captureNext = true; }   // grabbed next frame, once the picture fills the window
         Toast(info.hasSpawn ? "Playing. Esc: menu, F5: back to the editor" : "Playing from where the camera was (set a spawn point in the Outliner). F5: back to the editor");
@@ -422,6 +422,7 @@ void App::StopPlay() {
 void App::PlayHud(ImDrawList* dl) {
         const float W = (float)rw, H = (float)rh, ui = settings.uiScale;
         DummyHud(dl);
+        if (finFlash > 0.001f) dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(255, 255, 255, (int)(std::min(1.f, finFlash * 2.5f) * 255)));   // (a finisher's white flash)
         const bool dsMsg = false;
         if (play.hurtFlash > 0) {   // red edges when hurt
             ImU32 r = IM_COL32(200, 0, 0, (int)(play.hurtFlash / 0.4 * 120)), z = IM_COL32(200, 0, 0, 0); float e = 90 * ui;

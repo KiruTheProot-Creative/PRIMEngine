@@ -356,8 +356,15 @@ struct App {
     std::map<uint32_t, DummyRt> dummyRt;   // play: each training dummy's state, by object id
     V3 bladeNow[2], bladePrev[2], shieldNow{ 0, 0, 0 }; bool bladeHas = false, bladePrevHas = false, shieldHas = false;   // his sword's blade line and his shield, this frame and last (hits)
     struct TrailPt { V3 a, b; float age; }; std::vector<TrailPt> swingTrail;   // the sword's swing trail (drawn over the view)
-    struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
+    struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0, prevT = 0, rate = 1, stopLeft = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
     double HeroBodyScale() const;   // his body model's scale (as drawn)
+    std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
+    void LoadFinisherData();
+    float finFlash = 0, finCamW = 0, finCamFov = 46; V3 finCamEye{ 0, 0, 0 }, finCamFwd{ 0, 0, 1 };   // a finisher's white flash; its camera and how much of it is used (blends in and out)
+    void FinisherCamera(V3& eye, V3& fwd, float& fov);
+    struct BloodDrop { V3 pos, vel; float life, size; bool stuck; };
+    std::vector<BloodDrop> blood;   // blood from the finishers (Lorey's events): drops that fly, land and fade
+    void SpawnBlood(V3 at, V3 vel, int count, double spread);
     void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
     bool heroFinKeyPrev = false, bladeWarned = false;
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)

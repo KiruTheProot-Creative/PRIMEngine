@@ -319,13 +319,14 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         V3 f = player.forward();
         const bool helmetView = false;   // (no visor: a third-person game - its glass, drops and looks are off)
         if (playMode && !player.flying) HeroCamera(camPos, f);   // the hero, seen from behind
+        float finFov = settings.fov; if (playMode && !player.flying) FinisherCamera(camPos, f, finFov);   // (a finisher: Lorey's camera)
         if (playMode && camShake > 0.001f && settings.screenShake > 0) {   // event cards, breaking things: the view shakes
             double k = std::min(1.5, (double)camShake) * settings.screenShake, tt = animTime;
             camPos += V3{ std::sin(tt * 53.1) * 0.09 * k, std::sin(tt * 61.7 + 1.3) * 0.07 * k, std::sin(tt * 47.3 + 2.1) * 0.09 * k };
             f = normalize(f + V3{ std::sin(tt * 37.9) * 0.025 * k, std::sin(tt * 43.3 + 0.7) * 0.025 * k, std::sin(tt * 31.1 + 1.9) * 0.025 * k });
         }
         V3 upv{ 0, 1, 0 };
-        float fovNow = settings.fov;
+        float fovNow = finFov;
         if (cookBake.on) {   // taking a room's reflection picture: this side of the cube, a square of 90 degrees in the middle
             static const V3 F6[6] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }, U6[6] = { { 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { 0, 1, 0 }, { 0, 1, 0 } };
             int fc6 = std::clamp(cookBake.face, 0, 5); f = F6[fc6]; upv = U6[fc6];
@@ -356,7 +357,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         cullFar = fogEnd + 32;   // objects past the fog are not drawn (a little extra: tall ones still cast their shadows inward)
         fc.fogRange[0] = fogEnd * 0.45f; fc.fogRange[1] = fogEnd; fc.fogRange[2] = exposure * std::clamp(settings.brightness, 0.3f, 2.5f);
         camFwdNow = f; fc.camF[0] = (float)f.x; fc.camF[1] = (float)f.y; fc.camF[2] = (float)f.z; fc.camR[0] = (float)r.x; fc.camR[1] = (float)r.y; fc.camR[2] = (float)r.z;
-        fc.camU[0] = (float)u.x; fc.camU[1] = (float)u.y; fc.camU[2] = (float)u.z; fc.proj[0] = std::tan(XMConvertToRadians(vrEye >= 0 ? fovNow : settings.fov) * 0.5f); fc.proj[1] = aspect;
+        fc.camU[0] = (float)u.x; fc.camU[1] = (float)u.y; fc.camU[2] = (float)u.z; fc.proj[0] = std::tan(XMConvertToRadians(vrEye >= 0 || finCamW > 0 ? fovNow : settings.fov) * 0.5f); fc.proj[1] = aspect;
 
         GpuMark("setup: block and object copies for rays");
         // ---- shadow map: the world seen from the sun, around the camera

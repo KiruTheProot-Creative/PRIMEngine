@@ -1,6 +1,7 @@
 // combat.cpp : see combat.h
 #include "combat.h"
 #include "physics.h"
+#include "../core/json.h"
 #include <algorithm>
 #include <cmath>
 
@@ -174,10 +175,59 @@ bool sphereHits(V3 c, double r, V3 feet, double height, double radius) {
 }
 
 const std::vector<FinisherDef>& finisherList() {
-    static const std::vector<FinisherDef> f = {
-        { "Kneel", "fin_kneel_hero", "fin_kneel_victim", 17.5f, { 0, 0, 5.6 }, { 32, 26, -22 }, { -420, 160, 260 } },   // (the decapitation; he ends a step back; Lorey's head throw)
-        { "Shield and Blade", "fin_shieldblade_hero", "fin_shieldblade_victim", 17.0f, { 0, 0, -4.0 } } };   // (he ends a step forward)
+    static const std::vector<FinisherDef> f = [] {
+        std::vector<FinisherDef> v(2);
+        v[0].name = "Kneel"; v[0].hero = "fin_kneel_hero"; v[0].victim = "fin_kneel_victim"; v[0].offPx = 17.5f; v[0].endPx = { 0, 0, 5.6 }; v[0].cutVel = { 32, 26, -22 }; v[0].cutSpin = { -420, 160, 260 };   // (the decapitation; he ends a step back)
+        v[1].name = "Shield and Blade"; v[1].hero = "fin_shieldblade_hero"; v[1].victim = "fin_shieldblade_victim"; v[1].offPx = 17.0f; v[1].endPx = { 0, 0, -4.0 };   // (he ends a step forward)
+        return v;
+    }();
     return f;
+}
+float FinisherDef::speedAt(float f) const { for (const Range& r : slow) if (f >= r.from && f <= r.to + 1) return std::clamp(r.k, 0.02f, 1.f); return 1; }
+float FinisherDef::shakeAt(float f) const { float s = 0; for (const Range& r : shake) if (f >= r.from && f <= r.to + 1) s = std::max(s, r.k * (1 - 0.6f * (f - r.from) / std::max(1.f, r.to + 1 - r.from))); return s; }
+float FinisherDef::flashAt(float f) const { float s = 0; for (const Range& r : flash) if (f >= r.from && f <= r.to + 1) s = std::max(s, r.k * (1 - (f - r.from) / std::max(1.f, r.to + 1 - r.from))); return s; }
+bool FinisherDef::cameraAt(float f, V3& pos, V3& target, float& fov) const {
+    if (camera.empty()) return false;
+    if (f <= camera.front().frame) { pos = camera.front().pos; target = camera.front().target; fov = camera.front().fov; return true; }
+    for (size_t i = 1; i < camera.size(); i++) if (f <= camera[i].frame) {
+        const CamKey& a = camera[i - 1], & b = camera[i]; double k = (f - a.frame) / std::max(1e-3f, b.frame - a.frame);
+        pos = a.pos + (b.pos - a.pos) * k; target = a.target + (b.target - a.target) * k; fov = a.fov + (b.fov - a.fov) * (float)k; return true;
+    }
+    pos = camera.back().pos; target = camera.back().target; fov = camera.back().fov; return true;
+}
+bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std::string* error) {
+    Json j; if (!parseJson(text, j, error)) return false;
+    const Json& fs = j["finishers"]; if (fs.type != Json::Object) { if (error) *error = "no \"finishers\" in it"; return false; }
+    auto v3 = [](const Json& a, V3 d = { 0, 0, 0 }) { return a.size() >= 3 ? V3{ a[0].num(), a[1].num(), a[2].num() } : d; };
+    auto ranges = [](const Json& a) { std::vector<FinisherDef::Range> r; for (const Json& x : a.a) if (x.size() >= 3) r.push_back({ (float)x[0].num(), (float)x[1].num(), (float)x[2].num() }); return r; };
+    for (const auto& kv : fs.o) {
+        const Json& f = kv.second; FinisherDef d;
+        d.hero = f["hero_clip"].str(); d.victim = f["victim_clip"].str(); if (d.hero.empty() || d.victim.empty()) continue;
+        auto same = std::find_if(list.begin(), list.end(), [&](const FinisherDef& x) { return x.hero == d.hero; });
+        if (same != list.end()) d = *same;   // (the built-in one's name and numbers, then the file's on top)
+        else { d.name = kv.first; for (char& c : d.name) if (c == '_') c = ' '; if (!d.name.empty()) d.name[0] = (char)std::toupper((unsigned char)d.name[0]); }
+        d.hero = f["hero_clip"].str(); d.victim = f["victim_clip"].str();
+        const Json& vs = f["victim_start"]; if (vs.has("position")) d.offPx = (float)-v3(vs["position"]).z;
+        const Json& ev = f["events"];
+        if (ev.has("end_offset_hero")) d.endPx = v3(ev["end_offset_hero"]);
+        if (ev.has("head_velocity")) d.cutVel = v3(ev["head_velocity"]);
+        if (ev.has("head_spin_deg_s")) d.cutSpin = v3(ev["head_spin_deg_s"]);
+        d.hitStops.clear(); for (const Json& x : ev["hit_stop"].a) if (x.size() >= 2) d.hitStops.push_back({ (int)x[0].num(), (int)x[1].num() });
+        d.slow = ranges(ev["slow_motion"]); d.shake = ranges(ev["shake"]); d.flash = ranges(ev["flash"]);
+        d.blood.clear();
+        for (const Json& b : ev["blood"].a) {
+            FinisherDef::Blood bl; bl.frame = (int)b["frame"].num(); bl.bone = b["bone"].str(); bl.atJoint = b["local_point"].size() < 3;
+            if (!bl.atJoint) bl.point = v3(b["local_point"]);
+            bl.vel = v3(b["velocity_px_s"]); bl.count = std::clamp((int)b["count"].num(20), 1, 400); bl.spread = (float)b["spread"].num(5);
+            d.blood.push_back(bl);
+        }
+        d.bloodFlick = ev.has("blood_flick") ? (int)ev["blood_flick"].num() : -1;
+        d.camera.clear();
+        for (const Json& c : f["camera"].a) { FinisherDef::CamKey k; k.frame = (float)c["frame"].num(); k.pos = v3(c["pos"]); k.target = v3(c["target"]); k.fov = (float)c["fov_v_deg"].num(46); d.camera.push_back(k); }
+        std::sort(d.camera.begin(), d.camera.end(), [](const FinisherDef::CamKey& a, const FinisherDef::CamKey& b) { return a.frame < b.frame; });
+        if (same != list.end()) *same = d; else list.push_back(d);
+    }
+    return true;
 }
 float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; default: return 0; } }
 float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; default: return 0; } }
@@ -247,6 +297,19 @@ void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gra
     double l = length(ax); ax = ax * (1 / l); ay = ay * (1 / length(ay)); az = az * (1 / length(az));
     axesToTurn(ax, ay, az, p.at.yaw, p.at.pitch, p.at.roll);
     V3 d = (mid - f.pivot) * p.at.scale; p.at.pos = c - (ax * d.x + ay * d.y + az * d.z);
+}
+
+MeshModel bloodDropModel() {
+    MeshModel m; m.name = "blood drop"; m.unitScale = 1.0 / 16; m.tw = 1; m.th = 1; m.tex = { 120, 6, 10, 255 };
+    const float n[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    for (int f = 0; f < 6; f++) {   // (each face: 4 corners, its two triangles facing out)
+        int a = f / 2; float side = n[f][a] > 0 ? 1.f : 0.f; int b = (a + 1) % 3, c = (a + 2) % 3;
+        float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } }; uint32_t base = (uint32_t)m.raw.size();
+        for (auto& q : uv) { MeshVert v{}; v.p[a] = side; v.p[b] = q[0]; v.p[c] = q[1]; v.uv[0] = 0.5f; v.uv[1] = 0.5f; for (int k = 0; k < 3; k++) v.n[k] = n[f][k]; m.raw.push_back(v); }
+        bool out = n[f][a] > 0;   // (b x c = a: counter-clockwise seen from +a)
+        if (out) m.idx.insert(m.idx.end(), { base, base + 1, base + 2, base, base + 2, base + 3 }); else m.idx.insert(m.idx.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
+    }
+    m.update(); return m;
 }
 
 }

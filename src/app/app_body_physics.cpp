@@ -40,9 +40,14 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
         }
-        if (heroFin.which >= 0 && heroFin.which < (int)finisherList().size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
-            const FinisherDef& fd = finisherList()[heroFin.which]; int hc2 = m.findClip(fd.hero);
-            heroFin.t += (float)dt; player.feet = heroFin.feet; player.vel = { 0, 0, 0 }; heroYaw = heroFin.yaw;
+        if (heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
+            const FinisherDef& fd = finishers[heroFin.which]; int hc2 = m.findClip(fd.hero);
+            float rate = 1;   // (Lorey's timing: a hit stop holds the moment, slow motion around the cut)
+            if (heroFin.stopLeft > 0) { heroFin.stopLeft -= (float)dt; rate = 0; } else rate = fd.speedAt(heroFin.t * 24);
+            heroFin.prevT = heroFin.t; heroFin.t += (float)dt * rate; heroFin.rate = rate;
+            for (const auto& hs : fd.hitStops) if (heroFin.prevT * 24 < hs.first && heroFin.t * 24 >= hs.first) heroFin.stopLeft = hs.second / 24.f;
+            { float fr = heroFin.t * 24; finFlash = fd.flashAt(fr); if (settings.screenShake > 0) camShake = std::max(camShake, fd.shakeAt(fr) * 2.f); }
+            player.feet = heroFin.feet; player.vel = { 0, 0, 0 }; heroYaw = heroFin.yaw;
             if (hc2 >= 0) pose = m.pose(hc2, std::min(heroFin.t, heroFin.L));
             if (heroFin.t >= heroFin.L) {   // done: he stands where the clip left him; the victim is finished
                 V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }; double pxb = k / 16.0;
@@ -50,7 +55,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 V3 to = heroFin.feet - fw2 * (fd.endPx.z * pxb) - rt2 * (fd.endPx.x * pxb);
                 if (world->boxFree(to, player.halfW, player.height)) player.feet = to;
                 if (auto dr = dummyRt.find(heroFin.victim); dr != dummyRt.end()) dr->second.d.finished();
-                heroFin = FinisherRun{}; heroCombat = CombatState{};
+                heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
@@ -97,6 +102,48 @@ double App::HeroBodyScale() const {
         return r.bodyScale > 0 ? r.bodyScale : std::max(0.3f, r.height) / std::max(0.05, mi->second.sy);
     }
 
+void App::SpawnBlood(V3 at, V3 vel, int count, double spread) {
+        if (!meshModels.count("@part:blood")) { MeshModel bm = bloodDropModel(); bm.name = "@part:blood"; meshModels[bm.name] = bm; }
+        GpuModel("@part:blood");
+        for (int i = 0; i < count && blood.size() < 1500; i++) {
+            V3 r{ (std::rand() / (double)RAND_MAX) * 2 - 1, (std::rand() / (double)RAND_MAX) * 2 - 1, (std::rand() / (double)RAND_MAX) * 2 - 1 };
+            if (dot(r, r) > 1) { i--; continue; }
+            float sz = (float)(0.35 + 0.65 * (std::rand() / (double)RAND_MAX)) * (float)(HeroBodyScale() / 16.0);
+            blood.push_back({ at + r * (0.02 * HeroBodyScale()), vel + r * spread, 4 + 3 * (std::rand() / (float)RAND_MAX), sz, false });
+        }
+    }
+
+void App::LoadFinisherData() {   // the built-in finishers, then the newest finishers*.json in the project folder on top (Lorey's cameras and events)
+        finishers = finisherList(); finishersFile.clear(); finishersError.clear(); finishersLoaded = true;
+        if (projectDir.empty()) return;
+        std::vector<std::string> names;
+        for (const VfsEntry& ve : vfsList(projectDir)) {
+            if (ve.dir) continue; std::string n = fs::u8path(ve.name).filename().u8string(), l = Lower(n);
+            if (l.rfind("finishers", 0) == 0 && l.size() > 5 && l.substr(l.size() - 5) == ".json") names.push_back(n);
+        }
+        if (names.empty()) return;
+        std::sort(names.begin(), names.end()); std::string text;
+        if (!vfsRead(projectDir + "/" + names.back(), text)) { finishersError = "can't read " + names.back(); return; }
+        if (loadFinishers(text, finishers, &finishersError)) finishersFile = names.back(); else finishers = finisherList();
+    }
+
+void App::FinisherCamera(V3& eye, V3& fwd, float& fov) {   // during a finisher: Lorey's camera (keys in the hero's frame), blended in and back out
+        double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
+        bool on = heroFin.which >= 0 && heroFin.which < (int)finishers.size() && !finishers[heroFin.which].camera.empty();
+        if (on) {
+            const FinisherDef& fd = finishers[heroFin.which]; V3 p, t; float fv = 46; fd.cameraAt(heroFin.t * 24, p, t, fv);
+            V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;
+            auto W = [&](V3 h) { return heroFin.feet + (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; };
+            V3 ce = W(p), tg = W(t), e = ce - tg; double L = length(e);
+            if (L > 1e-3) { Hit h; V3 ed = e * (1 / L); if (world->raycast(tg, ed, L, h)) ce = tg + ed * std::max(0.25, h.t - 0.25); }   // (a wall in the way: in front of it)
+            finCamEye = ce; finCamFwd = L > 1e-6 ? normalize(tg - ce) : fwd; finCamFov = fv;
+            finCamW = std::min(1.f, finCamW + (float)dt / 0.15f);
+        } else finCamW = std::max(0.f, finCamW - (float)dt / 0.35f);
+        if (finCamW <= 0) return;
+        double k = finCamW * finCamW * (3 - 2 * finCamW);
+        eye = eye + (finCamEye - eye) * k; fwd = normalize(fwd + (finCamFwd - fwd) * k); fov = fov + (finCamFov - fov) * (float)k;
+    }
+
 void App::UpdateDummies(double dt) {   // training dummies: hits from his blade (swept since last frame) or shield bash, their poses, the swing trail
         std::set<uint32_t> seen;
         for (WorldObject& o : objects) {
@@ -119,7 +166,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had
             std::vector<double> pose; int c = -1;
             if (heroFin.victim == o.id && heroFin.which >= 0) {
-                c = m.findClip(finisherList()[heroFin.which].victim);
+                c = m.findClip(finishers[heroFin.which].victim);
                 float k = std::min(1.f, heroFin.t / 0.2f); k = k * k * (3 - 2 * k);   // (it is snapped into place over the first moment)
                 r.moved = true; r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * k; r.yaw = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * k;
                 if (c >= 0) pose = m.pose(c, std::min(heroFin.t, std::max(0.01f, m.clips[c].length)));
@@ -131,7 +178,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             if (pose.empty()) pose = m.pose(-1, 0);
             if (r.cut.size() != m.parts.size()) r.cut.assign(m.parts.size(), 0);
             if (heroFin.victim == o.id && heroFin.which >= 0 && r.lastPose.size() == pose.size()) {   // the clip cuts a part off (its size keys drop to 0: the head) - it flies off on its own
-                const FinisherDef& fd = finisherList()[heroFin.which];
+                const FinisherDef& fd = finishers[heroFin.which];
                 for (size_t pi = 0; pi < m.parts.size(); pi++) {
                     double before = std::min({ r.lastPose[pi * 9 + 6], r.lastPose[pi * 9 + 7], r.lastPose[pi * 9 + 8] }), now = std::min({ pose[pi * 9 + 6], pose[pi * 9 + 7], pose[pi * 9 + 8] });
                     if (r.cut[pi] || before < 0.9 || now >= 0.9) continue;
@@ -147,6 +194,23 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                     looseParts.push_back(lp);
                 }
             }
+            if (heroFin.victim == o.id && heroFin.which >= 0) {   // blood on its frames (Lorey's events): from a bone's joint or a point on it, thrown in the hero's frame
+                const FinisherDef& fd = finishers[heroFin.which];
+                V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;
+                auto heroDir = [&](V3 h) { return (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; };
+                for (const FinisherDef::Blood& b : fd.blood) {
+                    if (!(heroFin.prevT * 24 < b.frame && heroFin.t * 24 >= b.frame)) continue;
+                    int bone = -1; for (int pi = 0; pi < (int)m.parts.size(); pi++) if (m.parts[pi].name == b.bone) bone = pi; if (bone < 0) continue;
+                    std::vector<double> bp = pose; for (int k2 = 6; k2 < 9; k2++) bp[bone * 9 + k2] = std::max(bp[bone * 9 + k2], 1e-3);   // (where the part is, even cut off)
+                    V3 pt = b.atJoint ? m.jointRest(bone) : V3{ -b.point.x, b.point.y, b.point.z } * (1.0 / (16 * m.unitScale));   // (Blockbench's px, mirrored like the model)
+                    V3 q = m.partCarry(bp, bone, { pt })[0];
+                    WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw;
+                    V3 at2 = objectPoint(bodyAt, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale });
+                    SpawnBlood(at2, heroDir(b.vel), b.count, b.spread * pxb);
+                }
+                if (fd.bloodFlick >= 0 && heroFin.prevT * 24 < fd.bloodFlick && heroFin.t * 24 >= fd.bloodFlick && bladeHas)   // (he flicks it off his blade)
+                    SpawnBlood(bladeNow[1], heroDir({ 0, -10, -18 }), 14, 6 * pxb);
+            }
             for (size_t pi = 0; pi < r.cut.size(); pi++) if (r.cut[pi]) pose[pi * 9 + 6] = pose[pi * 9 + 7] = pose[pi * 9 + 8] = 0;   // (cut off: gone from the body at once, never shrinking)
             r.lastPose = pose;
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(o.model).tex; r.posed = true;
@@ -154,7 +218,15 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
         for (auto it = dummyRt.begin(); it != dummyRt.end();) it = seen.count(it->first) ? std::next(it) : dummyRt.erase(it);
         {   // the cut-off parts fly, fall (gravity in his pixels: about 9.8 m/s2) and bounce
             auto solid = [&](V3 p) { return SolidAt((int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z)); };
-            for (LoosePiece& lp : looseParts) if (auto pm = meshModels.find(lp.at.model); pm != meshModels.end()) loosePieceStep(lp, pm->second, dt, 175 * HeroBodyScale() / 16.0, solid);
+            double fx = dt * (heroFin.which >= 0 ? heroFin.rate : 1.0), g = 175 * HeroBodyScale() / 16.0;   // (slow motion and hit stops slow them too)
+            for (LoosePiece& lp : looseParts) if (auto pm = meshModels.find(lp.at.model); pm != meshModels.end()) loosePieceStep(lp, pm->second, fx, g, solid);
+            for (BloodDrop& b : blood) {   // (blood: flies, lands and stays a while, then fades)
+                b.life -= (float)fx; if (b.stuck) continue;
+                b.vel.y -= g * fx; V3 n = b.pos + b.vel * fx;
+                if (solid(n)) { n = b.pos; if (solid(b.pos - V3{ 0, 0.02, 0 }) || b.vel.y < 0) { n.y = std::floor(b.pos.y - 0.02) + 1.005; b.stuck = true; b.life = std::min(b.life, 6.f); } b.vel = { 0, 0, 0 }; }
+                b.pos = n;
+            }
+            blood.erase(std::remove_if(blood.begin(), blood.end(), [](const BloodDrop& b) { return b.life <= 0; }), blood.end());
             looseParts.erase(std::remove_if(looseParts.begin(), looseParts.end(), [&](const LoosePiece& lp) { return !dummyRt.count(lp.owner); }), looseParts.end());
         }
         bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
@@ -175,6 +247,7 @@ void App::DrawDummy(const WorldObject& o, int pass) {
     }
 
 bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, facing it: the paired clips play
+        if (!finishersLoaded) LoadFinisherData();
         auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || heroCombat.busy || !player.onGround) return false;
         // (when it can't start, say why: a silent F looks broken)
         auto sw = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == game.equipSword && w.kind == WeaponKind::Sword; });
@@ -196,11 +269,11 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         }
         auto vm = meshModels.find(best->model);
         std::vector<int> fits;
-        for (int i = 0; i < (int)finisherList().size(); i++) if (bm->second.findClip(finisherList()[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finisherList()[i].victim) >= 0) fits.push_back(i);
+        for (int i = 0; i < (int)finishers.size(); i++) if (bm->second.findClip(finishers[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finishers[i].victim) >= 0) fits.push_back(i);
         if (fits.empty()) { Toast("No finisher clips in the hero's model yet: they come with Lorey's v22 file (Player > Body and movement lists what it has)"); return false; }
         const DummyRt& dr = dummyRt[best->id]; V3 vAt = dr.moved ? dr.pos : best->pos;
         heroFin = FinisherRun{}; heroFin.which = fits[std::rand() % fits.size()]; heroFin.victim = best->id;
-        const FinisherDef& fd = finisherList()[heroFin.which]; int hc = bm->second.findClip(fd.hero);
+        const FinisherDef& fd = finishers[heroFin.which]; int hc = bm->second.findClip(fd.hero);
         heroFin.L = std::max(0.1f, bm->second.clips[hc].length); heroFin.feet = player.feet;
         V3 d = vAt - player.feet; d.y = 0; heroFin.yaw = length(d) > 1e-6 ? std::atan2(d.x, d.z) : heroYaw;
         V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) };
@@ -253,6 +326,10 @@ void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the ca
         (void)cameraView; if (!bodyReady || !playMode) return;
         DrawObject(bodyAt, pass, cam, &bodyFull);
         for (const WorldObject& w : heroWeapons) DrawObject(w, pass, cam);
+        if (!blood.empty() && meshModels.count("@part:blood")) for (const BloodDrop& b : blood) {   // (blood drops: tiny dark red cubes, shrinking as they fade)
+            WorldObject d; d.model = "@part:blood"; d.pos = b.pos; d.scale = b.size * std::min(1.f, b.life / 1.5f) * 16; d.yaw = (double)((size_t)&b % 90);
+            if (d.scale > 1e-4) DrawObject(d, pass, cam);
+        }
     }
 
 App::PhysRt* App::PhysOf(WorldObject& o) {   // its body (made the first time)

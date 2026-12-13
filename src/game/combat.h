@@ -78,10 +78,24 @@ struct TrainingDummy {
 // finishers (Lorey's fin_* clips, v22): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
 // stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
 struct FinisherDef {
-    const char* name; const char* hero; const char* victim; float offPx; V3 endPx;
+    std::string name, hero, victim; float offPx = 17; V3 endPx{ 0, 0, 0 };
     V3 cutVel{ 0, 0, 0 }, cutSpin{ 0, 0, 0 };   // a part the clip cuts off (its size keys drop to 0: the head): how it flies (px/s, deg/s, the hero's frame: +x his right, -z ahead)
+    // the events (Lorey's finishers JSON; frames at 24 fps, counted in the clips)
+    struct Range { float from = 0, to = 0, k = 0; };   // frames from..to (inclusive), a strength (slow motion: the speed)
+    std::vector<std::pair<int, int>> hitStops;        // (frame, how many frames it holds)
+    std::vector<Range> slow, shake, flash;
+    struct Blood { int frame = 0; std::string bone; bool atJoint = true; V3 point{ 0, 0, 0 }, vel{ 0, 0, 0 }; int count = 20; float spread = 5; };   // point: model px at rest (Blockbench's own axes); vel: px/s, the hero's frame
+    std::vector<Blood> blood;
+    int bloodFlick = -1;                              // the hero flicks the blood off his blade (frame; -1: none)
+    struct CamKey { float frame = 0; V3 pos{ 0, 0, 0 }, target{ 0, 0, 0 }; float fov = 46; };   // the hero's frame at the start, px; vertical view angle
+    std::vector<CamKey> camera;
+    float speedAt(float frame) const;                 // slow motion here (1: none)
+    float shakeAt(float frame) const, flashAt(float frame) const;
+    bool cameraAt(float frame, V3& pos, V3& target, float& fov) const;   // between its keys
 };
-const std::vector<FinisherDef>& finisherList();
+const std::vector<FinisherDef>& finisherList();   // the ones built in (from Lorey's notes; no camera or events)
+// read Lorey's finishers JSON ("finishers": { "kneel": {...}, ... }) into the list: a finisher with the same hero clip is replaced, a new one added
+bool loadFinishers(const std::string& json, std::vector<FinisherDef>& list, std::string* error = nullptr);
 // a part cut off (a finisher's head): its own triangles as a model, flying, falling and bouncing on its own
 MeshModel partModel(const MeshModel& body, int part);   // just that part's triangles (same picture and size), as they are at rest
 // where that model sits so it covers the part as the body is posed (the body drawn as bodyAt)
@@ -91,6 +105,7 @@ struct LoosePiece {
     V3 vel{ 0, 0, 0 }, spin{ 0, 0, 0 };   // blocks/s; degrees/s about the world's axes
     float age = 0; bool resting = false; uint32_t owner = 0;
 };
+MeshModel bloodDropModel();   // a drop of blood: a dark red cube one model pixel across
 // one step: gravity, the spin, bouncing off solid ground (solid: is this point inside something solid), coming to rest
 void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gravity, const std::function<bool(V3)>& solid);
 float moveDamage(Move m);
