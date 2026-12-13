@@ -9,7 +9,7 @@
 namespace mc {
 
 // what the player's keys do (Options > Controls): two keys each (Windows key codes: 1 left mouse, 2 right mouse, 'W'...; 0: none)
-enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Fire, Missile, LockOn, Use, Visor, Ball, NextMissile, Map, Grapple, COUNT };
+enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Fire, Missile, LockOn, Use, Visor, Ball, NextMissile, Map, Grapple, Dodge, Crouch, COUNT };   // (new ones at the end: keys are saved by name)
 const char* actName(Act a);   // "Move forward"...
 const char* actKey(Act a);    // "forward"... (in settings.txt)
 struct KeyBinds {
@@ -107,6 +107,7 @@ struct Settings {
 
 struct Controls { bool forward = false, back = false, left = false, right = false, jump = false, sneak = false, sprint = false;
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
+                  bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
 };
 
 // the rules of the player while playing (the game maker sets these)

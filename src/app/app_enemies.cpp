@@ -21,6 +21,7 @@ Box3 App::PlayerBox() const { double h = player.ball ? std::max(0.1f, game.playe
 
 void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
         if (!playMode || play.dead() || playerInvuln > 0 || dmg <= 0) return;
+        if (kZS && heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
         if (play.health <= 0) { play.health = 0; static std::string why; why = "defeated by " + by; play.cause = why.c_str(); }
@@ -74,7 +75,7 @@ void App::KillEnemy(const WorldObject& o, EnemyState& s, const EnemyType& t, boo
     }
 
 void App::UpdateBody(double dt) {
-        bodyReady = false;
+        bodyReady = false; heroAnimOn = false;
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead() || spaceMode) return;
         { float ct; if (CutShowing(ct)) return; }   // (a cutscene shows her its own way)
         GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
@@ -85,7 +86,8 @@ void App::UpdateBody(double dt) {
         if (kZS) {   // the hero faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
             double sp = std::hypot(player.vel.x, player.vel.z);
             if (!heroYawSet) { heroYaw = player.yaw; heroYawSet = true; }
-            if (sp > 0.3) {
+            if (heroLocked) { double dyaw = std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979); heroYaw += dyaw * std::min(1.0, dt * 14); }   // (locked on: he faces the target)
+            else if (sp > 0.3 && !heroRollOn) {
                 double want = std::atan2(player.vel.x, player.vel.z), dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979);
                 heroYaw += dyaw * std::min(1.0, dt * 12);
             }
@@ -95,7 +97,15 @@ void App::UpdateBody(double dt) {
         BodyInput in; in.fwdSpeed = dot(player.vel, fw); in.sideSpeed = dot(player.vel, rt); in.vy = player.vel.y; in.onGround = player.onGround || player.ball;
         in.walkSpeed = r.walkSpeed; in.runSpeed = r.sprintSpeed; in.morph = morph; in.dt = (float)dt;
         BodyClips bc; bc.idle = r.bodyClips[0]; bc.walk = r.bodyClips[1]; bc.run = r.bodyClips[2]; bc.fall = r.bodyClips[3]; bc.land = r.bodyClips[4]; bc.look = r.bodyClips[5];
-        std::vector<double> pose = bodyPose(m, bc, bodySt, in);
+        std::vector<double> pose;
+        if (kZS) {   // ZS-Engine: the hero animator (his speed counted in model pixels, so each clip's feet keep up)
+            double standH0 = std::max(0.3f, r.height), k0 = r.bodyScale > 0 ? r.bodyScale : standH0 / std::max(0.05, m.sy);
+            HeroInput hi; hi.fwd = in.fwdSpeed; hi.side = in.sideSpeed; hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked;
+            hi.pxBlocks = k0 / 16.0; hi.dt = (float)dt;
+            pose = heroPose(m, heroClips, heroSt, hi);
+            heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
+            heroAnimOn = true;
+        } else pose = bodyPose(m, bc, bodySt, in);
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
         for (size_t k = 0; k < m.ik.size(); k++) { int tg = m.ik[k].target; if (tg >= 0 && (size_t)tg * 9 + 2 < pose.size()) ikOn[k] = std::fabs(pose[tg * 9]) + std::fabs(pose[tg * 9 + 1]) + std::fabs(pose[tg * 9 + 2]) > 1e-4; }
         std::vector<MeshVert> v = m.posedFrom(pose, &ikOn);

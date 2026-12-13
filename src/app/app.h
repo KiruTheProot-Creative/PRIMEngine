@@ -23,6 +23,7 @@
 #include "../game/items.h"
 #include "../game/map.h"
 #include "../game/replay.h"
+#include "../game/heroanim.h"
 #include "../game/visors.h"
 #include "../game/menu.h"
 #include "../game/options.h"
@@ -2031,6 +2032,11 @@ struct App {
     // hero turns to face the way he walks (heroYaw). The camera sits behind and above his head and comes in when a wall is in the way.
     double heroYaw = 0; bool heroYawSet = false; V3 heroCamEye{ 0, 0, 0 }; bool heroCamSet = false; float heroCamDist = 3.6f;
     void HeroCamera(V3& eye, V3& fwd);
+    // the hero's own moves, played by his body model (heroanim.h): a jump that pushes off when the clip does, crouching, rolling
+    HeroClips heroClips; HeroState heroSt; bool heroAnimOn = false;   // heroAnimOn: his body model plays this frame (else the plain jump)
+    bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false;
+    V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
+    void HeroControls(Controls& c, bool lockedOn);
     void DrawBall(int pass, V3 cam);
     // ---- the Morph Ball 3D editor: the ball rolls on the spot (the floor runs past), with handles for its axle, its turning point and the trail
     HudTarget ballEdView; ComPtr<ID3D11DepthStencilView> ballEdDSV; int beDW = 0, beDH = 0; int beWantW = 0, beWantH = 0; bool beShown = false;

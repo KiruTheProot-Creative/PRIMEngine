@@ -1,0 +1,130 @@
+// heroanim.cpp : ZS-Engine's hero animator (heroanim.h).
+#include "heroanim.h"
+#include <algorithm>
+#include <cmath>
+
+namespace mc {
+
+float heroRollDone(float t, float length) {
+    static const float px[20] = { 0, 0.09f, 0.7f, 2.27f, 5.09f, 9.27f, 14.7f, 21.09f, 28.0f, 34.91f, 41.3f, 46.73f, 50.91f, 53.73f, 55.3f, 55.91f, 56, 56, 56, 56 };
+    if (length <= 0) return 1;
+    float f = std::clamp(t / length, 0.f, 1.f) * 19; int i = std::min(18, (int)f); float k = f - i;
+    return (px[i] + (px[i + 1] - px[i]) * k) / 56.f;
+}
+
+static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
+static void mix(std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w; turns the short way round
+    if (w <= 0 || b.size() != a.size()) return;
+    w = std::min(1.0, w);
+    for (size_t i = 0; i < a.size(); i++) { double d = b[i] - a[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); a[i] += d * w; }
+}
+static float lenOf(const MeshModel& m, int c) { return c >= 0 && c < (int)m.clips.size() ? std::max(0.01f, m.clips[c].length) : 1.f; }
+static std::vector<double> at(const MeshModel& m, int c, float t, bool loop) {
+    float L = lenOf(m, c), tt = loop ? std::fmod(std::fmod(t, L) + L, L) : std::clamp(t, 0.f, L);
+    return m.pose(c, tt);
+}
+
+bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s) {
+    if (s.shot == HeroShot::Roll || s.shot == HeroShot::JumpStart || s.air > 0.1f) return false;
+    int cj = m.findClip(c.jumpStart);
+    if (cj < 0 || c.pushOff <= 0) { s.pushOffNow = true; s.pushed = true; if (cj < 0) return true; }   // (no wind-up: up at once)
+    else s.pushed = false;
+    s.shot = HeroShot::JumpStart; s.shotClip = cj; s.shotT = 0;
+    return true;
+}
+bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
+    if (s.shot == HeroShot::Roll || s.air > 0.1f) return false;
+    int cr = m.findClip(dir < 0 ? c.rollLeft : dir > 0 ? c.rollRight : c.rollForward);
+    if (cr < 0) cr = m.findClip(c.rollForward);
+    if (cr < 0) return false;
+    s.shot = HeroShot::Roll; s.shotClip = cr; s.shotT = 0; s.rollDir = dir;
+    return true;
+}
+
+std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
+    const float dt = std::max(0.f, in.dt);
+    const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
+    const int cci = m.findClip(c.crouchIdle), ccw = m.findClip(c.crouchWalk), cjr = m.findClip(c.jumpRise), cjf = m.findClip(c.jumpFall), cjl = m.findClip(c.jumpLand);
+    s.rolling = false; s.invulnerable = false; s.rollMove = 0;
+    const double px = std::max(1e-6, in.pxBlocks);
+    const float sp = (float)(std::hypot(in.fwd, in.side) / px);   // speed in model pixels a second (as the clips count it)
+
+    // in the air: rise while going up, fall after the top; coming down after a real fall plays the landing
+    if (!in.onGround) s.air += dt;
+    else {
+        if (s.air > 0.25f && cjl >= 0 && s.shot != HeroShot::Roll) { s.shot = HeroShot::Land; s.shotClip = cjl; s.shotT = 0; }
+        s.air = 0;
+    }
+    bool inAir = s.air > 0.1f || (s.shot == HeroShot::JumpStart && s.pushed && !in.onGround);
+    s.wAir = approach(s.wAir, inAir ? 1.f : 0.f, inAir ? 8.f : 10.f, dt);
+    s.wFall = approach(s.wFall, in.vy < 0 ? 1.f : 0.f, 6, dt);
+
+    // on the ground: idle, walking, running; the stride's phase moves with how far he goes, so the feet never slide
+    float walkCyc = c.walkPx * lenOf(m, cw), runCyc = c.runPx * lenOf(m, cr);
+
+    s.wRun = approach(s.wRun, cr >= 0 ? std::clamp((sp - c.walkPx) / std::max(1.f, c.runPx - c.walkPx), 0.f, 1.f) : 0.f, 6, dt);
+    float cyc = std::max(1.f, walkCyc + (runCyc - walkCyc) * s.wRun);
+    s.phase = std::fmod(s.phase + sp * dt / cyc, 1.f);
+    s.tIdle += dt;
+    // locked on: backwards and sideways have their own clips (otherwise he always faces where he goes)
+    float wantB = 0, wantL = 0, wantR = 0;
+    if (in.lockedOn && sp > 0.3f) {
+        double a = std::atan2(in.side, in.fwd), co = std::cos(a), si = std::sin(a);
+        if (cb >= 0) wantB = (float)std::max(0.0, -co);
+        if (si > 0 && csr >= 0) wantR = (float)si; if (si < 0 && csl >= 0) wantL = (float)-si;
+    }
+    s.wBack = approach(s.wBack, wantB, 8, dt); s.wSideL = approach(s.wSideL, wantL, 8, dt); s.wSideR = approach(s.wSideR, wantR, 8, dt);
+    s.wCrouch = approach(s.wCrouch, in.crouch && cci >= 0 ? 1.f : 0.f, 7, dt);
+    float dirW = std::min(1.f, s.wBack + s.wSideL + s.wSideR), slowPx = (s.wBack * c.backPx + (s.wSideL + s.wSideR) * c.strafePx) / std::max(1e-3f, s.wBack + s.wSideL + s.wSideR);
+    float refPx = c.walkPx + ((s.wBack + s.wSideL + s.wSideR > 0 ? slowPx : c.walkPx) - c.walkPx) * dirW;   // (backwards and sideways are slower clips: fully moving sooner)
+    if (s.wCrouch > 0.5f) refPx = std::min(refPx, c.crouchPx);
+    s.wMove = approach(s.wMove, std::clamp(sp / (refPx * 0.5f), 0.f, 1.f), 8, dt);
+    s.tCrouch += dt;
+
+    std::vector<double> p = ci >= 0 ? at(m, ci, s.tIdle, true) : m.pose(-1, 0);
+    if (cw >= 0 || cr >= 0) {
+        std::vector<double> mv = cw >= 0 ? at(m, cw, s.phase * lenOf(m, cw), true) : at(m, cr, s.phase * lenOf(m, cr), true);
+        if (cr >= 0 && cw >= 0) mix(mv, at(m, cr, s.phase * lenOf(m, cr), true), s.wRun);
+        // backwards and sideways: their own strides (their own speeds)
+        float sideK = 0;
+        if (s.wBack > 0) mix(mv, at(m, cb, s.phase * lenOf(m, cb) * (walkCyc / std::max(1.f, c.backPx * lenOf(m, cb))), true), s.wBack);
+        if (s.wSideL > 0) { mix(mv, at(m, csl, s.phase * lenOf(m, csl) * (walkCyc / std::max(1.f, c.strafePx * lenOf(m, csl))), true), s.wSideL); sideK += s.wSideL; }
+        if (s.wSideR > 0) { mix(mv, at(m, csr, s.phase * lenOf(m, csr) * (walkCyc / std::max(1.f, c.strafePx * lenOf(m, csr))), true), s.wSideR); sideK += s.wSideR; }
+        (void)sideK;
+        mix(p, mv, s.wMove);
+    }
+    if (s.wCrouch > 0) {
+        std::vector<double> cp = at(m, cci, s.tCrouch, true);
+        if (ccw >= 0) mix(cp, at(m, ccw, s.phase * lenOf(m, ccw) * (walkCyc / std::max(1.f, c.crouchPx * lenOf(m, ccw))), true), s.wMove);
+        mix(p, cp, s.wCrouch);
+    }
+    if (s.wAir > 0 && (cjr >= 0 || cjf >= 0)) {
+        std::vector<double> ap = cjr >= 0 ? at(m, cjr, s.air, true) : at(m, cjf, s.air, true);
+        if (cjf >= 0 && cjr >= 0) mix(ap, at(m, cjf, s.air, true), s.wFall);
+        mix(p, ap, s.wAir);
+    }
+
+    // a one-off clip over everything: the jump's wind-up, the landing, a roll
+    if (s.shot != HeroShot::None) {
+        float L = lenOf(m, s.shotClip);
+        s.shotT += dt;
+        bool ending = false;
+        if (s.shot == HeroShot::JumpStart) {
+            if (!s.pushed && s.shotT >= c.pushOff) { s.pushed = true; s.pushOffNow = true; }
+            ending = s.shotT >= L || (s.pushed && s.wAir > 0.5f);
+        } else if (s.shot == HeroShot::Land) {
+            ending = s.shotT >= L - 0.12f || sp > c.walkPx * 0.8f || !in.onGround;   // (walking on cuts the landing short)
+        } else if (s.shot == HeroShot::Roll) {
+            float before = heroRollDone(s.shotT - dt, L), now = heroRollDone(s.shotT, L);
+            s.rolling = s.shotT < L; s.rollMove = (now - before) * c.rollPx * px;
+            s.invulnerable = s.shotT >= c.iFrom && s.shotT <= c.iTo;
+            ending = s.shotT >= L - 0.1f;
+        }
+        s.shotW = approach(s.shotW, ending ? 0.f : 1.f, ending ? 9.f : 16.f, dt);
+        mix(p, at(m, s.shotClip, s.shotT, false), s.shotW);
+        if (ending && s.shotW <= 0) { s.shot = HeroShot::None; s.shotClip = -1; }
+    } else s.shotW = 0;
+    return p;
+}
+
+} // namespace mc

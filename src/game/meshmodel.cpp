@@ -356,7 +356,9 @@ static float sampleTrack(const AnimTrack& t, float time) {
     if (time >= t.time.back()) return t.value.back();
     size_t k = std::upper_bound(t.time.begin(), t.time.end(), time) - t.time.begin();
     float a = t.time[k - 1], b = t.time[k], f = b > a ? (time - a) / (b - a) : 0;
-    return t.value[k - 1] + (t.value[k] - t.value[k - 1]) * f;
+    float d = t.value[k] - t.value[k - 1];
+    if (t.prop == 1) d = std::remainder(d, 360.f);   // a turn goes the short way round (-150 to 177 is 33 degrees, not 327; -360 to 0 is no turn at all)
+    return t.value[k - 1] + d * f;
 }
 std::vector<double> MeshModel::pose(int clip, float time) const {
     std::vector<double> p(parts.size() * 9);

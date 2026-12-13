@@ -5,6 +5,7 @@
 #include "../src/game/forest.h"
 #include "../src/game/objects.h"
 #include "../src/game/meshmodel.h"
+#include "../src/game/heroanim.h"
 #include "../src/core/json.h"
 #include "../src/game/events.h"
 #include "../src/game/hud.h"
@@ -1373,6 +1374,45 @@ int main() {
                       "entering a chunk maps all of it (%d blocks with an open face, of %d), nothing outside it or buried; again: nothing new", has, should);
             }
         
+
+    {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        auto clip = [&](const char* n, float len, float val, std::vector<std::pair<float, float>> keys = {}) {
+            AnimClip c; c.name = n; c.length = len; AnimTrack t; t.part = 0; t.prop = 1; t.axis = 0;
+            if (keys.empty()) keys = { { 0, val }, { len, val } };
+            for (auto& k : keys) { t.time.push_back(k.first); t.value.push_back(k.second); } c.tracks.push_back(t); m.clips.push_back(c);
+        };
+        clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
+        clip("crouch_idle", 3, 60); clip("jump_start", 0.375f, 70); clip("jump_rise", 0.5f, 80); clip("jump_fall", 0.667f, 90); clip("jump_land", 0.458f, 100);
+        clip("roll_forward", 0.792f, 0, { { 0, 0 }, { 0.25f, -150 }, { 0.2917f, 177 }, { 0.5417f, 0 }, { 0.792f, 0 } });
+        HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 60.f;
+        auto run = [&](float secs) { std::vector<double> p; for (int i = 0; i < (int)std::lround(secs * 60); i++) p = heroPose(m, hc, s, in); return p[3]; };
+        double idle = run(1);
+        in.fwd = 24 / 16.0; double walk = run(1.5);
+        in.fwd = 60 / 16.0; double runv = run(1.5);
+        float ph0 = s.phase; run(0.5); float adv = std::fmod(s.phase - ph0 + 1, 1.f);   // at 60 px/s the run's 40 px stride: 0.75 of a stride in 0.5 s
+        CHECK(std::fabs(idle) < 0.5 && std::fabs(walk - 10) < 0.5 && std::fabs(runv - 20) < 0.5 && std::fabs(adv - 0.75f) < 0.03,
+              "hero: standing plays idle, walking speed the walk, running speed the run (%.1f %.1f %.1f); the stride keeps up with the feet (%.2f)", idle, walk, runv, adv);
+        in.fwd = -15 / 16.0; in.lockedOn = true; double back = run(1); in.fwd = 0; in.side = 10.4 / 16.0; double right = run(1); in.side = -10.4 / 16.0; double left = run(1);
+        CHECK(std::fabs(back - 30) < 1 && std::fabs(right - 50) < 1 && std::fabs(left - 40) < 1, "hero locked on: backwards, right and left play their own clips (%.1f %.1f %.1f)", back, right, left);
+        in.side = 0; in.lockedOn = false; in.crouch = true; double cr = run(1); in.crouch = false; run(1);
+        CHECK(std::fabs(cr - 60) < 0.5, "hero: crouching plays crouch_idle (%.1f)", cr);
+        // the jump: the wind-up first, the push-off at 0.29 s, then rising and falling in the air, the landing on touching down
+        bool started = heroJump(m, hc, s); float t = 0, pushAt = -1;
+        for (int i = 0; i < 60 && pushAt < 0; i++) { heroPose(m, hc, s, in); t += in.dt; if (s.pushOffNow) { pushAt = t; s.pushOffNow = false; } }
+        in.onGround = false; in.vy = 5; double rise = run(0.3); in.vy = -5; double fall = run(0.6);
+        in.onGround = true; in.vy = 0; double land = run(0.12); run(1);
+        CHECK(started && std::fabs(pushAt - 0.29f) < 0.03 && std::fabs(rise - 80) < 1 && std::fabs(fall - 90) < 1 && land > 60,
+              "hero jump: pushes off at %.2f s, rises (%.0f), falls (%.0f), lands (%.0f)", pushAt, rise, fall, land);
+        // the roll: its distance curve (56 px in all), frames 4 to 12 untouchable, its turn the short way round (no backwards spin)
+        bool rolled = heroRoll(m, hc, s, 0); double dist = 0; int inv = 0, n = 0; double worst = 0, prev = 0; bool first = true;
+        for (int i = 0; i < 60; i++) { auto p = heroPose(m, hc, s, in); dist += s.rollMove; inv += s.invulnerable; n += s.rolling;
+            if (!first) worst = std::max(worst, std::fabs(std::remainder(p[3] - prev, 360.0))); prev = p[3]; first = false; }
+        CHECK(rolled && std::fabs(dist * 16 - 56) < 0.5 && std::fabs(inv / 60.0 - (12 - 4) / 24.0) < 0.04 && worst < 25,
+              "hero roll: goes 56 px (%.1f), untouchable for %.2f s, never turns more than %.0f degrees a frame (no spin the wrong way)", dist * 16, inv / 60.0, worst);
+        double mid = m.pose(m.findClip("roll_forward"), 0.2708f)[3];
+        CHECK(std::fabs(std::remainder(mid - (-166.5), 360.0)) < 2, "a turn between keys goes the short way round (-150 to 177: %.1f, not 13)", mid);
+    }
     {   // Blockbench bones, meshes, null objects, IK and animations (a made-up arm: shoulder -> elbow -> hand, a target and a pole)
         std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],
           "elements":[

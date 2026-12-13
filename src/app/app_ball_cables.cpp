@@ -420,6 +420,37 @@ void App::BallCamera(V3& eye, V3& fwd) {
         eye = ballCamEye; fwd = Norm(c + V3{ 0, 0.25, 0 } - eye);
     }
 
+void App::HeroControls(Controls& c, bool lockedOn) {   // ZS-Engine: what the keys make the hero do (with his body model; without one, the plain jump)
+        heroLocked = lockedOn;
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);
+        bool jumpDown = c.jump, dodgeDown = fg && Playing() && ActDown(Act::Dodge);
+        heroCrouch = fg && Playing() && ActDown(Act::Crouch) && !play.dead();
+        if (heroCrouch) c.sneak = true;
+        const MeshModel* m = nullptr;
+        if (heroAnimOn) { auto mi = meshModels.find(game.player.bodyModel); if (mi != meshModels.end()) m = &mi->second; }
+        if (m) {
+            bool jumpEdge = jumpDown && !heroJumpPrev;
+            c.jump = heroSt.pushOffNow && player.onGround; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
+            if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
+            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead()) {   // a roll: the way the keys point (or the way he faces)
+                V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }, rt{ fw.z, 0, -fw.x };
+                V3 d = fw * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + rt * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
+                double dl = std::sqrt(d.x * d.x + d.z * d.z);
+                if (dl < 1e-6) d = { std::sin(heroYaw), 0, std::cos(heroYaw) }; else d = d * (1 / dl);
+                int dir = 0;
+                if (lockedOn) {   // locked on he keeps facing the target: sideways keys roll to the side
+                    V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) }, hr{ hf.z, 0, -hf.x };
+                    double side = d.x * hr.x + d.z * hr.z, fwd = d.x * hf.x + d.z * hf.z;
+                    if (std::fabs(side) > std::fabs(fwd)) dir = side > 0 ? 1 : -1;
+                    else if (fwd < 0) heroYaw = std::atan2(d.x, d.z);   // (backwards: he turns and rolls away)
+                } else heroYaw = std::atan2(d.x, d.z);   // (he turns at once and rolls that way)
+                if (heroRoll(*m, heroClips, heroSt, dir)) heroRollDir = d;
+            }
+            if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
+        }
+        heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown;
+    }
+
 void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, looking where the mouse looks; a wall in between pulls it in
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
         V3 head = player.feet + V3{ 0, std::max(0.5f, game.player.eyeHeight) * 0.97, 0 };

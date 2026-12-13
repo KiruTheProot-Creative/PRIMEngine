@@ -60,9 +60,9 @@ void bodyCurl(const MeshModel& m, std::vector<double>& pose, float k) {
 }
 
 static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
-static void mix(std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w (turns and moves alike)
+static void mix(std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w (turns the short way round)
     if (w <= 0 || b.size() != a.size()) return;
-    for (size_t i = 0; i < a.size(); i++) a[i] += (b[i] - a[i]) * std::min(1.0, w);
+    for (size_t i = 0; i < a.size(); i++) { double d = b[i] - a[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); a[i] += d * std::min(1.0, w); }
 }
 static float clipLen(const MeshModel& m, int c) { return c >= 0 && c < (int)m.clips.size() ? std::max(0.01f, m.clips[c].length) : 1.f; }
 

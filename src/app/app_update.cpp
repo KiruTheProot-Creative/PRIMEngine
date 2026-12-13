@@ -22,6 +22,7 @@ void App::UpdateGame(double dt) {
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y'))); }
             if (demoDrive) c = demoCtl;
             if (playMode) { c.sprint = player.ball ? ActDown(Act::Sprint) : c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }   // (rolled up: Sprint charges the Boost Ball - even in a game without sprinting)
+            if (kZS && playMode && !player.flying) HeroControls(c, lookLocked);   // ZS-Engine: the hero's jump, crouch and roll
             if (lookLocked && !player.flying) {
                 if (weapons.lock.orbit) { c.orbit = true; c.orbitAround = lockC; }
                 // the dash: jump while strafing (A or D alone) hops to the side

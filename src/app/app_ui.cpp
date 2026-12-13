@@ -430,7 +430,7 @@ void App::StartPlay(bool grabMouse) {
         weapState = WeaponState{}; weapPose = WeaponPose{}; cannonClip = -1; firedPending = 0; missilePrev = true;
         activeTl.clear(); chargeTlOn = false; freeAim = FreeAim{}; aimYaw = aimPitch = 0; stepDist = 0;
         lockId = lockHint = 0; lockToggled = lockHeld = false; lockBtnPrev = true; player.dashT = 0;
-        player.ball = false; bombsOut.clear(); flashes.clear(); broken.clear(); ballCamSet = false; heroCamSet = false; heroYawSet = false; ballTrailFx.ps.clear(); ballRibbon.clear();
+        player.ball = false; bombsOut.clear(); flashes.clear(); broken.clear(); ballCamSet = false; heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; ballTrailFx.ps.clear(); ballRibbon.clear();
         for (int i = 0; i < (int)weapons.beams.size(); i++) if (weapons.beams[i].startsOwned) { weapState.current = i; break; }
         hudSway.reset(); hudShown.clear(); hudFlashAt.clear(); needSt.clear(); prevPlayYaw = player.yaw; prevPlayPitch = player.pitch; prevOnGround = true; prevVelY = 0;
         EvStart();
