@@ -186,8 +186,38 @@ int App::RunQuickLook() {
             take(farShot, "forest_far_real", LightStyle::Classic, false);
             settings.renderDistance = keepRD; settings.distantDetail = keepDD; lodSelForce = true;
         }
+        std::string titleProblem;
+        {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
+            auto uiFrame = [&](float dt) {
+                titleOld.clear();
+                ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
+                if (titleOn) TitleFrame(dt);
+                TitleBlackFade(dt); ImGui::Render();
+                const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
+                D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
+                ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+            };
+            OpenTitle(true);
+            if (!titleOn) titleProblem = "the title screen didn't open";
+            else {
+                TitleMusicStop(); titleS.t = 16; titleS.skippable = true;
+                uiFrame(0); swap->Present(0, 0); retired.clear(); uiFrame(1 / 60.f);
+                if (!psTitleFog) titleProblem = "the title's fog shader didn't build";
+                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "title_screen");
+                Pic p; p.name = "title_screen"; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
+                for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
+                for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
+                bool played = playMode;
+                for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed)
+                Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
+                if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
+                if (playMode) StopPlay();
+                titleBlackIn = 0;
+            }
+        }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
+        if (!titleProblem.empty()) fails.push_back("title screen: " + titleProblem);
         auto stats = [](const std::vector<uint8_t>& px, double& lum, double& sat, double& dark) {
             lum = sat = dark = 0; size_t N = px.size() / 4; if (!N) return;
             for (size_t i = 0; i < px.size(); i += 4) {
@@ -764,6 +794,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
 
         CpuMark("building menus, HUD, editor");
         ImGui::GetStyle().FontScaleMain = settings.uiScale;
+        titleOld.clear();   // (the last frame has been drawn: the closed title's textures can go)
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
         if (emissionDirty && !ImGui::IsAnyItemActive()) { emissionDirty = false; ChangeBlocks([] {}); }   // an emission map or its light changed: textures, block light and models again
         ev = EditorView();
@@ -794,10 +825,10 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             for (int e = 0; e < 2; e++) { vrEye = e; RenderWorld(vrRTV[e].Get()); }
             vrEye = -1;
         }
-        else if (screen == Screen::Game && rw > 0) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());
+        else if (screen == Screen::Game && rw > 0 && !titleOn) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());   // (the title screen covers it all: no world behind it)
         if (ev) RenderViewer();
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
-        if (screen != Screen::Game || ev) ctx->ClearRenderTargetView(backRTV.Get(), bg);
+        if (screen != Screen::Game || ev || titleOn) ctx->ClearRenderTargetView(backRTV.Get(), bg);
         else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
         D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
         GpuMark("editor and interface");

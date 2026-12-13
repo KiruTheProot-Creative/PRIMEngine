@@ -50,6 +50,10 @@ jobs:
             & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/block.hlsl
             if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) failed" }
           }
+          foreach ($e in @(@("VS_TitleFog","vs_5_0"), @("PS_TitleFog","ps_5_0"))) {
+            & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/title.hlsl
+            if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) (title.hlsl) failed" }
+          }
 
       - name: Quick look (a few small pictures, checked)
         shell: pwsh

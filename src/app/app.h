@@ -369,6 +369,9 @@ struct App {
     std::vector<ComPtr<ID3D11ShaderResourceView>> titleTex; ComPtr<ID3D11Texture2D> titleNowTx, titleBurnTx; ComPtr<ID3D11ShaderResourceView> titleNowSRV, titleBurnSRV;
     ComPtr<ID3D11BlendState> bsTitleAdd; IXAudio2SourceVoice* titleVoice = nullptr; std::shared_ptr<WavData> titleWav;
     Rgba titleNowPx, titleBurnPx; std::vector<float> titleWordField, titleScreenField;
+    ComPtr<ID3D11VertexShader> vsTitleFog; ComPtr<ID3D11PixelShader> psTitleFog; ComPtr<ID3D11Buffer> cbTitle; bool titleFogTried = false; float titleFogNow[3] = {};   // the moving fog (shaders/title.hlsl)
+    std::vector<ComPtr<ID3D11DeviceChild>> titleOld;   // the title's textures after it closed: kept one frame more (that frame's drawing still uses them)
+    void TitleFogDraw(); bool TitleFogReady();
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();

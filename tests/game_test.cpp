@@ -1852,7 +1852,7 @@ int main() {
         auto has = [&](const TitleState& s, int pic) { for (auto& q : titleFrame(art, s)) if (q.pic == pic && (q.col >> 24) > 3) return true; return false; };
         TitleState s; s.t = 1.5f; bool splash1 = has(s, TitleArt::Splash1) && !has(s, TitleArt::Splash2) && !has(s, TitleArt::Franchise);
         s.t = 4.5f; bool splash2 = has(s, TitleArt::Splash2) && !has(s, TitleArt::Splash1);
-        s.t = 9.0f; bool fogOnly = has(s, TitleArt::FogA) && !has(s, TitleArt::Franchise) && !has(s, TitleArt::Title) && !has(s, TitleArt::Splash2);
+        s.t = 9.0f; bool fogOnly = has(s, TitleArt::FogPass) && !has(s, TitleArt::Franchise) && !has(s, TitleArt::Title) && !has(s, TitleArt::Splash2);
         s.t = 10.5f; bool franchise = has(s, TitleArt::Franchise) && !has(s, TitleArt::Title);
         s.t = 12.0f; bool title = has(s, TitleArt::Title) && !has(s, TitleArt::ButtonFirst);
         s.t = 15.0f; bool menu = has(s, TitleArt::ButtonFirst) && has(s, TitleArt::ButtonFirst + 4);
@@ -1889,10 +1889,19 @@ int main() {
         CHECK(shown0 == 0 && orange > 20 && inkEnd == ink, "LIGHTKEEPER burning in: hidden, %d ember pixels half way, all %d letter pixels white at the end", orange, ink);
         // drawn in software: the menu's selected button is bright, the others dim
         TitleState sel; sel.t = 16; sel.selected = 1; for (int i = 0; i < 8; i++) sel.hover[i] = i == 1;
-        Rgba scr; drawTitle(art, titleFrame(art, sel), scr);
-        auto peak = [&](float y) { int mx = 0; for (int yy = (int)y - 10; yy <= (int)y + 10; yy++) for (int x = 860; x < 1060; x++) mx = std::max(mx, (int)scr.at(x, yy)[0]); return mx; };
-        int p0 = peak(680), p1 = peak(740);
+        TitleArt halfArt; makeTitleArt(font, TitleTexts{}, 960, 540, halfArt);
+        Rgba scr; drawTitle(halfArt, titleFrame(halfArt, sel), scr);
+        auto peak = [&](float y) { int mx = 0; for (int yy = (int)y - 5; yy <= (int)y + 5; yy++) for (int x = 430; x < 530; x++) mx = std::max(mx, (int)scr.at(x, yy)[0]); return mx; };
+        int p0 = peak(340), p1 = peak(370);
         CHECK(p1 > 200 && p0 < 150 && p0 > 50, "menu: the picked button bright (%d), the others dim (%d)", p1, p0);
+        // the moving fog and its light (the same as the shader): it moves, the shaft is lit, no light without light
+        {
+            const Rgba& nz = art.pics[TitleArt::Noise]; float c0[3], c1[3];
+            double moved = 0; for (int i = 0; i < 40; i++) { float x = -0.8f + i * 0.04f, y = 0.3f; titleFogPixel(nz, x, y, 20, 1, 0, 100, 100, c0); titleFogPixel(nz, x, y, 26, 1, 0, 100, 100, c1); moved += std::fabs(c0[0] - c1[0]); }
+            auto avg = [&](float x0, float x1, float y0, float y1, float light) { double sum = 0; int n = 0; for (float y = y0; y <= y1; y += 0.02f) for (float x = x0; x <= x1; x += 0.02f) { titleFogPixel(nz, x, y, 20, 1, light, x * 999, y * 999, c0); sum += c0[0]; n++; } return sum / n; };
+            double shaft = avg(-0.55f, -0.35f, 0.15f, 0.35f, 1), dark = avg(0.05f, 0.2f, 0.3f, 0.45f, 1), unlit = avg(-0.55f, -0.35f, 0.15f, 0.35f, 0);
+            CHECK(moved / 40 > 0.004 && shaft > dark * 2 && shaft > 0.08 && unlit < 0.08, "fog: it moves (%.3f a pixel in 6 s), the shaft lit (%.3f) against the dark (%.3f), no light: just fog (%.3f)", moved / 40, shaft, dark, unlit);
+        }
         // the settings: saved and read back
         GameSettings g; g.titleScreen = false; g.titleFont = "ferrum.otf"; g.titleMusic = "menu theme.wav"; g.titleLoop = 9.6f; g.titleSplash1 = "Made by Someone"; g.titleName = "LIGHT KEEPER";
         g.save("/tmp/prim_title_game.txt"); GameSettings g2; g2.load("/tmp/prim_title_game.txt");

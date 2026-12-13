@@ -36,10 +36,11 @@ struct TitleTexts {
 
 // the pictures the screen is made of; made once for a screen size (the text sharp at that size)
 struct TitleArt {
-    enum Pic { FogA, FogB, Ray, Blob, Glints, Vignette, Grain, Splash1, Splash2, Franchise, FranchiseGlow, Title, TitleGlow, Diamond, Dot, ButtonFirst, COUNT_FIXED = ButtonFirst };
+    enum Pic { Noise, Vignette, Grain, Splash1, Splash2, Franchise, FranchiseGlow, Title, TitleGlow, Diamond, Dot, ButtonFirst, COUNT_FIXED = ButtonFirst };
     std::vector<Rgba> pics;            // by Pic; the buttons after ButtonFirst (each twice: plain, then its glow)
     int screenW = 0, screenH = 0; float scale = 1;   // made for this size (1: 1080 lines tall)
     int buttons = 0;
+    static constexpr int FogPass = -2;   // a layer that is the moving fog and its light (a shader in the app; titleFogPixel here)
 };
 bool makeTitleArt(const TitleFont& font, const TitleTexts& texts, int screenW, int screenH, TitleArt& art);
 
@@ -73,7 +74,10 @@ struct TitleState {
 };
 
 // one layer to draw: a picture on a four-cornered shape, its corners' picture places, a colour (multiplied; alpha too)
-struct TitleQuad { int pic; float x[4], y[4], u[4], v[4]; uint32_t col; bool add = false; };   // add: added light (else blended)
+struct TitleQuad { int pic; float x[4], y[4], u[4], v[4]; uint32_t col; bool add = false; float time = 0, fog = 0, light = 0; };   // add: added light (else blended); time / fog / light: the fog pass's
+// the moving fog and the light shining through it, one pixel (what shaders/title.hlsl PS_TitleFog does - kept the same):
+// q: the place (screen heights from the middle, y down), t: seconds, fog / light: how far each has come up (0..1), px / py: the pixel
+void titleFogPixel(const Rgba& noise, float qx, float qy, float t, float fog, float light, float px, float py, float out[3]);
 // this moment's layers, back to front (the burn mask comes separately: burnMask)
 std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& s);
 // burning: a field says when each pixel catches (0..1, made once - burning is then cheap every frame)

@@ -4,6 +4,7 @@
 #include "app.h"
 
 static void TitleWrapCb(const ImDrawList*, const ImDrawCmd*) { g_app->ctx->PSSetSamplers(0, 1, g_app->sampLinear.GetAddressOf()); }   // (scrolling fog and grain: wrapped, smooth)
+static void TitleFogCb(const ImDrawList*, const ImDrawCmd*) { g_app->TitleFogDraw(); }   // (the moving fog: its own shader, over the whole screen)
 static void TitleAddCb(const ImDrawList*, const ImDrawCmd*) { const float f[4] = { 0, 0, 0, 0 }; g_app->ctx->OMSetBlendState(g_app->bsTitleAdd.Get(), f, 0xffffffff); }   // (light: added)
 
 std::string App::TitleFontFile() {   // the project's font (fonts folder): the one picked, else the first there
@@ -30,10 +31,11 @@ void App::MarkTitleSeen() {
     }
 
 bool App::TitleArtReady() {   // the pictures, made for this screen size (again when the window changes size)
-        int W = std::max(16, (int)ImGui::GetIO().DisplaySize.x), H = std::max(16, (int)ImGui::GetIO().DisplaySize.y);
+        int W = std::max(16, cw), H = std::max(16, ch);   // (the window's inside: what ImGui's display size becomes)
+        double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (!titleTex.empty() && titleArt.screenW == W && titleArt.screenH == H) return true;
-        if (!titleTex.empty() && uiClock - titleSizeAt < 0.25) return true;   // (being resized: the old ones stretched, until it settles)
-        titleSizeAt = uiClock;
+        if (!titleTex.empty() && now - titleSizeAt < 0.25) return true;   // (being resized: the old ones stretched, until it settles)
+        titleSizeAt = now;
         if (!titleFontOk) {
             std::string f = TitleFontFile(), bytes;
             if (f.empty() || !vfsRead(f, bytes)) {   // (no font of its own yet: the engine's)
@@ -112,7 +114,40 @@ void App::OpenTitle(bool fromEditor) {
         TitleMusicStart(0);
     }
 
-void App::CloseTitle() { titleOn = false; TitleMusicStop(); titleWav.reset(); titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset(); }
+void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)
+        titleOn = false; TitleMusicStop(); titleWav.reset();
+        for (auto& v : titleTex) titleOld.push_back(v);
+        titleOld.push_back(titleNowSRV); titleOld.push_back(titleNowTx); titleOld.push_back(titleBurnSRV); titleOld.push_back(titleBurnTx);
+        titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset();
+    }
+
+bool App::TitleFogReady() {   // the fog's shader, made the first time the title shows
+        if (psTitleFog) return true;
+        if (titleFogTried) return false;
+        titleFogTried = true;
+        std::string src = ReadShader("title.hlsl"), err;
+        ComPtr<ID3DBlob> v = CompileRaw(src, "VS_TitleFog", "vs_5_0", &err), p; if (v) p = CompileRaw(src, "PS_TitleFog", "ps_5_0", &err);
+        if (!v || !p || FAILED(dev->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vsTitleFog)) || FAILED(dev->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &psTitleFog))) {
+            Toast("The title's fog shader didn't build: " + err.substr(0, 200)); psTitleFog.Reset(); return false;
+        }
+        D3D11_BUFFER_DESC bd{}; bd.ByteWidth = 32; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(dev->CreateBuffer(&bd, nullptr, &cbTitle))) { psTitleFog.Reset(); return false; }
+        return true;
+    }
+
+void App::TitleFogDraw() {   // (inside ImGui's drawing: the state goes back to ImGui's right after)
+        if (!psTitleFog || !cbTitle || titleTex.empty()) return;
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(ctx->Map(cbTitle.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            float c[8] = { titleFogNow[0], titleFogNow[1], titleFogNow[2], 0, (float)cw, (float)ch, 0, 0 };
+            std::memcpy(m.pData, c, sizeof c); ctx->Unmap(cbTitle.Get(), 0);
+        }
+        ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShader(vsTitleFog.Get(), nullptr, 0); ctx->PSSetShader(psTitleFog.Get(), nullptr, 0);
+        ctx->PSSetConstantBuffers(0, 1, cbTitle.GetAddressOf()); ctx->PSSetShaderResources(0, 1, titleTex[TitleArt::Noise].GetAddressOf()); ctx->PSSetSamplers(0, 1, sampLinear.GetAddressOf());
+        const float f[4] = { 0, 0, 0, 0 }; ctx->OMSetBlendState(bsOff.Get(), f, 0xffffffff);
+        ctx->Draw(3, 0);
+    }
 
 void App::TitleChoose(int i) {
         if (i < 0 || i >= (int)titleButtons.size() || titleS.leaving) return;
@@ -155,12 +190,19 @@ void App::TitleFrame(float dt) {
                 if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) TitleChoose(i);
             }
         }
+        if (!titleOn) return;   // (Quit in the editor: closed)
         // the layers
-        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        ImDrawList* dl = ImGui::GetBackgroundDrawList(); bool fogOk = TitleFogReady();
         float ti = (titleS.t - titleS.times.titleIn) / titleS.times.titleLen; bool burning = ti > 0 && ti < 1;
         if (burning) { burnIn(titleArt.pics[TitleArt::Title], ti, titleWordField, titleNowPx); TitleUpload(titleNowTx.Get(), titleNowPx); }
         dl->AddCallback(TitleWrapCb, nullptr); bool add = false;
         for (const TitleQuad& q : titleFrame(titleArt, titleS)) {
+            if (q.pic == TitleArt::FogPass) {
+                titleFogNow[0] = q.time; titleFogNow[1] = q.fog; titleFogNow[2] = q.light;
+                if (fogOk) { dl->AddCallback(TitleFogCb, nullptr); dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); add = false; }
+                else dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(6, 6, 7, 255));   // (no shader: dark, at least)
+                continue;
+            }
             if (q.pic < 0 || q.pic >= (int)titleTex.size()) continue;
             if (q.add != add) {
                 if (q.add) dl->AddCallback(TitleAddCb, nullptr); else { dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); }

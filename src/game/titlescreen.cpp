@@ -104,44 +104,14 @@ bool makeTitleArt(const TitleFont& font, const TitleTexts& tx, int W, int H, Tit
     art = TitleArt{}; art.screenW = W; art.screenH = H; art.scale = H / 1080.f; const float s = art.scale;
     art.pics.resize(TitleArt::COUNT_FIXED);
     auto& P = art.pics;
-    {   // fog: two tileable cloud layers (white, the density as alpha)
-        for (int k = 0; k < 2; k++) {
-            Rgba& f = P[k == 0 ? TitleArt::FogA : TitleArt::FogB]; int fw = 512, fh = 256; f.make(fw, fh, 0x00FFFFFF);
-            int per = k == 0 ? 6 : 3; float sx = per / (float)fw, sy = per / 2.f / (float)fh;
-            for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
-                float n = fbm(x * sx, y * sy * 2, per, 11 + k * 101); n = smooth01((n - 0.32f) / 0.5f);
-                f.at(x, y)[3] = (uint8_t)(n * 255);
-            }
+    {   // the noise the fog is made of: three tileable cloud fields (r, g, b), smooth - the fog pass samples it, moving
+        Rgba& n = P[TitleArt::Noise]; const int N = 256; n.make(N, N, 0xFF000000);
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            uint8_t* o = n.at(x, y);
+            o[0] = (uint8_t)std::clamp(fbm(x * 4.f / N, y * 4.f / N, 4, 11, 6) * 255.f, 0.f, 255.f);
+            o[1] = (uint8_t)std::clamp(fbm(x * 4.f / N, y * 4.f / N, 4, 47, 6) * 255.f, 0.f, 255.f);
+            o[2] = (uint8_t)std::clamp(fbm(x * 8.f / N, y * 8.f / N, 8, 83, 5) * 255.f, 0.f, 255.f);
         }
-    }
-    {   // a light shaft: soft sides with streaks along it, fading in from the top and out toward the bottom
-        Rgba& r = P[TitleArt::Ray]; int rw = 256, rh = 512; r.make(rw, rh, 0x00FFFFFF);
-        for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) {
-            float u = (x + 0.5f) / rw, v = (y + 0.5f) / rh;
-            float side = std::pow(std::sin(3.14159f * u), 1.6f), streak = 0.6f + 0.4f * fbm(u * 9, v * 0.6f, 9, 7, 3);
-            float along = smooth01(v / 0.18f) * (1 - 0.7f * v);
-            r.at(x, y)[3] = (uint8_t)std::clamp(side * streak * along * 255, 0.f, 255.f);
-        }
-    }
-    {   // a blurry, grainy patch of light (the out-of-focus glow where the light comes in)
-        Rgba& b = P[TitleArt::Blob]; int n = 256; b.make(n, n, 0x00FFFFFF);
-        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
-            float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1, d2 = dx * dx + dy * dy;
-            float a = std::exp(-d2 * 3.2f) * (0.7f + 0.3f * fbm(x / 24.f, y / 24.f, 64, 3, 3)) * (0.55f + 0.9f * rnd(x, y, 9));   // (grainy, like the concept)
-            b.at(x, y)[3] = (uint8_t)std::clamp(a * 255 * (d2 < 1 ? 1 : 0), 0.f, 255.f);
-        }
-    }
-    {   // glints: short bright flecks along a misty band (they drift sideways)
-        Rgba& g = P[TitleArt::Glints]; int gw = 1024, gh = 128; g.make(gw, gh, 0x00FFFFFF);
-        for (int i = 0; i < 260; i++) {
-            int cx = (int)(rnd(i, 1, 5) * gw), cy = (int)(gh * (0.2f + 0.6f * rnd(i, 2, 5))), len = 6 + (int)(rnd(i, 3, 5) * 34); float a = 0.25f + 0.75f * rnd(i, 4, 5);
-            for (int x = -len; x <= len; x++) for (int yy = -1; yy <= 1; yy++) {
-                int X = ((cx + x) % gw + gw) % gw, Y = std::clamp(cy + yy, 0, gh - 1); float k = (1 - std::fabs((float)x) / (len + 1)) * (yy == 0 ? 1 : 0.35f) * a;
-                uint8_t& al = g.at(X, Y)[3]; al = (uint8_t)std::min(255.f, al + k * 200);
-            }
-        }
-        blurAlpha(g, 1);
-        for (int y = 0; y < gh; y++) { float band = std::sin(3.14159f * (y + 0.5f) / gh); for (int x = 0; x < gw; x++) g.at(x, y)[3] = (uint8_t)(g.at(x, y)[3] * band); }
     }
     {   // the dark edges (black, more toward the corners)
         Rgba& v = P[TitleArt::Vignette]; int vw = 512, vh = 288; v.make(vw, vh, 0);
@@ -212,32 +182,14 @@ std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& st) {
     };
     auto fadeIO = [&](float in, float out) { return smooth01((t - in) / T.fade) * (1 - smooth01((t - out) / T.fade)); };
 
-    rect(TitleArt::Dot, 0, 0, W, H, rgba(10, 10, 12, 1));   // (the dark)
     // the fog comes up before the music comes in; then the light breaks through
     float fog = smooth01((t - T.fogFrom) / 2.4f);
     float light = 0.32f * smooth01((t - T.fogFrom - 0.6f) / (T.breakThrough - T.fogFrom));
     if (t >= T.breakThrough) { float k = (t - T.breakThrough) / 0.9f; light = 0.32f + 0.68f * smooth01(k) + 0.18f * std::exp(-3 * std::max(0.f, k - 0.6f)) * smooth01(k); }
-    light *= 0.93f + 0.07f * std::sin(t * 0.37f);   // (it breathes)
-    if (fog > 0) {   // (dark, slow fog: it is mostly black in the concept; the light makes the picture)
-        float d1 = t * 0.006f, d2 = t * 0.0035f;
-        rect(TitleArt::FogB, 0, 0, W, H, rgba(17, 17, 19, 0.8f * fog), d2, 0, d2 + 1.2f, 1.0f);
-        rect(TitleArt::FogA, 0, 0, W, H, rgba(22, 22, 25, 0.5f * fog), -d1, 0.1f, -d1 + 2.2f, 1.1f);
-    }
-    if (light > 0) {
-        auto lit = [&](float a) { return rgba(236, 236, 240, a * light); };
-        // the big shaft on the left: from the bright patch above the title down to the lower left
-        quad4(TitleArt::Ray, X(400), Y(250), X(800), Y(250), X(680), Y(1130), X(-200), Y(1130), lit(0.36f), true);
-        quad4(TitleArt::Ray, X(470), Y(300), X(700), Y(300), X(560), Y(1100), X(160), Y(1100), lit(0.10f), true);   // (a brighter core in it)
-        // a faint narrow one on the right, almost straight down
-        quad4(TitleArt::Ray, X(1250), Y(330), X(1470), Y(330), X(1520), Y(1100), X(1260), Y(1100), lit(0.12f), true);
-        // the patches of light (blurry, grainy, as if out of focus): above the title on the left, by its end, and up in the right corner
-        rect(TitleArt::Blob, X(440), Y(170), X(800), Y(400), lit(0.80f), 0, 0, 1, 1, true);
-        rect(TitleArt::Blob, X(560), Y(215), X(940), Y(345), lit(0.55f), 0, 0, 1, 1, true);
-        rect(TitleArt::Blob, X(1170), Y(235), X(1430), Y(350), lit(0.62f), 0, 0, 1, 1, true);
-        quad4(TitleArt::Blob, X(1440), Y(190), X(1880), Y(-90), X(2040), Y(90), X(1560), Y(330), lit(0.95f), true);
-        // glints drifting in the mist below the title
-        float g = t * 0.004f;
-        rect(TitleArt::Glints, X(330), Y(540), X(1590), Y(700), lit(0.22f), g, 0, g + 1.3f, 1, true);
+    {   // the moving fog and its light: one pass over the whole screen
+        TitleQuad f; f.pic = TitleArt::FogPass; float xs[4] = { 0, W, W, 0 }, ys[4] = { 0, 0, H, H };
+        for (int i = 0; i < 4; i++) { f.x[i] = xs[i]; f.y[i] = ys[i]; f.u[i] = xs[i] / W; f.v[i] = ys[i] / H; }
+        f.col = 0xFFFFFFFF; f.time = t; f.fog = fog; f.light = light; q.push_back(f);
     }
     rect(TitleArt::Vignette, 0, 0, W, H, rgba(0, 0, 0, 1));
     {   // grain, at a new place each frame
@@ -285,6 +237,75 @@ std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& st) {
         }
     }
     return q;
+}
+
+
+// ---------------------------------------------------------------- the moving fog and its light (shaders/title.hlsl PS_TitleFog is the same, line for line)
+namespace {
+struct F2 { float x, y; };
+inline F2 operator+(F2 a, F2 b) { return { a.x + b.x, a.y + b.y }; } inline F2 operator-(F2 a, F2 b) { return { a.x - b.x, a.y - b.y }; }
+inline F2 operator*(F2 a, float k) { return { a.x * k, a.y * k }; }
+inline float sat(float v) { return std::clamp(v, 0.f, 1.f); }
+inline float sstep(float a, float b, float v) { float t = sat((v - a) / (b - a)); return t * t * (3 - 2 * t); }
+inline float fracf(float v) { return v - std::floor(v); }
+inline float hash12(float px, float py) { float x = fracf(px * 0.1031f), y = fracf(py * 0.1031f), z = fracf(px * 0.1031f); float d = x * (y + 33.33f) + y * (z + 33.33f) + z * (x + 33.33f); x += d; y += d; z += d; return fracf((x + y) * z); }
+struct Patch { F2 c, r; float ang, k; F2 src; float rayK; };   // where light comes in: middle, half sizes, turn, strength; the light's source (above the screen)
+const Patch kPatches[3] = {
+    { { -0.287f, -0.250f }, { 0.200f, 0.085f },  0.06f, 1.00f, {  0.19f, -1.40f }, 1.00f },   // above the title's left: the big shaft down to the lower left
+    { {  0.300f, -0.235f }, { 0.120f, 0.050f },  0.00f, 0.65f, {  0.27f, -1.50f }, 0.55f },   // by the title's end: a narrow one, almost straight down
+    { {  0.700f, -0.400f }, { 0.230f, 0.060f }, -0.45f, 0.85f, {  1.00f, -1.30f }, 0.12f },   // up in the right corner, slanted
+};
+}
+static void sample(const Rgba& p, float u, float v, float out[4]);
+static void noiseTex(const Rgba& n, F2 uv, float o[3]) { float c[4]; sample(n, uv.x, uv.y, c); o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; }
+static float patchAt(const Patch& p, F2 x) {   // how much of the opening is here (soft ellipse)
+    F2 d = x - p.c; float cs = std::cos(p.ang), sn = std::sin(p.ang); float u = (d.x * cs + d.y * sn) / p.r.x, v = (-d.x * sn + d.y * cs) / p.r.y;
+    return std::exp(-2.f * (u * u + v * v));
+}
+void titleFogPixel(const Rgba& N, float qx, float qy, float t, float fog, float light, float px, float py, float out[3]) {
+    F2 q{ qx, qy }; float n[3];
+    // the fog: big billows drifting right and slowly turning over (warped), thin wisps drifting left over them
+    noiseTex(N, q * 0.35f + F2{ 0.010f * t, 0.013f * t }, n); F2 w{ n[1] - 0.5f, n[2] - 0.5f };
+    noiseTex(N, q * 0.45f + w * 0.6f + F2{ 0.022f * t, 0.004f * t }, n); float a = n[0];
+    noiseTex(N, q * 1.20f + w * 0.3f - F2{ 0.050f * t, 0.008f * t } + F2{ 0.37f, 0.37f }, n); float b = n[2];
+    float dens = sat((a * 0.8f + b * 0.55f - 0.58f) * 3.2f) * fog;
+    float col = 0.018f + 0.05f * dens;
+    // the light coming in at the openings, and its shafts through the fog (the fog moving through them: they shimmer and break)
+    float jit = hash12(px + 17.3f, py + 5.1f), speck = 0.62f + 0.76f * hash12(px, py);
+    float lit = 0;
+    noiseTex(N, q * 0.9f + F2{ 0.03f * t, 0.012f * t }, n); float breathe = 0.55f + 0.9f * n[1];   // (the openings brighten and dim as the fog passes)
+    for (const Patch& P : kPatches) {
+        float e = patchAt(P, q) * breathe;
+        float glow = e * (0.45f + 0.5f * dens) * speck * 0.8f;
+        F2 d = q - P.c; float far = std::sqrt(d.x * d.x / (P.r.x * P.r.x) + d.y * d.y / (P.r.y * P.r.y));
+        float halo = std::exp(-far * 0.35f) * 0.10f * (0.3f + dens);
+        // the shaft: along the line from this pixel to the source, the opening it crosses, where the fog lets it through
+        float ray = 0;
+        F2 toS = P.src - q; float dy = q.y - P.src.y;
+        if (dy > 0.01f) {
+            float R = 2.2f * (std::fabs(std::sin(P.ang)) * P.r.x + std::fabs(std::cos(P.ang)) * P.r.y);
+            float f0 = sat((q.y - (P.c.y + R)) / dy), f1 = sat((q.y - (P.c.y - R)) / dy);
+            if (f1 > f0) {
+                float acc = 0; const int S = 24;
+                for (int k = 0; k < S; k++) {
+                    float f = f0 + (f1 - f0) * (k + jit) / S; F2 x = q + toS * f;
+                    noiseTex(N, x * 3.0f - F2{ 0.060f * t, 0.010f * t } + F2{ 0.37f, 0.37f }, n);   // (wisps passing the opening: streaks along the shaft)
+                    float through = 1 - 0.9f * sstep(0.44f, 0.60f, n[2]);
+                    noiseTex(N, x * 0.9f + F2{ 0.03f * t, 0.012f * t }, n);
+                    acc += patchAt(P, x) * (0.55f + 0.9f * n[1]) * through;
+                }
+                float len = std::sqrt(toS.x * toS.x + toS.y * toS.y) * (f1 - f0);
+                ray = P.rayK * acc / S * len / (1.25f * P.r.y) * 1.25f * std::exp(-std::sqrt(d.x * d.x + d.y * d.y) * 0.7f) * (0.55f + 0.6f * dens);
+            }
+        }
+        lit += P.k * (glow + halo + ray);
+    }
+    // glints drifting in the mist below the title
+    noiseTex(N, F2{ q.x * 0.9f + 0.006f * t, q.y * 7.0f + 0.3f }, n);
+    float band = std::exp(-((q.y - 0.075f) / 0.045f) * ((q.y - 0.075f) / 0.045f)) * sstep(0.62f, 0.45f, std::fabs(q.x));
+    lit += band * sstep(0.64f, 0.74f, n[2]) * 0.16f * (0.4f + dens);
+    float v = col + lit * light * 0.9f;
+    out[0] = sat(v * 0.97f); out[1] = sat(v * 0.97f); out[2] = sat(v * 1.0f);
 }
 
 // ---------------------------------------------------------------- burning
@@ -352,6 +373,14 @@ void drawTitle(const TitleArt& art, const std::vector<TitleQuad>& quads, Rgba& s
         }
     };
     for (const TitleQuad& q : quads) {
+        if (q.pic == TitleArt::FogPass) {   // (the fog pass: every pixel, as the shader does)
+            const float H = (float)scr.h, cx = scr.w * 0.5f, cy = scr.h * 0.5f;
+            for (int y = 0; y < scr.h; y++) for (int x = 0; x < scr.w; x++) {
+                float c[3]; titleFogPixel(art.pics[TitleArt::Noise], (x + 0.5f - cx) / H, (y + 0.5f - cy) / H, q.time, q.fog, q.light, x + 0.5f, y + 0.5f, c);
+                float* d = &acc[((size_t)y * scr.w + x) * 3]; d[0] = c[0]; d[1] = c[1]; d[2] = c[2];
+            }
+            continue;
+        }
         if (q.pic < 0 || q.pic >= (int)art.pics.size()) continue;
         const Rgba& pic = q.pic == TitleArt::Title && titleNow ? *titleNow : art.pics[q.pic];
         if (pic.w <= 0) continue;
