@@ -767,7 +767,8 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
         if (emissionDirty && !ImGui::IsAnyItemActive()) { emissionDirty = false; ChangeBlocks([] {}); }   // an emission map or its light changed: textures, block light and models again
         ev = EditorView();
-        if (screen == Screen::Title) ProjectManager();
+        if (titleOn) TitleFrame((float)dt);   // (the title screen: nothing else - Options can open over it)
+        else if (screen == Screen::Title) ProjectManager();
         else if (ev) {
             EditorUI();
             if (showF3) DrawF3();
@@ -783,6 +784,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         }
         if (showSettings) SettingsWindow();
         Popups();
+        TitleBlackFade((float)dt);
         ImGui::Render();
         GpuBegin();   // (each mark: the graphics card's time and the processor's)
 

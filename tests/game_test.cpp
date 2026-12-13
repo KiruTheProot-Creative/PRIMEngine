@@ -41,6 +41,7 @@
 #include <functional>
 #include <fstream>
 #include "../src/game/weather.h"
+#include "../src/game/titlescreen.h"
 #include <cstdio>
 #include <filesystem>
 using namespace mc;
@@ -1838,6 +1839,65 @@ int main() {
         bool same = back.size() == pre.size(); for (size_t i = 0; same && i < pre.size(); i++) same = back[i].name == pre[i].name && back[i].kinds == pre[i].kinds && back[i].ground == pre[i].ground && back[i].logBlock == pre[i].logBlock
             && back[i].minHeight == pre[i].minHeight && back[i].maxHeight == pre[i].maxHeight && std::fabs(back[i].fullness - pre[i].fullness) < 1e-4 && std::fabs(back[i].density - pre[i].density) < 1e-4;
         CHECK(pre.size() >= 6 && same, "forest presets: %zu ready-made, saved and read back (names and blocks with spaces too)", pre.size());
+    }
+    {   // the title screen: the timeline, skipping, the burn, the layout (with the engine's own font: the game's font is never in the repo)
+        std::string fontPath = std::filesystem::path(__FILE__).parent_path().string() + "/../assets/fonts/Barlow-Medium.ttf";
+        TitleFont font; bool fontOk = font.load(fontPath);
+        CHECK(fontOk && font.capHeight(100) > 50 && font.capHeight(100) < 90, "title font: read, a capital %.1f px tall at 100 px", font.capHeight(100));
+        Rgba wide = font.text("LIGHTKEEPER", 80, 0.3f), tight = font.text("LIGHTKEEPER", 80, 0);
+        CHECK(wide.w > tight.w + 10 * 80 * 0.3f * 0.9f && wide.h == tight.h, "letter spacing: ten gaps wider (%d vs %d px)", wide.w, tight.w);
+        TitleArt art; bool made = makeTitleArt(font, TitleTexts{}, 1920, 1080, art);
+        CHECK(made && art.buttons == 3 && (int)art.pics.size() == TitleArt::ButtonFirst + 6, "title art: %zu pictures (3 buttons, each with its glow)", art.pics.size());
+        // the timeline: the splash, then nothing of the title before the music comes in at 9.6 s
+        auto has = [&](const TitleState& s, int pic) { for (auto& q : titleFrame(art, s)) if (q.pic == pic && (q.col >> 24) > 3) return true; return false; };
+        TitleState s; s.t = 1.5f; bool splash1 = has(s, TitleArt::Splash1) && !has(s, TitleArt::Splash2) && !has(s, TitleArt::Franchise);
+        s.t = 4.5f; bool splash2 = has(s, TitleArt::Splash2) && !has(s, TitleArt::Splash1);
+        s.t = 9.0f; bool fogOnly = has(s, TitleArt::FogA) && !has(s, TitleArt::Franchise) && !has(s, TitleArt::Title) && !has(s, TitleArt::Splash2);
+        s.t = 10.5f; bool franchise = has(s, TitleArt::Franchise) && !has(s, TitleArt::Title);
+        s.t = 12.0f; bool title = has(s, TitleArt::Title) && !has(s, TitleArt::ButtonFirst);
+        s.t = 15.0f; bool menu = has(s, TitleArt::ButtonFirst) && has(s, TitleArt::ButtonFirst + 4);
+        CHECK(splash1 && splash2 && fogOnly && franchise && title && menu, "title timeline: Made by, Powered by, fog, the series at 9.6 s, LIGHTKEEPER, then the buttons");
+        // the layout: the concept's places (at 1080 lines; at 720 everything two thirds)
+        auto centreOf = [&](const TitleArt& a, const TitleState& st, int pic) { for (auto& q : titleFrame(a, st)) if (q.pic == pic) return std::make_pair((q.x[0] + q.x[1]) * 0.5f, (q.y[0] + q.y[2]) * 0.5f); return std::make_pair(-1.f, -1.f); };
+        auto t1 = centreOf(art, s, TitleArt::Title), b2 = centreOf(art, s, TitleArt::ButtonFirst + 2);
+        TitleArt small; makeTitleArt(font, TitleTexts{}, 1280, 720, small); auto t2 = centreOf(small, s, TitleArt::Title);
+        CHECK(std::fabs(t1.first - 960) < 1 && std::fabs(t1.second - 392) < 1 && std::fabs(b2.second - 740) < 1 && std::fabs(t2.first - 640) < 1 && std::fabs(t2.second - 392 * 2 / 3.f) < 1,
+              "title layout: LIGHTKEEPER at (%.0f, %.0f), OPTIONS at y %.0f; at 720 lines the title at (%.0f, %.0f)", t1.first, t1.second, b2.second, t2.first, t2.second);
+        // skipping: only once seen; it jumps to the finished title and the music with it
+        TitleState b; b.skippable = true; b.update(2);
+        b.skip(); bool notYet = b.introDone() && b.musicRestart && std::fabs(b.musicT - b.times.done) < 1e-4f;
+        CHECK(notYet, "skipping: straight to the finished title (%.1f s), the music from there", b.t);
+        // the music: at its end it goes back to the theme's entry
+        TitleState m; m.musicT = 239.9f; m.update(0.2f);
+        CHECK(m.musicRestart && std::fabs(m.musicT - 9.7f) < 1e-3f, "title music: at its end it starts again at 9.6 s (now %.2f)", m.musicT);
+        // New Game: the screen burns away, then black, then it's over
+        TitleState n; n.t = 20; n.leaving = true; n.chosen = 0; n.update(0.8f); float half = n.burn(); bool notDone = !n.finished();
+        n.update(0.9f); float full = n.burn(); bool blackStill = !n.finished(); n.update(0.4f);
+        CHECK(half > 0.2f && half < 0.8f && notDone && full >= 0.999f && blackStill && n.finished(), "New Game: the screen burns (%.2f, then %.2f), black, then the game", half, full);
+        // the burn: more black as it goes, embers only along the edge, nothing at the start
+        std::vector<float> field = screenBurnField(160, 90, 3); Rgba m0, m5, m1;
+        burnMask(0, field, 160, 90, m0); burnMask(0.5f, field, 160, 90, m5); burnMask(1, field, 160, 90, m1);
+        auto count = [](const Rgba& r, bool black) { int c = 0; for (int i = 0; i < r.w * r.h; i++) { const uint8_t* p = &r.px[(size_t)i * 4]; if (black ? (p[3] == 255 && p[0] == 0) : (p[3] > 0 && p[0] > 128)) c++; } return c; };
+        int e5 = count(m5, false);
+        CHECK(count(m0, true) == 0 && count(m0, false) == 0 && count(m5, true) > 300 && e5 > 50 && e5 < 160 * 90 / 4 && count(m1, true) == 160 * 90,
+              "burn: none at first, half way %d black and %d glowing, all black at the end", count(m5, true), e5);
+        // the title burning in: nothing, then embers, then white letters
+        const Rgba& word = art.pics[TitleArt::Title]; std::vector<float> wf = wordBurnField(word.w, word.h, 5); Rgba w0, w5, w1;
+        burnIn(word, 0, wf, w0); burnIn(word, 0.5f, wf, w5); burnIn(word, 1, wf, w1);
+        int ink = 0, inkEnd = 0, orange = 0, shown0 = 0;
+        for (int i = 0; i < word.w * word.h; i++) { if (word.px[i * 4 + 3] > 128) ink++; if (w1.px[i * 4 + 3] > 128 && w1.px[i * 4 + 2] == 255) inkEnd++; if (w5.px[i * 4 + 3] > 64 && w5.px[i * 4 + 2] < 150) orange++; if (w0.px[i * 4 + 3] > 0) shown0++; }
+        CHECK(shown0 == 0 && orange > 20 && inkEnd == ink, "LIGHTKEEPER burning in: hidden, %d ember pixels half way, all %d letter pixels white at the end", orange, ink);
+        // drawn in software: the menu's selected button is bright, the others dim
+        TitleState sel; sel.t = 16; sel.selected = 1; for (int i = 0; i < 8; i++) sel.hover[i] = i == 1;
+        Rgba scr; drawTitle(art, titleFrame(art, sel), scr);
+        auto peak = [&](float y) { int mx = 0; for (int yy = (int)y - 10; yy <= (int)y + 10; yy++) for (int x = 860; x < 1060; x++) mx = std::max(mx, (int)scr.at(x, yy)[0]); return mx; };
+        int p0 = peak(680), p1 = peak(740);
+        CHECK(p1 > 200 && p0 < 150 && p0 > 50, "menu: the picked button bright (%d), the others dim (%d)", p1, p0);
+        // the settings: saved and read back
+        GameSettings g; g.titleScreen = false; g.titleFont = "ferrum.otf"; g.titleMusic = "menu theme.wav"; g.titleLoop = 9.6f; g.titleSplash1 = "Made by Someone"; g.titleName = "LIGHT KEEPER";
+        g.save("/tmp/prim_title_game.txt"); GameSettings g2; g2.load("/tmp/prim_title_game.txt");
+        CHECK(!g2.titleScreen && g2.titleFont == "ferrum.otf" && g2.titleMusic == "menu theme.wav" && std::fabs(g2.titleLoop - 9.6f) < 1e-4f && g2.titleSplash1 == "Made by Someone" && g2.titleName == "LIGHT KEEPER" && g2.titleSplash2 == g.titleSplash2,
+              "title settings: saved and read back (names with spaces)");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

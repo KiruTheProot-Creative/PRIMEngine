@@ -978,6 +978,7 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
     }
 
 void App::OnKey(WPARAM k, bool repeat) {
+        if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
         if (screen != Screen::Game) {
             if (k == VK_ESCAPE) { if (bindCapture >= 0) bindCapture = -1; else if (editorOpen) editorOpen = false; else if (showSettings) showSettings = false; else libraryOpen = false; }
             return;
@@ -1061,6 +1062,7 @@ void App::OnKey(WPARAM k, bool repeat) {
     }
 
 void App::OnWheel(int delta) {
+        if (titleOn) return;
         if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 1, (int32_t)delta, 0 });
         if (Playing() && playMode) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
         if (Playing() && !playMode && toolMode) {

@@ -265,6 +265,8 @@ bool GameSettings::save(const std::string& path) const {
     for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
     f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
     f << "sheathe_after " << sheatheAfter << "\n";
+    f << "title_screen " << (titleScreen ? 1 : 0) << " " << titleLoop << " " << escText(titleFont.empty() ? "-" : titleFont) << " " << escText(titleMusic.empty() ? "-" : titleMusic) << "\n";
+    f << "title_texts " << escText(titleSplash1) << " " << escText(titleSplash2) << " " << escText(titleFranchise) << " " << escText(titleName) << "\n";
     return (bool)f;
 }
 bool GameSettings::load(const std::string& path) {
@@ -286,6 +288,8 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }
         else if (k == "body") { float back; f >> p.bodyScale >> back >> p.bodyTurn; }
         else if (k == "weapon") { std::string rest; std::getline(f, rest); WeaponDef w; if (weaponFromLine(rest, w)) weapons.push_back(w); }
+        else if (k == "title_screen") { int on = 1; std::string a, b; f >> on >> titleLoop >> a >> b; titleScreen = on != 0; titleLoop = std::clamp(titleLoop, 0.f, 3600.f); titleFont = unescText(a); titleMusic = unescText(b); if (titleFont == "-") titleFont.clear(); if (titleMusic == "-") titleMusic.clear(); }
+        else if (k == "title_texts") { std::string a, b, c, d; f >> a >> b >> c >> d; auto u = [](const std::string& x) { return x == "-" ? std::string() : unescText(x); }; titleSplash1 = u(a); titleSplash2 = u(b); titleFranchise = u(c); titleName = u(d); }
         else if (k == "sheathe_after") { f >> sheatheAfter; sheatheAfter = std::clamp(sheatheAfter, 0.f, 600.f); }
         else if (k == "equip") { std::string a, b; f >> a >> b; equipSword = unescText(a); equipShield = unescText(b); if (equipSword == "-") equipSword.clear(); if (equipShield == "-") equipShield.clear(); }
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }

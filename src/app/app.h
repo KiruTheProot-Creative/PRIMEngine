@@ -22,6 +22,7 @@
 #include "../game/heroanim.h"
 #include "../game/ledge.h"
 #include "../game/combat.h"
+#include "../game/titlescreen.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -360,6 +361,18 @@ struct App {
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
     void LoadFinisherData();
+    // the title screen (app_title.cpp): splash, fog and light, the title, the menu; New Game burns it away
+    enum class TitleBtn { Continue, NewGame, Options, Quit };
+    static constexpr int TITLE_BURN_W = 480, TITLE_BURN_H = 270;
+    bool titleOn = false, titleFromEditor = false, titleFontOk = false, titleFontTold = false; float titleBlackIn = 0; double titleSizeAt = -10;
+    TitleState titleS; TitleArt titleArt; TitleFont titleFont; std::vector<TitleBtn> titleButtons;
+    std::vector<ComPtr<ID3D11ShaderResourceView>> titleTex; ComPtr<ID3D11Texture2D> titleNowTx, titleBurnTx; ComPtr<ID3D11ShaderResourceView> titleNowSRV, titleBurnSRV;
+    ComPtr<ID3D11BlendState> bsTitleAdd; IXAudio2SourceVoice* titleVoice = nullptr; std::shared_ptr<WavData> titleWav;
+    Rgba titleNowPx, titleBurnPx; std::vector<float> titleWordField, titleScreenField;
+    void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
+    bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
+    std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();
+    bool TitleHasSave() { return false; }   // (no saving yet: Continue appears once there is)
     void PickFinisherData();                     // a file dialog: copies the chosen finishers JSON into the project folder, then reads it
     bool ReimportModel(const std::string& name); // a newer file for an imported model, keeping its name (the hero's body: Lorey's next version)
     float finFlash = 0, finCamW = 0, finCamFov = 46; V3 finCamEye{ 0, 0, 0 }, finCamFwd{ 0, 0, 1 };   // a finisher's white flash; its camera and how much of it is used (blends in and out)

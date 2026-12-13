@@ -38,7 +38,8 @@ void App::StartBuiltGame() {   // straight into the game (its start world), the 
             for (int sz : { 256, 32, 16 }) if (HICON h = CreateIconFromResourceEx((PBYTE)ico.data(), (DWORD)ico.size(), TRUE, 0x00030000, sz, sz, LR_DEFAULTCOLOR))
                 SendMessageW(hwnd, WM_SETICON, sz >= 32 ? ICON_BIG : ICON_SMALL, (LPARAM)h);
         }
-        plainView = true; editorOpen = false; StartPlay();   // (the main menu comes back with the new screens)
+        plainView = true; editorOpen = false;
+        if (game.titleScreen) OpenTitle(false); else StartPlay();   // (the title screen first; New Game starts it)
     }
 
 std::string App::IconPng(const std::string& file) {   // the icon's picture: fitted into 256 x 256 (Windows shows it at any size from that)

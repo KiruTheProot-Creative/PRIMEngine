@@ -153,6 +153,10 @@ struct GameSettings {
     std::vector<WeaponDef> weapons;                   // ZS-Engine: swords, shields, bows - where each sits on the hero (weapons.h)
     std::string equipSword, equipShield;              // what he carries (weapon names; empty: nothing)
     float sheatheAfter = 6;                           // with nothing to fight, he puts his weapons away after this long (seconds; 0: never)
+    bool titleScreen = true;                          // the built game starts with the title screen (titlescreen.h)
+    std::string titleFont, titleMusic;                // its font (in the project's fonts folder) and music (in sounds); empty: the first one there
+    float titleLoop = 9.6f;                           // where the title music starts again when it ends (seconds)
+    std::string titleSplash1 = "Made by Kiru", titleSplash2 = "Powered by Claude Code's ZS-Engine", titleFranchise = "LEGENDS OF TENERAM", titleName = "LIGHTKEEPER";
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };

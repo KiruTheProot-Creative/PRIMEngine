@@ -1,0 +1,186 @@
+// app_title.cpp : part of App (app.h) - the title screen (Legends of Teneram: Lightkeeper): the splash, the fog and light,
+// the title blooming and burning in, the menu, and New Game burning the screen away. The layers come from titlescreen.h; here
+// they become textures drawn with ImGui (behind its windows, so Options opens over the title), and the music plays.
+#include "app.h"
+
+static void TitleWrapCb(const ImDrawList*, const ImDrawCmd*) { g_app->ctx->PSSetSamplers(0, 1, g_app->sampLinear.GetAddressOf()); }   // (scrolling fog and grain: wrapped, smooth)
+static void TitleAddCb(const ImDrawList*, const ImDrawCmd*) { const float f[4] = { 0, 0, 0, 0 }; g_app->ctx->OMSetBlendState(g_app->bsTitleAdd.Get(), f, 0xffffffff); }   // (light: added)
+
+std::string App::TitleFontFile() {   // the project's font (fonts folder): the one picked, else the first there
+        std::string dir = projectDir + "/fonts";
+        if (!game.titleFont.empty()) return dir + "/" + game.titleFont;
+        std::vector<std::string> names;
+        for (const VfsEntry& e : vfsList(dir)) if (!e.dir) { std::string x = Lower(fs::u8path(e.name).extension().u8string()); if (x == ".otf" || x == ".ttf") names.push_back(e.name); }
+        std::sort(names.begin(), names.end());
+        return names.empty() ? "" : dir + "/" + names[0];
+    }
+
+std::string App::TitleMusicFile() {   // the title's music (sounds folder): the one picked, else one called "menu..." or "title..."
+        if (!game.titleMusic.empty()) return game.titleMusic;
+        std::vector<std::string> names;
+        for (const VfsEntry& e : vfsList(SoundsDir())) if (!e.dir) { std::string n = Lower(e.name); if (n.rfind("menu", 0) == 0 || n.rfind("title", 0) == 0) names.push_back(e.name); }
+        std::sort(names.begin(), names.end());
+        return names.empty() ? "" : names[0];
+    }
+
+bool App::TitleSeen() { std::string d; return vfsRead(SavesRoot() + "/title_seen.txt", d); }
+void App::MarkTitleSeen() {
+        std::error_code ec; fs::create_directories(fs::u8path(SavesRoot()), ec);
+        std::ofstream(fs::u8path(SavesRoot() + "/title_seen.txt")) << "the splash was watched once: any key skips it now\n";
+    }
+
+bool App::TitleArtReady() {   // the pictures, made for this screen size (again when the window changes size)
+        int W = std::max(16, (int)ImGui::GetIO().DisplaySize.x), H = std::max(16, (int)ImGui::GetIO().DisplaySize.y);
+        if (!titleTex.empty() && titleArt.screenW == W && titleArt.screenH == H) return true;
+        if (!titleTex.empty() && uiClock - titleSizeAt < 0.25) return true;   // (being resized: the old ones stretched, until it settles)
+        titleSizeAt = uiClock;
+        if (!titleFontOk) {
+            std::string f = TitleFontFile(), bytes;
+            if (f.empty() || !vfsRead(f, bytes)) {   // (no font of its own yet: the engine's)
+                if (!titleFontTold) { Toast("The title screen's font: put a .otf or .ttf in the project's fonts folder (the engine's font for now)"); titleFontTold = true; }
+                vfsRead(ExeDir() + "assets\\fonts\\Barlow-Medium.ttf", bytes);
+            }
+            titleFontOk = titleFont.loadBytes(std::vector<uint8_t>(bytes.begin(), bytes.end()));
+            if (!titleFontOk) return false;
+        }
+        TitleTexts tx; tx.splash1 = game.titleSplash1; tx.splash2 = game.titleSplash2; tx.franchise = game.titleFranchise; tx.title = game.titleName;
+        tx.buttons.clear(); titleButtons.clear();
+        if (TitleHasSave()) { tx.buttons.push_back("CONTINUE"); titleButtons.push_back(TitleBtn::Continue); }
+        tx.buttons.push_back("NEW GAME"); titleButtons.push_back(TitleBtn::NewGame);
+        tx.buttons.push_back("OPTIONS"); titleButtons.push_back(TitleBtn::Options);
+        tx.buttons.push_back("QUIT"); titleButtons.push_back(TitleBtn::Quit);
+        { SlowTimer st{ this, "the title screen's pictures" }; if (!makeTitleArt(titleFont, tx, W, H, titleArt)) return false; }
+        titleTex.clear();
+        for (const Rgba& p : titleArt.pics) {
+            D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)std::max(1, p.w); d.Height = (UINT)std::max(1, p.h); d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.Usage = D3D11_USAGE_IMMUTABLE;
+            uint32_t blank = 0; D3D11_SUBRESOURCE_DATA sd{ p.px.empty() ? (const void*)&blank : p.px.data(), (UINT)std::max(1, p.w) * 4, 0 };
+            ComPtr<ID3D11Texture2D> t; ComPtr<ID3D11ShaderResourceView> v;
+            if (FAILED(dev->CreateTexture2D(&d, &sd, &t)) || FAILED(dev->CreateShaderResourceView(t.Get(), nullptr, &v))) { titleTex.clear(); return false; }
+            titleTex.push_back(v);
+        }
+        auto dynTex = [&](int w, int h, ComPtr<ID3D11Texture2D>& t, ComPtr<ID3D11ShaderResourceView>& v) {
+            D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+            d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.Usage = D3D11_USAGE_DYNAMIC; d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            t.Reset(); v.Reset(); return SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &t)) && SUCCEEDED(dev->CreateShaderResourceView(t.Get(), nullptr, &v));
+        };
+        const Rgba& word = titleArt.pics[TitleArt::Title];
+        dynTex(std::max(1, word.w), std::max(1, word.h), titleNowTx, titleNowSRV); titleWordField = wordBurnField(word.w, word.h, 5);
+        dynTex(TITLE_BURN_W, TITLE_BURN_H, titleBurnTx, titleBurnSRV); if (titleScreenField.empty()) titleScreenField = screenBurnField(TITLE_BURN_W, TITLE_BURN_H, 3);
+        if (!bsTitleAdd) {
+            D3D11_BLEND_DESC bd{}; auto& rt = bd.RenderTarget[0]; rt.BlendEnable = TRUE; rt.SrcBlend = D3D11_BLEND_SRC_ALPHA; rt.DestBlend = D3D11_BLEND_ONE; rt.BlendOp = D3D11_BLEND_OP_ADD;
+            rt.SrcBlendAlpha = D3D11_BLEND_ZERO; rt.DestBlendAlpha = D3D11_BLEND_ONE; rt.BlendOpAlpha = D3D11_BLEND_OP_ADD; rt.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+            dev->CreateBlendState(&bd, &bsTitleAdd);
+        }
+        return true;
+    }
+
+void App::TitleUpload(ID3D11Texture2D* t, const Rgba& img) {
+        if (!t || img.w <= 0) return; D3D11_MAPPED_SUBRESOURCE m;
+        if (FAILED(ctx->Map(t, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return;
+        for (int y = 0; y < img.h; y++) std::memcpy((uint8_t*)m.pData + (size_t)y * m.RowPitch, img.at(0, y), (size_t)img.w * 4);
+        ctx->Unmap(t, 0);
+    }
+
+void App::TitleMusicStart(float from) {   // the theme from `from` seconds; at its end it goes on from the loop point (straight into the theme again)
+        TitleMusicStop();
+        std::string f = TitleMusicFile(); if (f.empty() || !audioOk) return;
+        titleWav = LoadSound(f); if (!titleWav || titleWav->samples.empty() || titleWav->channels <= 0) { titleWav.reset(); return; }
+        const WavData& w = *titleWav; titleS.times.musicLength = w.seconds();
+        WAVEFORMATEX fmt{}; fmt.wFormatTag = WAVE_FORMAT_IEEE_FLOAT; fmt.nChannels = (WORD)w.channels; fmt.nSamplesPerSec = (DWORD)w.rate; fmt.wBitsPerSample = 32;
+        fmt.nBlockAlign = (WORD)(4 * w.channels); fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
+        XAUDIO2_SEND_DESCRIPTOR sd{ 0, (IXAudio2Voice*)master }; XAUDIO2_VOICE_SENDS sends{ 1, &sd };
+        if (FAILED(xa->CreateSourceVoice(&titleVoice, &fmt, 0, 2.f, nullptr, &sends))) { titleVoice = nullptr; return; }
+        UINT32 frames = (UINT32)(w.samples.size() / w.channels);
+        UINT32 at = (UINT32)std::clamp((double)from * w.rate, 0.0, (double)frames - 1), lb = (UINT32)std::clamp((double)game.titleLoop * w.rate, 0.0, (double)frames - 2);
+        XAUDIO2_BUFFER a{}; a.AudioBytes = (UINT32)(w.samples.size() * 4); a.pAudioData = (const BYTE*)w.samples.data(); a.PlayBegin = at; a.PlayLength = frames - at;
+        XAUDIO2_BUFFER b = a; b.Flags = XAUDIO2_END_OF_STREAM; b.PlayBegin = lb; b.PlayLength = frames - lb; b.LoopBegin = lb; b.LoopLength = frames - lb; b.LoopCount = XAUDIO2_LOOP_INFINITE;
+        titleVoice->SubmitSourceBuffer(&a); titleVoice->SubmitSourceBuffer(&b);
+        titleVoice->SetVolume(CatVolume(SND_MUSIC)); titleVoice->Start();
+    }
+void App::TitleMusicStop() { if (titleVoice) { titleVoice->Stop(); titleVoice->DestroyVoice(); titleVoice = nullptr; } }
+
+void App::OpenTitle(bool fromEditor) {
+        if (playMode) StopPlay();
+        if (captured) Capture(false);
+        StopMusic(0.2f);
+        titleOn = true; titleFromEditor = fromEditor; showSettings = false;
+        titleS = TitleState{}; titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
+        titleFontOk = false; titleTex.clear();   // (the font and texts may have changed in the editor)
+        if (!TitleArtReady()) { titleOn = false; Toast("The title screen couldn't be made (its font?)"); return; }
+        titleS.selected = 0; for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::Continue) titleS.selected = (int)i;   // (a save: Continue first)
+        if (titleS.selected == 0) for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) { titleS.selected = (int)i; break; }
+        TitleMusicStart(0);
+    }
+
+void App::CloseTitle() { titleOn = false; TitleMusicStop(); titleWav.reset(); titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset(); }
+
+void App::TitleChoose(int i) {
+        if (i < 0 || i >= (int)titleButtons.size() || titleS.leaving) return;
+        if (!titleS.introDone()) return;
+        switch (titleButtons[i]) {
+        case TitleBtn::NewGame: case TitleBtn::Continue: titleS.leaving = true; titleS.leaveT = 0; titleS.chosen = 0; break;   // (burns away; then the game - the opening cutscene comes here later)
+        case TitleBtn::Options: showSettings = true; break;
+        case TitleBtn::Quit: if (gameOnly) PostMessageA(hwnd, WM_CLOSE, 0, 0); else CloseTitle(); break;   // (the editor: back to it)
+        }
+    }
+
+void App::TitleKey(WPARAM k, bool repeat) {
+        if (showSettings) { if (k == VK_ESCAPE) showSettings = false; return; }   // (Options open over it)
+        if (titleS.leaving) return;
+        if (!titleS.introDone()) {
+            if (k == VK_ESCAPE && !gameOnly) { CloseTitle(); return; }   // (the editor: never mind)
+            if (titleS.skippable && !repeat) { titleS.skip(); TitleMusicStart(titleS.musicT); }   // (seen once: any key goes to the finished title)
+            return;
+        }
+        int n = (int)titleButtons.size(); if (n == 0) return;
+        if (k == VK_UP || k == 'W') titleS.selected = (titleS.selected + n - 1) % n;
+        else if (k == VK_DOWN || k == 'S') titleS.selected = (titleS.selected + 1) % n;
+        else if ((k == VK_RETURN || k == VK_SPACE || k == 'E') && !repeat) TitleChoose(titleS.selected);
+        else if (k == VK_ESCAPE && !gameOnly) CloseTitle();
+    }
+
+void App::TitleFrame(float dt) {
+        if (!TitleArtReady()) { CloseTitle(); return; }
+        bool wasDone = titleS.introDone();
+        titleS.update(std::min(dt, 0.1f));
+        if (!wasDone && titleS.introDone() && !titleS.skippable) MarkTitleSeen();   // (watched once whole: any key skips it from now on)
+        if (titleVoice) titleVoice->SetVolume(CatVolume(SND_MUSIC) * (1 - titleS.burn()));   // (New Game: the music goes with the screen)
+        // the mouse: pointing picks a button, a click chooses it
+        const float s = titleArt.scale, cx = titleArt.screenW * 0.5f; ImGuiIO& io = ImGui::GetIO();
+        if (titleS.introDone() && !titleS.leaving && !showSettings && !io.WantCaptureMouse) {
+            for (int i = 0; i < (int)titleButtons.size(); i++) {
+                const Rgba& p = titleArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = (680 + 60.f * i) * s, hw = p.w * 0.5f + 20 * s;
+                bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
+                if (over && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) titleS.selected = i;
+                if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) TitleChoose(i);
+            }
+        }
+        // the layers
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        float ti = (titleS.t - titleS.times.titleIn) / titleS.times.titleLen; bool burning = ti > 0 && ti < 1;
+        if (burning) { burnIn(titleArt.pics[TitleArt::Title], ti, titleWordField, titleNowPx); TitleUpload(titleNowTx.Get(), titleNowPx); }
+        dl->AddCallback(TitleWrapCb, nullptr); bool add = false;
+        for (const TitleQuad& q : titleFrame(titleArt, titleS)) {
+            if (q.pic < 0 || q.pic >= (int)titleTex.size()) continue;
+            if (q.add != add) {
+                if (q.add) dl->AddCallback(TitleAddCb, nullptr); else { dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); }
+                add = q.add;
+            }
+            ID3D11ShaderResourceView* v = q.pic == TitleArt::Title && burning ? titleNowSRV.Get() : titleTex[q.pic].Get();
+            dl->AddImageQuad((ImTextureID)(intptr_t)v, ImVec2(q.x[0], q.y[0]), ImVec2(q.x[1], q.y[1]), ImVec2(q.x[2], q.y[2]), ImVec2(q.x[3], q.y[3]),
+                ImVec2(q.u[0], q.v[0]), ImVec2(q.u[1], q.v[1]), ImVec2(q.u[2], q.v[2]), ImVec2(q.u[3], q.v[3]), (ImU32)q.col);
+        }
+        dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        if (titleS.leaving) {   // New Game: the screen burns away, then black
+            float b = titleS.burn();
+            if (b < 1) { burnMask(b, titleScreenField, TITLE_BURN_W, TITLE_BURN_H, titleBurnPx); TitleUpload(titleBurnTx.Get(), titleBurnPx); dl->AddImage((ImTextureID)(intptr_t)titleBurnSRV.Get(), ImVec2(0, 0), io.DisplaySize); }
+            else dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 255));
+            if (titleS.finished()) { CloseTitle(); titleBlackIn = 1; StartPlay(); }   // (the opening cutscene goes here once there is a story; for now: into the game, out of black)
+        }
+    }
+
+void App::TitleBlackFade(float dt) {   // after New Game: the game comes up out of black
+        if (titleBlackIn <= 0) return;
+        titleBlackIn = std::max(0.f, titleBlackIn - dt / 1.4f); float a = titleBlackIn * titleBlackIn * (3 - 2 * titleBlackIn);
+        ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, (int)(a * 255)));
+    }

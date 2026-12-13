@@ -1250,6 +1250,34 @@ void App::Inspector() {
                 for (auto& w : worldList) if (ImGui::Selectable(w.c_str(), w == game.startWorld)) { game.startWorld = w; ch_ = true; }
                 ImGui::EndCombo();
             }
+            title("Title screen");
+            if (ImGui::Button("Show the title screen")) OpenTitle(true);
+            Hint("Esc goes back to the editor. The first time it plays whole; after that any key skips the splash.");
+            Prop("Built game starts with it"); ch_ |= ImGui::Checkbox("##titleon", &game.titleScreen);
+            Prop("Splash 1"); ch_ |= ImGui::InputText("##ts1", &game.titleSplash1);
+            Prop("Splash 2"); ch_ |= ImGui::InputText("##ts2", &game.titleSplash2);
+            Prop("Series"); ch_ |= ImGui::InputText("##tsf", &game.titleFranchise);
+            Prop("Title"); ch_ |= ImGui::InputText("##tst", &game.titleName);
+            {   // the font (fonts folder) and the music (sounds folder)
+                std::vector<std::string> fonts, sounds;
+                for (const VfsEntry& e : vfsList(projectDir + "/fonts")) if (!e.dir) { std::string x = Lower(fs::u8path(e.name).extension().u8string()); if (x == ".otf" || x == ".ttf") fonts.push_back(e.name); }
+                for (const VfsEntry& e : vfsList(SoundsDir())) if (!e.dir) sounds.push_back(e.name);
+                std::sort(fonts.begin(), fonts.end()); std::sort(sounds.begin(), sounds.end());
+                std::string fNow = TitleFontFile(), mNow = TitleMusicFile(); fNow = fNow.empty() ? "" : fs::u8path(fNow).filename().u8string();
+                Prop("Font");
+                if (ImGui::BeginCombo("##tfont", fNow.empty() ? "(none in the fonts folder)" : fNow.c_str())) {
+                    for (auto& f : fonts) if (ImGui::Selectable(f.c_str(), f == fNow)) { game.titleFont = f; ch_ = true; }
+                    if (ImGui::Selectable("Open the fonts folder...")) { std::error_code ec; fs::create_directories(fs::u8path(projectDir + "/fonts"), ec); ShellExecuteW(nullptr, L"open", fs::u8path(projectDir + "/fonts").wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+                    ImGui::EndCombo();
+                }
+                Prop("Music");
+                if (ImGui::BeginCombo("##tmusic", mNow.empty() ? "(none: a sound called menu... or title...)" : mNow.c_str())) {
+                    for (auto& f : sounds) if (ImGui::Selectable(f.c_str(), f == mNow)) { game.titleMusic = f; ch_ = true; }
+                    ImGui::EndCombo();
+                }
+                Prop("Music loops back to"); ch_ |= ImGui::DragFloat("##tloop", &game.titleLoop, 0.01f, 0.f, 3600.f, "%.2f s");
+                Hint("Where the music starts again after its end (the theme's entry: 9.60 s).");
+            }
             title("Player");
             if (ImGui::Button("Body and movement...")) { playerEdOpen = true; focusPlayerEd = true; }
             Hint("The hero's size, body model, moves and health are in the Player window.");
