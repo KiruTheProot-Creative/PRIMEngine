@@ -17,9 +17,10 @@ const char* weaponKindName(WeaponKind k) {
 WeaponDef defaultWeapon(WeaponKind k, const std::string& name, const std::string& model) {
     WeaponDef w; w.name = name; w.model = model; w.kind = k;
     // (a starting point to move from: the left hand holds the sword, the right forearm the shield, the right hand the bow; put away on his back)
-    if (k == WeaponKind::Sword) { w.hand.bone = "l_hand"; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 3 }; w.sheath.rot = { 0, 0, 200 }; }
-    else if (k == WeaponKind::Shield) { w.hand.bone = "r_lower_arm"; w.hand.pos = { 1.5, 0, 0 }; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 2.5 }; }
-    else { w.hand.bone = "r_hand"; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 3 }; w.sheath.rot = { 0, 0, -30 }; }
+    // (a blade along its own -z, like Lorey's grip convention: in his hand it points forward; on his back the handle is up by his left shoulder, the blade down across his back)
+    if (k == WeaponKind::Sword) { w.hand.bone = "l_hand"; w.hand.pos = { 0, -1.5, 0 }; w.sheath.bone = "torso"; w.sheath.pos = { 2, 7, 3 }; w.sheath.rot = { -90, 0, -25 }; }
+    else if (k == WeaponKind::Shield) { w.hand.bone = "r_lower_arm"; w.hand.pos = { -1.5, -3, 0 }; w.sheath.bone = "torso"; w.sheath.pos = { 0, 4, 3.5 }; }
+    else { w.hand.bone = "r_hand"; w.hand.pos = { 0, -1.5, 0 }; w.sheath.bone = "torso"; w.sheath.pos = { -2, 6, 3 }; w.sheath.rot = { -90, 0, 30 }; }
     return w;
 }
 
