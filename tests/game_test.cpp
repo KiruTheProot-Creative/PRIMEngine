@@ -62,6 +62,10 @@ int main() {
         double slid = p.feet.z - z0;
         CHECK(std::fabs(p.vel.z) < 1e-6 && slid > 0.35 && slid < 0.8, "and comes to a stop about half a block on (%.2f blocks)", slid);
     }
+    {   // targeting (the Zelda-style target button): his own speed, sideways too
+        Player q = p; Controls t; t.right = true; t.targeting = true; double x0 = q.feet.x; for (int i = 0; i < 120; i++) q.update(w, t, 1 / 60.0);
+        CHECK(std::fabs(q.vel.x) > 1.2 && std::fabs(q.vel.x) < 1.4 && std::fabs(q.feet.x - x0) > 2, "targeting, sideways keys move at the targeting speed (%.2f blocks/s)", std::fabs(q.vel.x));
+    }
     c.forward = false; p.toggleFly(); c.jump = true; for (int i = 0; i < 60; i++) p.update(w, c, 1 / 60.0);
     CHECK(p.flying && p.feet.y > 5, "flying: Space rises (y=%.2f)", p.feet.y);
     c.jump = false; c.sneak = true; for (int i = 0; i < 120; i++) p.update(w, c, 1 / 60.0);
@@ -1042,6 +1046,8 @@ int main() {
         CHECK(std::fabs(cp.height - tall * 0.83) < 1e-6 && cp.eyeH < tall * 0.83, "crouched he is 83 %% as tall (%.2f of %.2f)", cp.height, tall);
         GameSettings g; g.player.crouchHeight = 0.7f; g.player.crouchSpeed = 1.1f; g.save("/tmp/prim_crouch.txt"); GameSettings gl; gl.load("/tmp/prim_crouch.txt");
         CHECK(gl.player.crouchHeight == 0.7f && gl.player.crouchSpeed == 1.1f, "crouch height and speed save and load");
+        { GameSettings g2; g2.player.targetSpeed = 2.2f; g2.save("/tmp/prim_target.txt"); GameSettings g3; g3.load("/tmp/prim_target.txt");
+          CHECK(g3.player.targetSpeed == 2.2f && GameSettings{}.player.targetSpeed == 1.3f, "the targeting speed saves and loads (1.3 blocks/s by default)"); }
         Settings ss; ss.crouchMode = 1; ss.save("/tmp/prim_settings_crouch.txt"); Settings sl; sl.load("/tmp/prim_settings_crouch.txt");
         CHECK(sl.crouchMode == 1, "the crouch key's way (hold / press) saves and loads");
         { int ci = (int)Act::Crouch; Settings d; CHECK(d.keys.key[ci][0] == 'C', "Crouch is C by default");

@@ -84,9 +84,17 @@ bool App::TryBreak(int x, int y, int z, const std::string& weapon, bool missile,
 
 
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
-        heroLocked = lockedOn;
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
         bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead();
+        {   // the target button (Zelda style): held, he faces where the camera looks and strafes, walks back and side-rolls; with enemies later it locks onto them
+            bool lockKey = act && ActDown(Act::LockOn);
+            if (settings.lockMode == 2) { if (lockKey && !heroLockKeyPrev) heroTargetOn = !heroTargetOn; } else heroTargetOn = lockKey;
+            if (!act) heroTargetOn = false;
+            heroLockKeyPrev = lockKey;
+            if (heroTargetOn && !heroLedge && !player.flying) lockedOn = true;
+        }
+        heroLocked = lockedOn;
+        if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
         bool jumpDown = c.jump, dodgeDown = act && ActDown(Act::Dodge), crouchKey = act && ActDown(Act::Crouch);
         bool jumpEdge = jumpDown && !heroJumpPrev, crouchPress = crouchKey && !heroCrouchKeyPrev;
         const MeshModel* m = nullptr;

@@ -110,6 +110,7 @@ struct Settings {
 
 struct Controls { bool forward = false, back = false, left = false, right = false, jump = false, sneak = false, sprint = false;
                   bool crouch = false;                              // crouched: the crouch speed (the body's size: Player::crouched)
+                  bool targeting = false;                           // the target button held (Zelda style): the targeting speed
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
                   bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
 };
@@ -131,6 +132,7 @@ struct PlayerRules {
     float stepHeight = 0.6f;                          // walks up ledges this high by itself
     float crouchHeight = 0.83f;                       // crouched: this much of his height (the crouch clips: 83 %)
     float crouchSpeed = 0.64f;                        // crouched: this fast (blocks per second; the crouch_walk clip's own 11.3 px/s at 1.8 blocks tall)
+    float targetSpeed = 1.3f;                         // with the target button held (strafing, walking back): this fast (blocks per second)
     // the hero's body (an imported model with bones), posed by the hero animator (heroanim.h)
     std::string bodyModel;                            // "": none
     float bodyScale = 0;                              // 0: as tall as the hero

@@ -92,6 +92,8 @@ void App::BodyTab() {
         sl("Jump height", &r.jumpHeight, 0.3f, 8, "%.2f blocks");
         sl("Crouched: height", &r.crouchHeight, 0.3f, 1, "%.2f of his height");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How tall he is crouched (his collision): Lorey's crouch clips are about 0.83.\nUnder a ceiling lower than his height he stays crouched until there is room.");
+        sl("Targeting: speed", &r.targetSpeed, 0.1f, 6, "%.2f blocks/s");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("With the target button held (Zelda style, right mouse button by default) he faces where the camera looks:\nsideways keys strafe, back walks backwards, and Dodge rolls to the side. This is how fast he moves then.\nThe clips' own speeds at 1.8 blocks tall: strafe 0.59, walk_back 0.84 (the feet keep up at any speed).");
         sl("Crouched: speed", &r.crouchSpeed, 0.1f, 5, "%.2f blocks/s");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("0.64: the crouch_walk clip's own speed at 1.8 blocks tall (11.3 px/s).");
         sl("Gravity", &r.gravity, 4, 80, "%.0f");
