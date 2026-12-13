@@ -747,6 +747,7 @@ void App::RunScreenshots() {
 
 void App::FrameBody(double dt) {   // everything but showing the picture (screenshots grab it before)
         CpuBegin(); frameDt = dt;
+        PadPoll((float)dt);   // (the controller: its buttons and sticks, and the menus moved by it)
         if (audioOk) { UpdateAudio(); UpdateMusic(dt); }
         CpuMark("resizing, textures");
         ApplyFullscreen();

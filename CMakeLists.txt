@@ -7,7 +7,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # (the
 # World + game logic: plain C++, no Windows code (also builds and tests on Linux).
 add_library(primcore STATIC
     src/core/png.cpp src/core/pak.cpp src/core/vfs.cpp src/core/noise.cpp src/core/json.cpp src/world/library.cpp src/world/blocks.cpp src/world/shapes.cpp src/world/storage.cpp src/world/world.cpp src/world/terrain.cpp src/world/mesher.cpp src/world/smooth.cpp src/world/visibility.cpp src/world/lod.cpp
-    src/game/game.cpp src/game/demo.cpp src/game/weather.cpp src/game/environment.cpp src/game/project.cpp src/game/brush.cpp src/game/objects.cpp src/game/meshmodel.cpp src/game/platform.cpp src/game/particles.cpp src/game/events.cpp src/game/sound.cpp src/game/breakable.cpp src/game/materials.cpp src/game/anim.cpp src/game/folders.cpp src/game/options.cpp src/game/assets.cpp src/game/looks.cpp src/game/surfaces.cpp src/game/buildmodes.cpp src/game/cook.cpp src/game/ambient.cpp src/game/musicloop.cpp src/game/glowanim.cpp src/game/physics.cpp src/game/heroanim.cpp src/game/ledge.cpp src/game/weapons.cpp src/game/combat.cpp src/game/titlescreen.cpp src/game/optionsmenu.cpp src/game/flicker.cpp src/game/forest.cpp src/game/replay.cpp src/game/cable.cpp src/game/shadowplan.cpp src/game/gamebuild.cpp)
+    src/game/game.cpp src/game/demo.cpp src/game/weather.cpp src/game/environment.cpp src/game/project.cpp src/game/brush.cpp src/game/objects.cpp src/game/meshmodel.cpp src/game/platform.cpp src/game/particles.cpp src/game/events.cpp src/game/sound.cpp src/game/breakable.cpp src/game/materials.cpp src/game/anim.cpp src/game/folders.cpp src/game/options.cpp src/game/assets.cpp src/game/looks.cpp src/game/surfaces.cpp src/game/buildmodes.cpp src/game/cook.cpp src/game/ambient.cpp src/game/musicloop.cpp src/game/glowanim.cpp src/game/physics.cpp src/game/heroanim.cpp src/game/ledge.cpp src/game/weapons.cpp src/game/combat.cpp src/game/titlescreen.cpp src/game/optionsmenu.cpp src/game/gamepad.cpp src/game/flicker.cpp src/game/forest.cpp src/game/replay.cpp src/game/cable.cpp src/game/shadowplan.cpp src/game/gamebuild.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(primcore PUBLIC Threads::Threads)
 if(MSVC)
@@ -46,6 +46,21 @@ if(WIN32)
     set_source_files_properties(src/app/media.cpp ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp ${IMGUI}/imgui_stdlib.cpp
         ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx11.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     target_link_libraries(PRIMEngine primcore d3d11 dxgi d3dcompiler comdlg32 shell32 shlwapi xaudio2 ole32 windowscodecs mfplat mfreadwrite mfuuid)
+    # controllers (Xbox, PlayStation, the Switch Pro Controller...): SDL3, fetched when building - only its controller parts, built in
+    option(PRIM_GAMEPADS "Controllers through SDL3 (fetched when building)" ON)
+    if(PRIM_GAMEPADS)
+        include(FetchContent)
+        foreach(o SDL_SHARED SDL_TEST_LIBRARY SDL_TESTS SDL_EXAMPLES SDL_INSTALL SDL_AUDIO SDL_VIDEO SDL_GPU SDL_RENDER SDL_CAMERA SDL_DIALOG SDL_TRAY SDL_POWER)
+            set(${o} OFF CACHE BOOL "" FORCE)
+        endforeach()
+        foreach(o SDL_STATIC SDL_JOYSTICK SDL_HIDAPI SDL_HAPTIC SDL_SENSOR)
+            set(${o} ON CACHE BOOL "" FORCE)
+        endforeach()
+        FetchContent_Declare(SDL3 URL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.22.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP ON)
+        FetchContent_MakeAvailable(SDL3)
+        target_link_libraries(PRIMEngine SDL3::SDL3-static)
+        target_compile_definitions(PRIMEngine PRIVATE PRIM_GAMEPADS=1)
+    endif()
     add_custom_command(TARGET PRIMEngine POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/shaders $<TARGET_FILE_DIR:PRIMEngine>/shaders
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:PRIMEngine>/assets)

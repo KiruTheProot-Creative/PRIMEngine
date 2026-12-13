@@ -10,7 +10,8 @@ void App::UpdateGame(double dt) {
             { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
             Controls c; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);   // (a replay: its keys count, the window needn't be in front)
             if (fg && Playing()) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
-                                   c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y'))); }
+                                   c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y')));
+                                   if (playMode) PadMove(c, dt); }   // (a controller: the sticks)
             if (demoDrive) c = demoCtl;
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
             if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)

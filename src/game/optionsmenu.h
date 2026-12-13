@@ -28,6 +28,7 @@ struct OptionsMenu {
     int tab = 0, row = 0;            // the picked row (an option, never a heading)
     int keySlot = 0;                 // on a key's row: its first or second key
     int rebinding = -1;              // a key being set: the Act (-1: none)
+    int rebindingPad = -1;           // a controller button being set: the Act
     int lostAct = -1;                // the last key set was another action's: that one has none now (shown once)
     enum class Ask { None, Leave } ask = Ask::None; int askSel = 0;   // leaving with changes: Apply / Discard / Keep editing
     std::vector<OptRow> rows;
@@ -44,6 +45,8 @@ struct OptionsMenu {
     void resetTab();                                       // the tab's options back to how they start (pending)
     void startRebind();                                    // on a key's row: the next key pressed sets it
     void rebindTo(int vk);                                 // that key (0: none)
+    void startPadRebind();                                 // on a controller button's row: the next button pressed sets it
+    void rebindPadTo(int button);                          // that button (-1: none)
     void apply(Settings& live);                            // the changes into the game
     void discard();                                        // forget them
     // Esc: back out of a rebind, the leave question, or (no changes) leave. True: the menu closes now.

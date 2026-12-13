@@ -26,6 +26,7 @@ Field field(Settings& s, const std::string& k) {
     else if (k == "connect_textures") r.b = &s.connectTextures; else if (k == "grass_distance") r.f = &s.grassDistance;
     else if (k == "bumps") r.f = &s.bumps; else if (k == "coat") r.f = &s.coat; else if (k == "materials") r.b = &s.materials; else if (k == "guess_materials") r.b = &s.guessMaterials;
     else if (k == "time_of_day") r.f = &s.timeOfDay; else if (k == "day_cycle") r.b = &s.dayCycle; else if (k == "block_preview") r.b = &s.blockPreview;
+    else if (k == "pad_deadzone") r.f = &s.padDeadzone; else if (k == "pad_look") r.f = &s.padLookSpeed; else if (k == "pad_invert") r.b = &s.padInvertY; else if (k == "pad_confirm") r.i = &s.padConfirm;
     else if (k == "sensitivity") r.f = &s.mouseSensitivity; else if (k == "invert_y") r.b = &s.invertY; else if (k == "lock_mode") r.i = &s.lockMode; else if (k == "crouch_mode") r.i = &s.crouchMode; else if (k == "cave_culling") r.b = &s.caveCulling;
     return r;
 }
@@ -179,6 +180,13 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(choice("lock_mode", "Lock-on button", C, "Mouse", { "As the game says", "Hold it", "Press to lock, press to let go" }));
         v.push_back(choice("crouch_mode", "Crouch key", C, "Keys", { "Hold it", "Press to crouch, press again to stand" }));
         for (int a = 0; a < (int)Act::COUNT; a++) { OptionDef d; d.key = std::string("key_") + actKey((Act)a); d.label = actName((Act)a); d.group = C; d.section = "Keys"; d.type = OptType::Key; d.act = a; v.push_back(d); }
+        v.push_back(slider("pad_deadzone", "Stick dead zone", C, "Controller", 0, 0.6f, 0.05f, "%", "none", "How far a stick must move before it counts. Raise it if the hero or the camera drifts on its own."));
+        v.push_back(slider("pad_look", "Camera speed", C, "Controller", 0.1f, 4, 0.1f, "%.1f", "", "How fast the right stick turns the camera."));
+        v.push_back(toggle("pad_invert", "Invert camera up / down", C, "Controller", "Pushing the right stick up looks down."));
+        v.push_back(choice("pad_confirm", "Yes button in the menus", C, "Controller", { "By the controller", "The bottom one", "The right one" }, {},
+                           "By the controller: A on a Switch controller (on the right), the bottom button on the others."));
+        for (int a = 0; a < (int)Act::COUNT; a++) if (padActBindable((Act)a)) { OptionDef d; d.key = std::string("pad_") + actKey((Act)a); d.label = actName((Act)a); d.group = C; d.section = "Controller buttons"; d.type = OptType::Pad; d.act = a;
+            d.tip = "Moving is the left stick, the camera the right one. Start pauses."; v.push_back(d); }
         v.push_back(reset(C));
         return v;
     }();
@@ -191,6 +199,7 @@ int findOption(const std::string& key) {
 
 float optionGet(const Settings& s, const OptionDef& d) {
     if (d.type == OptType::Preset) return gamePresets ? (float)matchingPreset(s, *gamePresets) : -1.f;
+    if (d.type == OptType::Pad) return (float)s.pad.of((Act)d.act);
     Field f = field(const_cast<Settings&>(s), d.key); float v = readField(f);
     if (d.type == OptType::Choice && !d.values.empty()) {
         int best = 0; for (int i = 1; i < (int)d.values.size(); i++) if (std::fabs(d.values[i] - v) < std::fabs(d.values[best] - v)) best = i;
@@ -231,6 +240,7 @@ std::string optionText(const Settings& s, const OptionDef& d) {
     if (d.type == OptType::Preset) { int i = gamePresets ? matchingPreset(s, *gamePresets) : -1; return i >= 0 ? (*gamePresets)[i].name : "Custom"; }
     float v = optionGet(s, d); char b[64];
     switch (d.type) {
+    case OptType::Pad: return v >= 0 ? padButtonLabel((PadButton)(int)v, PadKind::Xbox) : "-";
     case OptType::Toggle: return v > 0.5f ? "On" : "Off";
     case OptType::Choice: { int i = (int)std::lround(v); return i >= 0 && i < (int)d.choices.size() ? d.choices[i] : "?"; }
     case OptType::Slider:
@@ -252,6 +262,7 @@ void optionReset(Settings& s, const std::string& group) {
     for (const OptionDef& d : optionDefs()) {
         if (d.group != group || !d.inGame) continue;
         if (d.type == OptType::Key) s.keys.key[d.act][0] = fresh.keys.key[d.act][0], s.keys.key[d.act][1] = fresh.keys.key[d.act][1];
+        else if (d.type == OptType::Pad) s.pad.btn[d.act] = fresh.pad.btn[d.act];
         else if (d.type != OptType::Reset && d.type != OptType::Preset) writeField(field(s, d.key), readField(field(fresh, d.key)));
     }
 }

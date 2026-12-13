@@ -109,7 +109,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         const MeshModel* m = nullptr;
         if (heroAnimOn) { auto mi = meshModels.find(game.player.bodyModel); if (mi != meshModels.end()) m = &mi->second; }
         V3 cf{ std::sin(player.yaw), 0, std::cos(player.yaw) }, cr{ cf.z, 0, -cf.x };   // where the keys point (the camera's way)
-        V3 keys = cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
+        V3 keys = c.stick ? cf * (double)c.stickY + cr * (double)c.stickX : cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));   // (a controller's stick: its way)
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
         {   // Finisher (F) by a stunned training dummy: the paired clips; while one plays, the keys do nothing
             bool finKey = act && ActDown(Act::Finisher);
@@ -118,7 +118,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             if (heroFin.which >= 0) { c = Controls{}; jumpEdge = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; heroDrawIdle = 0; }
         }
         {   // fighting: attacking or parrying he stands his ground; behind the shield he moves at the targeting pace; a swing goes where the keys point
-            if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
+            if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
             if (heroCombat.blocking) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (behind the shield: the targeting pace)
             if (heroKeyAttack && heroCombat.move == Move::None && !lockedOn && (keys.x != 0 || keys.z != 0)) { heroYaw = std::atan2(keys.x, keys.z); heroYawSet = true; }   // (a swing goes where the keys point)
         }

@@ -528,7 +528,10 @@ struct App {
     static constexpr const char* kEngineName = "ZS-Engine";
     static inline const ReplayFrame* replayHeld = nullptr;   // a replay playing back: the keys it held now (instead of the keyboard and mouse)
     static bool Down(int vk) { if (replayHeld) return replayHeld->held(vk); return (GetAsyncKeyState(vk) & 0x8000) != 0; }
-    bool ActDown(Act a) const { return settings.keys.down(a, &App::Down); }   // the player's keys (Options > Controls)
+    bool ActDown(Act a) const { return settings.keys.down(a, &App::Down) || PadActDown(a); }   // the player's keys and controller (Options > Controls)
+    // controllers (app_gamepad.cpp, through SDL3)
+    PadState pad, padPrev; PadMenuNav padNav; void* padDev = nullptr; bool padOk = false, padLast = false;   // (padLast: the controller was used last - its buttons are shown)
+    void PadInit(); void PadShutdown(); void PadPoll(float dt); bool PadActDown(Act a) const; void PadMove(Controls& c, double dt); void PadMenuStep(float dt);
     bool actPrev[(int)Act::COUNT] = {}; ULONGLONG keysQuiet = 0;
     void PlayKeys();
     // ---- setting a key (Options > Controls): the next key or mouse button pressed

@@ -39,6 +39,7 @@ void copyMenuOptions(const Settings& from, Settings& to) {
     for (const OptionDef& d : optionDefs()) {
         if (!inMenu(d)) continue;
         if (d.type == OptType::Key) { to.keys.key[d.act][0] = from.keys.key[d.act][0]; to.keys.key[d.act][1] = from.keys.key[d.act][1]; }
+        else if (d.type == OptType::Pad) to.pad.btn[d.act] = from.pad.btn[d.act];
         else optionSet(to, d, optionGet(from, d));
     }
 }
@@ -53,7 +54,7 @@ int menuDifferences(const Settings& a, const Settings& b) {
 }
 
 void OptionsMenu::open(const Settings& live) {
-    pending = live; applied = live; tab = 0; row = 0; keySlot = 0; rebinding = -1; lostAct = -1; ask = Ask::None; askSel = 0;
+    pending = live; applied = live; tab = 0; row = 0; keySlot = 0; rebinding = -1; rebindingPad = -1; lostAct = -1; ask = Ask::None; askSel = 0;
     refresh(); move(0);
 }
 void OptionsMenu::refresh() {
@@ -88,6 +89,13 @@ void OptionsMenu::resetTab() {
     refresh();
 }
 void OptionsMenu::startRebind() { const OptionDef* d = picked(); if (d && d->type == OptType::Key) { rebinding = d->act; lostAct = -1; } }
+void OptionsMenu::startPadRebind() { const OptionDef* d = picked(); if (d && d->type == OptType::Pad) { rebindingPad = d->act; lostAct = -1; } }
+void OptionsMenu::rebindPadTo(int button) {
+    if (rebindingPad < 0) return;
+    lostAct = -1;
+    if (button >= 0) for (int a = 0; a < (int)Act::COUNT; a++) if (a != rebindingPad && pending.pad.uses((Act)a, button)) lostAct = a;
+    pending.pad.set((Act)rebindingPad, button); rebindingPad = -1;
+}
 void OptionsMenu::rebindTo(int vk) {
     if (rebinding < 0) return;
     lostAct = -1;
@@ -101,7 +109,7 @@ void OptionsMenu::rebindTo(int vk) {
 void OptionsMenu::apply(Settings& live) { copyMenuOptions(pending, live); applied = pending; copyMenuOptions(live, applied); ask = Ask::None; }
 void OptionsMenu::discard() { pending = applied; ask = Ask::None; refresh(); }
 bool OptionsMenu::back() {
-    if (rebinding >= 0) { rebinding = -1; return false; }
+    if (rebinding >= 0 || rebindingPad >= 0) { rebinding = rebindingPad = -1; return false; }
     if (ask == Ask::Leave) { ask = Ask::None; return false; }   // (Esc on the question: keep editing)
     if (dirty()) { ask = Ask::Leave; askSel = 0; return false; }
     return true;

@@ -120,6 +120,8 @@ bool Settings::load(const std::string& path) {
         else if (k == "cave_culling") { int v; f >> v; caveCulling = v != 0; }
         else if (k == "screen_shake") f >> screenShake;
         else if (k == "keys_version") { f >> keysVer; }
+        else if (k == "pad") { std::string n, b; f >> n >> b; for (int i = 0; i < (int)Act::COUNT; i++) if (n == actKey((Act)i)) pad.btn[i] = b == "-" ? -1 : padButtonFromKey(b); }
+        else if (k == "pad_feel") { int inv = 0; f >> padDeadzone >> padLookSpeed >> inv >> padConfirm; padInvertY = inv != 0; padDeadzone = std::clamp(padDeadzone, 0.f, 0.6f); padLookSpeed = std::clamp(padLookSpeed, 0.1f, 4.f); padConfirm = std::clamp(padConfirm, 0, 2); }
         else if (k == "key") {
             std::string n; int a = 0, b = 0; f >> n >> a >> b;
             for (int i = 0; i < (int)Act::COUNT; i++) if (n == actKey((Act)i)) { keys.key[i][0] = a; keys.key[i][1] = b; }
@@ -150,6 +152,8 @@ bool Settings::save(const std::string& path) const {
       << "\nvolumes " << volWeapons << " " << volMovement << " " << volEnemies << " " << volWorld << "\nvolumes2 " << volMenus << " " << volMusic << "\ninvert_y " << (invertY ? 1 : 0) << "\nlock_mode " << lockMode << "\ncrouch_mode " << crouchMode << "\ncave_culling " << (caveCulling ? 1 : 0) << "\nscreen_shake " << screenShake << "\neye_adapt " << (eyeAdapt ? 1 : 0) << "\nfilm_fx " << (filmFx ? 1 : 0) << "\nlight_shadows " << lightShadows << "\nlight_shadow_distance " << lightShadowDist << "\nlight_shadow_res " << lightShadowRes << "\nlamp_distance " << lampDistance << "\nlight_fog " << (lightFog ? 1 : 0) << "\nfog_grid " << (fogGrid ? 1 : 0) << "\nlava_light " << lavaLight << "\nbounce " << bounce << "\nplanar_floors " << (planarFloors ? 1 : 0) << "\nreflect_reuse " << (reflectReuse ? 1 : 0) << "\nreflect_chunks " << reflectChunks << "\nreflect_far " << (reflectFar ? 1 : 0) << "\nlens_flares " << (lensFlares ? 1 : 0) << "\nmotion_blur " << motionBlur << "\nray_tracing " << (rayTracing ? 1 : 0) << "\nrt_reflections " << (rtReflect ? 1 : 0) << "\nrt_objects " << (rtObjects ? 1 : 0) << "\nrt_lamp_shadows " << (rtShadows ? 1 : 0) << "\nlamp_blocks " << lampBlocks << "\nlamp_fill " << lampFill << "\nwater " << waterCaustics << " " << (waterCausticsAbove ? 1 : 0) << " " << (waterShafts ? 1 : 0) << " " << (waterFoam ? 1 : 0) << " " << (visorDrops ? 1 : 0) << "\ncaustic_strength " << causticStrength << "\ngodrays " << godrays << "\n";
     f << "keys_version 2\n";
     for (int i = 0; i < (int)Act::COUNT; i++) f << "key " << actKey((Act)i) << " " << keys.key[i][0] << " " << keys.key[i][1] << "\n";
+    for (int i = 0; i < (int)Act::COUNT; i++) if (padActBindable((Act)i)) f << "pad " << actKey((Act)i) << " " << (pad.btn[i] >= 0 ? padButtonKey((PadButton)pad.btn[i]) : "-") << "\n";
+    f << "pad_feel " << padDeadzone << " " << padLookSpeed << " " << (padInvertY ? 1 : 0) << " " << padConfirm << "\n";
     return (bool)f;
 }
 
@@ -169,10 +173,12 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     if (c.back) mv = mv - fw;
     if (c.right) mv += rt;
     if (c.left) mv = mv - rt;
+    double stickAmt = 1;
+    if (c.stick) { mv = fw * (double)c.stickY + rt * (double)c.stickX; stickAmt = std::min(1.0, length(mv)); }
     double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : c.targeting ? std::max(0.05f, r.targetSpeed) : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
     bool jumpEdge = c.jump && !jumpPrev; jumpPrev = c.jump;
     jumpedOut = false;
-    if (length(mv) > 0) mv = normalize(mv) * speed;
+    if (length(mv) > 0) mv = normalize(mv) * speed * (c.stick ? std::clamp(stickAmt * 1.25, 0.3, 1.0) : 1.0);   // (a stick pushed a little: slower)
     if (c.orbit && !flying && (c.left != c.right) && !c.forward && !c.back) {   // lock-on: around the target, keeping the distance
         V3 p{ feet.x - c.orbitAround.x, 0, feet.z - c.orbitAround.z }; double rr = std::sqrt(p.x * p.x + p.z * p.z);
         if (rr > 0.3 && dt > 1e-6) {

@@ -1,5 +1,6 @@
 // game.h : creative-mode player, undo history, world info file and settings. No Windows code: testable anywhere.
 #pragma once
+#include "gamepad.h"
 #include <set>
 #include <array>
 #include "../world/world.h"
@@ -105,6 +106,11 @@ struct Settings {
     float causticStrength = 1.5f;   // how bright the caustics' lines are (0 .. 3)
     float godrays = 1;         // how strong the sun's light shafts are in fog and haze, and under water (0 off .. 3)
     KeyBinds keys;
+    PadBinds pad;              // the controller's buttons (gamepad.h)
+    float padDeadzone = 0.15f; // how far a stick must move before it counts (0..0.6)
+    float padLookSpeed = 1;    // how fast the right stick turns the camera
+    bool padInvertY = false;   // the right stick: up looks down
+    int padConfirm = 0;        // the menus' yes button: 0 by the controller (Switch: A on the right), 1 the bottom one, 2 the right one
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };
@@ -114,6 +120,7 @@ struct Controls { bool forward = false, back = false, left = false, right = fals
                   bool targeting = false;                           // the target button held (Zelda style): the targeting speed
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
                   bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
+                  bool stick = false; float stickX = 0, stickY = 0;   // a controller's stick: which way (x right, y ahead) and how far (a little: slower)
 };
 
 // the rules of the player while playing (the game maker sets these)

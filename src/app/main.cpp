@@ -58,7 +58,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_DROPFILES: if (a) a->OnDrop((HDROP)w); return 0;
     case WM_MOUSEWHEEL: if (a) a->OnWheel(GET_WHEEL_DELTA_WPARAM(w)); return 0;
-    case WM_KEYDOWN: case WM_SYSKEYDOWN: if (a) a->OnKey(w, (l & (1 << 30)) != 0); if (m == WM_SYSKEYDOWN) break; return 0;
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: if (a) { a->padLast = false; a->OnKey(w, (l & (1 << 30)) != 0); } if (m == WM_SYSKEYDOWN) break; return 0;
     case WM_KILLFOCUS: if (a && a->captured) { a->Capture(false); if (a->playMode) a->paused = true; } return 0;
     case WM_CLOSE: if (a && a->world) a->SaveWorld(); DestroyWindow(h); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -92,6 +92,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
         auto now = std::chrono::steady_clock::now(); double dt = std::chrono::duration<double>(now - last).count(); last = now;
         app.Frame(std::min(dt, 0.1));
     }
+    app.PadShutdown();
     if (app.world) app.SaveWorld();
     app.workers.reset();
     app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();

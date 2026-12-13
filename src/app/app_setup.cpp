@@ -342,6 +342,7 @@ void App::Init() {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         Style();
         ImGui_ImplWin32_Init(hwnd); ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
+        PadInit();   // (controllers)
 
         if (gameOnly) { settingsPath = savedDir + "\\settings.txt"; if (!settings.load(settingsPath)) settings.load(ExeDir() + "default_settings.txt"); }   // (a built game: the player's own, else the ones it was built with)
         else { settingsPath = ExeDir() + "settings.txt"; settings.load(settingsPath); Projects::migrateOld(ExeDir(), ProjectsRoot()); }   // the game\ and worlds\ folders from before projects become "My First Game"

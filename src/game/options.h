@@ -7,7 +7,7 @@
 
 namespace mc {
 
-enum class OptType { Slider, Toggle, Choice, Key, Reset, Preset };   // Preset: the game's quality presets (sets many options at once)
+enum class OptType { Slider, Toggle, Choice, Key, Reset, Preset, Pad };   // Pad: a controller button for an action (act)   // Preset: the game's quality presets (sets many options at once)
 
 struct OptionDef {
     std::string key, label, group, section, tip;   // group: "Sound", "Graphics", "Controls"; section: a heading inside it

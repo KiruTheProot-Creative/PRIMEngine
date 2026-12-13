@@ -45,7 +45,7 @@ void App::OptionsApply() {
 // ---------------------------------------------------------------- keys
 void App::OptionsKey(WPARAM k, bool repeat) {
         OptionsMenu& m = optMenu;
-        if (m.rebinding >= 0) { if (k == VK_ESCAPE) { m.back(); UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); } return; }   // (the key itself: OptionsRebindPoll)
+        if (m.rebinding >= 0 || m.rebindingPad >= 0) { if (k == VK_ESCAPE) { m.back(); UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); } return; }   // (the key itself: OptionsRebindPoll; a button: PadMenuStep)
         auto moveSnd = [&] { UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover); };
         auto okSnd = [&] { UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); };
         if (m.ask == OptionsMenu::Ask::Leave) {   // Apply / Discard / Keep editing
@@ -64,9 +64,11 @@ void App::OptionsKey(WPARAM k, bool repeat) {
         else if (k == 'E' || k == VK_NEXT || k == VK_TAB) { m.tabStep(1); optScroll = 0; optTip.clear(); moveSnd(); }
         else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) {
             if (d && d->type == OptType::Key) { m.startRebind(); for (int vk = 1; vk < 256; vk++) capSnap[vk] = Down(vk); okSnd(); }
+            else if (d && d->type == OptType::Pad) { m.startPadRebind(); okSnd(); }
             else if (m.dirty()) OptionsApply();
         }
         else if ((k == VK_BACK || k == VK_DELETE) && d && d->type == OptType::Key) { m.rebinding = d->act; m.rebindTo(0); okSnd(); }
+        else if ((k == VK_BACK || k == VK_DELETE) && d && d->type == OptType::Pad) { m.rebindingPad = d->act; m.rebindPadTo(-1); okSnd(); }
         else if (k == 'R' && !repeat) { m.resetTab(); okSnd(); }
         else if (k == VK_ESCAPE && !repeat) { UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); if (m.back()) CloseOptions(); }
     }
@@ -99,7 +101,8 @@ void App::OptionsFrame(float dt) {
         optFade = std::min(1.f, optFade + dt * 6); const float A = optFade;
         const float W = io.DisplaySize.x, H = io.DisplaySize.y, s = H / 1080.f, cx = W * 0.5f;
         auto X = [&](float dx) { return cx + dx * s; }; auto Y = [&](float dy) { return dy * s; };
-        bool mouseOk = !io.WantCaptureMouse && m.rebinding < 0, clicked = mouseOk && ImGui::IsMouseClicked(ImGuiMouseButton_Left), moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0;
+        if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) padLast = false;   // (the mouse used: the keys are shown again)
+        bool mouseOk = !io.WantCaptureMouse && m.rebinding < 0 && m.rebindingPad < 0, clicked = mouseOk && ImGui::IsMouseClicked(ImGuiMouseButton_Left), moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0;
         auto over = [&](float x0, float y0, float x1, float y1) { return mouseOk && io.MousePos.x >= x0 && io.MousePos.x < x1 && io.MousePos.y >= y0 && io.MousePos.y < y1; };
         auto moveSnd = [&] { UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover); };
         auto okSnd = [&] { UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); };
@@ -165,6 +168,15 @@ void App::OptionsFrame(float dt) {
                 }
                 continue;
             }
+            if (d.type == OptType::Pad) {   // a controller button: named as on the controller in use
+                int b = m.pending.pad.of((Act)d.act); bool capt = on && m.rebindingPad == d.act;
+                std::string lab = capt ? ((int)(ImGui::GetTime() * 2) % 2 ? "PRESS A BUTTON" : "") : b >= 0 ? padButtonLabel((PadButton)b, pad.connected ? pad.kind : PadKind::Xbox) : "-";
+                SpacedText(dl, 22 * s, ImVec2(X(270), y), capt ? grey(255, A) : vc, lab.c_str(), 0.06f);
+                bool hov = over(X(120), y - 20 * s, X(420), y + 20 * s);
+                if (hov && clicked) { m.pickRow(r); m.startPadRebind(); okSnd(); }
+                if (hov && mouseOk && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { m.pickRow(r); m.rebindingPad = d.act; m.rebindPadTo(-1); okSnd(); }
+                continue;
+            }
             // the arrows, and the value between them (a slider: its bar)
             float lx = X(70), rx = X(470);
             chevron(dl, ImVec2(lx, y), 7 * s, -1, grey(on ? 220 : 110, A), 1.5f * s); chevron(dl, ImVec2(rx, y), 7 * s, 1, grey(on ? 220 : 110, A), 1.5f * s);
@@ -189,6 +201,7 @@ void App::OptionsFrame(float dt) {
         {
             std::string tip = !optTip.empty() ? optTip : pickedDef ? pickedDef->tip : "";
             if (pickedDef && pickedDef->type == OptType::Key && tip.empty()) tip = "Enter or click: set a key (then press it). Backspace or right click: no key.";
+            if (pickedDef && pickedDef->type == OptType::Pad && optTip.empty()) tip = std::string(pad.connected ? pad.name + ": " : "No controller connected. ") + "Yes or click: set a button (then press it). Backspace or right click: none. Moving is the left stick, the camera the right one, Start pauses.";
             if (!tip.empty()) { ImFont* f = fontGame ? fontGame : ImGui::GetFont(); float fs = 19 * s; ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 1000 * s, tip.c_str());
                 dl->AddText(f, fs, ImVec2(std::round(cx - std::min(ts.x, 1000 * s) * 0.5f), Y(880)), grey(150, A), tip.c_str(), nullptr, 1000 * s); }
         }
@@ -197,6 +210,12 @@ void App::OptionsFrame(float dt) {
             int diffs = menuDifferences(m.pending, m.applied); char ap[48]; std::snprintf(ap, sizeof ap, diffs ? "APPLY (%d)" : "APPLY", diffs);
             struct F { const char* key; std::string what; int id; bool lit; };
             std::vector<F> fs = { { "Q / E", "TABS", 0, false }, { "ENTER", ap, 1, diffs > 0 }, { "R", "RESET TAB", 2, false }, { "ESC", "BACK", 3, false } };
+            std::string padTabs, padYes, padReset, padBack;
+            if (padLast && pad.connected) {   // (the controller used last: its buttons)
+                padTabs = padButtonLabel(PadButton::LeftShoulder, pad.kind) + " / " + padButtonLabel(PadButton::RightShoulder, pad.kind);
+                padYes = padButtonLabel(padConfirm(pad.kind, settings.padConfirm), pad.kind); padReset = padButtonLabel(PadButton::North, pad.kind); padBack = padButtonLabel(padCancel(pad.kind, settings.padConfirm), pad.kind);
+                fs[0].key = padTabs.c_str(); fs[1].key = padYes.c_str(); fs[2].key = padReset.c_str(); fs[3].key = padBack.c_str();
+            }
             float gap = 56 * s, total = 0; std::vector<float> ws;
             for (auto& f : fs) { float w = SpacedWidth(17 * s, f.key, 0.15f) + 12 * s + SpacedWidth(19 * s, f.what.c_str(), 0.25f); ws.push_back(w); total += w; }
             total += gap * (fs.size() - 1); float x = cx - total * 0.5f;

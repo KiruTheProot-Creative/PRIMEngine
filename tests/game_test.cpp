@@ -1963,6 +1963,29 @@ int main() {
         // reset the tab
         k.resetTab(); CHECK(k.pending.keys.key[(int)Act::Jump][0] == Settings{}.keys.key[(int)Act::Jump][0], "options menu: R puts the tab back as it starts");
     }
+    {   // controllers: names on each one, the yes button (the Switch: A on the right), bindings, the sticks, the menus (held: repeats)
+        bool names = padButtonLabel(PadButton::East, PadKind::SwitchPro) == "A" && padButtonLabel(PadButton::South, PadKind::SwitchPro) == "B" && padButtonLabel(PadButton::RightTrigger, PadKind::SwitchPro) == "ZR"
+                  && padButtonLabel(PadButton::South, PadKind::Xbox) == "A" && padButtonLabel(PadButton::South, PadKind::PlayStation) == "Cross" && padButtonLabel(PadButton::Start, PadKind::SwitchPro) == "+";
+        bool yes = padConfirm(PadKind::SwitchPro, 0) == PadButton::East && padCancel(PadKind::SwitchPro, 0) == PadButton::South && padConfirm(PadKind::Xbox, 0) == PadButton::South && padConfirm(PadKind::SwitchPro, 1) == PadButton::South;
+        CHECK(names && yes, "controllers: Switch B / A / ZR / +, Xbox A, PlayStation Cross; yes is A on a Switch controller (right), the bottom one elsewhere");
+        PadBinds pb; bool defaults = pb.of(Act::Jump) == (int)PadButton::South && pb.of(Act::Attack) == (int)PadButton::RightShoulder && pb.of(Act::Forward) == -1;
+        pb.set(Act::Dodge, (int)PadButton::South); bool moved = pb.of(Act::Dodge) == (int)PadButton::South && pb.of(Act::Jump) == -1;
+        float ox, oy; padStick(0.1f, 0.05f, 0.15f, ox, oy); bool dead = ox == 0 && oy == 0; padStick(1, 0, 0.15f, ox, oy); bool full = std::fabs(ox - 1) < 1e-5f; padStick(0.575f, 0, 0.15f, ox, oy); bool half = std::fabs(ox - 0.5f) < 1e-3f;
+        CHECK(defaults && moved && dead && full && half, "controllers: default buttons, one button one action, the dead zone (inside: nothing, the rest stretched to 1)");
+        PadState ps; ps.connected = true; ps.kind = PadKind::SwitchPro; PadMenuNav nav; PadNav ev[8];
+        ps.b[(int)PadButton::DpadDown] = true; int downs = 0; for (int f = 0; f < 60; f++) { int k = nav.step(ps, 1 / 60.f, 0, ev); for (int i = 0; i < k; i++) downs += ev[i] == PadNav::Down; }   // (one second held)
+        ps.b[(int)PadButton::DpadDown] = false; nav.step(ps, 1 / 60.f, 0, ev);
+        ps.b[(int)PadButton::East] = true; int k = nav.step(ps, 1 / 60.f, 0, ev); bool conf = k == 1 && ev[0] == PadNav::Confirm; k = nav.step(ps, 1 / 60.f, 0, ev); bool once = k == 0;
+        ps.b[(int)PadButton::East] = false; ps.ly = -0.9f; ps.lx = 0.3f; k = nav.step(ps, 1 / 60.f, 0, ev); bool stickUp = k == 1 && ev[0] == PadNav::Up;
+        CHECK(downs >= 7 && downs <= 9 && conf && once && stickUp, "controllers in menus: held down repeats (%d in a second), A says yes once, the stick moves too", downs);
+        Settings st; st.pad.set(Act::Finisher, (int)PadButton::DpadUp); st.padDeadzone = 0.25f; st.padConfirm = 2; st.padInvertY = true; st.save("/tmp/prim_pad.txt"); Settings st2; st2.load("/tmp/prim_pad.txt");
+        CHECK(st2.pad.of(Act::Finisher) == (int)PadButton::DpadUp && st2.pad.of(Act::Jump) == (int)PadButton::South && std::fabs(st2.padDeadzone - 0.25f) < 1e-4f && st2.padConfirm == 2 && st2.padInvertY,
+              "controllers: buttons and feel saved and read back");
+        Settings live; OptionsMenu m; m.open(live); m.setTab(TabControls); int row = -1, def = findOption("pad_jump"); for (int i = 0; i < (int)m.rows.size(); i++) if (m.rows[i].def == def) row = i;
+        m.pickRow(row); m.startPadRebind(); m.rebindPadTo((int)PadButton::North);
+        CHECK(row >= 0 && m.pending.pad.of(Act::Jump) == (int)PadButton::North && m.lostAct == (int)Act::Finisher && m.pending.pad.of(Act::Finisher) == -1 && menuDifferences(m.pending, m.applied) == 2,
+              "options menu: a controller button rebound (the action that had it says so), waiting for Apply");
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }
