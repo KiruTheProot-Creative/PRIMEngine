@@ -34,6 +34,12 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint; hi.ledge = heroLedge;
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
         std::vector<double> pose = heroPose(m, heroClips, heroSt, hi);
+        {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
+            CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
+            ci.attack = heroKeyAttack; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
+            if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
+            if (!heroLedge) combatUpdate(m, combatClips, heroCombat, ci, pose);
+        }
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
         heroAnimOn = true;
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
@@ -60,6 +66,12 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             bool a1 = placeWeapon(m, pose, at, c.w->sheath, *c.m, c.w->grip, away, &ikOn, &reach), a2 = k2 > 0 && placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, hand, &ikOn, &reach);
             if (a1 && a2) heroWeapons.push_back(blendWeapon(*c.m, away, hand, c.w->grip, k2)); else if (a2) heroWeapons.push_back(hand); else if (a1) heroWeapons.push_back(away);
         }
+    }
+
+bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, and it is in his hand
+        const std::string& nm = k == WeaponKind::Shield ? game.equipShield : game.equipSword; if (nm.empty() || heroDraw.stage != WeaponDraw::Out) return false;
+        auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == nm; });
+        return wd != game.weapons.end() && wd->kind == k;
     }
 
 void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the camera's own picture, else a shadow or a mirror - all of him either way)

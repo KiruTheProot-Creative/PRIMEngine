@@ -95,10 +95,13 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         }
         heroLocked = lockedOn;
         if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
-        {   // his weapons: Attack or the target button draws them (his hand reaches back for the grip); with nothing to fight he puts them away
-            bool carries = !game.equipSword.empty() || !game.equipShield.empty(), attack = act && ActDown(Act::Attack);
-            if (!carries || heroLedge || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; }   // (hanging on a ledge: hands free)
-            else if ((attack || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }
+        {   // his weapons: Attack, the target button or a shield key draws them (his hand reaches back for the grip); with nothing to fight he puts them away
+            bool carries = !game.equipSword.empty() || !game.equipShield.empty();
+            heroKeyAttack = act && ActDown(Act::Attack) && !game.equipSword.empty(); heroKeyBlock = act && ActDown(Act::Block) && !game.equipShield.empty();
+            heroKeyParry = act && ActDown(Act::Parry) && !game.equipShield.empty(); heroKeyBash = act && ActDown(Act::Bash) && !game.equipShield.empty();
+            bool fighting = heroKeyAttack || heroKeyBlock || heroKeyParry || heroKeyBash || heroCombat.busy || heroCombat.blocking;
+            if (!carries || heroLedge || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
+            else if ((fighting || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }
             else if (heroDraw.out() && heroDraw.stage == WeaponDraw::Out && game.sheatheAfter > 0 && (heroDrawIdle += dt) >= game.sheatheAfter) { heroDraw.putAway(); heroDrawIdle = 0; }
         }
         bool jumpDown = c.jump, dodgeDown = act && ActDown(Act::Dodge), crouchKey = act && ActDown(Act::Crouch);
@@ -108,6 +111,11 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         V3 cf{ std::sin(player.yaw), 0, std::cos(player.yaw) }, cr{ cf.z, 0, -cf.x };   // where the keys point (the camera's way)
         V3 keys = cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
+        {   // fighting: attacking or parrying he stands his ground; behind the shield he moves at the targeting pace; a swing goes where the keys point
+            if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
+            if (heroCombat.blocking) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (behind the shield: the targeting pace)
+            if (heroKeyAttack && heroCombat.move == Move::None && !lockedOn && (keys.x != 0 || keys.z != 0)) { heroYaw = std::atan2(keys.x, keys.z); heroYawSet = true; }   // (a swing goes where the keys point)
+        }
 
         // ---- crouching: held or pressed (Options > Controls); standing up again only where there is room
         if (settings.crouchMode == 1) { if (crouchPress && !heroLedge) heroCrouchOn = !heroCrouchOn; }
@@ -149,7 +157,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         if (m && !heroLedge) {
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
             if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
-            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead()) {   // a roll: the way the keys point (or the way he faces)
+            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
+                combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                 bool none = d.x == 0 && d.z == 0, backstep = false;
                 if (none) d = hf;

@@ -21,6 +21,7 @@
 #include "../game/replay.h"
 #include "../game/heroanim.h"
 #include "../game/ledge.h"
+#include "../game/combat.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -349,7 +350,10 @@ struct App {
     int viewerClip = -1; float viewerTime = 0; bool viewerLoop = false; ModelGpu viewerAnim;   // an animation playing in the viewer
     int weaponSel = -1; bool weaponSheathEdit = false, viewerWeaponOn = false, viewerPause = false;   // the Weapons tab: the weapon being placed (in his hand / put away), shown on the hero in the 3D viewer
     WeaponDraw viewerDraw; bool viewerDrawDemo = false; float viewerDrawHold = 0; std::vector<MeshReach> viewerReach;   // the 3D viewer showing him draw the weapon and put it away (Player > Weapons)
-    WeaponDraw heroDraw; double heroDrawIdle = 0;   // drawing his weapons and putting them away (weapons.h); how long since he last fought
+    WeaponDraw heroDraw; double heroDrawIdle = 0;
+    CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
+    bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)
+    bool HeroArmed(WeaponKind k) const;   // he carries that kind and it is drawn (in his hand)   // drawing his weapons and putting them away (weapons.h); how long since he last fought
     std::vector<WorldObject> heroWeapons;   // in play: the weapons he carries, where they are this frame (drawn with his body)
     bool ViewerWeapon(const std::vector<double>& pose, WorldObject& wo, const MeshModel*& wm, const WeaponDef*& wd);   // the weapon being placed, on the hero in the viewer
     void WeaponsTab();

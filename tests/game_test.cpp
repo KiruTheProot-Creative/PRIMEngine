@@ -8,6 +8,7 @@
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/weapons.h"
+#include "../src/game/combat.h"
 #include "../src/core/json.h"
 #include "../src/game/events.h"
 #include "../src/game/breakable.h"
@@ -1108,6 +1109,67 @@ int main() {
         GameSettings gs; gs.weapons.push_back(d); gs.weapons.push_back(defaultWeapon(WeaponKind::Shield, "Wooden Shield", "shield")); gs.equipSword = "Iron Sword"; gs.equipShield = "Wooden Shield";
         gs.save("/tmp/prim_weapons.txt"); GameSettings gl; gl.load("/tmp/prim_weapons.txt");
         CHECK(gl.weapons.size() == 2 && gl.weapons[1].kind == WeaponKind::Shield && gl.equipSword == "Iron Sword" && gl.equipShield == "Wooden Shield", "the game's weapons and what he carries save and load");
+    }
+    {   // combat (Lorey's ss_* clips): the stance, attack pieces, combos, hold for heavy, block, parry, bash
+        MeshModel m; m.name = "fighter"; m.unitScale = 1.0 / 16;
+        for (int i = 0; i < 2; i++) {
+            MeshPart pt{}; pt.name = i ? "torso" : "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; pt.pivot[1] = i ? 12 : 8; m.parts.push_back(pt);
+            for (int v = 0; v < 3; v++) { MeshVert q{}; q.p[0] = (float)v; q.p[1] = (float)(i * 10 + v); m.raw.push_back(q); m.vpart.push_back((uint16_t)i); }
+        }
+        for (uint32_t i = 0; i < 6; i++) m.idx.push_back(i);
+        auto clip = [&](const std::string& n, float len, float val) {   // both parts turned by val about x
+            AnimClip c; c.name = n; c.length = len;
+            for (int part = 0; part < 2; part++) { AnimTrack t; t.part = part; t.prop = 1; t.axis = 0; t.time = { 0, len }; t.value = { val, val }; c.tracks.push_back(t); }
+            m.clips.push_back(c);
+        };
+        clip("ss_guard", 2, 10); clip("ss_block", 1.5f, 20); clip("ss_block_hit", 8 / 24.f, 25); clip("ss_parry", 6 / 24.f, 30); clip("ss_parry_recover", 0.5f, 35);
+        const char* mv[] = { "ss_light_1", "ss_light_2", "ss_light_3", "ss_heavy", "ss_bash" }; int fr[5][3] = { { 5, 4, 14 }, { 4, 4, 14 }, { 6, 4, 18 }, { 13, 4, 22 }, { 4, 3, 14 } };
+        for (int i = 0; i < 5; i++) { clip(std::string(mv[i]) + "_windup", fr[i][0] / 24.f, 40.f + i * 20); clip(std::string(mv[i]) + "_strike", fr[i][1] / 24.f, 45.f + i * 20); clip(std::string(mv[i]) + "_recover", fr[i][2] / 24.f, 50.f + i * 20); }
+        m.update();
+        CombatClips cc; const float dt = 1 / 120.f;
+        auto run = [&](CombatState& s, CombatInput in, float secs, std::vector<double> base, std::function<void(const std::vector<double>&)> each = nullptr) {
+            for (float t = 0; t < secs; t += dt) { std::vector<double> p = base; in.dt = dt; combatUpdate(m, cc, s, in, p); if (each) each(p); }
+        };
+        std::vector<double> rest = m.pose(-1, 0), walking = rest; walking[3] = 5; walking[9 + 3] = 5;   // (his legs and torso as the walk has them: 5)
+        CombatState s; CombatInput in; in.armed = true; in.shield = true; std::vector<double> last;
+        run(s, in, 1, rest, [&](auto& p) { last = p; });
+        CHECK(std::fabs(last[3] - 10) < 0.01 && std::fabs(last[12] - 10) < 0.01, "sword drawn, standing: ss_guard (%.1f)", last[12]);
+        CombatState sw; in.moving = 1; run(sw, in, 1, walking, [&](auto& p) { last = p; }); in.moving = 0;
+        CHECK(std::fabs(last[3] - 5) < 0.01 && std::fabs(last[12] - 10) < 0.01, "walking: his legs walk (%.1f), his upper body keeps the stance (%.1f)", last[3], last[12]);
+        // a light attack: windup -> strike (hits on its frames) -> recover -> the stance
+        std::vector<float> seen; int activeFrames = 0; bool busy = false;
+        in.attack = true; run(s, in, dt, rest); in.attack = false;
+        run(s, in, 1.2f, rest, [&](auto& p) { seen.push_back((float)p[12]); activeFrames += s.active; busy |= s.busy; });
+        auto saw = [&](float v) { return std::any_of(seen.begin(), seen.end(), [&](float x) { return std::fabs(x - v) < 0.01; }); };
+        CHECK(saw(40) && saw(45) && saw(50) && std::fabs(seen.back() - 10) < 0.01 && busy && s.swing == 1 && std::fabs(activeFrames * dt - 4 / 24.f) < 0.02,
+              "a click: light 1's windup, strike (hitting for %.3f s), recover, back to the stance; one swing", activeFrames * dt);
+        // the combo: Attack during each strike chains light 2 and 3, skipping the recovers
+        CombatState s2; run(s2, in, 0.5f, rest); seen.clear(); int swings0 = s2.swing; bool rec1 = false, rec2 = false;
+        in.attack = true; run(s2, in, dt, rest); in.attack = false;
+        for (float t = 0; t < 2.5f; t += dt) {
+            in.attack = s2.piece == Piece::Strike && s2.move != Move::Light3 && !in.attack; std::vector<double> p = rest; in.dt = dt; combatUpdate(m, cc, s2, in, p); seen.push_back((float)p[12]);
+            if (s2.move == Move::Light1 && s2.piece == Piece::Recover) rec1 = true; if (s2.move == Move::Light2 && s2.piece == Piece::Recover) rec2 = true;
+        }
+        CHECK(saw(45) && saw(65) && saw(85) && saw(90) && !rec1 && !rec2 && s2.swing - swings0 == 3, "Attack in each strike: light 1, 2, 3 (three swings), straight on without the recovers between");
+        // held through the windup: the heavy attack
+        CombatState s3; run(s3, in, 0.5f, rest); seen.clear(); in.attack = true; run(s3, in, 0.6f, rest, [&](auto& p) { seen.push_back((float)p[12]); }); in.attack = false;
+        run(s3, in, 1.5f, rest, [&](auto& p) { seen.push_back((float)p[12]); });
+        CHECK(saw(100) && saw(105) && !saw(45), "Attack held through the windup: the heavy windup and strike (not light 1's)");
+        // the shield: block held, parry's window, the bash
+        CombatState s4; in.block = true; run(s4, in, 0.5f, rest, [&](auto& p) { last = p; });
+        bool blocked = s4.blocking && std::fabs(last[12] - 20) < 0.01; combatBlockHit(s4); run(s4, in, 0.1f, rest, [&](auto& p) { last = p; });
+        bool hitShow = std::fabs(last[12] - 25) < 0.5; in.block = false; run(s4, in, 0.5f, rest);
+        CHECK(blocked && hitShow && !s4.blocking, "Block held: ss_block (blocking); a hit on it: ss_block_hit; let go: not blocking");
+        float winFrom = -1, winTo = -1, tt = 0; in.parry = true;
+        for (; tt < 1; tt += dt) { std::vector<double> p = rest; in.dt = dt; combatUpdate(m, cc, s4, in, p); in.parry = false; if (s4.parryWindow) { if (winFrom < 0) winFrom = tt; winTo = tt; } }
+        CHECK(std::fabs(winFrom - 1 / 24.f) < 0.02 && std::fabs(winTo - 6 / 24.f) < 0.02, "parry: it deflects from frame 2 to 6 (%.3f to %.3f s)", winFrom, winTo);
+        CombatState s5; in.bash = true; seen.clear(); int act5 = 0; run(s5, in, 1, rest, [&](auto& p) { seen.push_back((float)p[12]); act5 += s5.active; }); in.bash = false;
+        CHECK(saw(120) && saw(125) && act5 > 0, "Bash: the shield bash's windup and strike, which hits");
+        // not drawn yet: the click waits for the sword; a roll cuts an attack
+        CombatState s6; CombatInput un = in; un.armed = false; un.attack = true; run(s6, un, dt, rest); un.attack = false; run(s6, un, 0.3f, rest);
+        bool waited = s6.move == Move::None; un.armed = true; run(s6, un, dt, rest);
+        CHECK(waited && s6.move == Move::Light1, "Attack before the sword is drawn: light 1 starts once it is in his hand");
+        combatCancel(s6); CHECK(s6.move == Move::None, "a roll cuts the attack");
     }
     {   // drawing a weapon: his hand reaches for the grip on his back, takes it, pulls it into his hand; putting it away is the same backwards
         MeshModel b; b.name = "arm"; b.unitScale = 1.0 / 16;
