@@ -38,18 +38,27 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         heroAnimOn = true;
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
         for (size_t q = 0; q < m.ik.size(); q++) { int tg = m.ik[q].target; if (tg >= 0 && (size_t)tg * 9 + 2 < pose.size()) ikOn[q] = std::fabs(pose[tg * 9]) + std::fabs(pose[tg * 9 + 1]) + std::fabs(pose[tg * 9 + 2]) > 1e-4; }
-        std::vector<MeshVert> v = m.posedFrom(pose, &ikOn);
+        heroDraw.update((float)dt);
+        struct Carried { const WeaponDef* w; const MeshModel* m; };   // what he carries, and his arms reaching back for them (drawing, putting away)
+        std::vector<Carried> carried; std::vector<MeshReach> reach;
+        for (const std::string* nm : { &game.equipSword, &game.equipShield }) {
+            if (nm->empty()) continue;
+            auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == *nm; }); if (wd == game.weapons.end()) continue;
+            auto wm = meshModels.find(wd->model); if (wm == meshModels.end()) continue;
+            carried.push_back({ &*wd, &wm->second }); GpuModel(wd->model);
+            MeshReach rr; if (heroDraw.reachWeight() > 0 && weaponReach(m, pose, *wd, heroDraw.reachWeight(), rr, &ikOn)) reach.push_back(rr);
+        }
+        std::vector<MeshVert> v = m.posedFrom(pose, &ikOn, &reach);
         WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = heroYaw * 180 / 3.14159265358979 + r.bodyTurn;
         at.pos = player.feet; at.scale = k;
         if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
-        heroWeapons.clear();   // what he carries, put away for now (drawing it comes next)
-        for (const std::string* nm : { &game.equipSword, &game.equipShield }) {
-            if (nm->empty()) continue;
-            auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == *nm; }); if (wd == game.weapons.end()) continue;
-            auto wm = meshModels.find(wd->model); if (wm == meshModels.end()) continue;
-            GpuModel(wd->model); WorldObject wo; if (placeWeapon(m, pose, at, wd->sheath, wm->second, wd->grip, wo, &ikOn)) heroWeapons.push_back(wo);
+        heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
+        for (const Carried& c : carried) {
+            WorldObject away, hand; double k2 = heroDraw.toHand();
+            bool a1 = placeWeapon(m, pose, at, c.w->sheath, *c.m, c.w->grip, away, &ikOn, &reach), a2 = k2 > 0 && placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, hand, &ikOn, &reach);
+            if (a1 && a2) heroWeapons.push_back(blendWeapon(*c.m, away, hand, c.w->grip, k2)); else if (a2) heroWeapons.push_back(hand); else if (a1) heroWeapons.push_back(away);
         }
     }
 

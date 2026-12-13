@@ -395,7 +395,17 @@ std::vector<char> MeshModel::ikUsedBy(int clip) const {
     return on;
 }
 // how each part is moved from where it is at rest (model space), for a pose; IK chains that are on bend their limbs
-static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<double>& pose, const std::vector<char>* ikOn) {
+static fbx::M4 partLocal(const MeshPart& mp, const double T[3], const double R[3], const double S[3]) {   // a part's own move, turn (about its pivot) and size
+    V3 piv{ mp.pivot[0], mp.pivot[1], mp.pivot[2] };
+    return fbx::mul(fbx::trans({ T[0], T[1], T[2] }), fbx::mul(fbx::trans(piv), fbx::mul(fbx::euler({ mp.pre[0], mp.pre[1], mp.pre[2] }, 0),
+           fbx::mul(fbx::euler({ R[0], R[1], R[2] }, mp.order), fbx::mul(fbx::trans(piv * -1), fbx::scal({ S[0], S[1], S[2] }))))));
+}
+V3 MeshModel::jointRest(int part) const {
+    if (part < 0 || part >= (int)parts.size()) return { 0, 0, 0 };
+    const MeshPart& mp = parts[part]; fbx::M4 parent; std::copy(mp.parent, mp.parent + 16, parent.begin());
+    return fbx::point(fbx::mul(parent, partLocal(mp, mp.t, mp.r, mp.s)), { mp.pivot[0], mp.pivot[1], mp.pivot[2] });
+}
+static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach = nullptr) {
     const auto& parts = M.parts;
     std::vector<fbx::M4> moveBy(parts.size(), fbx::ident()); std::vector<char> done(parts.size(), 0);
     if (pose.size() != parts.size() * 9) return moveBy;
@@ -416,9 +426,9 @@ static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<doub
         moveBy[p] = fbx::mul(at, inverseAffine(rest)); done[p] = 1;
     };
     for (size_t p = 0; p < parts.size(); p++) solve(p, 0);
-    if (!ikOn) return moveBy;
+    if (!ikOn && !reach) return moveBy;
     // IK: two bones. Shoulder S, elbow E, wrist W where the animation has them; the wrist should reach the target T, the elbow bend toward the pole
-    auto pivotOf = [&](int p) { const double* q = parts[p].pivot; return fbx::point(moveBy[p], { q[0], q[1], q[2] }); };
+    auto pivotOf = [&](int p) { return fbx::point(moveBy[p], M.jointRest(p)); };   // (the joint where the pose has it)
     auto under = [&](int top, int p) { for (int d = 0; p >= 0 && d < 64; d++, p = parts[p].parentPart) if (p == top) return true; return false; };
     auto turnAbout = [&](V3 c, V3 from, V3 to) {   // the shortest turn taking direction `from` to `to`, about point c
         double lf = std::sqrt(dot(from, from)), lt = std::sqrt(dot(to, to)); if (lf < 1e-9 || lt < 1e-9) return fbx::ident();
@@ -432,14 +442,13 @@ static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<doub
         R[2] = t * ax.x * ax.z - sa * ax.y; R[6] = t * ax.y * ax.z + sa * ax.x; R[10] = t * ax.z * ax.z + ca;
         return fbx::mul(fbx::trans(c), fbx::mul(R, fbx::trans(c * -1)));
     };
-    for (size_t k = 0; k < M.ik.size() && k < ikOn->size(); k++) {
-        const MeshIK& c = M.ik[k]; if (!(*ikOn)[k]) continue;
-        int n = (int)parts.size(); if (c.root < 0 || c.mid < 0 || c.end < 0 || c.target < 0 || c.root >= n || c.mid >= n || c.end >= n || c.target >= n) continue;
-        V3 S = pivotOf(c.root), E = pivotOf(c.mid), W = pivotOf(c.end), T = pivotOf(c.target);
-        double a = std::sqrt(dot(E - S, E - S)), b = std::sqrt(dot(W - E, W - E)); if (a < 1e-6 || b < 1e-6) continue;
-        V3 d = T - S; double L = std::sqrt(dot(d, d)); if (L < 1e-6) continue;
+    auto bendTo = [&](int root, int mid, int end, V3 T, int pole) {   // two bones: shoulder S, elbow E, wrist W where the animation has them; the wrist to T, the elbow toward the pole
+        int n = (int)parts.size();
+        V3 S = pivotOf(root), E = pivotOf(mid), W = pivotOf(end);
+        double a = std::sqrt(dot(E - S, E - S)), b = std::sqrt(dot(W - E, W - E)); if (a < 1e-6 || b < 1e-6) return;
+        V3 d = T - S; double L = std::sqrt(dot(d, d)); if (L < 1e-6) return;
         V3 dir = d * (1 / L); L = std::clamp(L, std::fabs(a - b) + 1e-4, a + b - 1e-4);   // (out of reach: as far as it goes, straight at it)
-        V3 bend = c.pole >= 0 && c.pole < n ? pivotOf(c.pole) - S : E - S;      // where the elbow points: the pole, else where the animation had it
+        V3 bend = pole >= 0 && pole < n ? pivotOf(pole) - S : E - S;      // where the elbow points: the pole, else where the animation had it
         bend = bend - dir * dot(bend, dir); double bl = std::sqrt(dot(bend, bend));
         if (bl < 1e-6) { bend = cross(dir, std::fabs(dir.y) < 0.9 ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }); bl = std::sqrt(dot(bend, bend)); }
         bend = bend * (1 / bl);
@@ -449,27 +458,36 @@ static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<doub
         V3 W1 = fbx::point(r1, W);
         fbx::M4 r2 = turnAbout(E2, W1 - E2, W2 - E2), r21 = fbx::mul(r2, r1);
         for (int p = 0; p < n; p++) {
-            if (under(c.mid, p)) moveBy[p] = fbx::mul(r21, moveBy[p]);
-            else if (under(c.root, p)) moveBy[p] = fbx::mul(r1, moveBy[p]);
+            if (under(mid, p)) moveBy[p] = fbx::mul(r21, moveBy[p]);
+            else if (under(root, p)) moveBy[p] = fbx::mul(r1, moveBy[p]);
         }
+    };
+    if (ikOn) for (size_t k = 0; k < M.ik.size() && k < ikOn->size(); k++) {
+        const MeshIK& c = M.ik[k]; if (!(*ikOn)[k]) continue;
+        int n = (int)parts.size(); if (c.root < 0 || c.mid < 0 || c.end < 0 || c.target < 0 || c.root >= n || c.mid >= n || c.end >= n || c.target >= n) continue;
+        bendTo(c.root, c.mid, c.end, pivotOf(c.target), c.pole);
+    }
+    if (reach) for (const MeshReach& r : *reach) {   // reaching for a point (a sword's grip on his back)
+        int n = (int)parts.size(); if (r.root < 0 || r.mid < 0 || r.end < 0 || r.root >= n || r.mid >= n || r.end >= n || r.weight <= 0) continue;
+        V3 W = pivotOf(r.end); bendTo(r.root, r.mid, r.end, W + (r.target - W) * std::min(1.0, r.weight), -1);
     }
     return moveBy;
 }
 V3 MeshModel::partPoint(const std::vector<double>& pose, int part) const {
     if (part < 0 || part >= (int)parts.size()) return { 0, 0, 0 };
-    std::vector<fbx::M4> mv = partMoves(*this, pose, nullptr); const double* q = parts[part].pivot;
-    return fbx::point(mv[part], { q[0], q[1], q[2] });
+    std::vector<fbx::M4> mv = partMoves(*this, pose, nullptr);
+    return fbx::point(mv[part], jointRest(part));
 }
-std::vector<V3> MeshModel::partCarry(const std::vector<double>& pose, int part, const std::vector<V3>& pts, const std::vector<char>* ikOn) const {
+std::vector<V3> MeshModel::partCarry(const std::vector<double>& pose, int part, const std::vector<V3>& pts, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) const {
     if (part < 0 || part >= (int)parts.size() || pose.size() != parts.size() * 9) return pts;
-    std::vector<fbx::M4> mv = partMoves(*this, pose, ikOn); std::vector<V3> out; out.reserve(pts.size());
+    std::vector<fbx::M4> mv = partMoves(*this, pose, ikOn, reach); std::vector<V3> out; out.reserve(pts.size());
     for (V3 p : pts) out.push_back(fbx::point(mv[part], p));
     return out;
 }
-std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn) const {
+std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) const {
     std::vector<MeshVert> out = raw;
     if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;
-    std::vector<fbx::M4> moveBy = partMoves(*this, pose, ikOn);
+    std::vector<fbx::M4> moveBy = partMoves(*this, pose, ikOn, reach);
     for (size_t v = 0; v < out.size(); v++) {
         uint16_t p = vpart[v]; if (p >= parts.size()) continue;
         V3 q = fbx::point(moveBy[p], { out[v].p[0], out[v].p[1], out[v].p[2] }); V3 n = fbx::dir(moveBy[p], { out[v].n[0], out[v].n[1], out[v].n[2] });

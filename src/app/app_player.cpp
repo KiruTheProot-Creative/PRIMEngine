@@ -197,6 +197,8 @@ void App::WeaponsTab() {   // ZS-Engine: swords, shields and bows - which model,
                 ws.push_back(defaultWeapon((WeaponKind)k, nm, "")); weaponSel = (int)ws.size() - 1; ch = true;
             }
         }
+        Prop("Puts them away after"); ch |= ImGui::SliderFloat("##sheathe", &game.sheatheAfter, 0, 30, game.sheatheAfter <= 0 ? "never" : "%.0f s");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("In play, Attack (left mouse) or the target button draws his weapons: his hand reaches back for the grip and pulls it out.\nWith nothing to fight for this long, he puts them away the same way.");
         if (weaponSel >= (int)ws.size()) weaponSel = -1;
         if (weaponSel >= 0) {
             ImGui::SameLine(); if (ImGui::Button("Copy")) { WeaponDef c = ws[weaponSel]; c.name += " copy"; ws.push_back(c); weaponSel = (int)ws.size() - 1; ch = true; }
@@ -263,6 +265,13 @@ void App::WeaponsTab() {   // ZS-Engine: swords, shields and bows - which model,
                 viewerModel = r.bodyModel; viewerOpen = true; viewerFit = true; viewerWeaponOn = true; viewerPause = false;
                 const MeshModel& bm = body->second; int c = bm.findClip(w.kind == WeaponKind::Bow ? "bow_idle" : weaponSheathEdit ? "idle" : "ss_guard"); viewerClip = c; viewerTime = 0; viewerLoop = true; viewerPlayId++;
             }
+            ImGui::SameLine();
+            if (ImGui::Button("Watch him draw it") && body != meshModels.end()) {   // his hand reaches back for the grip, pulls it out; then puts it away again
+                viewerModel = r.bodyModel; viewerOpen = true; viewerWeaponOn = true; viewerDrawDemo = true; viewerDraw = WeaponDraw{}; viewerDraw.draw(); viewerDrawHold = 0;
+                if (viewerClip < 0) { viewerClip = body->second.findClip("idle"); viewerTime = 0; viewerLoop = true; viewerPlayId++; }
+                viewerPause = false;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("His hand reaches for the grip where it is put away, takes it and pulls it into his hand - then puts it away again.\nIn play: Attack (left mouse) or the target button draws.");
             Hint("In the 3D viewer pick any animation (a strike, a roll), pause it and slide through it: the weapon should sit right in every pose.");
         }
         if (ch) game.save(gamePath);

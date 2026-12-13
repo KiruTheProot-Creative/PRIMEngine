@@ -345,16 +345,29 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
             if (viewerModel != viewerBlendModel) { viewerBlend.reset(); viewerBlendModel = viewerModel; }
             float dt = std::min(ImGui::GetIO().DeltaTime, 1.f / 30);
             const PartPose& p = viewerBlend.update(it->second.pose(viewerClip, viewerTime), viewerPlayId, dt, animBlends.of(viewerModel));
-            if (viewerClip >= 0 || viewerBlend.busy()) {
+            viewerReach.clear();
+            if (viewerDrawDemo && viewerWeaponOn && weaponSel >= 0 && weaponSel < (int)game.weapons.size() && viewerModel == game.player.bodyModel) {   // drawing it, then putting it away
+                viewerDraw.update(dt);
+                if (viewerDraw.stage == WeaponDraw::Out && (viewerDrawHold += dt) > 0.8f) { viewerDraw.putAway(); viewerDrawHold = 0; }
+                if (viewerDraw.stage == WeaponDraw::Away) viewerDrawDemo = false;
+                MeshReach rr; if (viewerDraw.reachWeight() > 0 && weaponReach(it->second, p, game.weapons[weaponSel], viewerDraw.reachWeight(), rr)) viewerReach.push_back(rr);
+            } else viewerDrawDemo = false;
+            if (viewerClip >= 0 || viewerBlend.busy() || !viewerReach.empty()) {
                 const ModelGpu& base = GpuModel(viewerModel);
-                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p)); viewerAnim.mesh = true; viewerAnim.tex = base.tex; use = &viewerAnim;
+                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p, nullptr, &viewerReach)); viewerAnim.mesh = true; viewerAnim.tex = base.tex; use = &viewerAnim;
             }
         }
         DrawObject(vo, 0, viewerEye, use); DrawObject(vo, 1, viewerEye, use);
         if (it != meshModels.end() && viewerWeaponOn) {   // the weapon being placed, on him (Player > Weapons)
             WorldObject wo; const MeshModel* wm = nullptr; const WeaponDef* wd = nullptr;
             std::vector<double> pose = it->second.parts.empty() ? std::vector<double>{} : (viewerClip >= 0 || viewerBlend.busy()) ? viewerBlend.now() : it->second.pose(-1, 0);
-            if (ViewerWeapon(pose, wo, wm, wd)) { DrawObject(wo, 0, viewerEye); DrawObject(wo, 1, viewerEye); }
+            if (viewerDrawDemo && weaponSel >= 0 && weaponSel < (int)game.weapons.size()) {   // on its way: put away -> in his hand (and back)
+                const WeaponDef& w = game.weapons[weaponSel]; auto wi = meshModels.find(w.model); WorldObject vo2, a, b; vo2.model = viewerModel;
+                if (wi != meshModels.end() && pose.size() == it->second.parts.size() * 9 && placeWeapon(it->second, pose, vo2, w.sheath, wi->second, w.grip, a, nullptr, &viewerReach)
+                    && placeWeapon(it->second, pose, vo2, w.hand, wi->second, w.grip, b, nullptr, &viewerReach)) {
+                    GpuModel(w.model); wo = blendWeapon(wi->second, a, b, w.grip, viewerDraw.toHand()); DrawObject(wo, 0, viewerEye); DrawObject(wo, 1, viewerEye);
+                }
+            } else if (ViewerWeapon(pose, wo, wm, wd)) { DrawObject(wo, 0, viewerEye); DrawObject(wo, 1, viewerEye); }
         }
         ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none);
     }

@@ -1109,6 +1109,39 @@ int main() {
         gs.save("/tmp/prim_weapons.txt"); GameSettings gl; gl.load("/tmp/prim_weapons.txt");
         CHECK(gl.weapons.size() == 2 && gl.weapons[1].kind == WeaponKind::Shield && gl.equipSword == "Iron Sword" && gl.equipShield == "Wooden Shield", "the game's weapons and what he carries save and load");
     }
+    {   // drawing a weapon: his hand reaches for the grip on his back, takes it, pulls it into his hand; putting it away is the same backwards
+        MeshModel b; b.name = "arm"; b.unitScale = 1.0 / 16;
+        const char* names[] = { "torso", "l_upper_arm", "l_lower_arm", "l_hand" }; double py[] = { 22, 26, 20, 14 }, pxs[] = { 0, 5, 5, 5 };
+        for (int i = 0; i < 4; i++) {
+            MeshPart pt{}; pt.name = names[i]; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1;
+            pt.pivot[0] = pxs[i]; pt.pivot[1] = py[i]; pt.parentPart = i - 1; b.parts.push_back(pt);
+            for (int v = 0; v < 3; v++) { MeshVert q{}; q.p[0] = (float)(pxs[i] + v); q.p[1] = (float)(py[i] - 2 - v); b.raw.push_back(q); b.vpart.push_back((uint16_t)i); }
+        }
+        for (uint32_t i = 0; i < 12; i++) b.idx.push_back(i); b.update();
+        MeshModel sw; sw.name = "sw"; sw.unitScale = 1.0 / 16;
+        for (int i = 0; i < 4; i++) { MeshVert v{}; v.p[0] = (float)(i & 1); v.p[2] = (i >> 1) ? -16.f : 2.f; sw.raw.push_back(v); } sw.idx = { 0, 1, 2, 1, 3, 2 }; sw.update();
+        WeaponDef w = defaultWeapon(WeaponKind::Sword, "s", "sw"); w.grip = { 0.5, 0, 2 }; w.hand.pos = { 0, -2, 0 }; w.sheath.pos = { 1, 4, 3 }; w.sheath.rot = { 0, 0, 200 };
+        std::vector<double> pose = b.pose(-1, 0); MeshReach r;
+        bool ok = weaponReach(b, pose, w, 1, r);
+        std::vector<MeshReach> rr{ r };
+        WorldObject at; at.model = "arm"; at.scale = 1; WorldObject inHand, away;
+        placeWeapon(b, pose, at, w.hand, sw, w.grip, inHand, nullptr, &rr); placeWeapon(b, pose, at, w.sheath, sw, w.grip, away);
+        double miss = length(weaponPoint(sw, inHand, w.grip) - weaponPoint(sw, away, w.grip));
+        CHECK(ok && r.root == 1 && r.mid == 2 && r.end == 3 && miss < 0.02, "reaching back, his hand closes on the grip where the sword is put away (off by %.3f blocks)", miss);
+        rr[0].weight = 0; WorldObject still; placeWeapon(b, pose, at, w.hand, sw, w.grip, still, nullptr, &rr); WorldObject plain; placeWeapon(b, pose, at, w.hand, sw, w.grip, plain);
+        CHECK(length(still.pos - plain.pos) < 1e-9, "reach weight 0: the arm as animated");
+        WeaponDraw d; std::vector<std::pair<int, double>> seen; double maxW = 0;
+        d.draw(); for (int i = 0; i < 40; i++) { d.update(1 / 60.f); seen.push_back({ (int)d.stage, d.toHand() }); maxW = std::max(maxW, d.reachWeight()); }
+        bool outNow = d.stage == WeaponDraw::Out && d.toHand() == 1 && d.reachWeight() == 0;
+        bool sawPull = std::any_of(seen.begin(), seen.end(), [](auto& q) { return q.first == WeaponDraw::Pull && q.second > 0.2 && q.second < 0.8; });
+        d.putAway(); double maxW2 = 0; for (int i = 0; i < 40; i++) { d.update(1 / 60.f); maxW2 = std::max(maxW2, d.reachWeight()); }
+        CHECK(outNow && sawPull && maxW > 0.99 && maxW2 > 0.99 && d.stage == WeaponDraw::Away && d.toHand() == 0,
+              "drawing: reach (arm all the way back), pull (the sword on its way to his hand), out; putting away the same backwards, then away");
+        WorldObject mid = blendWeapon(sw, away, inHand, w.grip, 0.5); V3 gm = weaponPoint(sw, mid, w.grip), ga = weaponPoint(sw, away, w.grip), gh = weaponPoint(sw, inHand, w.grip);
+        V3 ta = weaponPoint(sw, mid, { 0.5, 0, -16 });
+        CHECK(length(gm - (ga + gh) * 0.5) < 1e-6 && std::fabs(length(ta - gm) - 18 / 16.0) < 1e-6 && length(blendWeapon(sw, away, inHand, w.grip, 0).pos - away.pos) < 1e-12,
+              "half way between: the grip half way, the blade its own length (turning, not stretching)");
+    }
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
         auto clip = [&](const char* n, float len, float val, std::vector<std::pair<float, float>> keys = {}) {

@@ -95,6 +95,12 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         }
         heroLocked = lockedOn;
         if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
+        {   // his weapons: Attack or the target button draws them (his hand reaches back for the grip); with nothing to fight he puts them away
+            bool carries = !game.equipSword.empty() || !game.equipShield.empty(), attack = act && ActDown(Act::Attack);
+            if (!carries || heroLedge || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; }   // (hanging on a ledge: hands free)
+            else if ((attack || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }
+            else if (heroDraw.out() && heroDraw.stage == WeaponDraw::Out && game.sheatheAfter > 0 && (heroDrawIdle += dt) >= game.sheatheAfter) { heroDraw.putAway(); heroDrawIdle = 0; }
+        }
         bool jumpDown = c.jump, dodgeDown = act && ActDown(Act::Dodge), crouchKey = act && ActDown(Act::Crouch);
         bool jumpEdge = jumpDown && !heroJumpPrev, crouchPress = crouchKey && !heroCrouchKeyPrev;
         const MeshModel* m = nullptr;

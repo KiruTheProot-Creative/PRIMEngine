@@ -55,20 +55,20 @@ static V3 turnXYZ(V3 v, V3 deg) {   // about x, then y, then z
     return v;
 }
 
+static int boneNamed(const MeshModel& body, const std::string& n) { for (int i = 0; i < (int)body.parts.size(); i++) if (body.parts[i].name == n) return i; return -1; }
+static V3 mountRest(const MeshModel& body, int bone, const WeaponMount& mt, V3 grip, V3 px) {   // a weapon point (its pixels) on the mount's bone, at rest (body file units)
+    px = turnXYZ((px - grip) * (double)mt.scale, mt.rot) + mt.pos;
+    return body.jointRest(bone) + px * (1.0 / (16 * body.unitScale));
+}
 bool placeWeapon(const MeshModel& body, const std::vector<double>& pose, const WorldObject& bodyAt, const WeaponMount& mt,
-                 const MeshModel& weapon, V3 grip, WorldObject& out, const std::vector<char>* ikOn) {
+                 const MeshModel& weapon, V3 grip, WorldObject& out, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) {
     int bone = -1; for (int i = 0; i < (int)body.parts.size(); i++) if (body.parts[i].name == mt.bone) { bone = i; break; }
     if (bone < 0 || body.unitScale <= 0 || weapon.unitScale <= 0) return false;
     // a weapon point (its own model, in blocks as drawn: blockPos) -> the body's file units at rest -> carried by the bone -> the world
-    const MeshPart& bp = body.parts[bone]; V3 anchor{ bp.pivot[0], bp.pivot[1], bp.pivot[2] };
-    double toFile = 1.0 / (16 * body.unitScale);   // (body pixels to the body's file units)
-    auto restPoint = [&](V3 wblock) {   // weapon blocks -> weapon pixels -> around the grip, turned, sized -> on the bone
-        V3 px = wblock * 16.0 - grip; px = turnXYZ(px * (double)mt.scale, mt.rot) + mt.pos;
-        return anchor + px * toFile;
-    };
+    auto restPoint = [&](V3 wblock) { return mountRest(body, bone, mt, grip, wblock * 16.0); };   // (weapon blocks -> its pixels -> on the bone's joint)
     ModelFrame wf = weapon.frame(), bf = body.frame();
     std::vector<V3> pts = { restPoint(wf.pivot), restPoint(wf.pivot + V3{ 1, 0, 0 }), restPoint(wf.pivot + V3{ 0, 1, 0 }), restPoint(wf.pivot + V3{ 0, 0, 1 }) };
-    pts = body.partCarry(pose, bone, pts, ikOn);
+    pts = body.partCarry(pose, bone, pts, ikOn, reach);
     V3 w[4]; for (int i = 0; i < 4; i++) w[i] = objectPoint(bodyAt, bf, { (pts[i].x - body.lo.x) * body.unitScale, (pts[i].y - body.lo.y) * body.unitScale, (pts[i].z - body.lo.z) * body.unitScale });
     V3 ax = w[1] - w[0], ay = w[2] - w[0], az = w[3] - w[0]; double s = std::sqrt(dot(ax, ax));
     if (s < 1e-9) return false;
@@ -79,6 +79,68 @@ bool placeWeapon(const MeshModel& body, const std::vector<double>& pose, const W
 
 V3 weaponPoint(const MeshModel& weapon, const WorldObject& at, V3 px) {
     return objectPoint(at, weapon.frame(), px * (1 / 16.0));
+}
+
+}
+
+namespace mc {
+
+WorldObject blendWeapon(const MeshModel& weapon, const WorldObject& a, const WorldObject& b, V3 grip, double t) {
+    t = std::clamp(t, 0.0, 1.0); if (t <= 0) return a; if (t >= 1) return b;
+    V3 ax, ay, az, bx, by, bz; turnAxes(a.yaw, a.pitch, a.roll, ax, ay, az); turnAxes(b.yaw, b.pitch, b.roll, bx, by, bz);
+    auto unit = [](V3 v) { double l = std::sqrt(dot(v, v)); return l > 1e-9 ? v * (1 / l) : V3{ 0, 1, 0 }; };
+    V3 x = unit(ax + (bx - ax) * t), y = ay + (by - ay) * t; y = unit(y - x * dot(y, x)); V3 z = cross(x, y);   // (mixed, then square again)
+    if (dot(z, az + (bz - az) * t) < 0) z = z * -1.0;
+    V3 g = weaponPoint(weapon, a, grip) + (weaponPoint(weapon, b, grip) - weaponPoint(weapon, a, grip)) * t;   // the grip goes straight between them
+    WorldObject o = a; o.scale = a.scale + (b.scale - a.scale) * t; axesToTurn(x, y, z, o.yaw, o.pitch, o.roll);
+    V3 d = grip * (1 / 16.0) - weapon.frame().pivot; d = d * o.scale;
+    o.pos = g - (x * d.x + y * d.y + z * d.z);
+    return o;
+}
+
+static double smooth(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); }
+void WeaponDraw::update(float dt) {
+    t += dt;
+    if (stage == Reach && t >= reachTime) { stage = Pull; t = 0; }
+    else if (stage == Pull && t >= pullTime) { stage = Out; t = 0; }
+    else if (stage == ReachBack && t >= reachTime) { stage = Let; t = 0; }
+    else if (stage == Let && t >= pullTime) { stage = Away; t = 0; }
+}
+double WeaponDraw::reachWeight() const {
+    switch (stage) {
+        case Reach: case ReachBack: return smooth(t / std::max(1e-3f, reachTime));
+        case Pull: case Let: return 1 - smooth(t / std::max(1e-3f, pullTime));
+        default: return 0;
+    }
+}
+double WeaponDraw::toHand() const {
+    switch (stage) {
+        case Pull: return smooth(t / std::max(1e-3f, pullTime));
+        case Out: return 1;
+        case ReachBack: return 1 - smooth(t / std::max(1e-3f, reachTime));
+        default: return 0;
+    }
+}
+
+bool weaponReach(const MeshModel& body, const std::vector<double>& pose, const WeaponDef& w, double weight, MeshReach& out, const std::vector<char>* ikOn) {
+    int mb = boneNamed(body, w.hand.bone), sb = boneNamed(body, w.sheath.bone); if (mb < 0 || sb < 0) return false;
+    int end = -1;   // the hand: the mount's bone if it is a hand, else a hand hanging from it (a shield on the forearm: that arm's hand)
+    if (body.parts[mb].name.find("hand") != std::string::npos) end = mb;
+    else for (int i = 0; i < (int)body.parts.size(); i++) if (body.parts[i].parentPart == mb && body.parts[i].name.find("hand") != std::string::npos) { end = i; break; }
+    if (end < 0) return false;
+    int mid = body.parts[end].parentPart, root = mid >= 0 ? body.parts[mid].parentPart : -1; if (mid < 0 || root < 0) return false;
+    // where the grip is put away, and how far his wrist is from where he holds the grip (so the wrist goes where the hand closes on it)
+    V3 away = body.partCarry(pose, sb, { mountRest(body, sb, w.sheath, w.grip, w.grip) }, ikOn)[0];
+    std::vector<V3> h = body.partCarry(pose, end, { body.jointRest(end), mountRest(body, mb, w.hand, w.grip, w.grip) }, ikOn);
+    if (mb != end) h[1] = body.partCarry(pose, mb, { mountRest(body, mb, w.hand, w.grip, w.grip) }, ikOn)[0];
+    out.root = root; out.mid = mid; out.end = end; out.target = away + (h[0] - h[1]); out.weight = 1;
+    for (int it = 0; it < 3; it++) {   // (the arm turns the hand as it reaches, turning the grip around the wrist: aim again where it missed)
+        std::vector<MeshReach> r{ out };
+        V3 g = body.partCarry(pose, mb, { mountRest(body, mb, w.hand, w.grip, w.grip) }, ikOn, &r)[0];
+        out.target = out.target + (away - g);
+    }
+    out.weight = weight;
+    return true;
 }
 
 }
