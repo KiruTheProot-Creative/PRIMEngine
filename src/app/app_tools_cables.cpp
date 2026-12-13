@@ -111,6 +111,12 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         V3 cf{ std::sin(player.yaw), 0, std::cos(player.yaw) }, cr{ cf.z, 0, -cf.x };   // where the keys point (the camera's way)
         V3 keys = cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
+        {   // Finisher (F) by a stunned training dummy: the paired clips; while one plays, the keys do nothing
+            bool finKey = act && ActDown(Act::Finisher);
+            if (finKey && !heroFinKeyPrev && heroFin.which < 0) StartFinisher();
+            heroFinKeyPrev = finKey;
+            if (heroFin.which >= 0) { c = Controls{}; jumpEdge = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; heroDrawIdle = 0; }
+        }
         {   // fighting: attacking or parrying he stands his ground; behind the shield he moves at the targeting pace; a swing goes where the keys point
             if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
             if (heroCombat.blocking) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (behind the shield: the targeting pace)
@@ -157,7 +163,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         if (m && !heroLedge) {
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
             if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
-            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
+            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
                 combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                 bool none = d.x == 0 && d.z == 0, backstep = false;

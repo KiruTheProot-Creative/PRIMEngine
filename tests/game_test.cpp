@@ -1170,6 +1170,23 @@ int main() {
         bool waited = s6.move == Move::None; un.armed = true; run(s6, un, dt, rest);
         CHECK(waited && s6.move == Move::Light1, "Attack before the sword is drawn: light 1 starts once it is in his hand");
         combatCancel(s6); CHECK(s6.move == Move::None, "a roll cuts the attack");
+        // hits: a fast blade sweeping through a body between two frames still hits it; one swing hits once
+        V3 feet{ 0, 0, 2 }; V3 where;
+        bool through = bladeHits({ -3, 1, 2 }, { -1, 1, 2 }, { 1, 1, 2 }, { 3, 1, 2 }, feet, 1.8, 0.35, &where);   // (last frame left of him, this frame right of him)
+        bool miss = bladeHits({ -3, 1, 5 }, { -1, 1, 5 }, { 1, 1, 5 }, { 3, 1, 5 }, feet, 1.8, 0.35), over = bladeHits({ -1, 2.5, 2 }, { 1, 2.5, 2 }, { -1, 2.6, 2 }, { 1, 2.6, 2 }, feet, 1.8, 0.35);
+        CHECK(through && !miss && !over && sphereHits({ 0, 1, 1.5 }, 0.3, feet, 1.8, 0.35) && !sphereHits({ 0, 1, 0.5 }, 0.3, feet, 1.8, 0.35),
+              "a blade swept right through him between two frames hits him; one passing in front or above does not; the shield's sphere too");
+        TrainingDummy d; bool h1 = d.hit(Move::Light1, 1, where, 90), again = d.hit(Move::Light1, 1, where, 90);
+        CHECK(h1 && !again && d.hp == 92 && d.stun == 20 && d.pops.size() == 1, "the dummy: a light hit takes 8 (once per swing), fills its stun meter by 20");
+        float peak = 0; for (int i = 0; i < 60; i++) { d.update(1 / 60.f); peak = std::max(peak, std::fabs(d.wob)); } for (int i = 0; i < 240; i++) d.update(1 / 60.f);
+        CHECK(peak > 3 && std::fabs(d.wob) < 0.5, "it wobbles from the hit (%.0f degrees) and settles", peak);
+        d.hit(Move::Bash, 2, where, 0); d.hit(Move::Light3, 3, where, 0); bool notYet = d.stunned <= 0; d.hit(Move::Light1, 4, where, 0);
+        CHECK(notYet && d.stunned > 0 && d.canFinish(), "bash, light 3, light 1: the meter fills, stunned (%.1f s) - a finisher can be done", d.stunned);
+        for (int i = 0; i < 6 * 60; i++) d.update(1 / 60.f);
+        CHECK(!d.canFinish(), "after its stun time it recovers");
+        for (int s7 = 10; s7 < 30 && d.hp > 0; s7++) d.hit(Move::Heavy, s7, where, 0);
+        bool downNow = d.down > 0; for (int i = 0; i < 5 * 60; i++) d.update(1 / 60.f);
+        CHECK(downNow && d.hp == d.maxHp && d.down == 0, "at 0 health it goes down, then stands up again with full health");
     }
     {   // drawing a weapon: his hand reaches for the grip on his back, takes it, pulls it into his hand; putting it away is the same backwards
         MeshModel b; b.name = "arm"; b.unitScale = 1.0 / 16;

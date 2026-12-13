@@ -466,7 +466,7 @@ void App::AssetCreateMenu(const std::string& folder) {
         ImGui::Separator();
         if (ImGui::BeginMenu("Object in the world")) {   // like Unity's GameObject menu: picked, then click in the viewport to put it down
             const std::pair<const char*, const char*> objs[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Energy (health)", "@health" }, { "Key", "@key" }, { "Gem (a collectible)", "@gem" },
-                { "Checkpoint", "@checkpoint" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Ambient light", "@ambient" } };
+                { "Checkpoint", "@checkpoint" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Ambient light", "@ambient" }, { "Training dummy", "@dummy" } };
             for (auto& o : objs) if (ImGui::MenuItem(o.first)) { StartPlacing(o.second); focusView = true; }
             if (ImGui::BeginMenu("Door")) {
                 bool any = false;

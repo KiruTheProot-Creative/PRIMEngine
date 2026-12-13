@@ -11,6 +11,11 @@ void App::ApplyPreset(WorldObject& o) {
             o.pickup.name = m == "@key" ? "Red key" : "Gem";
         } else if (m == "@checkpoint") { o.kind = ObjKind::Checkpoint; o.folder = "Checkpoints"; }
         else if (m == "@teleporter") { o.kind = ObjKind::Teleporter; o.folder = "Teleporters"; }
+        else if (m == "@dummy") {   // a training dummy: his own body (so his finishers can be done on it)
+            o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None;
+            if (!game.player.bodyModel.empty() && meshModels.count(game.player.bodyModel)) o.model = game.player.bodyModel;
+            else Toast("A training dummy uses the hero's body model: pick it first (Player > Body and movement).");
+        }
         else if (m == "@zone") { o.kind = ObjKind::Trigger; o.collide = Collide::None; o.folder = "Trigger zones"; o.size = { 3, 3, 3 }; }
         else if (m == "@light") { MakeLight(o); o.folder = "Lights"; }
         else if (m == "@emitter") { MakeEmitter(o); o.folder = "Particles"; o.particles = particlePreset("Fire"); }
@@ -20,7 +25,7 @@ void App::ApplyPreset(WorldObject& o) {
 std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
-        case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light";
+        case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
         default: return o.model;
         }
     }
@@ -254,6 +259,7 @@ void App::HelperInspector(WorldObject& o) {
             if (o.pickup.type == PickupType::Key) Hint("Doors that need \"%s\" open once you have it (Door > Needs key).", o.pickup.name.c_str());
             Prop("Comes back after"); ImGui::SliderFloat("##presp", &o.pickup.respawn, 0, 120, o.pickup.respawn <= 0 ? "never" : "%.0f s");
             break; }
+        case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
         case ObjKind::Teleporter: {
             ImGui::SeparatorText("Teleporter");
@@ -663,6 +669,7 @@ std::string App::UniqueObjectName(const std::string& base) const {
 bool App::PlacePose(WorldObject& o) {
         FrameRef m = ModelNamed(placing); if (!m || !toolValid) return false;
         o.model = placing; o.yaw = placeYaw;
+        if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
         if (IsBuiltin(placing) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
         if (movingObj >= 0 && movingObj < (int)objects.size()) { o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
@@ -677,7 +684,12 @@ bool App::PlacePose(WorldObject& o) {
     }
 
 void App::StartPlacing(const std::string& model) {
-        placingPrefab.clear();
+        placingPrefab.clear(); placingDummy = false;
+        if (model == "@dummy") {   // a training dummy: the hero's own body model, so his finishers play on it
+            if (game.player.bodyModel.empty() || !meshModels.count(game.player.bodyModel)) { Toast("A training dummy uses the hero's body model: pick it first (Player > Body and movement)."); return; }
+            placing = game.player.bodyModel; placingDummy = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
+            Toast("Placing a training dummy: click to put it down, R turns it, right click stops"); return;
+        }
         placing = model; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
         Toast("Placing " + model + ": click to put it down, R turns it, right click stops");
     }
@@ -832,11 +844,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient };
-          const char* kn[] = { "Prop (it just stands there)", "Door (opens when you walk up)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)" };
-          int k = 0; for (int i = 0; i < 10; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy };
+          const char* kn[] = { "Prop (it just stands there)", "Door (opens when you walk up)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)" };
+          int k = 0; for (int i = 0; i < 11; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 10)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 11)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

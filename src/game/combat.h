@@ -51,6 +51,35 @@ void combatCancel(CombatState& s);
 void combatBlockHit(CombatState& s);
 // moves the state on by in.dt and lays the combat pose over `pose` (the hero animator's)
 void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, const CombatInput& in, std::vector<double>& pose);
+// hits: a blade swept from last frame's line (a0-a1) to this frame's (b0-b1) - does it touch a standing body (a capsule: feet, height, radius)?
+// where: about where it touched. A sphere (the shield, bashing) the same way.
+double segmentDistance(V3 p0, V3 p1, V3 q0, V3 q1, V3* onP = nullptr);
+bool bladeHits(V3 a0, V3 a1, V3 b0, V3 b1, V3 feet, double height, double radius, V3* where = nullptr);
+bool sphereHits(V3 c, double r, V3 feet, double height, double radius);
+
+// a training dummy (until there are enemies): takes hits, wobbles, gets stunned (then a finisher can be done on it), falls over at 0 health
+struct TrainingDummy {
+    float hp = 100, maxHp = 100;
+    float stun = 0;                   // the stun meter (100: stunned)
+    float stunned = 0;                // stunned for this long (seconds)
+    float down = 0;                   // knocked out: lying down for this long, then up again with full health
+    float sinceHit = 99, flash = 0;
+    float wob = 0, wobV = 0; double wobYaw = 0;   // wobbling from a hit (degrees), which way (the hit's direction, degrees round)
+    int lastSwing = -1;               // each swing hits it once
+    float stunTime = 5;
+    struct Pop { float dmg, age; V3 at; }; std::vector<Pop> pops;   // damage numbers floating up
+    bool hit(Move m, int swing, V3 at, double fromYawDeg);   // false: this swing already hit it (or it is down)
+    void update(float dt);
+    bool canFinish() const { return stunned > 0 && down <= 0; }
+    void finished() { hp = 0; stunned = 0; stun = 0; down = 4; }   // (a finisher kills it)
+};
+// finishers (Lorey's fin_* clips, v22): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
+// stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
+struct FinisherDef { const char* name; const char* hero; const char* victim; float offPx; V3 endPx; };
+const std::vector<FinisherDef>& finisherList();
+float moveDamage(Move m);
+float moveStun(Move m);
+
 // the parts that make his upper body (the torso and everything hanging from it): they take the stance while his legs walk
 std::vector<char> upperBody(const MeshModel& m);
 

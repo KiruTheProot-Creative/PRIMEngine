@@ -14,7 +14,7 @@ void App::UpdateGame(double dt) {
             if (demoDrive) c = demoCtl;
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
             if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
-            if (playMode && heroLedge) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge: the ledge moves him, not the keys or gravity)
+            if (playMode && (heroLedge || heroFin.which >= 0)) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)
             else player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
             if (bench.replay && bench.on) ReplayPose();   // (a replay: exactly where it has her)
             if (playMode) hoverValid = false; else if (toolMode) ToolInteract(dt); else Interact(dt);

@@ -144,4 +144,61 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     pose = out;
 }
 
+double segmentDistance(V3 p0, V3 p1, V3 q0, V3 q1, V3* onP) {   // the closest two points of two segments
+    V3 d1 = p1 - p0, d2 = q1 - q0, r = p0 - q0; double a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r), s = 0, t = 0;
+    if (a < 1e-12 && e < 1e-12) { if (onP) *onP = p0; return length(p0 - q0); }
+    if (a < 1e-12) t = std::clamp(f / e, 0.0, 1.0);
+    else {
+        double c = dot(d1, r);
+        if (e < 1e-12) s = std::clamp(-c / a, 0.0, 1.0);
+        else {
+            double b = dot(d1, d2), den = a * e - b * b;
+            s = den > 1e-12 ? std::clamp((b * f - c * e) / den, 0.0, 1.0) : 0.0;
+            t = (b * s + f) / e;
+            if (t < 0) { t = 0; s = std::clamp(-c / a, 0.0, 1.0); } else if (t > 1) { t = 1; s = std::clamp((b - c) / a, 0.0, 1.0); }
+        }
+    }
+    V3 cp = p0 + d1 * s, cq = q0 + d2 * t; if (onP) *onP = cp; return length(cp - cq);
+}
+bool bladeHits(V3 a0, V3 a1, V3 b0, V3 b1, V3 feet, double height, double radius, V3* where) {
+    V3 lo = feet + V3{ 0, radius, 0 }, hi = feet + V3{ 0, std::max(radius, height - radius), 0 };
+    for (int i = 0; i <= 8; i++) {   // (the blade's sweep in steps: a fast swing never jumps over a body)
+        double k = i / 8.0; V3 p = a0 + (b0 - a0) * k, q = a1 + (b1 - a1) * k, on;
+        if (segmentDistance(p, q, lo, hi, &on) <= radius) { if (where) *where = on; return true; }
+    }
+    return false;
+}
+bool sphereHits(V3 c, double r, V3 feet, double height, double radius) {
+    return segmentDistance(c, c, feet + V3{ 0, radius, 0 }, feet + V3{ 0, std::max(radius, height - radius), 0 }) <= r + radius;
+}
+
+const std::vector<FinisherDef>& finisherList() {
+    static const std::vector<FinisherDef> f = {
+        { "Kneel", "fin_kneel_hero", "fin_kneel_victim", 17.5f, { 0, 0, 5.6 } },                       // (the decapitation; he ends a step back)
+        { "Shield and Blade", "fin_shieldblade_hero", "fin_shieldblade_victim", 17.0f, { 0, 0, -4.0 } } };   // (he ends a step forward)
+    return f;
+}
+float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; default: return 0; } }
+float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; default: return 0; } }
+
+bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg) {
+    if (swing == lastSwing || down > 0) return false;
+    lastSwing = swing; float dmg = moveDamage(m);
+    hp = std::max(0.f, hp - dmg); sinceHit = 0; flash = 0.15f;
+    if (stunned <= 0) { stun += moveStun(m); if (stun >= 100) { stun = 0; stunned = stunTime; } }
+    wobYaw = fromYawDeg; wobV += 160 + dmg * 6;   // (knocked back the way the hit went)
+    pops.push_back({ dmg, 0, at });
+    if (hp <= 0) { down = 4; stunned = 0; stun = 0; }
+    return true;
+}
+void TrainingDummy::update(float dt) {
+    sinceHit += dt; flash = std::max(0.f, flash - dt);
+    if (stunned > 0) stunned = std::max(0.f, stunned - dt);
+    if (sinceHit > 2 && stun > 0) stun = std::max(0.f, stun - 25 * dt);   // (left alone, the meter drains)
+    if (down > 0) { down -= dt; if (down <= 0) { down = 0; hp = maxHp; lastSwing = -1; } }
+    wobV += (-90 * wob - 9 * wobV) * dt; wob += wobV * dt;   // (a spring: it rocks back and settles)
+    for (Pop& p : pops) p.age += dt;
+    pops.erase(std::remove_if(pops.begin(), pops.end(), [](const Pop& p) { return p.age > 1.2f; }), pops.end());
+}
+
 }

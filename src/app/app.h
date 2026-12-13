@@ -351,6 +351,15 @@ struct App {
     int weaponSel = -1; bool weaponSheathEdit = false, viewerWeaponOn = false, viewerPause = false;   // the Weapons tab: the weapon being placed (in his hand / put away), shown on the hero in the 3D viewer
     WeaponDraw viewerDraw; bool viewerDrawDemo = false; float viewerDrawHold = 0; std::vector<MeshReach> viewerReach;   // the 3D viewer showing him draw the weapon and put it away (Player > Weapons)
     WeaponDraw heroDraw; double heroDrawIdle = 0;
+    struct DummyRt { TrainingDummy d; ModelGpu gpu; float t = 0; bool posed = false; bool moved = false; V3 pos{ 0, 0, 0 }; double yaw = 0; std::vector<double> lastPose; };
+    std::map<uint32_t, DummyRt> dummyRt;   // play: each training dummy's state, by object id
+    V3 bladeNow[2], bladePrev[2], shieldNow{ 0, 0, 0 }; bool bladeHas = false, bladePrevHas = false, shieldHas = false;   // his sword's blade line and his shield, this frame and last (hits)
+    struct TrailPt { V3 a, b; float age; }; std::vector<TrailPt> swingTrail;   // the sword's swing trail (drawn over the view)
+    struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
+    double HeroBodyScale() const;   // his body model's scale (as drawn)
+    void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
+    bool heroFinKeyPrev = false;
+    bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)
     CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
     bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)
     bool HeroArmed(WeaponKind k) const;   // he carries that kind and it is drawn (in his hand)   // drawing his weapons and putting them away (weapons.h); how long since he last fought

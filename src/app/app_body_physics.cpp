@@ -38,7 +38,20 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
             ci.attack = heroKeyAttack; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
-            if (!heroLedge) combatUpdate(m, combatClips, heroCombat, ci, pose);
+            if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
+        }
+        if (heroFin.which >= 0 && heroFin.which < (int)finisherList().size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
+            const FinisherDef& fd = finisherList()[heroFin.which]; int hc2 = m.findClip(fd.hero);
+            heroFin.t += (float)dt; player.feet = heroFin.feet; player.vel = { 0, 0, 0 }; heroYaw = heroFin.yaw;
+            if (hc2 >= 0) pose = m.pose(hc2, std::min(heroFin.t, heroFin.L));
+            if (heroFin.t >= heroFin.L) {   // done: he stands where the clip left him; the victim is finished
+                V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }; double pxb = k / 16.0;
+                V3 rt2{ fw2.z, 0, -fw2.x };   // (his right; the model's +x is his left, its +z behind him)
+                V3 to = heroFin.feet - fw2 * (fd.endPx.z * pxb) - rt2 * (fd.endPx.x * pxb);
+                if (world->boxFree(to, player.halfW, player.height)) player.feet = to;
+                if (auto dr = dummyRt.find(heroFin.victim); dr != dummyRt.end()) dr->second.d.finished();
+                heroFin = FinisherRun{}; heroCombat = CombatState{};
+            }
         }
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
         heroAnimOn = true;
@@ -61,10 +74,131 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
+        bool swordOut = false, shieldOut = false;
         for (const Carried& c : carried) {
             WorldObject away, hand; double k2 = heroDraw.toHand();
             bool a1 = placeWeapon(m, pose, at, c.w->sheath, *c.m, c.w->grip, away, &ikOn, &reach), a2 = k2 > 0 && placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, hand, &ikOn, &reach);
             if (a1 && a2) heroWeapons.push_back(blendWeapon(*c.m, away, hand, c.w->grip, k2)); else if (a2) heroWeapons.push_back(hand); else if (a1) heroWeapons.push_back(away);
+            if ((a1 || a2) && k2 >= 0.999) {   // in his hand: where its blade (or the shield) is, for hits
+                const WorldObject& wo = heroWeapons.back();
+                if (c.w->kind == WeaponKind::Sword && length(c.w->bladeTip - c.w->bladeBase) > 1e-6) { bladeNow[0] = weaponPoint(*c.m, wo, c.w->bladeBase); bladeNow[1] = weaponPoint(*c.m, wo, c.w->bladeTip); swordOut = true; }
+                if (c.w->kind == WeaponKind::Shield) { shieldNow = weaponPoint(*c.m, wo, { c.m->sx * 8, c.m->sy * 8, c.m->sz * 8 }); shieldOut = true; }
+            }
+        }
+        bladeHas = swordOut; shieldHas = shieldOut;
+        UpdateDummies(dt);
+    }
+
+double App::HeroBodyScale() const {
+        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end()) return 1;
+        return r.bodyScale > 0 ? r.bodyScale : std::max(0.3f, r.height) / std::max(0.05, mi->second.sy);
+    }
+
+void App::UpdateDummies(double dt) {   // training dummies: hits from his blade (swept since last frame) or shield bash, their poses, the swing trail
+        std::set<uint32_t> seen;
+        for (WorldObject& o : objects) {
+            if (o.kind != ObjKind::Dummy || Gone(o)) continue;
+            auto mi = meshModels.find(o.model); FrameRef f = ModelOf(o); if (mi == meshModels.end() || !f) continue;
+            seen.insert(o.id); DummyRt& r = dummyRt[o.id]; const MeshModel& m = mi->second;
+            r.d.update((float)dt); r.t += (float)dt;
+            if (r.d.down <= 0 && heroFin.victim != o.id) r.moved = false;   // (up again: back where it was placed)
+            V3 at = r.moved ? r.pos : o.pos; Box3 b = objectBounds(o, *f); double h = b.hi.y - b.lo.y, rad = std::clamp(h * 0.17, 0.2, 0.7);
+            V3 feet{ at.x + ((b.lo.x + b.hi.x) * 0.5 - o.pos.x), b.lo.y - o.pos.y + at.y, at.z + ((b.lo.z + b.hi.z) * 0.5 - o.pos.z) };
+            if (heroCombat.active && heroCombat.move != Move::None && heroFin.which < 0) {
+                bool hit = false; V3 where = feet + V3{ 0, h * 0.6, 0 };
+                if (heroCombat.move == Move::Bash) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
+                else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
+                if (hit) r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979);
+            }
+            // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had
+            std::vector<double> pose; int c = -1;
+            if (heroFin.victim == o.id && heroFin.which >= 0) {
+                c = m.findClip(finisherList()[heroFin.which].victim);
+                float k = std::min(1.f, heroFin.t / 0.2f); k = k * k * (3 - 2 * k);   // (it is snapped into place over the first moment)
+                r.moved = true; r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * k; r.yaw = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * k;
+                if (c >= 0) pose = m.pose(c, std::min(heroFin.t, std::max(0.01f, m.clips[c].length)));
+            } else if (r.d.down > 0 && !r.lastPose.empty()) pose = r.lastPose;
+            else {
+                c = r.d.stunned > 0 ? m.findClip("enemy_stunned") : -1; if (c < 0) c = m.findClip("idle");
+                if (c >= 0) { float L = std::max(0.01f, m.clips[c].length); pose = m.pose(c, std::fmod(r.t, L)); }
+            }
+            if (pose.empty()) pose = m.pose(-1, 0);
+            r.lastPose = pose;
+            UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(o.model).tex; r.posed = true;
+        }
+        for (auto it = dummyRt.begin(); it != dummyRt.end();) it = seen.count(it->first) ? std::next(it) : dummyRt.erase(it);
+        bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
+        for (TrailPt& t : swingTrail) t.age += (float)dt;
+        swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const TrailPt& t) { return t.age > 0.16f; }), swingTrail.end());
+        if (bladeHas && heroCombat.move != Move::None && heroCombat.move != Move::Bash && heroCombat.piece == Piece::Strike) swingTrail.push_back({ bladeNow[0], bladeNow[1], 0 });
+    }
+
+void App::DrawDummy(const WorldObject& o, int pass) {
+        auto it = dummyRt.find(o.id); if (it == dummyRt.end() || !it->second.posed) { DrawObject(o, pass); return; }
+        const DummyRt& r = it->second; WorldObject at = o;
+        if (r.moved) { at.pos = r.pos; at.yaw = r.yaw; }
+        double a = (r.d.wobYaw - at.yaw) * 3.14159265358979 / 180;   // (it rocks back the way the hit went)
+        at.pitch -= r.d.wob * std::cos(a); at.roll += r.d.wob * std::sin(a);
+        if (r.d.down > 0 && heroFin.victim != o.id && !r.moved) { float k = std::min(1.f, (4 - r.d.down) / 0.35f); at.pitch += 85 * k; if (FrameRef f = ModelOf(o)) at.pos.y -= f->sy * o.scale * 0.42 * k; }   // (knocked out: it tips over)
+        DrawObject(at, pass, camPos, &r.gpu);
+    }
+
+bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, facing it: the paired clips play
+        auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || !HeroArmed(WeaponKind::Sword) || heroCombat.busy || !player.onGround) return false;
+        const WorldObject* best = nullptr; double bestD = 1e9;
+        V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+        for (const WorldObject& o : objects) {
+            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto r = dummyRt.find(o.id); if (r == dummyRt.end() || !r->second.d.canFinish()) continue;
+            V3 d = (r->second.moved ? r->second.pos : o.pos) - player.feet; d.y = 0; double L = length(d);
+            if (L < 3.0 * HeroBodyScale() + 0.5 && L < bestD && (L < 0.3 || dot(d * (1 / L), fw) > 0.2)) { best = &o; bestD = L; }
+        }
+        if (!best) return false;
+        auto vm = meshModels.find(best->model);
+        std::vector<int> fits;
+        for (int i = 0; i < (int)finisherList().size(); i++) if (bm->second.findClip(finisherList()[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finisherList()[i].victim) >= 0) fits.push_back(i);
+        if (fits.empty()) { Toast("No finisher clips in the hero's model yet (Lorey's fin_* clips, from v22)"); return false; }
+        const DummyRt& dr = dummyRt[best->id]; V3 vAt = dr.moved ? dr.pos : best->pos;
+        heroFin = FinisherRun{}; heroFin.which = fits[std::rand() % fits.size()]; heroFin.victim = best->id;
+        const FinisherDef& fd = finisherList()[heroFin.which]; int hc = bm->second.findClip(fd.hero);
+        heroFin.L = std::max(0.1f, bm->second.clips[hc].length); heroFin.feet = player.feet;
+        V3 d = vAt - player.feet; d.y = 0; heroFin.yaw = length(d) > 1e-6 ? std::atan2(d.x, d.z) : heroYaw;
+        V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) };
+        heroFin.vPos = player.feet + fw2 * (fd.offPx * HeroBodyScale() / 16.0); heroFin.vPos.y = vAt.y;   // (in front of him by the clip's distance, turned to face him)
+        heroFin.vFrom = vAt; heroFin.vYawFrom = dr.moved ? dr.yaw : best->yaw;
+        heroFin.vYaw = (heroFin.yaw + 3.14159265358979) * 180 / 3.14159265358979 + game.player.bodyTurn;
+        heroYaw = heroFin.yaw; combatCancel(heroCombat);
+        return true;
+    }
+
+void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each dummy's health and stun bars, damage numbers, the finisher prompt
+        for (size_t i = 1; i < swingTrail.size(); i++) {
+            const TrailPt& p = swingTrail[i - 1], & q = swingTrail[i]; ImVec2 a, b, c, d;
+            if (!Project(p.a, a) || !Project(p.b, b) || !Project(q.a, c) || !Project(q.b, d)) continue;
+            int al = (int)(150 * (1 - q.age / 0.16f)); ImU32 col = IM_COL32(235, 240, 255, std::max(0, al));
+            dl->AddQuadFilled(a, b, d, c, col);
+        }
+        const float ui = settings.uiScale;
+        for (const WorldObject& o : objects) {
+            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto it = dummyRt.find(o.id); if (it == dummyRt.end()) continue;
+            const DummyRt& r = it->second; FrameRef f = ModelOf(o); if (!f) continue;
+            V3 at = r.moved ? r.pos : o.pos; Box3 b = objectBounds(o, *f); V3 top{ at.x, at.y + (b.hi.y - o.pos.y) + 0.25, at.z };
+            ImVec2 sp; bool vis = Project(top, sp);
+            for (const TrainingDummy::Pop& pp : r.d.pops) {   // damage numbers float up and fade
+                ImVec2 q; if (!Project(pp.at + V3{ 0, 0.3 + pp.age * 0.8, 0 }, q)) continue;
+                char t[16]; snprintf(t, sizeof t, "%.0f", pp.dmg); int al = (int)(255 * std::clamp(1.2f - pp.age, 0.f, 1.f));
+                dl->AddText(ImGui::GetFont(), 22 * ui, ImVec2(q.x + 1, q.y + 1), IM_COL32(0, 0, 0, al), t); dl->AddText(ImGui::GetFont(), 22 * ui, q, IM_COL32(255, 230, 120, al), t);
+            }
+            if (!vis || heroFin.victim == o.id || (r.d.sinceHit > 5 && r.d.stun <= 0 && r.d.stunned <= 0 && r.d.down <= 0)) continue;
+            float bw = 70 * ui, bh = 6 * ui; ImVec2 lo(sp.x - bw / 2, sp.y);
+            dl->AddRectFilled(ImVec2(lo.x - 2, lo.y - 2), ImVec2(lo.x + bw + 2, lo.y + bh * 2 + 5), IM_COL32(0, 0, 0, 150), 3);
+            dl->AddRectFilled(lo, ImVec2(lo.x + bw * std::clamp(r.d.hp / r.d.maxHp, 0.f, 1.f), lo.y + bh), IM_COL32(220, 60, 50, 255));
+            float st = r.d.stunned > 0 ? r.d.stunned / r.d.stunTime : r.d.stun / 100.f;
+            dl->AddRectFilled(ImVec2(lo.x, lo.y + bh + 3), ImVec2(lo.x + bw * std::clamp(st, 0.f, 1.f), lo.y + bh * 2 + 3), r.d.stunned > 0 ? IM_COL32(255, 220, 60, 255) : IM_COL32(200, 170, 70, 200));
+            if (r.d.stunned > 0) {
+                const char* t = "Stunned!"; bool near = length(V3{ at.x - player.feet.x, 0, at.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5;
+                std::string msg = near ? std::string("Stunned - ") + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + ": finisher" : t;
+                ImVec2 ts = ImGui::CalcTextSize(msg.c_str()); dl->AddText(ImVec2(sp.x - ts.x / 2, lo.y - ts.y - 4), IM_COL32(255, 230, 120, 255), msg.c_str());
+            }
         }
     }
 

@@ -39,8 +39,8 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, COUNT = 15 };
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13; }
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, COUNT = 16 };
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || k == 15; }
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
 // own base light - a colour from each direction - its own fog, and its own colour look while you are in it
 struct AmbientSettings {
