@@ -72,6 +72,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     float cyc = std::max(1.f, walkCyc + (runCyc - walkCyc) * s.wRun);
     if (s.wSprint > 0) cyc += (sprintCyc - cyc) * s.wSprint;
     s.phase = std::fmod(s.phase + sp * dt / cyc, 1.f);
+    auto stride = [&](float& ph, int ci, float px) { if (ci >= 0) ph = std::fmod(ph + sp * dt / std::max(1.f, px * lenOf(m, ci)), 1.f); };   // (each loops whole at its own speed)
+    stride(s.phaseCrouch, ccw, c.crouchPx); stride(s.phaseBack, cb, c.backPx); stride(s.phaseSide, csl >= 0 ? csl : csr, c.strafePx);
     s.tIdle += dt;
     // locked on: backwards and sideways have their own clips (otherwise he always faces where he goes)
     float wantB = 0, wantL = 0, wantR = 0;
@@ -95,15 +97,15 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         if (s.wSprint > 0) mix(mv, at(m, cs, s.phase * lenOf(m, cs), true), s.wSprint);
         // backwards and sideways: their own strides (their own speeds)
         float sideK = 0;
-        if (s.wBack > 0) mix(mv, at(m, cb, s.phase * lenOf(m, cb) * (walkCyc / std::max(1.f, c.backPx * lenOf(m, cb))), true), s.wBack);
-        if (s.wSideL > 0) { mix(mv, at(m, csl, s.phase * lenOf(m, csl) * (walkCyc / std::max(1.f, c.strafePx * lenOf(m, csl))), true), s.wSideL); sideK += s.wSideL; }
-        if (s.wSideR > 0) { mix(mv, at(m, csr, s.phase * lenOf(m, csr) * (walkCyc / std::max(1.f, c.strafePx * lenOf(m, csr))), true), s.wSideR); sideK += s.wSideR; }
+        if (s.wBack > 0) mix(mv, at(m, cb, s.phaseBack * lenOf(m, cb), true), s.wBack);
+        if (s.wSideL > 0) { mix(mv, at(m, csl, s.phaseSide * lenOf(m, csl), true), s.wSideL); sideK += s.wSideL; }
+        if (s.wSideR > 0) { mix(mv, at(m, csr, s.phaseSide * lenOf(m, csr), true), s.wSideR); sideK += s.wSideR; }
         (void)sideK;
         mix(p, mv, s.wMove);
     }
     if (s.wCrouch > 0) {
         std::vector<double> cp = at(m, cci, s.tCrouch, true);
-        if (ccw >= 0) mix(cp, at(m, ccw, s.phase * lenOf(m, ccw) * (walkCyc / std::max(1.f, c.crouchPx * lenOf(m, ccw))), true), s.wMove);
+        if (ccw >= 0) mix(cp, at(m, ccw, s.phaseCrouch * lenOf(m, ccw), true), s.wMove);
         mix(p, cp, s.wCrouch);
     }
     if (s.wAir > 0 && (cjr >= 0 || cjf >= 0)) {

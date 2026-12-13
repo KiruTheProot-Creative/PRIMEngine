@@ -35,6 +35,7 @@ struct HeroInput {
 enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit };
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
+    float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
     float tIdle = 0, tCrouch = 0, tAir = 0;
     float wMove = 0, wRun = 0, wSprint = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;
     float air = 0;                    // how long in the air

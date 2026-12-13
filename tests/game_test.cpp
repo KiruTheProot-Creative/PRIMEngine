@@ -1073,6 +1073,14 @@ int main() {
         in.sprinting = false; in.fwd = 0; run(1);
         CHECK(std::fabs(fast - 20) < 0.5 && std::fabs(spr - 25) < 0.5 && (sadv < 0.04f || sadv > 0.96f),
               "hero: fast without Sprint still runs (%.1f); with Sprint held the sprint plays (%.1f), its stride at its own 90 px/s (%.2f)", fast, spr, sadv);
+        {   // crouch walking for a while: crouch_walk loops whole (each loop reaches its end before it starts over), not cut short by the walk's stride
+            MeshModel m2 = m; clip("crouch_walk", 1.5f, 0, { { 0, 140 }, { 1.5f, 155 } }); std::swap(m, m2);
+            HeroState s2; HeroInput i2 = in; i2.crouch = true; i2.fwd = 11.3 / 16.0; i2.sprinting = false;
+            for (int i = 0; i < 120; i++) heroPose(m2, hc, s2, i2);
+            double prev = heroPose(m2, hc, s2, i2)[3], worstEnd = 1e9; int wraps = 0;
+            for (int i = 0; i < 60 * 6; i++) { double v = heroPose(m2, hc, s2, i2)[3]; if (v < prev - 3) { wraps++; worstEnd = std::min(worstEnd, prev); } prev = v; }
+            CHECK(wraps >= 3 && wraps <= 4 && worstEnd > 153, "hero: crouch walking, crouch_walk loops whole (%d loops in 6 s, each reaching %.1f of 155 before starting over)", wraps, worstEnd);
+        }
         in.fwd = -15 / 16.0; in.lockedOn = true; double back = run(1); in.fwd = 0; in.side = 10.4 / 16.0; double right = run(1); in.side = -10.4 / 16.0; double left = run(1);
         CHECK(std::fabs(back - 30) < 1 && std::fabs(right - 50) < 1 && std::fabs(left - 40) < 1, "hero locked on: backwards, right and left play their own clips (%.1f %.1f %.1f)", back, right, left);
         in.side = 0; in.lockedOn = false; in.crouch = true; double cr = run(1); in.crouch = false; run(1);
