@@ -35,6 +35,7 @@ void App::ShapeIcon(ImDrawList* dl, const BlockDef& d, BlockId v, ImVec2 c, floa
 void App::DrawLiftPrompt(ImDrawList* dl, const WorldObject& o, float cw, float ch) {   // an elevator you stand on: where E takes you (more levels: a list, picked with the wheel / arrow keys)
         int here = LiftHere(o); if (here < 0) return;
         std::vector<int> c = LiftChoices(o, here); if (c.empty()) return;
+        hudPromptNow = true;   // (the HUD's prompt sound: when one appears)
         const PlatformSettings& P = o.platform; float ui = settings.uiScale;
         const ImU32 edge = IM_COL32(255, 196, 96, 210), key = IM_COL32(255, 196, 96, 255), txt = IM_COL32(255, 238, 212, 255), dim = IM_COL32(200, 180, 150, 150), back = IM_COL32(26, 16, 4, 180);
         auto way = [&](int k) { double dy = P.points[k].y - P.points[here].y; return std::string(dy > 0.5 ? "Up to " : dy < -0.5 ? "Down to " : "To "); };
@@ -401,11 +402,11 @@ void App::StartPlay(bool grabMouse) {
         BeginLoading();
     }
 
-void App::StopPlay() {
+void App::StopPlay(bool quitBuilt) {
         if (!playMode) return;
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
         if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
-        if (gameOnly) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
+        if (gameOnly && quitBuilt) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
         }
@@ -416,7 +417,7 @@ void App::StopPlay() {
         playMode = false; paused = false; player = editCam; Capture(false); captureNext = false; platRun.clear();
         if (editClock >= 0) { settings.timeOfDay = editClock; editClock = -1; }   // (the editor's clock as it was)
         evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evFlash.clear(); RebuildSolids(); worldMem.clear();
-        Toast("Back in the editor");
+        if (!gameOnly) Toast("Back in the editor");
     }
 
 void App::PlayHud(ImDrawList* dl) {
@@ -992,6 +993,7 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Play", "F5")) StartPlay();
             if (ImGui::MenuItem("Game settings")) Select(Sel::Game);
             if (ImGui::MenuItem("Player (body, moves, health)")) { playerEdOpen = true; focusPlayerEd = true; }
+            if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
             ImGui::EndMenu();
         }
@@ -1013,6 +1015,8 @@ void App::Toolbar() {
         if (ImGui::BeginViewportSideBar("##toolbar", vp, ImGuiDir_Up, ImGui::GetFrameHeight() + 10, fl)) {
             if (PlayButton(false)) StartPlay();
             ImGui::SameLine(); if (ImGui::Button("Player")) { playerEdOpen = !playerEdOpen; focusPlayerEd = playerEdOpen; }
+            ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");
             ImGui::SameLine(); if (ImGui::Button(bench.on || bench.loading ? "Benchmark ..." : "Benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("flatbench");
@@ -1252,6 +1256,7 @@ void App::Inspector() {
             }
             title("Title screen");
             if (ImGui::Button("Show the title screen")) OpenTitle(true);
+            ImGui::SameLine(); if (ImGui::Button("Its sounds...")) { screensOpen = true; focusScreens = true; screensPage = ScreenTitle; }
             Hint("Esc goes back to the editor. The first time it plays whole; after that any key skips the splash.");
             Prop("Built game starts with it"); ch_ |= ImGui::Checkbox("##titleon", &game.titleScreen);
             Prop("Splash 1"); ch_ |= ImGui::InputText("##ts1", &game.titleSplash1);

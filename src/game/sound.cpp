@@ -100,16 +100,32 @@ bool soundUseFrom(const std::string& text, SoundUse& s) {
 }
 const std::vector<GameSoundSlot>& gameSoundSlots() {
     static const std::vector<GameSoundSlot> v = {
-        { "menu_open", "Pause menu opens", &PlayerSounds::menuOpen, "Menus" }, { "menu_close", "Pause menu closes", &PlayerSounds::menuClose, "Menus" },
-        { "ui_hover", "Picking something", &PlayerSounds::uiHover, "Menus" }, { "ui_click", "Using it", &PlayerSounds::uiClick, "Menus" }, { "ui_back", "Going back", &PlayerSounds::uiBack, "Menus" },
-        { "pick_health", "Health picked up", &PlayerSounds::pickHealth, "Pickups and alerts" }, { "message", "A message", &PlayerSounds::message, "Pickups and alerts" },
-        { "hurt", "Getting hurt", &PlayerSounds::hurt, "Pickups and alerts" }, { "death", "Dying", &PlayerSounds::death, "Pickups and alerts" },
+        { "title_move", "Moving between buttons", &PlayerSounds::titleMove, "Menus", ScreenTitle }, { "title_confirm", "Choosing one", &PlayerSounds::titleConfirm, "Menus", ScreenTitle },
+        { "title_back", "Going back (Esc)", &PlayerSounds::titleBack, "Menus", ScreenTitle }, { "title_burn", "New Game: the screen burns away", &PlayerSounds::titleBurn, "Menus", ScreenTitle },
+        { "menu_open", "Opens", &PlayerSounds::menuOpen, "Menus", ScreenPause }, { "menu_close", "Closes", &PlayerSounds::menuClose, "Menus", ScreenPause },
+        { "pause_move", "Moving between buttons", &PlayerSounds::pauseMove, "Menus", ScreenPause }, { "pause_confirm", "Choosing one", &PlayerSounds::pauseConfirm, "Menus", ScreenPause },
+        { "pause_back", "Going back (Esc)", &PlayerSounds::pauseBack, "Menus", ScreenPause },
+        { "options_open", "Opens", &PlayerSounds::optionsOpen, "Menus", ScreenOptions }, { "options_close", "Closes", &PlayerSounds::optionsClose, "Menus", ScreenOptions },
+        { "options_move", "Pointing at another setting", &PlayerSounds::optionsMove, "Menus", ScreenOptions }, { "options_confirm", "Clicking a setting", &PlayerSounds::optionsConfirm, "Menus", ScreenOptions },
+        { "options_back", "Going back (Esc)", &PlayerSounds::optionsBack, "Menus", ScreenOptions },
+        { "hud_prompt", "A prompt appears (a finisher, a lift)", &PlayerSounds::hudPrompt, "HUD", ScreenHud }, { "hud_low_health", "Health gets low (under a quarter)", &PlayerSounds::hudLowHealth, "HUD", ScreenHud },
+        { "pick_health", "Health picked up", &PlayerSounds::pickHealth, "HUD", ScreenHud }, { "message", "A message", &PlayerSounds::message, "HUD", ScreenHud },
+        { "hurt", "Getting hurt", &PlayerSounds::hurt, "HUD", ScreenHud }, { "death", "Dying", &PlayerSounds::death, "HUD", ScreenHud },
+        { "ui_hover", "Moving between buttons", &PlayerSounds::uiHover, "Menus", ScreenEveryMenu }, { "ui_click", "Choosing one", &PlayerSounds::uiClick, "Menus", ScreenEveryMenu },
+        { "ui_back", "Going back", &PlayerSounds::uiBack, "Menus", ScreenEveryMenu },
         { "door_open", "A door opens", &PlayerSounds::doorOpen, "Doors" }, { "door_close", "A door closes", &PlayerSounds::doorClose, "Doors" },
         { "door_locked", "It won't open (locked, no key)", &PlayerSounds::doorLocked, "Doors" },
         { "water_in", "Into the water", &PlayerSounds::waterIn, "Water" }, { "water_out", "Out of the water", &PlayerSounds::waterOut, "Water" },
         { "underwater", "Under water (a loop)", &PlayerSounds::underwater, "Water" },
     };
     return v;
+}
+const char* screenPageName(int page) {
+    static const char* n[SCREEN_PAGES] = { "Title screen", "Pause menu", "Options", "HUD", "Every menu" };
+    return page >= 0 && page < SCREEN_PAGES ? n[page] : "";
+}
+const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every) {
+    const SoundSet& o = p.*own; return o.empty() && every ? p.*every : o;
 }
 bool savePlayerSounds(const std::string& path, const PlayerSounds& p) {
     std::ofstream f(path); if (!f) return false;

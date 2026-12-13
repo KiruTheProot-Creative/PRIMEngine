@@ -311,6 +311,7 @@ void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each d
             dl->AddRectFilled(ImVec2(lo.x, lo.y + bh + 3), ImVec2(lo.x + bw * std::clamp(st, 0.f, 1.f), lo.y + bh * 2 + 3), r.d.stunned > 0 ? IM_COL32(255, 220, 60, 255) : IM_COL32(200, 170, 70, 200));
             if (r.d.stunned > 0) {
                 const char* t = "Stunned!"; bool nearBy = length(V3{ at.x - player.feet.x, 0, at.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5;
+                if (nearBy) hudPromptNow = true;
                 std::string msg = nearBy ? std::string("Stunned - ") + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + ": finisher" : t;
                 ImVec2 ts = ImGui::CalcTextSize(msg.c_str()); dl->AddText(ImVec2(sp.x - ts.x / 2, lo.y - ts.y - 4), IM_COL32(255, 230, 120, 255), msg.c_str());
             }

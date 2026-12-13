@@ -979,6 +979,7 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
 
 void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
+        if (screen == Screen::Game && PauseKey(k, repeat)) return;   // (paused: the pause menu's buttons)
         if (screen != Screen::Game) {
             if (k == VK_ESCAPE) { if (bindCapture >= 0) bindCapture = -1; else if (editorOpen) editorOpen = false; else if (showSettings) showSettings = false; else libraryOpen = false; }
             return;
@@ -995,8 +996,8 @@ void App::OnKey(WPARAM k, bool repeat) {
             if (shapeMenu) { shapeMenu = false; Capture(true); }
             else if (brushMenu) { brushMenu = false; Capture(true); }
             else if (inventory) { inventory = false; Capture(true); }
-            else if (showSettings) showSettings = false;
-            else if (playMode) { paused = !paused; Capture(!paused); GameSnd(paused ? &PlayerSounds::menuOpen : &PlayerSounds::menuClose); }
+            else if (showSettings) { showSettings = false; if (playMode) UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); }
+            else if (playMode) { paused = !paused; Capture(!paused); if (!paused) UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); GameSnd(paused ? &PlayerSounds::menuOpen : &PlayerSounds::menuClose); }
             else if (captured) Capture(false);            // editor: the mouse goes back to the panels
             else if (editorOpen && !EditorView()) editorOpen = false;
             return;

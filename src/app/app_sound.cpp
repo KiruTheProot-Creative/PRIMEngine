@@ -623,6 +623,7 @@ void App::SoundsTab() {
             {   // the game's own sounds: the helmet, the menus, pickups, alerts
                 const char* group = "";
                 for (const GameSoundSlot& g : gameSoundSlots()) {
+                    if (g.screen >= 0) continue;   // (the menus' and HUD's: the Screens window)
                     if (std::strcmp(group, g.group) != 0) {
                         group = g.group; ImGui::Spacing();
                         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.85f, 1, 1)); ImGui::SeparatorText(group); ImGui::PopStyleColor();
@@ -630,6 +631,7 @@ void App::SoundsTab() {
                     ImGui::TextDisabled("%s", g.label); ch |= SoundSetEdit(g.key, playerSounds.*g.set);
                     if (g.set == &PlayerSounds::underwater) { Prop("Under water: muffled to"); ch |= ImGui::SliderFloat("##mhz", &playerSounds.muffleHz, 200, 20000, playerSounds.muffleHz >= 19000 ? "not muffled" : "%.0f Hz"); }
                 }
+                if (ImGui::Button("Menu and HUD sounds: the Screens window...")) { screensOpen = true; focusScreens = true; }
                 Hint("Each sound here can have several: a random one plays.");
             }
             Prop("Plays from"); ch |= ImGui::DragFloat("##ll", &playerSounds.landQuiet, 0.1f, 0, 40, "falling %.1f blocks/s");

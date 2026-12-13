@@ -372,6 +372,14 @@ struct App {
     ComPtr<ID3D11VertexShader> vsTitleFog; ComPtr<ID3D11PixelShader> psTitleFog; ComPtr<ID3D11Buffer> cbTitle; bool titleFogTried = false; float titleFogNow[3] = {};   // the moving fog (shaders/title.hlsl)
     std::vector<ComPtr<ID3D11DeviceChild>> titleOld;   // the title's textures after it closed: kept one frame more (that frame's drawing still uses them)
     void TitleFogDraw(); bool TitleFogReady();
+    // the pause menu (app_title.cpp), in the title's look
+    TitleArt pauseArt; std::vector<ComPtr<ID3D11ShaderResourceView>> pauseTex; int pauseSel = 0; float pauseHover[8] = {}, pauseFade = 0; bool pauseArtFor = false;
+    enum class PauseBtn { Resume, Options, Quit }; std::vector<PauseBtn> pauseButtons;
+    void PauseMenu(float dt); bool PauseKey(WPARAM k, bool repeat); void PauseChoose(int i); bool PauseArtReady(); bool TitleFontReady();
+    // the screens' sounds: the Screens window, and watching for what plays them
+    bool screensOpen = false, focusScreens = false; int screensPage = 0;
+    bool optionsWas = false, optionsActiveWas = false; ImGuiID optionsHoverWas = 0; float healthFracWas = 1; bool hudPromptNow = false, hudPromptWas = false;
+    void UiSnd(SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every = nullptr); void ScreensEditor(); void ScreenSoundsWatch();
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();
@@ -914,7 +922,7 @@ struct App {
     // ---- Play mode
     float editClock = -1; float sunSeen = 1;   // (sunSeen: the lens flare's "nothing in front of the sun", eased)
     void StartPlay(bool grabMouse = true);
-    void StopPlay();
+    void StopPlay(bool quitBuilt = true);   // (quitBuilt false: a built game goes back to its title instead of closing)
     void PlayHud(ImDrawList* dl);
     void PausedNote(ImDrawList* dl);   // paused in play: a plain note (until the new pause menu)
     // ---- blocks & textures window (E in game, "Blocks & textures" on the title screen)

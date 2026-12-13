@@ -59,9 +59,19 @@ struct PlayerSounds {
     SoundSet waterIn, waterOut, underwater;             // water: jumping in, climbing out, a loop while your head is under
     float muffleHz = 700;                               // under water every sound (but menus and music) is muffled down to this (Hz; 20000: not at all)
     SoundSet doorOpen, doorClose, doorLocked;           // doors (each door can have its own open / close): opening, closing, won't open
+    // the screens (the Screens window): each screen's own sounds; an empty one: every menu's (uiHover / uiClick / uiBack)
+    SoundSet titleMove, titleConfirm, titleBack, titleBurn;                  // the title screen (titleBurn: New Game burning the screen away)
+    SoundSet pauseMove, pauseConfirm, pauseBack;                             // the pause menu (it opening and closing: menuOpen / menuClose)
+    SoundSet optionsOpen, optionsClose, optionsMove, optionsConfirm, optionsBack;   // Options (from the title or the pause menu)
+    SoundSet hudPrompt, hudLowHealth;                                        // the HUD: a prompt appearing, health getting low (and pickHealth, message, hurt, death)
 };
+// the Screens window's pages
+enum ScreenPage { ScreenTitle, ScreenPause, ScreenOptions, ScreenHud, ScreenEveryMenu, SCREEN_PAGES };
+const char* screenPageName(int page);
+// the sound a screen plays: its own, else every menu's (`every` may be null: no fallback)
+const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every);
 // the game's own sounds (above): their keys in the file, for the editor and saving
-struct GameSoundSlot { const char* key; const char* label; SoundSet PlayerSounds::* set; const char* group; };
+struct GameSoundSlot { const char* key; const char* label; SoundSet PlayerSounds::* set; const char* group; int screen = -1; };   // screen: its page in the Screens window (ScreenPage; -1: the Audio window's)
 const std::vector<GameSoundSlot>& gameSoundSlots();
 bool savePlayerSounds(const std::string& path, const PlayerSounds& p);
 bool loadPlayerSounds(const std::string& path, PlayerSounds& p);

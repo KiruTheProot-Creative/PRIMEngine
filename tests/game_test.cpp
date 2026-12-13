@@ -1902,6 +1902,25 @@ int main() {
             double shaft = avg(-0.55f, -0.35f, 0.15f, 0.35f, 1), dark = avg(0.05f, 0.2f, 0.3f, 0.45f, 1), unlit = avg(-0.55f, -0.35f, 0.15f, 0.35f, 0);
             CHECK(moved / 40 > 0.004 && shaft > dark * 2 && shaft > 0.08 && unlit < 0.08, "fog: it moves (%.3f a pixel in 6 s), the shaft lit (%.3f) against the dark (%.3f), no light: just fog (%.3f)", moved / 40, shaft, dark, unlit);
         }
+        // the pause menu: the same look, its buttons where the mouse finds them
+        {
+            TitleTexts pt; pt.title = "PAUSED"; pt.buttons = { "RESUME", "OPTIONS", "QUIT TO TITLE" }; TitleArt pa; makeTitleArt(font, pt, 1920, 1080, pa);
+            float hv[8] = { 0, 1, 0 }; auto pq = pauseFrame(pa, hv, 1); int diamonds = 0; float optY = -1, wordY = -1;
+            for (auto& k : pq) { if (k.pic == TitleArt::Diamond) diamonds++; if (k.pic == TitleArt::ButtonFirst + 2) optY = (k.y[0] + k.y[2]) * 0.5f; if (k.pic == TitleArt::Title) wordY = (k.y[0] + k.y[2]) * 0.5f; }
+            CHECK(pa.buttons == 3 && diamonds == 3 && std::fabs(optY - pauseButtonY(pa, 1)) < 1 && wordY > 300 && wordY < optY, "pause menu: PAUSED above, OPTIONS picked (its two diamonds and the rule's), at y %.0f", optY);
+        }
+        // screen sounds: each screen's own, else every menu's; saved and read back
+        {
+            PlayerSounds ps; SoundUse u; u.file = "click.wav"; ps.uiClick.sounds.push_back(u);
+            bool fallback = !screenSound(ps, &PlayerSounds::titleConfirm, &PlayerSounds::uiClick).empty() && screenSound(ps, &PlayerSounds::titleBurn, nullptr).empty();
+            SoundUse own; own.file = "title ok.wav"; own.volume = 0.5f; ps.titleConfirm.sounds.push_back(own); SoundUse b; b.file = "burn.wav"; ps.titleBurn.sounds.push_back(b);
+            bool mine = screenSound(ps, &PlayerSounds::titleConfirm, &PlayerSounds::uiClick).sounds[0].file == "title ok.wav";
+            int pages[SCREEN_PAGES] = {}; for (auto& g : gameSoundSlots()) if (g.screen >= 0) pages[g.screen]++;
+            savePlayerSounds("/tmp/prim_screen_sounds.txt", ps); PlayerSounds back; loadPlayerSounds("/tmp/prim_screen_sounds.txt", back);
+            CHECK(fallback && mine && pages[ScreenTitle] == 4 && pages[ScreenPause] == 5 && pages[ScreenOptions] == 5 && pages[ScreenHud] == 6 && pages[ScreenEveryMenu] == 3
+                  && back.titleConfirm.sounds.size() == 1 && back.titleConfirm.sounds[0].file == "title ok.wav" && std::fabs(back.titleConfirm.sounds[0].volume - 0.5f) < 1e-4f && back.titleBurn.sounds.size() == 1 && back.uiClick.sounds.size() == 1,
+                  "screen sounds: a screen's own or every menu's; title 4, pause 5, options 5, HUD 6, every menu 3 slots; saved and read back");
+        }
         // the settings: saved and read back
         GameSettings g; g.titleScreen = false; g.titleFont = "ferrum.otf"; g.titleMusic = "menu theme.wav"; g.titleLoop = 9.6f; g.titleSplash1 = "Made by Someone"; g.titleName = "LIGHT KEEPER";
         g.save("/tmp/prim_title_game.txt"); GameSettings g2; g2.load("/tmp/prim_title_game.txt");

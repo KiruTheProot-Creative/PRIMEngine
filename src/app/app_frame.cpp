@@ -809,15 +809,16 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor();
+            PlayerEditor(); ScreensEditor();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
-            if (paused && !showSettings) PausedNote(ImGui::GetForegroundDrawList());   // (the pause menu comes back rebuilt)
+            PauseMenu((float)dt);   // (paused in play: the pause menu; Options opens over it)
         }
         if (showSettings) SettingsWindow();
         Popups();
+        ScreenSoundsWatch();
         TitleBlackFade((float)dt);
         ImGui::Render();
         GpuBegin();   // (each mark: the graphics card's time and the processor's)

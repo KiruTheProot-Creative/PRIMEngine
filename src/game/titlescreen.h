@@ -80,6 +80,10 @@ struct TitleQuad { int pic; float x[4], y[4], u[4], v[4]; uint32_t col; bool add
 void titleFogPixel(const Rgba& noise, float qx, float qy, float t, float fog, float light, float px, float py, float out[3]);
 // this moment's layers, back to front (the burn mask comes separately: burnMask)
 std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& s);
+// the pause menu in the title's look (art made with title "PAUSED" and the pause buttons): the game dimmed, the word, the rule, the buttons
+// fade: 0..1 as it opens; hover: each button's highlight (0..1)
+std::vector<TitleQuad> pauseFrame(const TitleArt& art, const float hover[8], float fade);
+float pauseButtonY(const TitleArt& art, int i);   // a pause button's middle (screen pixels, from the top)
 // burning: a field says when each pixel catches (0..1, made once - burning is then cheap every frame)
 std::vector<float> screenBurnField(int w, int h, uint32_t seed);   // the edges first, raggedly (New Game)
 std::vector<float> wordBurnField(int w, int h, uint32_t seed);     // left to right, raggedly (the title burning in)

@@ -240,6 +240,38 @@ std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& st) {
 }
 
 
+float pauseButtonY(const TitleArt& art, int i) { return (600 + 60.f * i) * art.scale; }
+std::vector<TitleQuad> pauseFrame(const TitleArt& art, const float hover[8], float fade) {
+    std::vector<TitleQuad> q; if (art.pics.size() < TitleArt::COUNT_FIXED) return q;
+    const float W = (float)art.screenW, H = (float)art.screenH, s = art.scale, cx = W * 0.5f; fade = std::clamp(fade, 0.f, 1.f);
+    auto rect = [&](int pic, float x0, float y0, float x1, float y1, uint32_t col, bool add = false) {
+        TitleQuad k; k.pic = pic; k.x[0] = x0; k.y[0] = y0; k.x[1] = x1; k.y[1] = y0; k.x[2] = x1; k.y[2] = y1; k.x[3] = x0; k.y[3] = y1;
+        k.u[0] = 0; k.v[0] = 0; k.u[1] = 1; k.v[1] = 0; k.u[2] = 1; k.v[2] = 1; k.u[3] = 0; k.v[3] = 1; k.col = col; k.add = add; q.push_back(k);
+    };
+    auto centred = [&](int pic, float y, uint32_t col, bool add = false) {
+        const Rgba& p = art.pics[pic]; float x0 = std::round(cx - p.w * 0.5f), y0 = std::round(y - p.h * 0.5f); rect(pic, x0, y0, x0 + p.w, y0 + p.h, col, add);
+    };
+    rect(TitleArt::Dot, 0, 0, W, H, rgba(4, 4, 6, 0.66f * fade));   // (the game, dimmed)
+    rect(TitleArt::Vignette, 0, 0, W, H, rgba(0, 0, 0, 0.8f * fade));
+    centred(TitleArt::TitleGlow, 400 * s, rgba(255, 255, 255, 0.22f * fade), true);
+    centred(TitleArt::Title, 400 * s, rgba(240, 240, 244, fade));
+    float half = (art.pics[TitleArt::Title].w * 0.5f - 8 * s) * (0.6f + 0.4f * fade); uint32_t lc = rgba(110, 110, 116, 0.75f * fade);
+    rect(TitleArt::Dot, cx - 20 * s - half, 486 * s - 0.5f * s, cx - 20 * s, 486 * s + 0.5f * s + 0.5f, lc);
+    rect(TitleArt::Dot, cx + 20 * s, 486 * s - 0.5f * s, cx + 20 * s + half, 486 * s + 0.5f * s + 0.5f, lc);
+    rect(TitleArt::Diamond, cx - 6 * s, 486 * s - 6 * s, cx + 6 * s, 486 * s + 6 * s, rgba(200, 200, 204, 0.9f * fade));
+    for (int i = 0; i < art.buttons; i++) {
+        int pic = TitleArt::ButtonFirst + 2 * i; float h = i < 8 ? hover[i] : 0, y = pauseButtonY(art, i); int c = (int)(102 + (238 - 102) * h);
+        if (h > 0.01f) centred(pic + 1, y, rgba(255, 255, 255, 0.28f * h * fade), true);
+        centred(pic, y, rgba(c, c, c + 3, fade));
+        if (h > 0.01f) {
+            float hw = art.pics[pic].w * 0.5f - 9 * s + 22 * s, ds = 5 * s;
+            rect(TitleArt::Diamond, cx - hw - ds, y - ds, cx - hw + ds, y + ds, rgba(232, 232, 236, h * fade));
+            rect(TitleArt::Diamond, cx + hw - ds, y - ds, cx + hw + ds, y + ds, rgba(232, 232, 236, h * fade));
+        }
+    }
+    return q;
+}
+
 // ---------------------------------------------------------------- the moving fog and its light (shaders/title.hlsl PS_TitleFog is the same, line for line)
 namespace {
 struct F2 { float x, y; };
