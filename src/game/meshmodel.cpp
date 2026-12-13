@@ -460,6 +460,12 @@ V3 MeshModel::partPoint(const std::vector<double>& pose, int part) const {
     std::vector<fbx::M4> mv = partMoves(*this, pose, nullptr); const double* q = parts[part].pivot;
     return fbx::point(mv[part], { q[0], q[1], q[2] });
 }
+std::vector<V3> MeshModel::partCarry(const std::vector<double>& pose, int part, const std::vector<V3>& pts, const std::vector<char>* ikOn) const {
+    if (part < 0 || part >= (int)parts.size() || pose.size() != parts.size() * 9) return pts;
+    std::vector<fbx::M4> mv = partMoves(*this, pose, ikOn); std::vector<V3> out; out.reserve(pts.size());
+    for (V3 p : pts) out.push_back(fbx::point(mv[part], p));
+    return out;
+}
 std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn) const {
     std::vector<MeshVert> out = raw;
     if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;

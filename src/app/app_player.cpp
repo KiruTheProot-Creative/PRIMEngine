@@ -61,6 +61,7 @@ void App::PlayerEditor() {   // the Player window: the hero's body and moves, hi
         if (!ImGui::Begin("Player", &playerEdOpen)) { ImGui::End(); return; }
         if (ImGui::BeginTabBar("##player")) {
             if (ImGui::BeginTabItem("Body and movement")) { ImGui::BeginChild("body"); BodyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Weapons")) { ImGui::BeginChild("weapons"); WeaponsTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Sounds")) { SoundsTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Soundtrack")) { SoundtrackTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Surfaces")) { SurfacesTab(); ImGui::EndTabItem(); }
@@ -176,3 +177,93 @@ void App::BodyTab() {
 
 
 
+
+void App::WeaponsTab() {   // ZS-Engine: swords, shields and bows - which model, where it sits in his hand and put away, its grip and blade
+        bool ch = false; auto& ws = game.weapons; const PlayerRules& r = game.player;
+        auto body = meshModels.find(r.bodyModel);
+        if (r.bodyModel.empty() || body == meshModels.end()) Hint("Pick his body model first (Body and movement > His body model): weapons hang on its bones.");
+        ImGui::SeparatorText("Weapons");
+        if (ImGui::BeginListBox("##wl", ImVec2(-FLT_MIN, 6 * ImGui::GetTextLineHeightWithSpacing()))) {
+            for (int i = 0; i < (int)ws.size(); i++) {
+                std::string lab = ws[i].name + "  (" + weaponKindName(ws[i].kind) + (ws[i].name == game.equipSword || ws[i].name == game.equipShield ? ", carried" : "") + ")";
+                ImGui::PushID(i); if (ImGui::Selectable(lab.c_str(), weaponSel == i)) weaponSel = i; ImGui::PopID();
+            }
+            ImGui::EndListBox();
+        }
+        for (int k = 0; k < (int)WeaponKind::COUNT; k++) {
+            if (k) ImGui::SameLine();
+            if (ImGui::Button((std::string("New ") + weaponKindName((WeaponKind)k)).c_str())) {
+                std::string nm = std::string("New ") + weaponKindName((WeaponKind)k); for (int n = 2; std::any_of(ws.begin(), ws.end(), [&](const WeaponDef& w) { return w.name == nm; }); n++) nm = std::string("New ") + weaponKindName((WeaponKind)k) + " " + std::to_string(n);
+                ws.push_back(defaultWeapon((WeaponKind)k, nm, "")); weaponSel = (int)ws.size() - 1; ch = true;
+            }
+        }
+        if (weaponSel >= (int)ws.size()) weaponSel = -1;
+        if (weaponSel >= 0) {
+            ImGui::SameLine(); if (ImGui::Button("Copy")) { WeaponDef c = ws[weaponSel]; c.name += " copy"; ws.push_back(c); weaponSel = (int)ws.size() - 1; ch = true; }
+            ImGui::SameLine(); if (ImGui::Button("Delete")) { ws.erase(ws.begin() + weaponSel); weaponSel = -1; ch = true; }
+        }
+        if (weaponSel >= 0) {
+            WeaponDef& w = ws[weaponSel]; std::string oldName = w.name;
+            ImGui::SeparatorText(w.name.c_str());
+            char nb[128]; snprintf(nb, sizeof nb, "%s", w.name.c_str()); Prop("Name");
+            if (ImGui::InputText("##wn", nb, sizeof nb) && nb[0]) { w.name = nb; if (game.equipSword == oldName) game.equipSword = w.name; if (game.equipShield == oldName) game.equipShield = w.name; ch = true; }
+            Prop("Model");
+            if (ImGui::BeginCombo("##wm", w.model.empty() ? "(pick an imported model)" : w.model.c_str())) {
+                for (auto& kv : meshModels) if (!IsBuiltin(kv.first) && kv.first != r.bodyModel && ImGui::Selectable(kv.first.c_str(), w.model == kv.first)) { w.model = kv.first; ch = true; }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Import the sword (or shield) like any model: Assets > Import. Made in Blockbench at the hero's pixel size, it fits at size 1.");
+            int kd = (int)w.kind; const char* kinds[] = { "Sword", "Shield", "Bow" }; Prop("Kind");
+            if (ImGui::Combo("##wk", &kd, kinds, 3)) { w.kind = (WeaponKind)kd; ch = true; }
+            bool carried = w.kind == WeaponKind::Shield ? game.equipShield == w.name : game.equipSword == w.name;
+            Prop(w.kind == WeaponKind::Shield ? "He carries this shield" : "He carries this weapon");
+            if (ImGui::Checkbox("##carry", &carried)) { std::string& e = w.kind == WeaponKind::Shield ? game.equipShield : game.equipSword; e = carried ? w.name : ""; ch = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("One sword (or bow) and one shield at a time. In play he carries them put away, for now (drawing comes next).");
+
+            ImGui::SeparatorText("Where it sits");
+            if (ImGui::RadioButton("In his hand", !weaponSheathEdit)) weaponSheathEdit = false;
+            ImGui::SameLine(); if (ImGui::RadioButton("Put away", weaponSheathEdit)) weaponSheathEdit = true;
+            WeaponMount& mt = weaponSheathEdit ? w.sheath : w.hand;
+            Prop("On the bone");
+            if (ImGui::BeginCombo("##wb", mt.bone.empty() ? "(none)" : mt.bone.c_str())) {
+                if (body != meshModels.end()) for (const MeshPart& pt : body->second.parts) if (ImGui::Selectable(pt.name.c_str(), mt.bone == pt.name)) { mt.bone = pt.name; ch = true; }
+                ImGui::EndCombo();
+            }
+            if (body != meshModels.end() && !mt.bone.empty() && std::none_of(body->second.parts.begin(), body->second.parts.end(), [&](const MeshPart& p) { return p.name == mt.bone; }))
+                ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "His body model has no bone \"%s\": pick one.", mt.bone.c_str());
+            ch |= DragV3("Moved (pixels)", mt.pos, 0.05f, "%.2f");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("From the bone's turning point, along the body's own axes (x: his right, y: up, z: behind him). 16 pixels = 1 block of the model.");
+            ch |= DragV3("Turned (degrees)", mt.rot, 0.5f, "%.1f");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("About x, then y, then z, around the grip.");
+            Prop("Size"); ch |= ImGui::SliderFloat("##ws", &mt.scale, 0.1f, 4, "%.2f", ImGuiSliderFlags_Logarithmic);
+            if (ImGui::Button("Same as the other one")) { WeaponMount& o = weaponSheathEdit ? w.hand : w.sheath; std::string b = mt.bone; mt = o; if (!weaponSheathEdit) mt.bone = b.empty() ? o.bone : b; ch = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copies the turn, move and size from the other place (keeps this bone).");
+
+            ImGui::SeparatorText("The weapon itself");
+            ch |= DragV3("Grip (its pixels)", w.grip, 0.05f, "%.2f");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The point his hand holds - the yellow dot in the 3D viewer. Both places put this point on their bone.\nLater his hand reaches for it to draw the weapon.");
+            if (w.kind == WeaponKind::Sword) {
+                ch |= DragV3("Blade from", w.bladeBase, 0.05f, "%.2f");
+                ch |= DragV3("Blade to (tip)", w.bladeTip, 0.05f, "%.2f");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The red line in the 3D viewer: what hits, and where the swing trail is drawn.");
+            }
+            if (auto wm = meshModels.find(w.model); wm != meshModels.end()) {
+                const MeshModel& m = wm->second; Hint("%s is %.1f x %.1f x %.1f pixels (its own pixels run from 0 to those).", m.name.c_str(), m.sx * 16, m.sy * 16, m.sz * 16);
+                if (ImGui::Button("Grip: middle of the bottom")) { w.grip = { m.sx * 8, 0, m.sz * 8 }; ch = true; }
+                ImGui::SameLine(); if (w.kind == WeaponKind::Sword && ImGui::Button("Blade: along its length")) {   // its longest side, from the grip's end
+                    double L[3] = { m.sx, m.sy, m.sz }; int a = L[1] >= L[0] && L[1] >= L[2] ? 1 : L[0] >= L[2] ? 0 : 2; V3 c{ m.sx * 8, m.sy * 8, m.sz * 8 };
+                    V3 lo = c, hi = c; (&lo.x)[a] = 0; (&hi.x)[a] = L[a] * 16;
+                    bool gripLow = (&w.grip.x)[a] < L[a] * 8; w.bladeBase = gripLow ? lo : hi; w.bladeTip = gripLow ? hi : lo;
+                    (&w.bladeBase.x)[a] = (&w.grip.x)[a] + (gripLow ? 1 : -1) * L[a] * 16 * 0.2; ch = true;
+                }
+            }
+            ImGui::SeparatorText("See it");
+            bool on = viewerWeaponOn && viewerOpen && viewerModel == r.bodyModel;
+            if (ImGui::Button(on ? "Showing in the 3D viewer" : "Show on him in the 3D viewer") && body != meshModels.end()) {
+                viewerModel = r.bodyModel; viewerOpen = true; viewerFit = true; viewerWeaponOn = true; viewerPause = false;
+                const MeshModel& bm = body->second; int c = bm.findClip(w.kind == WeaponKind::Bow ? "bow_idle" : weaponSheathEdit ? "idle" : "ss_guard"); viewerClip = c; viewerTime = 0; viewerLoop = true; viewerPlayId++;
+            }
+            Hint("In the 3D viewer pick any animation (a strike, a roll), pause it and slide through it: the weapon should sit right in every pose.");
+        }
+        if (ch) game.save(gamePath);
+    }

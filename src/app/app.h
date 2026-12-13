@@ -347,6 +347,10 @@ struct App {
     // the 3D viewer
     bool viewerOpen = false, viewerFit = true, viewerPeople = true, viewerBoxes = false, viewerBounds = true; std::string viewerModel;
     int viewerClip = -1; float viewerTime = 0; bool viewerLoop = false; ModelGpu viewerAnim;   // an animation playing in the viewer
+    int weaponSel = -1; bool weaponSheathEdit = false, viewerWeaponOn = false, viewerPause = false;   // the Weapons tab: the weapon being placed (in his hand / put away), shown on the hero in the 3D viewer
+    std::vector<WorldObject> heroWeapons;   // in play: the weapons he carries, where they are this frame (drawn with his body)
+    bool ViewerWeapon(const std::vector<double>& pose, WorldObject& wo, const MeshModel*& wm, const WeaponDef*& wd);   // the weapon being placed, on the hero in the viewer
+    void WeaponsTab();
     float viewerYaw = 0.6f, viewerPitch = 0.35f, viewerDist = 8; ImVec2 viewerWant{ 0, 0 }; int viewerW = 0, viewerH = 0; V3 viewerEye{ 0, 0, 0 }; XMMATRIX viewerVP = XMMatrixIdentity();
     ComPtr<ID3D11RenderTargetView> viewerRTV; ComPtr<ID3D11ShaderResourceView> viewerSRV; ComPtr<ID3D11DepthStencilView> viewerDSV;
     ComPtr<ID3D11VertexShader> vsPreview; ComPtr<ID3D11PixelShader> psPreview; ComPtr<ID3D11Buffer> cbPreview;

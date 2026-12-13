@@ -44,11 +44,19 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
+        heroWeapons.clear();   // what he carries, put away for now (drawing it comes next)
+        for (const std::string* nm : { &game.equipSword, &game.equipShield }) {
+            if (nm->empty()) continue;
+            auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == *nm; }); if (wd == game.weapons.end()) continue;
+            auto wm = meshModels.find(wd->model); if (wm == meshModels.end()) continue;
+            GpuModel(wd->model); WorldObject wo; if (placeWeapon(m, pose, at, wd->sheath, wm->second, wd->grip, wo, &ikOn)) heroWeapons.push_back(wo);
+        }
     }
 
 void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the camera's own picture, else a shadow or a mirror - all of him either way)
         (void)cameraView; if (!bodyReady || !playMode) return;
         DrawObject(bodyAt, pass, cam, &bodyFull);
+        for (const WorldObject& w : heroWeapons) DrawObject(w, pass, cam);
     }
 
 App::PhysRt* App::PhysOf(WorldObject& o) {   // its body (made the first time)

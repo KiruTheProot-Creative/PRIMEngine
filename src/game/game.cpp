@@ -262,6 +262,8 @@ bool GameSettings::save(const std::string& path) const {
       << "\nfall_damage " << p.fallDamage << "\ncan_sprint " << (p.canSprint ? 1 : 0) << "\ncrouch " << p.crouchHeight << " " << p.crouchSpeed << "\ntarget_speed " << p.targetSpeed
       ;
     f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\n";
+    for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
+    f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
     return (bool)f;
 }
 bool GameSettings::load(const std::string& path) {
@@ -282,6 +284,8 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "crouch") { f >> p.crouchHeight >> p.crouchSpeed; p.crouchHeight = std::clamp(p.crouchHeight, 0.3f, 1.f); p.crouchSpeed = std::clamp(p.crouchSpeed, 0.05f, 20.f); }
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }
         else if (k == "body") { float back; f >> p.bodyScale >> back >> p.bodyTurn; }
+        else if (k == "weapon") { std::string rest; std::getline(f, rest); WeaponDef w; if (weaponFromLine(rest, w)) weapons.push_back(w); }
+        else if (k == "equip") { std::string a, b; f >> a >> b; equipSword = unescText(a); equipShield = unescText(b); if (equipSword == "-") equipSword.clear(); if (equipShield == "-") equipShield.clear(); }
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }
         else { std::string rest; std::getline(f, rest); }
     }

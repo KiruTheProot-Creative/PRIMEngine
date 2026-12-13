@@ -46,7 +46,8 @@ struct MeshModel {
     std::vector<double> pose(int clip, float time) const;
     std::vector<MeshVert> posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn = nullptr) const;   // ikOn: per IK chain, bend it (none: no IK)
     std::vector<char> ikUsedBy(int clip) const;      // per IK chain: does the clip move its target (then the limb follows it)
-    V3 partPoint(const std::vector<double>& pose, int part) const;   // where a part's turning point is in that pose (a socket, a grip, an IK target)
+    V3 partPoint(const std::vector<double>& pose, int part) const;
+    std::vector<V3> partCarry(const std::vector<double>& pose, int part, const std::vector<V3>& pts, const std::vector<char>* ikOn = nullptr) const;   // points (file units, at rest) carried along with a part, in that pose (a sword in a hand)   // where a part's turning point is in that pose (a socket, a grip, an IK target)
     int findClip(const std::string& name) const;   // not case-sensitive; -1 if there is none
     bool save(const std::string& path) const;
     bool load(const std::string& path);

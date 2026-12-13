@@ -1,0 +1,84 @@
+// weapons.cpp : see weapons.h
+#include "weapons.h"
+#include "meshmodel.h"
+#include "objects.h"
+#include "game.h"
+#include "physics.h"
+#include <cmath>
+#include <sstream>
+
+namespace mc {
+
+const char* weaponKindName(WeaponKind k) {
+    static const char* n[] = { "Sword", "Shield", "Bow" };
+    int i = (int)k; return i >= 0 && i < (int)WeaponKind::COUNT ? n[i] : "?";
+}
+
+WeaponDef defaultWeapon(WeaponKind k, const std::string& name, const std::string& model) {
+    WeaponDef w; w.name = name; w.model = model; w.kind = k;
+    // (a starting point to move from: the left hand holds the sword, the right forearm the shield, the right hand the bow; put away on his back)
+    if (k == WeaponKind::Sword) { w.hand.bone = "l_hand"; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 3 }; w.sheath.rot = { 0, 0, 200 }; }
+    else if (k == WeaponKind::Shield) { w.hand.bone = "r_lower_arm"; w.hand.pos = { 1.5, 0, 0 }; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 2.5 }; }
+    else { w.hand.bone = "r_hand"; w.sheath.bone = "torso"; w.sheath.pos = { 0, 0, 3 }; w.sheath.rot = { 0, 0, -30 }; }
+    return w;
+}
+
+static void putMount(std::ostringstream& o, const WeaponMount& m) {
+    o << " " << escText(m.bone.empty() ? "-" : m.bone) << " " << m.pos.x << " " << m.pos.y << " " << m.pos.z << " " << m.rot.x << " " << m.rot.y << " " << m.rot.z << " " << m.scale;
+}
+static bool getMount(std::istringstream& i, WeaponMount& m) {
+    std::string b; if (!(i >> b >> m.pos.x >> m.pos.y >> m.pos.z >> m.rot.x >> m.rot.y >> m.rot.z >> m.scale)) return false;
+    m.bone = unescText(b); if (m.bone == "-") m.bone.clear();
+    m.scale = std::clamp(m.scale, 0.01f, 100.f); return true;
+}
+std::string weaponLine(const WeaponDef& w) {
+    std::ostringstream o; o << escText(w.name.empty() ? "-" : w.name) << " " << escText(w.model.empty() ? "-" : w.model) << " " << (int)w.kind;
+    putMount(o, w.hand); putMount(o, w.sheath);
+    for (V3 p : { w.grip, w.bladeBase, w.bladeTip }) o << " " << p.x << " " << p.y << " " << p.z;
+    return o.str();
+}
+bool weaponFromLine(const std::string& line, WeaponDef& w) {
+    std::istringstream i(line); std::string n, m; int k = 0; WeaponDef r;
+    if (!(i >> n >> m >> k)) return false;
+    r.name = unescText(n); r.model = unescText(m); if (r.model == "-") r.model.clear(); if (r.name == "-") r.name.clear();
+    r.kind = (WeaponKind)std::clamp(k, 0, (int)WeaponKind::COUNT - 1);
+    if (!getMount(i, r.hand) || !getMount(i, r.sheath)) return false;
+    for (V3* p : { &r.grip, &r.bladeBase, &r.bladeTip }) if (!(i >> p->x >> p->y >> p->z)) return false;
+    w = r; return true;
+}
+
+static V3 turnXYZ(V3 v, V3 deg) {   // about x, then y, then z
+    const double d = 3.14159265358979 / 180; double a = deg.x * d, b = deg.y * d, c = deg.z * d;
+    v = { v.x, v.y * std::cos(a) - v.z * std::sin(a), v.y * std::sin(a) + v.z * std::cos(a) };
+    v = { v.x * std::cos(b) + v.z * std::sin(b), v.y, -v.x * std::sin(b) + v.z * std::cos(b) };
+    v = { v.x * std::cos(c) - v.y * std::sin(c), v.x * std::sin(c) + v.y * std::cos(c), v.z };
+    return v;
+}
+
+bool placeWeapon(const MeshModel& body, const std::vector<double>& pose, const WorldObject& bodyAt, const WeaponMount& mt,
+                 const MeshModel& weapon, V3 grip, WorldObject& out, const std::vector<char>* ikOn) {
+    int bone = -1; for (int i = 0; i < (int)body.parts.size(); i++) if (body.parts[i].name == mt.bone) { bone = i; break; }
+    if (bone < 0 || body.unitScale <= 0 || weapon.unitScale <= 0) return false;
+    // a weapon point (its own model, in blocks as drawn: blockPos) -> the body's file units at rest -> carried by the bone -> the world
+    const MeshPart& bp = body.parts[bone]; V3 anchor{ bp.pivot[0], bp.pivot[1], bp.pivot[2] };
+    double toFile = 1.0 / (16 * body.unitScale);   // (body pixels to the body's file units)
+    auto restPoint = [&](V3 wblock) {   // weapon blocks -> weapon pixels -> around the grip, turned, sized -> on the bone
+        V3 px = wblock * 16.0 - grip; px = turnXYZ(px * (double)mt.scale, mt.rot) + mt.pos;
+        return anchor + px * toFile;
+    };
+    ModelFrame wf = weapon.frame(), bf = body.frame();
+    std::vector<V3> pts = { restPoint(wf.pivot), restPoint(wf.pivot + V3{ 1, 0, 0 }), restPoint(wf.pivot + V3{ 0, 1, 0 }), restPoint(wf.pivot + V3{ 0, 0, 1 }) };
+    pts = body.partCarry(pose, bone, pts, ikOn);
+    V3 w[4]; for (int i = 0; i < 4; i++) w[i] = objectPoint(bodyAt, bf, { (pts[i].x - body.lo.x) * body.unitScale, (pts[i].y - body.lo.y) * body.unitScale, (pts[i].z - body.lo.z) * body.unitScale });
+    V3 ax = w[1] - w[0], ay = w[2] - w[0], az = w[3] - w[0]; double s = std::sqrt(dot(ax, ax));
+    if (s < 1e-9) return false;
+    out = WorldObject{}; out.model = weapon.name; out.kind = ObjKind::Prop; out.pos = w[0]; out.scale = s;
+    axesToTurn(ax * (1 / s), ay * (1 / std::max(1e-9, std::sqrt(dot(ay, ay)))), az * (1 / std::max(1e-9, std::sqrt(dot(az, az)))), out.yaw, out.pitch, out.roll);
+    return true;
+}
+
+V3 weaponPoint(const MeshModel& weapon, const WorldObject& at, V3 px) {
+    return objectPoint(at, weapon.frame(), px * (1 / 16.0));
+}
+
+}

@@ -7,6 +7,7 @@
 #include "../src/game/meshmodel.h"
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
+#include "../src/game/weapons.h"
 #include "../src/core/json.h"
 #include "../src/game/events.h"
 #include "../src/game/breakable.h"
@@ -1075,6 +1076,38 @@ int main() {
           { std::ofstream o("/tmp/prim_settings_oldx.txt"); o << "key crouch 88 0\n"; } Settings o1; o1.load("/tmp/prim_settings_oldx.txt");
           Settings x; x.keys.key[ci][0] = 'X'; x.save("/tmp/prim_settings_newx.txt"); Settings o2; o2.load("/tmp/prim_settings_newx.txt");
           CHECK(o1.keys.key[ci][0] == 'C' && o2.keys.key[ci][0] == 'X', "an old file's untouched X becomes C; X picked on purpose stays X"); }
+    }
+    {   // weapons: the grip sits on the bone, follows it as it turns, and the weapon saves and loads
+        MeshModel body; body.name = "b"; body.unitScale = 1.0 / 16;   // (file units = pixels, like Blockbench)
+        for (int i = 0; i < 4; i++) { MeshVert v{}; v.p[0] = (float)(i & 1) * 8; v.p[1] = (float)(i >> 1) * 32; body.raw.push_back(v); }
+        body.idx = { 0, 1, 2, 1, 3, 2 }; body.vpart = { 0, 0, 0, 0 };
+        MeshPart hand{}; hand.name = "l_hand"; for (int k = 0; k < 3; k++) hand.s[k] = 1; hand.parent[0] = hand.parent[5] = hand.parent[10] = hand.parent[15] = 1;
+        hand.pivot[0] = 4; hand.pivot[1] = 20; hand.pivot[2] = 0; body.parts.push_back(hand);
+        AnimClip cl; cl.name = "swing"; cl.length = 1; AnimTrack t; t.part = 0; t.prop = 1; t.axis = 0; t.time = { 0, 1 }; t.value = { 0, 90 }; cl.tracks.push_back(t); body.clips.push_back(cl); body.update();
+        MeshModel sw; sw.name = "sword"; sw.unitScale = 1.0 / 16;   // a blade 1 px wide, 20 px long along -z, its grip at (0, 0, 2)
+        for (int i = 0; i < 4; i++) { MeshVert v{}; v.p[0] = (float)(i & 1); v.p[2] = (i >> 1) ? -18.f : 2.f; sw.raw.push_back(v); }
+        sw.idx = { 0, 1, 2, 1, 3, 2 }; sw.update();
+        WorldObject at; at.model = "b"; at.pos = { 10, 0, 10 }; at.yaw = 0; at.scale = 1;
+        WeaponMount mt; mt.bone = "l_hand"; V3 grip{ 0.5, 0, 2 };
+        auto handWorld = [&](float tm) { auto pp = body.partCarry(body.pose(0, tm), 0, { { 4, 20, 0 } }); V3 b = { (pp[0].x - body.lo.x) * body.unitScale, (pp[0].y - body.lo.y) * body.unitScale, (pp[0].z - body.lo.z) * body.unitScale }; return objectPoint(at, body.frame(), b); };
+        WorldObject w0, w1; bool ok0 = placeWeapon(body, body.pose(0, 0), at, mt, sw, grip, w0), ok1 = placeWeapon(body, body.pose(0, 1), at, mt, sw, grip, w1);
+        V3 g0 = weaponPoint(sw, w0, grip), h0 = handWorld(0), tip0 = weaponPoint(sw, w0, { 0.5, 0, -18 }), tip1 = weaponPoint(sw, w1, { 0.5, 0, -18 }), g1 = weaponPoint(sw, w1, grip);
+        CHECK(ok0 && ok1 && length(g0 - h0) < 1e-6 && length(g1 - handWorld(1)) < 1e-6 && std::fabs(length(tip0 - g0) - 20 / 16.0) < 1e-6,
+              "a weapon's grip sits on its bone (off by %.1e), at its own size (blade %.3f blocks)", length(g0 - h0), length(tip0 - g0));
+        CHECK(std::fabs(length(tip1 - g1) - 20 / 16.0) < 1e-6 && length(tip1 - tip0) > 0.5, "the bone turns: the blade turns with it (its tip moved %.2f blocks)", length(tip1 - tip0));
+        WeaponMount m2 = mt; m2.pos = { 0, 3, 0 }; m2.rot = { 90, 0, 0 }; m2.scale = 2; WorldObject w2; placeWeapon(body, body.pose(0, 0), at, m2, sw, grip, w2);
+        V3 g2 = weaponPoint(sw, w2, grip), t2 = weaponPoint(sw, w2, { 0.5, 0, -18 });
+        CHECK(std::fabs(g2.y - h0.y - 3 / 16.0) < 1e-6 && std::fabs(length(t2 - g2) - 40 / 16.0) < 1e-6 && t2.y - g2.y > 2.4,
+              "moved 3 px up, turned 90 degrees about x, twice as big: the blade points up from 3 px above the hand (%.2f long)", length(t2 - g2));
+        WorldObject at2 = at; at2.scale = 0.5; WorldObject w3; placeWeapon(body, body.pose(0, 0), at2, mt, sw, grip, w3);
+        CHECK(std::fabs(length(weaponPoint(sw, w3, { 0.5, 0, -18 }) - weaponPoint(sw, w3, grip)) - 10 / 16.0) < 1e-6, "a smaller body carries a smaller weapon (the same pixels)");
+        WorldObject wx; CHECK(!placeWeapon(body, body.pose(0, 0), at, WeaponMount{ "no_such_bone" }, sw, grip, wx), "no such bone: not placed");
+        WeaponDef d = defaultWeapon(WeaponKind::Sword, "Iron Sword", "my sword"); d.grip = { 1, 2, 3 }; d.bladeTip = { 0, 0, -20 }; d.sheath.scale = 0.9f; WeaponDef e;
+        CHECK(weaponFromLine(weaponLine(d), e) && e.name == "Iron Sword" && e.model == "my sword" && e.kind == WeaponKind::Sword && e.hand.bone == "l_hand" && e.sheath.bone == "torso"
+              && e.grip.z == 3 && e.bladeTip.z == -20 && std::fabs(e.sheath.scale - 0.9f) < 1e-6 && e.sheath.rot.z == d.sheath.rot.z, "a weapon saves and loads as one line (names with spaces too)");
+        GameSettings gs; gs.weapons.push_back(d); gs.weapons.push_back(defaultWeapon(WeaponKind::Shield, "Wooden Shield", "shield")); gs.equipSword = "Iron Sword"; gs.equipShield = "Wooden Shield";
+        gs.save("/tmp/prim_weapons.txt"); GameSettings gl; gl.load("/tmp/prim_weapons.txt");
+        CHECK(gl.weapons.size() == 2 && gl.weapons[1].kind == WeaponKind::Shield && gl.equipSword == "Iron Sword" && gl.equipShield == "Wooden Shield", "the game's weapons and what he carries save and load");
     }
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);

@@ -4,6 +4,7 @@
 #include <array>
 #include "../world/world.h"
 #include "environment.h"
+#include "weapons.h"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -149,6 +150,8 @@ struct GameSettings {
     std::string startWorld;                           // world folder the game starts in
     std::string lastWorld;                            // the world the editor had open last
     PlayerRules player;
+    std::vector<WeaponDef> weapons;                   // ZS-Engine: swords, shields, bows - where each sits on the hero (weapons.h)
+    std::string equipSword, equipShield;              // what he carries (weapon names; empty: nothing)
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };

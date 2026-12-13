@@ -234,6 +234,14 @@ void App::ModelViewer() {
                 for (auto& k : e) L(q[k[0]], q[k[1]], IM_COL32(255, 150, 60, 150));
             }
         }
+        if (viewerWeaponOn) if (auto bi = meshModels.find(viewerModel); bi != meshModels.end() && !bi->second.parts.empty()) {   // the weapon's grip (yellow) and blade (red)
+            WorldObject wo; const MeshModel* wm = nullptr; const WeaponDef* wd = nullptr;
+            if (ViewerWeapon(bi->second.pose(viewerClip, viewerTime), wo, wm, wd)) {
+                ImVec2 gp; bool gk; ViewerProject(viewerVP, eye, o, isz, weaponPoint(*wm, wo, wd->grip), gp, gk);
+                if (wd->kind == WeaponKind::Sword && length(wd->bladeTip - wd->bladeBase) > 1e-6) L(weaponPoint(*wm, wo, wd->bladeBase), weaponPoint(*wm, wo, wd->bladeTip), IM_COL32(255, 70, 70, 230), 2.5f);
+                if (gk) { dl->AddCircleFilled(gp, 5, IM_COL32(255, 220, 60, 255)); dl->AddText(ImVec2(gp.x + 7, gp.y - 7), IM_COL32(255, 220, 60, 255), "grip"); }
+            }
+        }
         dl->AddText(ImVec2(o.x + 8, o.y + 6), IM_COL32(200, 200, 210, 200), "Drag to turn, wheel to zoom");
         dl->PopClipRect();
         // settings
@@ -270,8 +278,12 @@ void App::ModelViewer() {
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { animBlends.setSpeed(m.name, m.clips[viewerClip].name, 1.f); SaveAnimBlends(); }
                     ImGui::SameLine(); ImGui::TextDisabled("%.2f s", m.clips[viewerClip].length / std::max(0.01f, sp));
                 }
+                if (viewerClip >= 0) {   // stop it at a moment and slide through it (placing a weapon: does it sit right mid-swing?)
+                    ImGui::Checkbox("Pause", &viewerPause); ImGui::SameLine(); ImGui::SetNextItemWidth(-FLT_MIN);
+                    float Lc = std::max(0.001f, m.clips[viewerClip].length); if (ImGui::SliderFloat("##vt", &viewerTime, 0, Lc, "%.3f s")) viewerPause = true;
+                }
                 if (viewerClip >= 0) {
-                    viewerTime += std::min(io.DeltaTime, 1.f / 30) * ClipSpeed(m.name, viewerClip); float L = std::max(0.001f, m.clips[viewerClip].length);
+                    if (!viewerPause) viewerTime += std::min(io.DeltaTime, 1.f / 30) * ClipSpeed(m.name, viewerClip); float L = std::max(0.001f, m.clips[viewerClip].length);
                     if (viewerTime > L) viewerTime = viewerLoop ? std::fmod(viewerTime, L) : L;
                 }
                 Hint("%d moving parts. Doors play \"open\" and \"close\"; arm cannons the clips set on their beam.", (int)m.parts.size());
@@ -288,10 +300,20 @@ void App::ModelViewer() {
                 }
             }
         } else if (const BlockModel* bm = models.find(viewerModel)) Hint("Made of %d blocks. Block models are always 1 block per block; size objects in the Inspector.", bm->blockCount());
+        if (viewerModel == game.player.bodyModel && !game.weapons.empty()) { ImGui::Checkbox("With the weapon (Player > Weapons)", &viewerWeaponOn); ImGui::SameLine(); }
         ImGui::Checkbox("Player and morph ball", &viewerPeople); ImGui::SameLine(); ImGui::Checkbox("Collision boxes", &viewerBoxes); ImGui::SameLine(); ImGui::Checkbox("Size box", &viewerBounds);
         if (ImGui::Button("Place it")) StartPlacing(viewerModel);
         ImGui::SameLine(); if (ImGui::Button("Close")) viewerOpen = false;
         ImGui::End();
+    }
+
+bool App::ViewerWeapon(const std::vector<double>& pose, WorldObject& wo, const MeshModel*& wm, const WeaponDef*& wd) {
+        if (!viewerWeaponOn || viewerModel != game.player.bodyModel || weaponSel < 0 || weaponSel >= (int)game.weapons.size()) return false;
+        const WeaponDef& w = game.weapons[weaponSel]; auto bi = meshModels.find(viewerModel), wi = meshModels.find(w.model);
+        if (bi == meshModels.end() || wi == meshModels.end() || pose.size() != bi->second.parts.size() * 9) return false;
+        WorldObject vo; vo.model = viewerModel; GpuModel(w.model);
+        if (!placeWeapon(bi->second, pose, vo, weaponSheathEdit ? w.sheath : w.hand, wi->second, w.grip, wo)) return false;
+        wm = &wi->second; wd = &w; return true;
     }
 
 void App::RenderViewer() {   // into its own picture, with simple light (no world around it)
@@ -329,6 +351,11 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
             }
         }
         DrawObject(vo, 0, viewerEye, use); DrawObject(vo, 1, viewerEye, use);
+        if (it != meshModels.end() && viewerWeaponOn) {   // the weapon being placed, on him (Player > Weapons)
+            WorldObject wo; const MeshModel* wm = nullptr; const WeaponDef* wd = nullptr;
+            std::vector<double> pose = it->second.parts.empty() ? std::vector<double>{} : (viewerClip >= 0 || viewerBlend.busy()) ? viewerBlend.now() : it->second.pose(-1, 0);
+            if (ViewerWeapon(pose, wo, wm, wd)) { DrawObject(wo, 0, viewerEye); DrawObject(wo, 1, viewerEye); }
+        }
         ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none);
     }
 
