@@ -286,14 +286,29 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
         ImGui::End();
     }
 
+void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
+        // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
+        const std::string& d = projectDir;
+        playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
+        materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
+        surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
+        looks = LookSet{}; loadLooks(d + "/looks.txt", looks); looksDirty = false;
+        ambPresets.clear(); loadAmbientPresets(d + "/ambient_presets.txt", ambPresets); ambPresetsDirty = false;
+        assetFolders = AssetFolders{}; loadAssetFolders(d + "/asset_folders.txt", assetFolders);
+        animBlends = AnimBlends{}; loadAnimBlends(d + "/anim_blend.txt", animBlends);
+        LoadPresets();
+        soundCache.clear(); bakedLoops.clear();
+        musicLoops = mc::MusicLoops{}; mc::loadMusicLoops(d + "/music_loops.txt", musicLoops);
+        LoadMusicMarked();
+    }
+
 void App::OpenProject(const std::string& dir, int firstWorldType) {
         if (world) CloseWorld();
         projectDir = dir;
         library = Library{}; library.dir = dir; library.load(reg); UploadTextures(); ghostKey = 0xFFFFFFFFu;   // this game's blocks and textures
         models.loadAll(dir + "/models"); modelGpu.clear(); LoadMeshModels(); viewerOpen = false;
         game = GameSettings{}; gamePath = dir + "/game.txt"; game.load(gamePath); pics.clear(); vids.clear();
-        musicLoops = mc::MusicLoops{}; mc::loadMusicLoops(dir + "/music_loops.txt", musicLoops);   // (the Audio editor's loop points: saved, now read again too)
-        LoadMusicMarked();
+        LoadProjectData();   // (sounds, materials, surfaces, looks, presets...: what the project keeps besides its blocks and worlds)
         UploadTextures(); ApplyEmissionLights(); modelEmit.clear();   // (now with the materials: their emission maps)
         RefreshWorlds(); LoadAssetTree();
         auto has = [&](const std::string& n) { return !n.empty() && std::find(worldList.begin(), worldList.end(), n) != worldList.end(); };

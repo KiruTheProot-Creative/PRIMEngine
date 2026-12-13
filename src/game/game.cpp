@@ -271,7 +271,7 @@ bool GameSettings::save(const std::string& path) const {
     for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
     f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
     f << "sheathe_after " << sheatheAfter << "\n";
-    f << "speeds_version 2\n";
+    f << "speeds_version 3\n";
     f << "title_screen " << (titleScreen ? 1 : 0) << " " << titleLoop << " " << escText(titleFont.empty() ? "-" : titleFont) << " " << escText(titleMusic.empty() ? "-" : titleMusic) << "\n";
     f << "title_texts " << escText(titleSplash1) << " " << escText(titleSplash2) << " " << escText(titleFranchise) << " " << escText(titleName) << "\n";
     return (bool)f;
@@ -303,7 +303,8 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (p.bodyModel == "-") p.bodyModel.clear(); }
         else { std::string rest; std::getline(f, rest); }
     }
-    if (speedsVer < 2 && std::fabs(p.walkSpeed - 4.32f) < 1e-3f && std::fabs(p.sprintSpeed - 5.61f) < 1e-3f) { p.walkSpeed = 3.02f; p.sprintSpeed = 3.93f; }   // (the first default speeds, never changed: the slower new ones)
+    if (speedsVer < 2 && std::fabs(p.walkSpeed - 4.32f) < 1e-3f && std::fabs(p.sprintSpeed - 5.61f) < 1e-3f) p.walkSpeed = 3.02f;   // (the first default jog, never changed: the slower new one)
+    if (speedsVer < 3 && std::fabs(p.sprintSpeed - 3.93f) < 1e-3f) p.sprintSpeed = 5.61f;   // (the sprint slowed with it for a day: a sprint again)
     return true;
 }
 

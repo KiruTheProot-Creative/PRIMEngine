@@ -125,7 +125,7 @@ struct Controls { bool forward = false, back = false, left = false, right = fals
 
 // the rules of the player while playing (the game maker sets these)
 struct PlayerRules {
-    float walkSpeed = 3.02f, sprintSpeed = 3.93f;   // blocks per second (the jog and the run; 30% slower than the first ones, 4.32 / 5.61)
+    float walkSpeed = 3.02f, sprintSpeed = 5.61f;   // blocks per second: the jog (30% slower than the first one, 4.32) and the sprint
     float accelTime = 0.12f, stopTime = 0.25f;        // seconds to get up to speed / to stop from walking speed (0: at once)
     float airControl = 0.6f;                          // how much you can steer and slow down in the air (1: as on the ground, 0: not at all)
     float jumpHeight = 1.25f;                         // blocks

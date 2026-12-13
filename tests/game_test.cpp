@@ -1986,13 +1986,15 @@ int main() {
         CHECK(row >= 0 && m.pending.pad.of(Act::Jump) == (int)PadButton::North && m.lostAct == (int)Act::Finisher && m.pending.pad.of(Act::Finisher) == -1 && menuDifferences(m.pending, m.applied) == 2,
               "options menu: a controller button rebound (the action that had it says so), waiting for Apply");
     }
-    {   // the jog and run 30% slower: projects still on the first defaults get the new ones, changed speeds stay
+    {   // the jog 30% slower, the sprint a sprint: projects still on the first defaults get the new ones, changed speeds stay
         { std::ofstream f("/tmp/prim_speeds_old.txt"); f << "name A\nwalk_speed 4.32\nsprint_speed 5.61\n"; }
         { std::ofstream f("/tmp/prim_speeds_mine.txt"); f << "name B\nwalk_speed 5\nsprint_speed 7\n"; }
-        GameSettings a, b; a.load("/tmp/prim_speeds_old.txt"); b.load("/tmp/prim_speeds_mine.txt");
+        { std::ofstream f("/tmp/prim_speeds_day.txt"); f << "name C\nwalk_speed 3.02\nsprint_speed 3.93\nspeeds_version 2\n"; }
+        GameSettings a, b, c; a.load("/tmp/prim_speeds_old.txt"); b.load("/tmp/prim_speeds_mine.txt"); c.load("/tmp/prim_speeds_day.txt");
         a.save("/tmp/prim_speeds_new.txt"); GameSettings a2; a2.player.walkSpeed = 1; a2.load("/tmp/prim_speeds_new.txt");
-        CHECK(std::fabs(a.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a.player.sprintSpeed - 3.93f) < 1e-3f && b.player.walkSpeed == 5 && b.player.sprintSpeed == 7 && std::fabs(a2.player.walkSpeed - 3.02f) < 1e-3f,
-              "speeds: the first defaults (4.32 / 5.61) become 3.02 / 3.93, your own stay");
+        CHECK(std::fabs(a.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a.player.sprintSpeed - 5.61f) < 1e-3f && b.player.walkSpeed == 5 && b.player.sprintSpeed == 7
+              && std::fabs(a2.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a2.player.sprintSpeed - 5.61f) < 1e-3f && std::fabs(c.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(c.player.sprintSpeed - 5.61f) < 1e-3f,
+              "speeds: the first jog (4.32) becomes 3.02, the sprint stays 5.61 (3.93 from the day it slowed too: back to 5.61), your own stay");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

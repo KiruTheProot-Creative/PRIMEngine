@@ -1266,7 +1266,7 @@ struct App {
     static constexpr int TAG_MUSICPREVIEW = 37; std::string musicPreviewing;
     std::vector<std::string> MusicFiles() const;
     std::set<std::string> musicMarked;   // sounds made music (the Audio editor lists them with the soundtrack): the project's music_list.txt
-    void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
+    void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);
     void ImportMusic();
     void PreviewMusic(const std::string& file);
