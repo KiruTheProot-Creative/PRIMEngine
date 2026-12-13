@@ -86,6 +86,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         bladeHas = swordOut; shieldHas = shieldOut;
+        if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {
+            bladeWarned = true; Toast("The sword has no blade line yet, so it can't hit anything: Player > Weapons > Blade: along its length");
+        }
         UpdateDummies(dt);
     }
 
@@ -144,7 +147,11 @@ void App::DrawDummy(const WorldObject& o, int pass) {
     }
 
 bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, facing it: the paired clips play
-        auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || !HeroArmed(WeaponKind::Sword) || heroCombat.busy || !player.onGround) return false;
+        auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || heroCombat.busy || !player.onGround) return false;
+        // (when it can't start, say why: a silent F looks broken)
+        auto sw = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == game.equipSword && w.kind == WeaponKind::Sword; });
+        if (game.equipSword.empty() || sw == game.weapons.end()) { Toast("A finisher needs a sword: Player > Weapons, tick \"He carries this weapon\""); return false; }
+        if (!HeroArmed(WeaponKind::Sword)) { heroDraw.draw(); heroDrawIdle = 0; Toast("Drawing the sword - press " + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + " again"); return false; }
         const WorldObject* best = nullptr; double bestD = 1e9;
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
         for (const WorldObject& o : objects) {
@@ -152,11 +159,17 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
             V3 d = (r->second.moved ? r->second.pos : o.pos) - player.feet; d.y = 0; double L = length(d);
             if (L < 3.0 * HeroBodyScale() + 0.5 && L < bestD && (L < 0.3 || dot(d * (1 / L), fw) > 0.2)) { best = &o; bestD = L; }
         }
-        if (!best) return false;
+        if (!best) {
+            bool dummyNear = false; for (const WorldObject& o : objects) if (o.kind == ObjKind::Dummy && !Gone(o) && length(V3{ o.pos.x - player.feet.x, 0, o.pos.z - player.feet.z }) < 4) dummyNear = true;
+            if (length(sw->bladeTip - sw->bladeBase) < 1e-6) Toast("The sword has no blade line yet, so it can't hit (Player > Weapons > Blade: along its length)");
+            else if (dummyNear) Toast("Stun it first: hit it until its yellow stun bar is full, then press " + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + " facing it");
+            else Toast("No stunned enemy close by");
+            return false;
+        }
         auto vm = meshModels.find(best->model);
         std::vector<int> fits;
         for (int i = 0; i < (int)finisherList().size(); i++) if (bm->second.findClip(finisherList()[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finisherList()[i].victim) >= 0) fits.push_back(i);
-        if (fits.empty()) { Toast("No finisher clips in the hero's model yet (Lorey's fin_* clips, from v22)"); return false; }
+        if (fits.empty()) { Toast("No finisher clips in the hero's model yet: they come with Lorey's v22 file (Player > Body and movement lists what it has)"); return false; }
         const DummyRt& dr = dummyRt[best->id]; V3 vAt = dr.moved ? dr.pos : best->pos;
         heroFin = FinisherRun{}; heroFin.which = fits[std::rand() % fits.size()]; heroFin.victim = best->id;
         const FinisherDef& fd = finisherList()[heroFin.which]; int hc = bm->second.findClip(fd.hero);

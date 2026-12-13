@@ -120,6 +120,15 @@ void App::BodyTab() {
                 ImGui::TextDisabled("%d of %d found in the model", have, (int)(sizeof want / sizeof want[0]));
                 for (auto& w : want) { bool ok = m.findClip(*w.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s", ok ? "ok" : "--", w.first); ImGui::SameLine(); ImGui::TextDisabled("\"%s\"", w.second->c_str()); }
                 Hint("A missing one: that move plays the nearest clip it has (or the plain pose). Name them like this in Blockbench.");
+                ImGui::SeparatorText("Sword and shield, finishers");   // (Lorey's ss_* and fin_* clips: missing ones mean that move can't play)
+                std::vector<std::pair<std::string, std::string>> fight = { { "Guard stance", combatClips.guard }, { "Block", combatClips.block }, { "Block: hit", combatClips.blockHit }, { "Parry", combatClips.parry }, { "Parry: recover", combatClips.parryRecover } };
+                for (int k = 1; k < (int)Move::COUNT; k++) { const MoveClips& mc2 = combatClips.move[k]; for (const std::string* n : { &mc2.windup, &mc2.strike, &mc2.recover }) fight.push_back({ moveName((Move)k), *n }); }
+                fight.push_back({ "Stunned (the victim, before a finisher)", "enemy_stunned" });
+                for (const FinisherDef& fd : finisherList()) { fight.push_back({ std::string("Finisher: ") + fd.name + " (hero)", fd.hero }); fight.push_back({ std::string("Finisher: ") + fd.name + " (victim)", fd.victim }); }
+                int fh = 0; for (auto& f : fight) fh += m.findClip(f.second) >= 0;
+                ImGui::TextDisabled("%d of %d found in the model", fh, (int)fight.size());
+                for (auto& f : fight) { bool ok = m.findClip(f.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s  (%s)", ok ? "ok" : "--", f.first.c_str(), f.second.c_str()); }
+                Hint("The finisher clips come with Lorey's body_animations_v22 or newer. The training dummy uses this same model, so it has the victim clips when the hero has his.");
                 ImGui::TreePop();
             }
         }

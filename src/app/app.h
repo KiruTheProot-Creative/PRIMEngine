@@ -358,7 +358,7 @@ struct App {
     struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
-    bool heroFinKeyPrev = false;
+    bool heroFinKeyPrev = false, bladeWarned = false;
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)
     CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
     bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)
