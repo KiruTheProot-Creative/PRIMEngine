@@ -40,7 +40,7 @@ static bool getStr(std::istream& f, std::string& s) { uint32_t n; if (!get(f, n)
 
 bool MeshModel::save(const std::string& path) const {
     std::ofstream f(fs::u8path(path), std::ios::binary); if (!f) return false;
-    f.write("PMSH", 4); put(f, (uint32_t)4); putStr(f, name); putStr(f, source); put(f, unitScale);
+    f.write("PMSH", 4); put(f, (uint32_t)5); putStr(f, name); putStr(f, source); put(f, unitScale);
     put(f, (uint32_t)raw.size()); f.write((const char*)raw.data(), raw.size() * sizeof(MeshVert));
     put(f, (uint32_t)idx.size()); f.write((const char*)idx.data(), idx.size() * 4);
     put(f, (int32_t)tw); put(f, (int32_t)th); f.write((const char*)tex.data(), tex.size());
@@ -58,7 +58,7 @@ bool MeshModel::save(const std::string& path) const {
 bool MeshModel::load(const std::string& path) {
     VIn f(path, std::ios::binary); if (!f) return false;
     char m[4]; uint32_t ver = 0, nv = 0, ni = 0; int32_t w = 0, h = 0;
-    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 4) return false;
+    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 5) return false;
     if (!getStr(f, name) || !getStr(f, source) || !get(f, unitScale) || !get(f, nv) || nv > (1u << 24)) return false;
     raw.resize(nv); if (!f.read((char*)raw.data(), nv * sizeof(MeshVert))) return false;
     if (!get(f, ni) || ni > (1u << 26)) return false;
@@ -86,7 +86,23 @@ bool MeshModel::load(const std::string& path) {
             for (MeshIK& k : ik) { int32_t v[5]; for (int32_t& q : v) if (!get(f, q)) return false;
                 k.root = v[0]; k.mid = v[1]; k.end = v[2]; k.target = v[3]; k.pole = v[4]; } }
     }
+    if (ver < 5) mirrorX();   // (saved before v5: still the file's right-handed way, so drawn mirrored)
     update(); return true;
+}
+// Blockbench, FBX, glTF and OBJ are right-handed; the engine (DirectX) is left-handed. Without this every imported model is drawn as its
+// mirror image (the hero's right hand on his left, roll_right rolling left). Mirroring x keeps -z the front; each move, turn and size
+// is mirrored by itself (a turn about x stays, turns about y and z reverse), so every pose and IK chain comes out mirrored too.
+void MeshModel::mirrorX() {
+    for (MeshVert& v : raw) { v.p[0] = -v.p[0]; v.n[0] = -v.n[0]; }
+    for (size_t t = 0; t + 2 < idx.size(); t += 3) std::swap(idx[t + 1], idx[t + 2]);   // (mirrored triangles turn inside out: back the right way)
+    for (MeshPart& p : parts) {
+        p.t[0] = -p.t[0]; p.pivot[0] = -p.pivot[0];
+        p.r[1] = -p.r[1]; p.r[2] = -p.r[2]; p.pre[1] = -p.pre[1]; p.pre[2] = -p.pre[2];
+        for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) if ((r == 0) != (c == 0)) p.parent[c * 4 + r] = -p.parent[c * 4 + r];   // (M * parent * M)
+    }
+    for (AnimClip& c : clips) for (AnimTrack& t : c.tracks)
+        if ((t.prop == 0 && t.axis == 0) || (t.prop == 1 && t.axis > 0)) for (float& v : t.value) v = -v;
+    update();
 }
 
 bool isModelFile(const std::string& path) {
@@ -662,6 +678,7 @@ bool importModel(const std::string& path, MeshModel& out, std::string& error) {
     bool ok = e == ".bbmodel" ? importBbmodel(p, out, error) : e == ".obj" ? importObj(p, out, error) : (e == ".gltf" || e == ".glb") ? importGltf(p, out, error)
             : e == ".fbx" ? importFbx(p, out, error) : (error = "Models can be .bbmodel (Blockbench), .obj, .gltf, .glb or .fbx files.", false);
     if (ok && out.triangles() == 0) { error = "The model has no triangles."; return false; }
+    if (ok) out.mirrorX();   // (into the engine's left-handed space)
     return ok;
 }
 

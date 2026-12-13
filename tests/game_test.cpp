@@ -590,8 +590,29 @@ int main() {
         CHECK(g4 >= 0 && g2 >= 0 && d.parts[g4].parentPart == g2, "group4 hangs from group2");
         auto centre = [&](const std::vector<MeshVert>& v) { V3 c{ 0, 0, 0 }; int n = 0; for (size_t i = 0; i < v.size(); i++) if (d.vpart[i] == g4) { c = c + V3{ v[i].p[0], v[i].p[1], v[i].p[2] }; n++; } return n ? c * (1.0 / n) : c; };
         V3 r = centre(d.raw), a = centre(d.posed(0, 0.75f));
-        CHECK(std::fabs(r.x - 21.875) < 0.01 && std::fabs(r.y - 43.75) < 0.01 && std::fabs(r.z - 15.625) < 0.01, "group4 at rest (%.3f %.3f %.3f)", r.x, r.y, r.z);
-        CHECK(std::fabs(a.x + 21.875) < 0.01 && std::fabs(a.y - 43.75) < 0.01 && std::fabs(a.z - 3.125) < 0.01, "at 0.75 s it has turned and moved with group2 (%.3f %.3f %.3f)", a.x, a.y, a.z);
+        CHECK(std::fabs(r.x + 21.875) < 0.01 && std::fabs(r.y - 43.75) < 0.01 && std::fabs(r.z - 15.625) < 0.01, "group4 at rest (%.3f %.3f %.3f; x mirrored into the engine's left-handed space)", r.x, r.y, r.z);
+        CHECK(std::fabs(a.x - 21.875) < 0.01 && std::fabs(a.y - 43.75) < 0.01 && std::fabs(a.z - 3.125) < 0.01, "at 0.75 s it has turned and moved with group2 (%.3f %.3f %.3f)", a.x, a.y, a.z);
+        {   // mirroring into the engine's space: every pose of the mirrored model is exactly the mirror image of the original's (moves, turns in every order, pre-turns, pivots, parents)
+            MeshModel q; q.unitScale = 1;
+            for (int i = 0; i < 6; i++) { MeshVert v{}; v.p[0] = (float)(i * 1.3 - 2); v.p[1] = (float)(i % 3); v.p[2] = (float)(1 - i * 0.7); v.n[0] = 0.6f; v.n[1] = 0.8f; q.raw.push_back(v); }
+            q.idx = { 0, 1, 2, 3, 4, 5 }; q.vpart = { 0, 0, 0, 1, 1, 1 };
+            for (int k = 0; k < 2; k++) {
+                MeshPart pt{}; pt.name = k ? "b" : "a"; double ang = 0.4 + k; double c = std::cos(ang), sn = std::sin(ang);
+                double par[16] = { c, 0, -sn, 0, 0, 1, 0, 0, sn, 0, c, 0, 1.5 * k + 0.3, 0.7, -0.4, 1 }; std::copy(par, par + 16, pt.parent);
+                for (int a2 = 0; a2 < 3; a2++) { pt.t[a2] = 0.2 * (a2 + 1); pt.r[a2] = 10.0 * (a2 + 1 + k); pt.s[a2] = 1; pt.pre[a2] = 5.0 * (a2 + 2); pt.pivot[a2] = 0.3 * (a2 - 1); }
+                pt.order = k ? 4 : 1; pt.parentPart = k ? 0 : -1; q.parts.push_back(pt);
+            }
+            AnimClip cl; cl.name = "x"; cl.length = 1;
+            for (int part = 0; part < 2; part++) for (int prop = 0; prop < 2; prop++) for (int ax = 0; ax < 3; ax++) { AnimTrack t; t.part = part; t.prop = prop; t.axis = ax; t.time = { 0, 1 }; t.value = { 0, (float)(prop ? 30 + ax * 17 + part * 9 : 0.4 + ax * 0.3) }; cl.tracks.push_back(t); }
+            q.clips.push_back(cl); q.update();
+            MeshModel mq = q; mq.mirrorX(); double worst = 0;
+            auto pa = q.posed(0, 0.6f), pb = mq.posed(0, 0.6f);
+            for (size_t i = 0; i < pa.size(); i++) for (double e : { (double)pa[i].p[0] + pb[i].p[0], (double)pa[i].p[1] - pb[i].p[1], (double)pa[i].p[2] - pb[i].p[2], (double)pa[i].n[0] + pb[i].n[0], (double)pa[i].n[1] - pb[i].n[1] }) worst = std::max(worst, std::fabs(e));
+            double moved = 0; for (size_t i = 0; i < pa.size(); i++) moved = std::max(moved, (double)std::fabs(pa[i].p[0] - q.raw[i].p[0]) + std::fabs(pa[i].p[2] - q.raw[i].p[2]));
+            CHECK(moved > 0.3 && worst < 1e-4 && mq.idx[1] == 2 && mq.idx[2] == 1, "a mirrored model poses as the exact mirror image (parts moved %.2f, off by %.1e), its triangles still facing out", moved, worst);
+            q.save("/tmp/prim_mirror_v5.pmesh"); MeshModel l5; l5.load("/tmp/prim_mirror_v5.pmesh");
+            CHECK(l5.raw[1].p[0] == q.raw[1].p[0], "a .pmesh saved now loads as it was (not mirrored twice)");
+        }
         d.save("/tmp/prim_door2.pmesh"); MeshModel back; back.load("/tmp/prim_door2.pmesh");
         V3 b = centre(back.posed(0, 0.75f));
         CHECK(back.parts.size() == 4 && back.parts[g4].parentPart == g2 && std::fabs(b.x - a.x) < 1e-4, "and it saves and loads the same");

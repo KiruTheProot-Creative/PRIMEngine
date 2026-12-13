@@ -35,6 +35,7 @@ struct MeshModel {
     // worked out by update()
     V3 lo{ 0, 0, 0 }, hi{ 0, 0, 0 }; double sx = 0, sy = 0, sz = 0; V3 pivot{ 0, 0, 0 }; bool transparent = false;
     void update();
+    void mirrorX();                                   // from the files' right-handed space into the engine's left-handed one (x -> -x; done on import)
     ModelFrame frame() const { return { sx, sy, sz, pivot }; }
     V3 blockPos(const MeshVert& v) const { return { (v.p[0] - lo.x) * unitScale, (v.p[1] - lo.y) * unitScale, (v.p[2] - lo.z) * unitScale }; }
     size_t triangles() const { return idx.size() / 3; }
