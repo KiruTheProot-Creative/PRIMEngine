@@ -19,7 +19,7 @@ const char* actKey(Act a) {
 }
 KeyBinds::KeyBinds() {
     static const int d[(int)Act::COUNT][2] = { { 'W', 0x26 }, { 'S', 0x28 }, { 'A', 0x25 }, { 'D', 0x27 }, { 0x20, 0 }, { 0x11, 0 }, { 0x10, 0 }, { 1, 0 },
-                                               { 2, 0 }, { 'E', 0 }, { 'M', 0 }, { 'R', 0 }, { 'X', 0 } };
+                                               { 2, 0 }, { 'E', 0 }, { 'M', 0 }, { 'R', 0 }, { 'C', 0 } };
     for (int i = 0; i < (int)Act::COUNT; i++) { key[i][0] = d[i][0]; key[i][1] = d[i][1]; }
 }
 void KeyBinds::set(Act a, int slot, int vk) {
@@ -47,7 +47,7 @@ const char* keyNameFallback(int vk) {
 // ------------------------------------------------------------------ settings
 bool Settings::load(const std::string& path) {
     VIn f(path); if (!f) return false;
-    std::string k; bool hadRes = false;
+    std::string k; bool hadRes = false; int keysVer = 1;
     while (f >> k) {
         if (k == "render_distance") f >> renderDistance; else if (k == "vertical_distance") f >> verticalDistance; else if (k == "distant_detail") f >> distantDetail; else if (k == "target_fps") f >> targetFps; else if (k == "max_fps") f >> maxFps; else if (k == "hide_hidden") { int v; f >> v; hideHidden = v != 0; }
         else if (k == "fov") f >> fov; else if (k == "mouse_sensitivity") f >> mouseSensitivity; else if (k == "sound_volume") f >> soundVolume; else if (k == "ui_scale") f >> uiScale;
@@ -119,11 +119,17 @@ bool Settings::load(const std::string& path) {
         else if (k == "crouch_mode") f >> crouchMode;
         else if (k == "cave_culling") { int v; f >> v; caveCulling = v != 0; }
         else if (k == "screen_shake") f >> screenShake;
+        else if (k == "keys_version") { f >> keysVer; }
         else if (k == "key") {
             std::string n; int a = 0, b = 0; f >> n >> a >> b;
             for (int i = 0; i < (int)Act::COUNT; i++) if (n == actKey((Act)i)) { keys.key[i][0] = a; keys.key[i][1] = b; }
         }
         else { std::string rest; std::getline(f, rest); }
+    }
+    if (keysVer < 2) {   // (files from before Crouch moved from X to C: an untouched X becomes C, if C is free)
+        int ci = (int)Act::Crouch; bool cFree = true;
+        for (int i = 0; i < (int)Act::COUNT; i++) if (i != ci && (keys.key[i][0] == 'C' || keys.key[i][1] == 'C')) cFree = false;
+        if (cFree && keys.key[ci][0] == 'X' && keys.key[ci][1] == 0) keys.key[ci][0] = 'C';
     }
     if (!hadRes) shadowRes = shadowQuality == 1 ? 1536 : 2048;   // (older files: "normal" shadows were 1536, "high" 2048)
     shadowQuality = std::max(0, std::min(2, shadowQuality)); shadowRes = std::max(512, std::min(4096, shadowRes));
@@ -142,6 +148,7 @@ bool Settings::save(const std::string& path) const {
       << "\nconnect_textures " << (connectTextures ? 1 : 0) << "\ngrass_distance " << grassDistance << "\nbumps " << bumps << "\ncoat " << coat << "\nmaterials " << (materials ? 1 : 0) << "\nhud_glow " << (hudGlow ? 1 : 0) << "\nguess_materials " << (guessMaterials ? 1 : 0)
       << "\nshadow_res " << shadowRes << "\nbrightness " << brightness << "\nfullscreen " << (fullscreen ? 1 : 0)
       << "\nvolumes " << volWeapons << " " << volMovement << " " << volEnemies << " " << volWorld << "\nvolumes2 " << volMenus << " " << volMusic << "\ninvert_y " << (invertY ? 1 : 0) << "\nlock_mode " << lockMode << "\ncrouch_mode " << crouchMode << "\ncave_culling " << (caveCulling ? 1 : 0) << "\nscreen_shake " << screenShake << "\neye_adapt " << (eyeAdapt ? 1 : 0) << "\nfilm_fx " << (filmFx ? 1 : 0) << "\nlight_shadows " << lightShadows << "\nlight_shadow_distance " << lightShadowDist << "\nlight_shadow_res " << lightShadowRes << "\nlamp_distance " << lampDistance << "\nlight_fog " << (lightFog ? 1 : 0) << "\nfog_grid " << (fogGrid ? 1 : 0) << "\nlava_light " << lavaLight << "\nbounce " << bounce << "\nplanar_floors " << (planarFloors ? 1 : 0) << "\nreflect_reuse " << (reflectReuse ? 1 : 0) << "\nreflect_chunks " << reflectChunks << "\nreflect_far " << (reflectFar ? 1 : 0) << "\nlens_flares " << (lensFlares ? 1 : 0) << "\nmotion_blur " << motionBlur << "\nray_tracing " << (rayTracing ? 1 : 0) << "\nrt_reflections " << (rtReflect ? 1 : 0) << "\nrt_objects " << (rtObjects ? 1 : 0) << "\nrt_lamp_shadows " << (rtShadows ? 1 : 0) << "\nlamp_blocks " << lampBlocks << "\nlamp_fill " << lampFill << "\nwater " << waterCaustics << " " << (waterCausticsAbove ? 1 : 0) << " " << (waterShafts ? 1 : 0) << " " << (waterFoam ? 1 : 0) << " " << (visorDrops ? 1 : 0) << "\ncaustic_strength " << causticStrength << "\ngodrays " << godrays << "\n";
+    f << "keys_version 2\n";
     for (int i = 0; i < (int)Act::COUNT; i++) f << "key " << actKey((Act)i) << " " << keys.key[i][0] << " " << keys.key[i][1] << "\n";
     return (bool)f;
 }

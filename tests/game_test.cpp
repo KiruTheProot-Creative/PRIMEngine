@@ -1044,6 +1044,10 @@ int main() {
         CHECK(gl.player.crouchHeight == 0.7f && gl.player.crouchSpeed == 1.1f, "crouch height and speed save and load");
         Settings ss; ss.crouchMode = 1; ss.save("/tmp/prim_settings_crouch.txt"); Settings sl; sl.load("/tmp/prim_settings_crouch.txt");
         CHECK(sl.crouchMode == 1, "the crouch key's way (hold / press) saves and loads");
+        { int ci = (int)Act::Crouch; Settings d; CHECK(d.keys.key[ci][0] == 'C', "Crouch is C by default");
+          { std::ofstream o("/tmp/prim_settings_oldx.txt"); o << "key crouch 88 0\n"; } Settings o1; o1.load("/tmp/prim_settings_oldx.txt");
+          Settings x; x.keys.key[ci][0] = 'X'; x.save("/tmp/prim_settings_newx.txt"); Settings o2; o2.load("/tmp/prim_settings_newx.txt");
+          CHECK(o1.keys.key[ci][0] == 'C' && o2.keys.key[ci][0] == 'X', "an old file's untouched X becomes C; X picked on purpose stays X"); }
     }
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
