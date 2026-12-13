@@ -920,6 +920,7 @@ struct App {
     struct HudTarget { ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
     void MakeTarget(HudTarget& t, int w, int h, ComPtr<ID3D11DepthStencilView>* dsvOut = nullptr, bool mips = false);
     bool DragV3(const char* label, V3& v, float speed, const char* fmt = "%.2f");
+    void FreeDrawLists() {}   // (before ImGui shuts down: the draw lists the app keeps itself - none since the old HUD, menus and screens went)
     bool ColorU32(const char* id, uint32_t& v);   // a colour (0xRRGGBB) with its picker
     // text with thicker letters and an outline: the outline is drawn in rings all around the outside (behind), so the letters
     // stay whole (not a stroke over their edges); thicker letters are the letter drawn a little around itself
