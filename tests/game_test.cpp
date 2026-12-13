@@ -1199,6 +1199,13 @@ int main() {
               "hero roll: goes 56 px (%.1f), untouchable for %.2f s, never turns more than %.0f degrees a frame (no spin the wrong way)", dist * 16, inv / 60.0, worst);
         double mid = m.pose(m.findClip("roll_forward"), 0.2708f)[3];
         CHECK(std::fabs(std::remainder(mid - (-166.5), 360.0)) < 2, "a turn between keys goes the short way round (-150 to 177: %.1f, not 13)", mid);
+        // the backstep (Lorey's dodge_back): 24 px back, only while in the air (frames 3 to 9), untouchable frames 2 to 7; without the clip, no backstep
+        HeroState s0; CHECK(!heroRoll(m, hc, s0, 2), "no dodge_back clip: no backstep (he rolls instead)");
+        clip("dodge_back", 0.583f, 140); for (int i = 0; i < 30; i++) heroPose(m, hc, s, in);
+        bool stepped = heroRoll(m, hc, s, 2); double bd = 0, early = 0; int binv = 0; float tt = 0;
+        for (int i = 0; i < 50; i++) { heroPose(m, hc, s, in); tt += in.dt; bd += s.rollMove; binv += s.invulnerable; if (tt < 3 / 24.f - 0.01f) early += s.rollMove; }
+        CHECK(stepped && std::fabs(bd * 16 - 24) < 0.3 && early * 16 < 0.05 && std::fabs(binv / 60.0 - 5 / 24.0) < 0.04,
+              "hero backstep: goes 24 px (%.1f), not before he leaves the ground (%.2f px), untouchable for %.2f s", bd * 16, early * 16, binv / 60.0);
     }
     {   // Blockbench bones, meshes, null objects, IK and animations (a made-up arm: shoulder -> elbow -> hand, a target and a pole)
         std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],

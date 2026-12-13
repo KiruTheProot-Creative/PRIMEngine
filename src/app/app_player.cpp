@@ -115,7 +115,7 @@ void App::BodyTab() {
                 const std::pair<const char*, const std::string*> want[] = { { "Standing", &hc.idle }, { "Walking", &hc.walk }, { "Running", &hc.run }, { "Sprinting (Sprint held)", &hc.sprint }, { "Walking back (locked on)", &hc.walkBack },
                     { "Strafing left", &hc.strafeLeft }, { "Strafing right", &hc.strafeRight }, { "Crouching", &hc.crouchIdle }, { "Crouch walking", &hc.crouchWalk }, { "Crouching down", &hc.crouchEnter }, { "Standing up", &hc.crouchExit },
                     { "Jump: wind-up", &hc.jumpStart }, { "Jump: rising", &hc.jumpRise }, { "Jump: falling", &hc.jumpFall }, { "Jump: landing", &hc.jumpLand },
-                    { "Roll forward", &hc.rollForward }, { "Roll left", &hc.rollLeft }, { "Roll right", &hc.rollRight }, { "Ledge: grab", &hc.ledgeGrab }, { "Ledge: hang", &hc.ledgeHang }, { "Ledge: climb up", &hc.ledgeClimb } };
+                    { "Roll forward", &hc.rollForward }, { "Roll left", &hc.rollLeft }, { "Roll right", &hc.rollRight }, { "Backstep (Dodge + Back, targeting)", &hc.dodgeBack }, { "Ledge: grab", &hc.ledgeGrab }, { "Ledge: hang", &hc.ledgeHang }, { "Ledge: climb up", &hc.ledgeClimb } };
                 int have = 0; for (auto& w : want) have += m.findClip(*w.second) >= 0;
                 ImGui::TextDisabled("%d of %d found in the model", have, (int)(sizeof want / sizeof want[0]));
                 for (auto& w : want) { bool ok = m.findClip(*w.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s", ok ? "ok" : "--", w.first); ImGui::SameLine(); ImGui::TextDisabled("\"%s\"", w.second->c_str()); }

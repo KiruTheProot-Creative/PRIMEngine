@@ -12,6 +12,13 @@ float heroRollDone(float t, float length) {
     return (px[i] + (px[i + 1] - px[i]) * k) / 56.f;
 }
 
+float heroBackstepDone(float t, float length) {
+    static const float px[15] = { 0, 0, 0, 0, 3.22f, 7.38f, 12.0f, 16.62f, 20.78f, 24, 24, 24, 24, 24, 24 };
+    if (length <= 0) return 1;
+    float f = std::clamp(t / length, 0.f, 1.f) * 14; int i = std::min(13, (int)f); float k = f - i;
+    return (px[i] + (px[i + 1] - px[i]) * k) / 24.f;
+}
+
 static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
 static void mix(std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w; turns the short way round
     if (w <= 0 || b.size() != a.size()) return;
@@ -34,7 +41,8 @@ bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s) {
 }
 bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
     if (s.shot == HeroShot::Roll || s.air > 0.1f) return false;
-    int cr = m.findClip(dir < 0 ? c.rollLeft : dir > 0 ? c.rollRight : c.rollForward);
+    if (dir == 2 && m.findClip(c.dodgeBack) < 0) return false;   // (no backstep clip: the caller rolls instead)
+    int cr = m.findClip(dir == 2 ? c.dodgeBack : dir < 0 ? c.rollLeft : dir > 0 ? c.rollRight : c.rollForward);
     if (cr < 0) cr = m.findClip(c.rollForward);
     if (cr < 0) return false;
     s.shot = HeroShot::Roll; s.shotClip = cr; s.shotT = 0; s.rollDir = dir;
@@ -136,9 +144,10 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         } else if (s.shot == HeroShot::CrouchEnter || s.shot == HeroShot::CrouchExit) {
             ending = s.shotT >= L - 0.08f || sp > c.crouchPx * 0.6f || (s.shot == HeroShot::CrouchEnter) != in.crouch;   // (walking off, or changing his mind: the blend takes over)
         } else if (s.shot == HeroShot::Roll) {
-            float before = heroRollDone(s.shotT - dt, L), now = heroRollDone(s.shotT, L);
-            s.rolling = s.shotT < L; s.rollMove = (now - before) * c.rollPx * px;
-            s.invulnerable = s.shotT >= c.iFrom && s.shotT <= c.iTo;
+            bool back = s.rollDir == 2;
+            float before = back ? heroBackstepDone(s.shotT - dt, L) : heroRollDone(s.shotT - dt, L), now = back ? heroBackstepDone(s.shotT, L) : heroRollDone(s.shotT, L);
+            s.rolling = s.shotT < L; s.rollMove = (now - before) * (back ? c.stepPx : c.rollPx) * px;
+            s.invulnerable = back ? s.shotT >= c.stepIFrom && s.shotT <= c.stepITo : s.shotT >= c.iFrom && s.shotT <= c.iTo;
             ending = s.shotT >= L - 0.1f;
         }
         s.shotW = approach(s.shotW, ending ? 0.f : 1.f, ending ? 9.f : 16.f, dt);

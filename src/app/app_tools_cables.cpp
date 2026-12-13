@@ -150,15 +150,21 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
             if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
             if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead()) {   // a roll: the way the keys point (or the way he faces)
-                V3 d = keys;
-                if (d.x == 0 && d.z == 0) d = { std::sin(heroYaw), 0, std::cos(heroYaw) };
+                V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                bool none = d.x == 0 && d.z == 0, backstep = false;
+                if (none) d = hf;
                 int dir = 0;
                 if (lockedOn) {   // locked on he keeps facing the target: sideways keys roll to the side
-                    V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) }, hr{ hf.z, 0, -hf.x };
+                    V3 hr{ hf.z, 0, -hf.x };
                     double side = d.x * hr.x + d.z * hr.z, fwd = d.x * hf.x + d.z * hf.z;
                     if (std::fabs(side) > std::fabs(fwd)) dir = side > 0 ? 1 : -1;
-                    else if (fwd < 0) heroYaw = std::atan2(d.x, d.z);   // (backwards: he turns and rolls away)
-                } else heroYaw = std::atan2(d.x, d.z);   // (he turns at once and rolls that way)
+                    else if (fwd < 0 || none) backstep = true;   // (backwards: the backstep, still facing the target)
+                } else if (none) backstep = true;   // (no direction: a backstep, as in the Souls games)
+                else heroYaw = std::atan2(d.x, d.z);   // (he turns at once and rolls that way)
+                if (backstep) {
+                    if (m->findClip(heroClips.dodgeBack) >= 0) { dir = 2; d = hf * -1.0; }   // (Lorey's dodge_back: 24 px back, facing the same way)
+                    else if (lockedOn && !none) heroYaw = std::atan2(d.x, d.z);   // (no such clip: turn and roll away, as before; no direction: roll forward)
+                }
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
                 if (!heroCrouch && heroRoll(*m, heroClips, heroSt, dir)) heroRollDir = d;
             }

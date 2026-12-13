@@ -14,14 +14,17 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     std::string crouchIdle = "crouch_idle", crouchWalk = "crouch_walk", crouchEnter = "crouch_enter", crouchExit = "crouch_exit";
     std::string jumpStart = "jump_start", jumpRise = "jump_rise", jumpFall = "jump_fall", jumpLand = "jump_land";
     std::string rollForward = "roll_forward", rollLeft = "roll_left", rollRight = "roll_right";
+    std::string dodgeBack = "dodge_back";   // a quick backstep (Lorey's v23): Dodge + Back while targeting, or Dodge with no direction
     std::string ledgeGrab = "ledge_grab", ledgeHang = "ledge_hang", ledgeClimb = "ledge_climb";   // (posed from the ledge's edge, not his feet)
     float walkPx = 24, runPx = 45.3f, sprintPx = 90, backPx = 15, strafePx = 10.4f, crouchPx = 11.3f;
     float pushOff = 0.083f;           // seconds into jump_start: the feet leave the ground (v21: frame 2; 0: the jump goes up at once)
     float rollPx = 56;                // how far a roll goes (model pixels)
     float iFrom = 4 / 24.f, iTo = 12 / 24.f;   // a roll's frames where nothing hurts him (seconds into the roll)
+    float stepPx = 24, stepIFrom = 2 / 24.f, stepITo = 7 / 24.f;   // the backstep: how far back (model pixels), its frames where nothing hurts him
 };
 // how far a roll has gone (0..1 of its distance) a time into it, on Lorey's curve (24 fps, 20 frames; eased in and out)
 float heroRollDone(float t, float length);
+float heroBackstepDone(float t, float length);   // the same for the backstep (15 keys over 14 frames; he only moves in the air, f3 to f9)
 
 struct HeroInput {
     double fwd = 0, side = 0;         // speed along where he faces / to his right (blocks a second)
@@ -49,7 +52,7 @@ struct HeroState {
     bool rolling = false, invulnerable = false; double rollMove = 0;   // a roll: how far he goes this frame (blocks, the way he rolls)
     float climbDone = 0;              // climbing a ledge: how far through the climb (0..1; 1: up - he stands on top)
 };
-// starting things: a jump (from the ground), a roll (dir -1 left, 0 forward, 1 right); false: busy, or no clip for it
+// starting things: a jump (from the ground), a roll (dir -1 left, 0 forward, 1 right, 2 the backstep); false: busy, or no clip for it
 bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir);
 // the model has the ledge clips (else the hero never grabs ledges)
