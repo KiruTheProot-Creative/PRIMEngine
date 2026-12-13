@@ -295,7 +295,19 @@ static bool importFbx(const fs::path& path, MeshModel& m, std::string& err) {
                         const std::vector<double>* kt = cv.first->list("KeyTime"); const std::vector<double>* kv = cv.first->list("KeyValueFloat");
                         if (!kt || !kv || kt->size() != kv->size() || kt->empty()) continue;
                         AnimTrack t; t.part = partOf[mid]; t.prop = which; t.axis = axis;
-                        for (size_t k = 0; k < kt->size(); k++) { t.time.push_back((float)((*kt)[k] / tick)); t.value.push_back((float)(*kv)[k]); }
+                        // each key's kind: KeyAttrFlags per group of KeyAttrRefCount keys; constant (2) keys hold until the next key (Blockbench's "step"),
+                        // "constant next" (2 | 0x100) jumps to the next key's value at once
+                        std::vector<int> keyFlag(kt->size(), 0);
+                        if (const std::vector<double>* fl = cv.first->list("KeyAttrFlags"), * rc = cv.first->list("KeyAttrRefCount"); fl && rc) {
+                            size_t k = 0; for (size_t g = 0; g < fl->size() && g < rc->size(); g++) for (int n = 0; n < (int)(*rc)[g] && k < kt->size(); n++) keyFlag[k++] = (int)(int64_t)(*fl)[g];
+                        }
+                        for (size_t k = 0; k < kt->size(); k++) {
+                            float tk = (float)((*kt)[k] / tick), vk = (float)(*kv)[k]; t.time.push_back(tk); t.value.push_back(vk);
+                            if (k + 1 < kt->size() && (keyFlag[k] & 2)) {
+                                float tn = (float)((*kt)[k + 1] / tick), vn = (float)(*kv)[k + 1];
+                                if (tn - tk > 2e-3f) { if (keyFlag[k] & 0x100) { t.time.push_back(tk + 1e-3f); t.value.push_back(vn); } else { t.time.push_back(tn - 1e-3f); t.value.push_back(vk); } }
+                            }
+                        }
                         clip.length = std::max(clip.length, t.time.back());
                         clip.tracks.push_back(t);
                     }

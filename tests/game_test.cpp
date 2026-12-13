@@ -387,6 +387,21 @@ int main() {
         std::string err; MeshModel door;
         bool ok = importModel(std::string(SOURCE_DIR) + "/assets/examples/DOOR_01.fbx", door, err);
         CHECK(ok, "the Blockbench door FBX imports (%s)", err.c_str());
+        {   // FBX "constant" keys (Blockbench's step) hold until the next key: the same door with its keys made constant
+            std::ifstream in(std::string(SOURCE_DIR) + "/assets/examples/DOOR_01.fbx"); std::stringstream ss; ss << in.rdbuf(); std::string txt = ss.str();
+            for (size_t at = 0; (at = txt.find("a: 24836", at)) != std::string::npos;) txt.replace(at, 8, "a: 2");
+            std::string fn = (std::filesystem::temp_directory_path() / "prim_door_step.fbx").string(); { std::ofstream o(fn); o << txt; }
+            MeshModel lin, stp; std::string e2; bool okA = importModel(std::string(SOURCE_DIR) + "/assets/examples/DOOR_01.fbx", lin, e2), okB = importModel(fn, stp, e2);
+            double movedLin = 0, movedStep = -1;   // (a channel whose first two keys differ: half way between them)
+            if (okA && okB) for (size_t ci = 0; ci < lin.clips.size() && movedStep < 0; ci++) for (const AnimTrack& tr : lin.clips[ci].tracks) {
+                if (tr.time.size() < 2 || std::fabs(tr.value[1] - tr.value[0]) < 0.01f || tr.part < 0) continue;
+                float mid = (tr.time[0] + tr.time[1]) * 0.5f; size_t ix = (size_t)tr.part * 9 + tr.prop * 3 + tr.axis;
+                auto a0 = lin.pose((int)ci, tr.time[0]), aM = lin.pose((int)ci, mid), b0 = stp.pose((int)ci, tr.time[0]), bM = stp.pose((int)ci, mid);
+                if (ix >= a0.size() || ix >= b0.size()) continue;
+                movedLin = std::fabs(aM[ix] - a0[ix]); movedStep = std::fabs(bM[ix] - b0[ix]); break;
+            }
+            CHECK(okA && okB && movedLin > 0.01 && movedStep >= 0 && movedStep < 1e-6, "FBX constant (step) keys hold until the next key: half way between two keys it hasn't moved (%.3f; with linear keys %.2f)", movedStep, movedLin);
+        }
         if (ok) {
             CHECK(door.tw == 64 && door.th == 64, "its picture comes from inside the file (%d x %d)", door.tw, door.th);
             CHECK(std::fabs(door.sy - 1.0) < 0.02 && std::fabs(door.sx - 1.0) < 0.02, "100 cm = 1 block (%.2f x %.2f x %.2f)", door.sx, door.sy, door.sz);
