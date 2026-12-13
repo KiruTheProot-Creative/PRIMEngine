@@ -1026,7 +1026,7 @@ int main() {
             if (keys.empty()) keys = { { 0, val }, { len, val } };
             for (auto& k : keys) { t.time.push_back(k.first); t.value.push_back(k.second); } c.tracks.push_back(t); m.clips.push_back(c);
         };
-        clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
+        clip("idle", 3, 0); clip("walk", 1, 10); clip("run", 0.667f, 20); clip("sprint", 0.5f, 25); clip("walk_back", 1, 30); clip("strafe_left", 0.917f, 40); clip("strafe_right", 0.917f, 50);
         clip("crouch_idle", 3, 60); clip("jump_start", 0.375f, 70); clip("jump_rise", 0.5f, 80); clip("jump_fall", 0.667f, 90); clip("jump_land", 0.458f, 100);
         clip("roll_forward", 0.792f, 0, { { 0, 0 }, { 0.25f, -150 }, { 0.2917f, 177 }, { 0.5417f, 0 }, { 0.792f, 0 } });
         HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 60.f;
@@ -1037,6 +1037,11 @@ int main() {
         float ph0 = s.phase; run(0.5); float adv = std::fmod(s.phase - ph0 + 1, 1.f);   // at 60 px/s the run's 40 px stride: 0.75 of a stride in 0.5 s
         CHECK(std::fabs(idle) < 0.5 && std::fabs(walk - 10) < 0.5 && std::fabs(runv - 20) < 0.5 && std::fabs(adv - 0.75f) < 0.03,
               "hero: standing plays idle, walking speed the walk, running speed the run (%.1f %.1f %.1f); the stride keeps up with the feet (%.2f)", idle, walk, runv, adv);
+        in.fwd = 90 / 16.0; double fast = run(1.5); in.sprinting = true; double spr = run(1.5);
+        float ps0 = s.phase; run(0.5); float sadv = std::fmod(s.phase - ps0 + 1, 1.f);   // at 90 px/s the sprint's 45 px stride: a whole stride in 0.5 s
+        in.sprinting = false; in.fwd = 0; run(1);
+        CHECK(std::fabs(fast - 20) < 0.5 && std::fabs(spr - 25) < 0.5 && (sadv < 0.04f || sadv > 0.96f),
+              "hero: fast without Sprint still runs (%.1f); with Sprint held the sprint plays (%.1f), its stride at its own 90 px/s (%.2f)", fast, spr, sadv);
         in.fwd = -15 / 16.0; in.lockedOn = true; double back = run(1); in.fwd = 0; in.side = 10.4 / 16.0; double right = run(1); in.side = -10.4 / 16.0; double left = run(1);
         CHECK(std::fabs(back - 30) < 1 && std::fabs(right - 50) < 1 && std::fabs(left - 40) < 1, "hero locked on: backwards, right and left play their own clips (%.1f %.1f %.1f)", back, right, left);
         in.side = 0; in.lockedOn = false; in.crouch = true; double cr = run(1); in.crouch = false; run(1);

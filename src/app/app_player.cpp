@@ -105,7 +105,7 @@ void App::BodyTab() {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("180 for a model whose front is its own -z (as most imported characters).");
             if (mi != meshModels.end() && ImGui::TreeNode("The clips the hero animator looks for")) {   // which of them the model has
                 const HeroClips& hc = heroClips; const MeshModel& m = mi->second;
-                const std::pair<const char*, const std::string*> want[] = { { "Standing", &hc.idle }, { "Walking", &hc.walk }, { "Running", &hc.run }, { "Walking back (locked on)", &hc.walkBack },
+                const std::pair<const char*, const std::string*> want[] = { { "Standing", &hc.idle }, { "Walking", &hc.walk }, { "Running", &hc.run }, { "Sprinting (Sprint held)", &hc.sprint }, { "Walking back (locked on)", &hc.walkBack },
                     { "Strafing left", &hc.strafeLeft }, { "Strafing right", &hc.strafeRight }, { "Crouching", &hc.crouchIdle }, { "Crouch walking", &hc.crouchWalk },
                     { "Jump: wind-up", &hc.jumpStart }, { "Jump: rising", &hc.jumpRise }, { "Jump: falling", &hc.jumpFall }, { "Jump: landing", &hc.jumpLand },
                     { "Roll forward", &hc.rollForward }, { "Roll left", &hc.rollLeft }, { "Roll right", &hc.rollRight } };

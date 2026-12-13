@@ -10,11 +10,11 @@
 namespace mc {
 
 struct HeroClips {   // which clip plays what (names in the model), and how fast each moving clip's feet go (model pixels a second)
-    std::string idle = "idle", walk = "walk", run = "run", walkBack = "walk_back", strafeLeft = "strafe_left", strafeRight = "strafe_right";
+    std::string idle = "idle", walk = "walk", run = "run", sprint = "sprint", walkBack = "walk_back", strafeLeft = "strafe_left", strafeRight = "strafe_right";
     std::string crouchIdle = "crouch_idle", crouchWalk = "crouch_walk";
     std::string jumpStart = "jump_start", jumpRise = "jump_rise", jumpFall = "jump_fall", jumpLand = "jump_land";
     std::string rollForward = "roll_forward", rollLeft = "roll_left", rollRight = "roll_right";
-    float walkPx = 24, runPx = 60, backPx = 15, strafePx = 10.4f, crouchPx = 11.3f;
+    float walkPx = 24, runPx = 60, sprintPx = 90, backPx = 15, strafePx = 10.4f, crouchPx = 11.3f;
     float pushOff = 0.29f;            // seconds into jump_start: the feet leave the ground (0: the jump goes up at once)
     float rollPx = 56;                // how far a roll goes (model pixels)
     float iFrom = 4 / 24.f, iTo = 12 / 24.f;   // a roll's frames where nothing hurts him (seconds into the roll)
@@ -26,6 +26,7 @@ struct HeroInput {
     double fwd = 0, side = 0;         // speed along where he faces / to his right (blocks a second)
     double vy = 0; bool onGround = true;
     bool crouch = false, lockedOn = false;
+    bool sprinting = false;           // Sprint held: the sprint clip takes over from the run (from about run speed)
     double pxBlocks = 1 / 16.0;       // one model pixel, in blocks (the model's scale)
     float dt = 0;
 };
@@ -33,7 +34,7 @@ enum class HeroShot { None, JumpStart, Land, Roll };
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float tIdle = 0, tCrouch = 0, tAir = 0;
-    float wMove = 0, wRun = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;
+    float wMove = 0, wRun = 0, wSprint = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;
     float air = 0;                    // how long in the air
     HeroShot shot = HeroShot::None; int shotClip = -1; float shotT = 0, shotW = 0; int rollDir = 0;   // a one-off clip playing (a roll: 0 forward, -1 left, 1 right)
     bool pushed = false;              // this jump's push-off happened

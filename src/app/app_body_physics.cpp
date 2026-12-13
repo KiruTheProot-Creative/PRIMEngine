@@ -31,7 +31,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         }
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x };
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
-        HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked;
+        HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint;
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
         std::vector<double> pose = heroPose(m, heroClips, heroSt, hi);
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };

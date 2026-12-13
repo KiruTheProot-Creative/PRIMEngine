@@ -89,6 +89,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // ZS-Engine: what the ke
         bool jumpDown = c.jump, dodgeDown = fg && Playing() && ActDown(Act::Dodge);
         heroCrouch = fg && Playing() && ActDown(Act::Crouch) && !play.dead();
         if (heroCrouch) c.sneak = true;
+        heroSprint = c.sprint && !heroCrouch;   // (the sprint clip: while Sprint is held)
         const MeshModel* m = nullptr;
         if (heroAnimOn) { auto mi = meshModels.find(game.player.bodyModel); if (mi != meshModels.end()) m = &mi->second; }
         if (m) {

@@ -43,7 +43,7 @@ bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
 
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
     const float dt = std::max(0.f, in.dt);
-    const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
+    const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cs = m.findClip(c.sprint), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
     const int cci = m.findClip(c.crouchIdle), ccw = m.findClip(c.crouchWalk), cjr = m.findClip(c.jumpRise), cjf = m.findClip(c.jumpFall), cjl = m.findClip(c.jumpLand);
     s.rolling = false; s.invulnerable = false; s.rollMove = 0;
     const double px = std::max(1e-6, in.pxBlocks);
@@ -59,11 +59,16 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.wAir = approach(s.wAir, inAir ? 1.f : 0.f, inAir ? 8.f : 10.f, dt);
     s.wFall = approach(s.wFall, in.vy < 0 ? 1.f : 0.f, 6, dt);
 
-    // on the ground: idle, walking, running; the stride's phase moves with how far he goes, so the feet never slide
-    float walkCyc = c.walkPx * lenOf(m, cw), runCyc = c.runPx * lenOf(m, cr);
+    // on the ground: idle, walking, running, sprinting; the stride's phase moves with how far he goes, so the feet never slide
+    float walkCyc = c.walkPx * lenOf(m, cw), runCyc = c.runPx * lenOf(m, cr), sprintCyc = c.sprintPx * lenOf(m, cs);
 
     s.wRun = approach(s.wRun, cr >= 0 ? std::clamp((sp - c.walkPx) / std::max(1.f, c.runPx - c.walkPx), 0.f, 1.f) : 0.f, 6, dt);
+    {   // the sprint: only with Sprint held, from about run speed, fully in at its own speed (90 px/s)
+        float want = cs >= 0 && in.sprinting && !in.crouch && !in.lockedOn ? std::clamp((sp - c.runPx * 0.8f) / std::max(1.f, c.sprintPx - c.runPx * 0.8f), 0.f, 1.f) : 0.f;
+        s.wSprint = approach(s.wSprint, want, 5, dt);
+    }
     float cyc = std::max(1.f, walkCyc + (runCyc - walkCyc) * s.wRun);
+    if (s.wSprint > 0) cyc += (sprintCyc - cyc) * s.wSprint;
     s.phase = std::fmod(s.phase + sp * dt / cyc, 1.f);
     s.tIdle += dt;
     // locked on: backwards and sideways have their own clips (otherwise he always faces where he goes)
@@ -85,6 +90,7 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     if (cw >= 0 || cr >= 0) {
         std::vector<double> mv = cw >= 0 ? at(m, cw, s.phase * lenOf(m, cw), true) : at(m, cr, s.phase * lenOf(m, cr), true);
         if (cr >= 0 && cw >= 0) mix(mv, at(m, cr, s.phase * lenOf(m, cr), true), s.wRun);
+        if (s.wSprint > 0) mix(mv, at(m, cs, s.phase * lenOf(m, cs), true), s.wSprint);
         // backwards and sideways: their own strides (their own speeds)
         float sideK = 0;
         if (s.wBack > 0) mix(mv, at(m, cb, s.phase * lenOf(m, cb) * (walkCyc / std::max(1.f, c.backPx * lenOf(m, cb))), true), s.wBack);

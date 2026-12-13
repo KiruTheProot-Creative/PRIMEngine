@@ -1280,7 +1280,7 @@ struct App {
     void HeroCamera(V3& eye, V3& fwd);
     // the hero's own moves, played by his body model (heroanim.h): a jump that pushes off when the clip does, crouching, rolling
     HeroClips heroClips; HeroState heroSt; bool heroAnimOn = false;   // heroAnimOn: his body model plays this frame (else the plain jump)
-    bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false;
+    bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false, heroSprint = false;
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
     void HeroControls(Controls& c, bool lockedOn);
     // the block editor: a face glowing on its own, a face varying from block to block
