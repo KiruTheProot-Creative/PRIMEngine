@@ -672,14 +672,25 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
             int part = pi->second; const Json& kfs = kva.second["keyframes"];
             for (int prop = 0; prop < 3; prop++) {
                 const char* ch = prop == 0 ? "position" : prop == 1 ? "rotation" : "scale";
-                std::vector<std::pair<float, std::array<double, 3>>> keys;
+                std::vector<std::pair<float, std::array<double, 3>>> keys; std::vector<std::pair<float, bool>> stepAt;
                 for (size_t q = 0; q < kfs.size(); q++) {
                     const Json& kf = kfs[q]; if (kf["channel"].str() != ch) continue;
                     const Json& dp = kf["data_points"][0];
                     keys.push_back({ (float)kf["time"].num(0), { bbNum(dp["x"], prop == 2), bbNum(dp["y"], prop == 2), bbNum(dp["z"], prop == 2) } });
+                    stepAt.push_back({ (float)kf["time"].num(0), kf["interpolation"].str() == "step" });
                 }
                 if (keys.empty()) continue;
                 std::sort(keys.begin(), keys.end(), [](auto& x, auto& y) { return x.first < y.first; });
+                std::sort(stepAt.begin(), stepAt.end(), [](auto& x, auto& y) { return x.first < y.first; });
+                {   // a "step" key holds its value until the next key (a head that comes off at once, not shrinking): one more key just before the next
+                    std::vector<std::pair<float, std::array<double, 3>>> held;
+                    for (size_t q = 0; q < keys.size(); q++) {
+                        held.push_back(keys[q]);
+                        if (q + 1 < keys.size() && q < stepAt.size() && stepAt[q].second && keys[q + 1].first - keys[q].first > 2e-3f)
+                            held.push_back({ keys[q + 1].first - 1e-3f, keys[q].second });
+                    }
+                    keys = held;
+                }
                 for (int axis = 0; axis < 3; axis++) {
                     AnimTrack t; t.part = part; t.prop = prop; t.axis = axis;
                     double base = prop == 1 ? m.parts[part].r[axis] : 0;

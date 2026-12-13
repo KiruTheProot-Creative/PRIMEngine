@@ -105,6 +105,10 @@ void App::BodyTab() {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("An imported model with bones (a Blockbench .bbmodel or an FBX): the hero animator plays its clips by what he does.");
+        if (!r.bodyModel.empty() && meshModels.count(r.bodyModel)) {
+            if (ImGui::Button("Import a newer version...")) ReimportModel(r.bodyModel);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's next file (a new .bbmodel or .fbx) for this same body: it keeps its name, so the\nweapons, training dummies and settings stay as they are.");
+        }
         if (!r.bodyModel.empty()) {
             GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel);
             sl("Size", &r.bodyScale, 0, 3, r.bodyScale <= 0 ? "as tall as the hero" : "%.2f");
@@ -131,7 +135,9 @@ void App::BodyTab() {
                 for (auto& f : fight) { bool ok = m.findClip(f.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s  (%s)", ok ? "ok" : "--", f.first.c_str(), f.second.c_str()); }
                 if (!finishersFile.empty()) { int cams = 0; for (const FinisherDef& fd : finishers) cams += !fd.camera.empty(); ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.55f, 1), "ok  Finisher data: %s (%d with their own camera, timing and blood)", finishersFile.c_str(), cams); }
                 else ImGui::TextColored(ImVec4(0.95f, 0.5f, 0.4f, 1), "--  Finisher data: put Lorey's finishers_v22.json into the project folder%s%s", finishersError.empty() ? "" : " - ", finishersError.c_str());
-                if (ImGui::SmallButton("Read the finisher data again")) LoadFinisherData();
+                if (ImGui::SmallButton("Pick the finisher data file...")) PickFinisherData();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's finishers_v22.json: its camera, hit stops, slow motion, shakes, flashes and blood.\nIt is copied into the project folder, where the game reads it.");
+                ImGui::SameLine(); if (ImGui::SmallButton("Read it again")) LoadFinisherData();
                 Hint("The finisher clips come with Lorey's body_animations_v22 or newer. The training dummy uses this same model, so it has the victim clips when the hero has his.");
                 ImGui::TreePop();
             }

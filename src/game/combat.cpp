@@ -300,7 +300,7 @@ void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gra
 }
 
 MeshModel bloodDropModel() {
-    MeshModel m; m.name = "blood drop"; m.unitScale = 1.0 / 16; m.tw = 1; m.th = 1; m.tex = { 120, 6, 10, 255 };
+    MeshModel m; m.name = "blood drop"; m.unitScale = 1.0 / 16; m.tw = 1; m.th = 1; m.tex = { 160, 10, 16, 255 };
     const float n[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
     for (int f = 0; f < 6; f++) {   // (each face: 4 corners, its two triangles facing out)
         int a = f / 2; float side = n[f][a] > 0 ? 1.f : 0.f; int b = (a + 1) % 3, c = (a + 2) % 3;

@@ -360,13 +360,15 @@ struct App {
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
     void LoadFinisherData();
+    void PickFinisherData();                     // a file dialog: copies the chosen finishers JSON into the project folder, then reads it
+    bool ReimportModel(const std::string& name); // a newer file for an imported model, keeping its name (the hero's body: Lorey's next version)
     float finFlash = 0, finCamW = 0, finCamFov = 46; V3 finCamEye{ 0, 0, 0 }, finCamFwd{ 0, 0, 1 };   // a finisher's white flash; its camera and how much of it is used (blends in and out)
     void FinisherCamera(V3& eye, V3& fwd, float& fov);
     struct BloodDrop { V3 pos, vel; float life, size; bool stuck; };
     std::vector<BloodDrop> blood;   // blood from the finishers (Lorey's events): drops that fly, land and fade
     void SpawnBlood(V3 at, V3 vel, int count, double spread);
     void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
-    bool heroFinKeyPrev = false, bladeWarned = false;
+    bool heroFinKeyPrev = false, bladeWarned = false, finisherNoDataSaid = false;
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)
     CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
     bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)

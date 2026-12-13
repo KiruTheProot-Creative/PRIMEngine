@@ -108,7 +108,7 @@ void App::SpawnBlood(V3 at, V3 vel, int count, double spread) {
         for (int i = 0; i < count && blood.size() < 1500; i++) {
             V3 r{ (std::rand() / (double)RAND_MAX) * 2 - 1, (std::rand() / (double)RAND_MAX) * 2 - 1, (std::rand() / (double)RAND_MAX) * 2 - 1 };
             if (dot(r, r) > 1) { i--; continue; }
-            float sz = (float)(0.35 + 0.65 * (std::rand() / (double)RAND_MAX)) * (float)(HeroBodyScale() / 16.0);
+            float sz = (float)(0.7 + 1.0 * (std::rand() / (double)RAND_MAX)) * (float)(HeroBodyScale() / 16.0);   // (0.7 to 1.7 of his pixels: visible, not chunky)
             blood.push_back({ at + r * (0.02 * HeroBodyScale()), vel + r * spread, 4 + 3 * (std::rand() / (float)RAND_MAX), sz, false });
         }
     }
@@ -271,6 +271,7 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         std::vector<int> fits;
         for (int i = 0; i < (int)finishers.size(); i++) if (bm->second.findClip(finishers[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finishers[i].victim) >= 0) fits.push_back(i);
         if (fits.empty()) { Toast("No finisher clips in the hero's model yet: they come with Lorey's v22 file (Player > Body and movement lists what it has)"); return false; }
+        if (finishersFile.empty() && !finisherNoDataSaid) { finisherNoDataSaid = true; Toast("No finisher data file in the project, so no camera, blood or slow motion: Player > Body and movement > Pick the finisher data file"); }
         const DummyRt& dr = dummyRt[best->id]; V3 vAt = dr.moved ? dr.pos : best->pos;
         heroFin = FinisherRun{}; heroFin.which = fits[std::rand() % fits.size()]; heroFin.victim = best->id;
         const FinisherDef& fd = finishers[heroFin.which]; int hc = bm->second.findClip(fd.hero);

@@ -132,6 +132,36 @@ bool App::ImportModelFile(const std::string& path) {
         return true;
     }
 
+bool App::ReimportModel(const std::string& name) {   // the same model from a newer file: same name, so everything using it keeps it
+        std::vector<char> buf(4096, 0);
+        OPENFILENAMEA o{}; o.lStructSize = sizeof o; o.hwndOwner = hwnd; o.lpstrFilter = "3D models (*.bbmodel, *.obj, *.gltf, *.glb, *.fbx)\0*.bbmodel;*.obj;*.gltf;*.glb;*.fbx\0"; o.lpstrFile = buf.data(); o.nMaxFile = (DWORD)buf.size();
+        std::string title = "A newer file for " + name; o.lpstrTitle = title.c_str(); o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameA(&o)) return false;
+        MeshModel m; std::string err;
+        if (!importModel(buf.data(), m, err)) { Toast("Could not import " + fs::u8path(buf.data()).filename().u8string() + ": " + err); return false; }
+        m.name = name; meshModels[name] = m; SaveMesh(m); ModelChanged(name);
+        for (auto it = meshModels.begin(); it != meshModels.end();) {   // (its cut-off pieces are made again from the new one)
+            if (it->first.rfind("@part:" + name + ":", 0) == 0) { modelGpu.erase(it->first); it = meshModels.erase(it); } else ++it;
+        }
+        dummyRt.clear(); looseParts.clear();
+        Toast("Updated " + name + " from " + fs::u8path(buf.data()).filename().u8string() + ": " + std::to_string(m.clips.size()) + " animations");
+        return true;
+    }
+
+void App::PickFinisherData() {   // Lorey's finishers JSON: copied into the project folder (where the game reads it), then read
+        if (projectDir.empty()) { Toast("Open a project first"); return; }
+        std::vector<char> buf(4096, 0);
+        OPENFILENAMEA o{}; o.lStructSize = sizeof o; o.hwndOwner = hwnd; o.lpstrFilter = "Finisher data (*.json)\0*.json\0"; o.lpstrFile = buf.data(); o.nMaxFile = (DWORD)buf.size();
+        o.lpstrTitle = "Lorey's finisher data (finishers_v22.json)"; o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameA(&o)) return;
+        fs::path from = fs::u8path(buf.data()); std::string name = from.filename().u8string();
+        if (Lower(name).rfind("finishers", 0) != 0) name = "finishers_" + name;   // (the game looks for finishers*.json)
+        std::error_code ec; fs::copy_file(from, fs::u8path(projectDir) / fs::u8path(name), fs::copy_options::overwrite_existing, ec);
+        if (ec) { Toast("Could not copy it into the project: " + ec.message()); return; }
+        LoadFinisherData();
+        Toast(finishersFile.empty() ? "Could not read " + name + (finishersError.empty() ? "" : ": " + finishersError) : "Finisher data: " + finishersFile);
+    }
+
 std::vector<std::string> App::PickModels() {
         std::vector<char> buf(1 << 16, 0);
         OPENFILENAMEA o{}; o.lStructSize = sizeof o; o.hwndOwner = hwnd; o.lpstrFilter = "3D models (*.bbmodel, *.obj, *.gltf, *.glb, *.fbx)\0*.bbmodel;*.obj;*.gltf;*.glb;*.fbx\0"; o.lpstrFile = buf.data(); o.nMaxFile = (DWORD)buf.size();

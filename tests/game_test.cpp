@@ -1321,6 +1321,22 @@ int main() {
         CHECK(stepped && std::fabs(bd * 16 - 24) < 0.3 && early * 16 < 0.05 && std::fabs(binv / 60.0 - 5 / 24.0) < 0.04,
               "hero backstep: goes 24 px (%.1f), not before he leaves the ground (%.2f px), untouchable for %.2f s", bd * 16, early * 16, binv / 60.0);
     }
+    {   // Blockbench "step" keys hold until the next key (Lorey's head scale: 1 until f47, then 0 at once)
+        std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],
+          "elements":[{"name":"h","type":"cube","from":[0,0,0],"to":[2,2,2],"origin":[1,0,1],"faces":{"north":{"uv":[0,0,1,1],"texture":0},"south":{"uv":[0,0,1,1],"texture":0}},"uuid":"e1"}],
+          "groups":[{"name":"head","uuid":"g1","origin":[1,0,1],"rotation":[0,0,0]}],
+          "outliner":[{"uuid":"g1","children":["e1"]}],
+          "animations":[{"name":"cut","length":2,"animators":{"g1":{"name":"head","type":"bone","keyframes":[
+             {"channel":"scale","data_points":[{"x":1,"y":1,"z":1}],"time":0,"interpolation":"step"},
+             {"channel":"scale","data_points":[{"x":0,"y":0,"z":0}],"time":1.958,"interpolation":"step"},
+             {"channel":"rotation","data_points":[{"x":0,"y":0,"z":0}],"time":0,"interpolation":"linear"},
+             {"channel":"rotation","data_points":[{"x":90,"y":0,"z":0}],"time":1,"interpolation":"linear"}]}}}]})";
+        std::filesystem::path bp = std::filesystem::temp_directory_path() / "prim_step.bbmodel"; { std::ofstream o(bp); o << bb; }
+        MeshModel m; std::string err; bool ok = importModel(bp.u8string(), m, err) && !m.parts.empty(); int c = ok ? m.findClip("cut") : -1;
+        double sMid = c >= 0 ? m.pose(c, 1.9f)[6] : -1, sAfter = c >= 0 ? m.pose(c, 1.97f)[6] : -1, rMid = c >= 0 ? m.pose(c, 0.5f)[3] : 0;
+        CHECK(ok && std::fabs(sMid - 1) < 1e-6 && std::fabs(sAfter) < 1e-6 && std::fabs(std::fabs(rMid) - 45) < 0.5,
+              "Blockbench step keys hold (the head's size: %.2f just before the cut, %.2f after); linear keys still blend (%.0f half way)", sMid, sAfter, rMid);
+    }
     {   // Blockbench bones, meshes, null objects, IK and animations (a made-up arm: shoulder -> elbow -> hand, a target and a pole)
         std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],
           "elements":[
