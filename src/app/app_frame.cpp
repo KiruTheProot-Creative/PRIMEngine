@@ -201,7 +201,7 @@ int App::RunQuickLook() {
             OpenTitle(true);
             if (!titleOn) titleProblem = "the title screen didn't open";
             else {
-                TitleMusicStop(); titleS.t = 16; titleS.skippable = true;
+                TitleMusicStop(); titleS.t = titleS.times.done + 2; titleS.skippable = true;   // (the finished title, whatever the music's timing)
                 uiFrame(0); swap->Present(0, 0); retired.clear(); uiFrame(1 / 60.f);
                 if (!psTitleFog) titleProblem = "the title's fog shader didn't build";
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "title_screen");
