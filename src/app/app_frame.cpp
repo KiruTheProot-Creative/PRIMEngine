@@ -209,7 +209,7 @@ int App::RunQuickLook() {
                 for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
-                if (playMode) { quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }
+                if (playMode) { loadingOn = false; quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
