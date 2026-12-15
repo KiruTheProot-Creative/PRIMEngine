@@ -192,6 +192,7 @@ int App::RunQuickLook() {
                 titleOld.clear();
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
                 if (titleOn) TitleFrame(dt);
+                else if (playMode) DrawHud(ImGui::GetForegroundDrawList());   // (in play: the HUD too - bars, minimap, quest)
                 TitleBlackFade(dt); ImGui::Render();
                 const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
@@ -208,7 +209,9 @@ int App::RunQuickLook() {
                 for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
-                for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed)
+                if (playMode) { quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }
+                for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
+                if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
                 if (playMode) StopPlay();
