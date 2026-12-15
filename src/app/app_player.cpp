@@ -97,6 +97,21 @@ void App::BodyTab() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("With the target button held (Zelda style, right mouse button by default) he faces where the camera looks:\nsideways keys strafe, back walks backwards, and Dodge rolls to the side. This is how fast he moves then.\nThe clips' own speeds at 1.8 blocks tall: strafe 0.59, walk_back 0.84 (the feet keep up at any speed).");
         sl("Crouched: speed", &r.crouchSpeed, 0.1f, 5, "%.2f blocks/s");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("0.64: the crouch_walk clip's own speed at 1.8 blocks tall (11.3 px/s).");
+        ImGui::SeparatorText("Stamina and mana (the HUD's bars)");
+        sl("Stamina", &r.maxStamina, 10, 500, "%.0f");
+        sl("Comes back", &r.staminaRegen, 1, 200, "%.0f a second");
+        sl("... after a pause of", &r.staminaDelay, 0, 3, "%.2f s");
+        Prop("Out of stamina: no actions"); ch |= ImGui::Checkbox("##stlim", &r.staminaLimits);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("With none left: no rolls, attacks or jumps, and no sprinting until a fifth is back (the Souls way).\nOff: the bar is only shown.");
+        if (ImGui::TreeNode("What each action costs")) {
+            sl("Roll", &r.costRoll, 0, 100, "%.0f"); sl("Backstep", &r.costBackstep, 0, 100, "%.0f");
+            sl("Light attack", &r.costLight, 0, 100, "%.0f"); sl("Heavy attack", &r.costHeavy, 0, 100, "%.0f"); sl("Shield bash", &r.costBash, 0, 100, "%.0f");
+            sl("Jump", &r.costJump, 0, 100, "%.0f"); sl("Sprinting", &r.costSprint, 0, 100, "%.0f a second");
+            Hint("Blocking slows it coming back (40%%).");
+            ImGui::TreePop();
+        }
+        sl("Mana", &r.maxMana, 0, 500, "%.0f");
+        Hint("Nothing spends mana yet: its bar shows it full until there is magic.");
         sl("Gravity", &r.gravity, 4, 80, "%.0f");
         ImGui::SeparatorText("His body model");
         Prop("Model"); if (ImGui::BeginCombo("##bdm", r.bodyModel.empty() ? "(none)" : r.bodyModel.c_str())) {

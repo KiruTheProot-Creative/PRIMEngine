@@ -23,7 +23,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         {   // he faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
             double sp = std::hypot(player.vel.x, player.vel.z);
             if (!heroYawSet) { heroYaw = player.yaw; heroYawSet = true; }
-            if (heroLocked) { double dyaw = std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979); heroYaw += dyaw * std::min(1.0, dt * 14); }   // (locked on: he faces the target)
+            if (heroLocked) {   // (locked on: he faces the target - a training dummy in view - else where the camera looks)
+                V3 tp; double want = player.yaw; if (HudTargetPos(tp)) want = std::atan2(tp.x - player.feet.x, tp.z - player.feet.z);
+                double dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979); heroYaw += dyaw * std::min(1.0, dt * 14); }
             else if (sp > 0.3 && !heroRollOn) {
                 double want = std::atan2(player.vel.x, player.vel.z), dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979);
                 heroYaw += dyaw * std::min(1.0, dt * 12);
@@ -38,7 +40,15 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
             ci.attack = heroKeyAttack; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
+            if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
+            if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
+                bool newSwing = heroCombat.swing != heroSwingSeen; const PlayerRules& pr = playRules;
+                float cost = heroCombat.move == Move::Heavy ? pr.costHeavy : heroCombat.move == Move::Bash ? pr.costBash : pr.costLight;
+                if (!newSwing && heroCombat.move == Move::Heavy && heroMoveSeen != Move::Heavy) cost = std::max(0.f, pr.costHeavy - pr.costLight);
+                if (newSwing || heroCombat.move == Move::Heavy) stam.spend(cost);
+                heroSwingSeen = heroCombat.swing; heroMoveSeen = heroCombat.move;
+            }
         }
         if (heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
             const FinisherDef& fd = finishers[heroFin.which]; int hc2 = m.findClip(fd.hero);
@@ -303,18 +313,7 @@ void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each d
                 char t[16]; snprintf(t, sizeof t, "%.0f", pp.dmg); int al = (int)(255 * std::clamp(1.2f - pp.age, 0.f, 1.f));
                 dl->AddText(ImGui::GetFont(), 22 * ui, ImVec2(q.x + 1, q.y + 1), IM_COL32(0, 0, 0, al), t); dl->AddText(ImGui::GetFont(), 22 * ui, q, IM_COL32(255, 230, 120, al), t);
             }
-            if (!vis || heroFin.victim == o.id || (r.d.sinceHit > 5 && r.d.stun <= 0 && r.d.stunned <= 0 && r.d.down <= 0)) continue;
-            float bw = 70 * ui, bh = 6 * ui; ImVec2 lo(sp.x - bw / 2, sp.y);
-            dl->AddRectFilled(ImVec2(lo.x - 2, lo.y - 2), ImVec2(lo.x + bw + 2, lo.y + bh * 2 + 5), IM_COL32(0, 0, 0, 150), 3);
-            dl->AddRectFilled(lo, ImVec2(lo.x + bw * std::clamp(r.d.hp / r.d.maxHp, 0.f, 1.f), lo.y + bh), IM_COL32(220, 60, 50, 255));
-            float st = r.d.stunned > 0 ? r.d.stunned / r.d.stunTime : r.d.stun / 100.f;
-            dl->AddRectFilled(ImVec2(lo.x, lo.y + bh + 3), ImVec2(lo.x + bw * std::clamp(st, 0.f, 1.f), lo.y + bh * 2 + 3), r.d.stunned > 0 ? IM_COL32(255, 220, 60, 255) : IM_COL32(200, 170, 70, 200));
-            if (r.d.stunned > 0) {
-                const char* t = "Stunned!"; bool nearBy = length(V3{ at.x - player.feet.x, 0, at.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5;
-                if (nearBy) hudPromptNow = true;
-                std::string msg = nearBy ? std::string("Stunned - ") + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + ": finisher" : t;
-                ImVec2 ts = ImGui::CalcTextSize(msg.c_str()); dl->AddText(ImVec2(sp.x - ts.x / 2, lo.y - ts.y - 4), IM_COL32(255, 230, 120, 255), msg.c_str());
-            }
+            (void)vis; (void)sp;   // (its bars, STUNNED and the finisher prompt: the HUD, app_hud.cpp)
         }
     }
 

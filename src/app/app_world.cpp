@@ -106,6 +106,9 @@ void App::RunAction(const EventDo& d) {
         case Do::StopCountdown: countdownT = -1; break;
         case Do::PlayMusic: { SoundUse u; u.file = d.text; PlayMusic(u, 1.f); break; }
         case Do::StopMusic: StopMusic(1.5f); break;
+        case Do::SetQuest: { bool fresh = !quest.on || quest.name != d.target; quest.on = true; quest.name = d.target; quest.objective = d.text; if (fresh) Toast("New quest: " + d.target); break; }
+        case Do::QuestMarker: quest.marker = d.target; break;
+        case Do::QuestDone: if (quest.on) Toast("Quest done: " + quest.name); quest = QuestNow{}; break;
         default: break;
         }
     }

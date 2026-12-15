@@ -413,6 +413,8 @@ void App::StartPlay(bool grabMouse) {
         play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
+        stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
+        hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
         EvStart();
         if (grabMouse) { Capture(false); captureNext = true; }   // grabbed next frame, once the picture fills the window
         Toast(info.hasSpawn ? "Playing. Esc: menu, F5: back to the editor" : "Playing from where the camera was (set a spawn point in the Outliner). F5: back to the editor");
@@ -449,20 +451,7 @@ void App::PlayHud(ImDrawList* dl) {
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + e, vy + H), r, z, z, r);
             dl->AddRectFilledMultiColor(ImVec2(vx + W - e, vy), ImVec2(vx + W, vy + H), z, r, r, z);
         }
-        {
-        float bw = 300 * ui, bh = 18 * ui; ImVec2 o(vx + (W - bw) * 0.5f, vy + H - bh - 24 * ui);   // health bar (until the game has its own HUD)
-        float f = playRules.maxHealth > 0 ? std::clamp(play.health / playRules.maxHealth, 0.f, 1.f) : 0.f;
-        dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + bw + 3, o.y + bh + 3), IM_COL32(0, 0, 0, 160), 4.f);
-        ImU32 col = f > 0.5f ? IM_COL32(70, 210, 90, 255) : f > 0.25f ? IM_COL32(240, 190, 50, 255) : IM_COL32(230, 60, 50, 255);
-        dl->AddRectFilled(o, ImVec2(o.x + bw * f, o.y + bh), col, 3.f);
-        char hb[64]; snprintf(hb, sizeof hb, "%.0f / %.0f", play.health, playRules.maxHealth);
-        ImVec2 ts = ImGui::CalcTextSize(hb); dl->AddText(ImVec2(o.x + (bw - ts.x) * 0.5f, o.y + (bh - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), hb);
-        }
-        {   // what you carry
-            float y = vy + 10 + ImGui::GetTextLineHeight() + 6;
-            for (const std::string& k : inv.keys) { dl->AddRectFilled(ImVec2(vx + 12, y + 3), ImVec2(vx + 22, y + 13), IM_COL32(255, 210, 60, 255), 2.f); dl->AddText(ImVec2(vx + 28, y), IM_COL32(255, 230, 150, 240), k.c_str()); y += ImGui::GetTextLineHeight() + 4; }
-            for (auto& c : inv.counts) { std::string t = c.first + "  x " + std::to_string(c.second); dl->AddCircleFilled(ImVec2(vx + 17, y + 8), 5, IM_COL32(90, 230, 255, 255)); dl->AddText(ImVec2(vx + 28, y), IM_COL32(180, 240, 255, 240), t.c_str()); y += ImGui::GetTextLineHeight() + 4; }
-        }
+        GameHud(dl);   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
         if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle
             float a = std::min(1.f, bigMsgT / 0.6f);
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.8f); ImVec2 ts = ImGui::CalcTextSize(bigMsg.c_str()); ImVec2 p(vx + (W - ts.x) * 0.5f, vy + H * 0.25f);

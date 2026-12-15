@@ -267,6 +267,8 @@ bool GameSettings::save(const std::string& path) const {
       << "\nmax_health " << p.maxHealth << "\nlava_damage " << p.lavaDamage << "\nvoid_depth " << p.voidDepth << "\nrespawn_delay " << p.respawnDelay
       << "\nfall_damage " << p.fallDamage << "\ncan_sprint " << (p.canSprint ? 1 : 0) << "\ncrouch " << p.crouchHeight << " " << p.crouchSpeed << "\ntarget_speed " << p.targetSpeed
       ;
+    f << "\nstamina " << p.maxStamina << " " << p.staminaRegen << " " << p.staminaDelay << " " << (p.staminaLimits ? 1 : 0) << " " << p.costRoll << " " << p.costBackstep << " " << p.costLight << " " << p.costHeavy << " " << p.costBash << " " << p.costJump << " " << p.costSprint
+      << "\nmana " << p.maxMana;
     f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\n";
     for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
     f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
@@ -290,6 +292,8 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "gravity") f >> p.gravity; else if (k == "max_health") f >> p.maxHealth; else if (k == "lava_damage") f >> p.lavaDamage;
         else if (k == "void_depth") f >> p.voidDepth; else if (k == "respawn_delay") f >> p.respawnDelay; else if (k == "fall_damage") f >> p.fallDamage;
         else if (k == "can_sprint") { int v; f >> v; p.canSprint = v != 0; }
+        else if (k == "stamina") { int lim = 1; f >> p.maxStamina >> p.staminaRegen >> p.staminaDelay >> lim >> p.costRoll >> p.costBackstep >> p.costLight >> p.costHeavy >> p.costBash >> p.costJump >> p.costSprint; p.staminaLimits = lim != 0; p.maxStamina = std::clamp(p.maxStamina, 1.f, 10000.f); }
+        else if (k == "mana") { f >> p.maxMana; p.maxMana = std::clamp(p.maxMana, 0.f, 10000.f); }
         else if (k == "target_speed") { f >> p.targetSpeed; p.targetSpeed = std::clamp(p.targetSpeed, 0.05f, 20.f); }
         else if (k == "crouch") { f >> p.crouchHeight >> p.crouchSpeed; p.crouchHeight = std::clamp(p.crouchHeight, 0.3f, 1.f); p.crouchSpeed = std::clamp(p.crouchSpeed, 0.05f, 20.f); }
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }

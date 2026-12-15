@@ -141,6 +141,11 @@ struct PlayerRules {
     float crouchHeight = 0.83f;                       // crouched: this much of his height (the crouch clips: 83 %)
     float crouchSpeed = 0.64f;                        // crouched: this fast (blocks per second; the crouch_walk clip's own 11.3 px/s at 1.8 blocks tall)
     float targetSpeed = 1.3f;                         // with the target button held (strafing, walking back): this fast (blocks per second)
+    // stamina and mana (the HUD's bars; hud.h): what each action costs, how it comes back
+    float maxStamina = 100, maxMana = 100;
+    float staminaRegen = 45, staminaDelay = 0.8f;     // a second, after this pause since it was last spent
+    float costRoll = 22, costBackstep = 14, costLight = 14, costHeavy = 26, costBash = 12, costJump = 8, costSprint = 16;   // (sprint: a second)
+    bool staminaLimits = true;                        // with none left: no rolls, attacks, jumps, nor sprinting until a fifth is back (the Souls way)
     // the hero's body (an imported model with bones), posed by the hero animator (heroanim.h)
     std::string bodyModel;                            // "": none
     float bodyScale = 0;                              // 0: as tall as the hero

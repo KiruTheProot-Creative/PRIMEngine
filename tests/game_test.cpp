@@ -43,6 +43,8 @@
 #include "../src/game/weather.h"
 #include "../src/game/titlescreen.h"
 #include "../src/game/optionsmenu.h"
+#include "../src/game/hud.h"
+#include "../src/game/events.h"
 #include <cstdio>
 #include <filesystem>
 using namespace mc;
@@ -1995,6 +1997,34 @@ int main() {
         CHECK(std::fabs(a.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a.player.sprintSpeed - 5.61f) < 1e-3f && b.player.walkSpeed == 5 && b.player.sprintSpeed == 7
               && std::fabs(a2.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(a2.player.sprintSpeed - 5.61f) < 1e-3f && std::fabs(c.player.walkSpeed - 3.02f) < 1e-3f && std::fabs(c.player.sprintSpeed - 5.61f) < 1e-3f,
               "speeds: the first jog (4.32) becomes 3.02, the sprint stays 5.61 (3.93 from the day it slowed too: back to 5.61), your own stay");
+    }
+    {   // the HUD: stamina (spent, a pause, then back; run dry sprinting: no sprint until a fifth is back), the minimap, the quest actions
+        StaminaPool st; st.reset(100);
+        bool can = st.can(22, true); st.spend(22); st.update(0.5f, false, false, 16, 45, 0.8f); bool waits = std::fabs(st.value - 78) < 1e-3f;
+        st.update(0.4f, false, false, 16, 45, 0.8f); bool back = st.value > 78 && st.value < 100;
+        for (int i = 0; i < 100; i++) st.update(0.1f, false, true, 16, 45, 0.8f); bool full = st.value == 100;
+        StaminaPool sp; sp.reset(100); for (int i = 0; i < 70; i++) sp.update(0.1f, true, false, 16, 45, 0.8f);
+        bool dry = sp.value == 0 && sp.winded && !sp.canSprint(true) && sp.canSprint(false) && !sp.can(10, true) && sp.can(10, false);
+        for (int i = 0; i < 30; i++) sp.update(0.1f, false, false, 16, 45, 0.8f); bool again = !sp.winded && sp.canSprint(true);
+        CHECK(can && waits && back && full && dry && again, "stamina: spent, a pause, then back; run dry sprinting it waits for a fifth; with none left no actions (if stamina limits them)");
+        // the minimap: north up, a block a pixel, slopes shaded; points at the ring's edge when far
+        MinimapImage mi; mi.size = 16;   // (image x = world x + 8; the land steps up from 2 to 5 at world x 2 = image x 10; nothing at world (3, 0) = image (11, 8))
+        auto col = [](int x, int z, int& h) -> uint32_t { h = x >= 2 ? 5 : 2; return x == 3 && z == 0 ? 0u : 0xFF40A040u; };
+        minimapRows(mi, 0, 0, 0, 16, col);
+        auto G = [&](int ix, int iy) { return (int)((mi.px[(size_t)iy * 16 + ix] >> 8) & 255); };
+        bool shaded = mi.originX == -8 && mi.originZ == -8 && G(4, 5) == (int)(160 * 0.86f) && G(10, 5) > G(4, 5) && G(11, 8) == 0x0E;
+        float ox, oy; bool in; minimapPoint(0, 0, 0, -10, 64, 248, ox, oy, in); bool north = in && std::fabs(ox) < 1e-4f && oy < -30;
+        minimapPoint(0, 0, 100, 0, 64, 248, ox, oy, in); bool edge = !in && std::fabs(ox - 124) < 1e-3f;
+        CHECK(shaded && north && edge, "minimap: around the hero, a block a pixel, the step up shaded; north is up, a far marker sits on the ring");
+        // quest actions in the event cards
+        EventCard q; q.dos.push_back({ Do::SetQuest, "The Lightkeeper", "Reach the old lighthouse" }); q.dos.push_back({ Do::QuestMarker, "Lighthouse" }); q.dos.push_back({ Do::QuestDone });
+        std::string d = describe(q); std::vector<EventCard> cs{ q }; saveEvents("/tmp/prim_quest_ev.txt", cs); std::vector<EventCard> back2; loadEvents("/tmp/prim_quest_ev.txt", back2);
+        CHECK(d.find("set the quest The Lightkeeper (\"Reach the old lighthouse\")") != std::string::npos && d.find("point the quest marker at Lighthouse") != std::string::npos && d.find("finish the quest") != std::string::npos
+              && back2.size() == 1 && back2[0].dos.size() == 3 && back2[0].dos[0].kind == Do::SetQuest && back2[0].dos[0].target == "The Lightkeeper" && back2[0].dos[0].text == "Reach the old lighthouse",
+              "quest actions: set the quest (name, objective), point its marker, finish it; described and saved");
+        // stamina and mana rules saved with the game
+        GameSettings g; g.player.maxStamina = 150; g.player.costRoll = 30; g.player.staminaLimits = false; g.player.maxMana = 80; g.save("/tmp/prim_stam.txt"); GameSettings g2; g2.load("/tmp/prim_stam.txt");
+        CHECK(g2.player.maxStamina == 150 && g2.player.costRoll == 30 && !g2.player.staminaLimits && g2.player.maxMana == 80 && g2.player.costHeavy == PlayerRules{}.costHeavy, "stamina and mana rules saved and read back");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

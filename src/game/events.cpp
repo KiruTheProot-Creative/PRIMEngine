@@ -68,6 +68,7 @@ const Need& needOf(Do d) {
         { "on the visor:", false, false, true, true, "", "how strong" },
         { "play the cutscene", false, false, true },
         { "unlock the landing site", false, true }, { "lock the landing site", false, true },
+        { "set the quest", false, false, true }, { "point the quest marker at", true, false, false, false, "any" }, { "finish the quest" },
     };
     return n[std::clamp((int)d, 0, (int)Do::COUNT - 1)];
 }
@@ -152,6 +153,9 @@ std::string describe(const EventCard& c) {
         case Do::PlayCutscene: a = "play the cutscene " + orAny(d.text, "?"); break;
         case Do::UnlockSite: a = "give the coordinates of (unlock) the landing site " + orAny(n, "?"); break;
         case Do::LockSite: a = "lock the landing site " + orAny(n, "?"); break;
+        case Do::SetQuest: a = "set the quest " + orAny(t, "?") + (d.text.empty() ? "" : " (\"" + d.text + "\")"); break;   // (target: its name; text: the objective)
+        case Do::QuestMarker: a = "point the quest marker at " + orAny(t, "?"); break;
+        case Do::QuestDone: a = "finish the quest"; break;
         default: break;
         }
         s += (k == 0 ? " " : ", ") + a;

@@ -24,6 +24,7 @@
 #include "../game/combat.h"
 #include "../game/titlescreen.h"
 #include "../game/optionsmenu.h"
+#include "../game/hud.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -1266,6 +1267,13 @@ struct App {
     static constexpr int TAG_MUSICPREVIEW = 37; std::string musicPreviewing;
     std::vector<std::string> MusicFiles() const;
     std::set<std::string> musicMarked;   // sounds made music (the Audio editor lists them with the soundtrack): the project's music_list.txt
+    // the in-game HUD (app_hud.cpp; hud.h): bars, minimap, quest, lock-on, finisher prompt
+    StaminaPool stam; float mana = 100, hudHealthLag = 100, hudHealthWait = 0, hudStaminaLag = 100, hudStaminaWait = 0;
+    struct QuestNow { bool on = false; std::string name, objective, marker; } quest;   // the current quest (event actions set it)
+    uint32_t heroLockId = 0; bool hudFinisherNow = false; int heroSwingSeen = -1; Move heroMoveSeen = Move::None;
+    MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
+    void GameHud(ImDrawList* dl); void HudMinimapStep(); uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
+    void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
     void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);
     void ImportMusic();

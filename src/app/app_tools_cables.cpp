@@ -134,6 +134,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         if (player.crouched != crouchNow) { player.crouched = crouchNow; player.applySize(game.player); }
         heroCrouch = crouchNow;
         if (heroCrouch) { c.crouch = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (no sprinting or jumping crouched)
+        if (!stam.canSprint(playRules.staminaLimits)) c.sprint = false;   // (run dry: no sprint until a fifth is back)
         heroSprint = c.sprint && !heroCrouch;   // (the sprint clip: while Sprint is held)
 
         // ---- ledges: in the air, steering toward a wall whose top is near his head: he grabs it, hangs, climbs up or lets go
@@ -162,8 +163,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
 
         if (m && !heroLedge) {
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
-            if (jumpEdge && player.onGround && !heroRollOn && !play.dead()) { heroJump(*m, heroClips, heroSt); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
-            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
+            if (jumpEdge && player.onGround && !heroRollOn && !play.dead() && stam.can(playRules.costJump, playRules.staminaLimits)) { heroJump(*m, heroClips, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
+            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0 && stam.can(playRules.costRoll, playRules.staminaLimits)) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
                 combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                 bool none = d.x == 0 && d.z == 0, backstep = false;
@@ -181,11 +182,12 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                     else if (lockedOn && !none) heroYaw = std::atan2(d.x, d.z);   // (no such clip: turn and roll away, as before; no direction: roll forward)
                 }
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
-                if (!heroCrouch && heroRoll(*m, heroClips, heroSt, dir)) heroRollDir = d;
+                if (!heroCrouch && heroRoll(*m, heroClips, heroSt, dir)) { heroRollDir = d; stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
             }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
         }
         heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown; heroCrouchKeyPrev = crouchKey;
+        if (playMode) HudStaminaStep((float)dt, heroSprint && std::hypot(player.vel.x, player.vel.z) > 1.0);   // (stamina: sprinting drains it, a pause brings it back)
     }
 
 void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, looking where the mouse looks; a wall in between pulls it in
@@ -732,7 +734,12 @@ void App::CardEditor(EventCard& c, bool& ch) {
                 float btn = bw * 2 + sp * 2;
                 KindRow(d.kind, btn, kc);
                 if (kc) { const Need& n = needOf(d.kind); if (n.object && d.target.empty()) d.target = FirstName(n.objectKind); if (d.kind == Do::Wait) d.number = 1; ch = true; }
-                if (d.kind == Do::PlayMusic) { ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - btn); { SoundUse u; u.file = d.text; if (MusicEdit("evmus", u)) { d.text = u.file; ch = true; } } }
+                if (d.kind == Do::SetQuest) {   // the quest's name and its objective (the HUD shows both under the minimap)
+                    float w2 = (ImGui::GetContentRegionAvail().x - btn - sp * 2) * 0.5f;
+                    ImGui::SameLine(); ImGui::SetNextItemWidth(w2); ch |= ImGui::InputTextWithHint("##qn", "quest name", &d.target);
+                    ImGui::SameLine(); ImGui::SetNextItemWidth(w2); ch |= ImGui::InputTextWithHint("##qo", "objective (one line)", &d.text);
+                }
+                else if (d.kind == Do::PlayMusic) { ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - btn); { SoundUse u; u.file = d.text; if (MusicEdit("evmus", u)) { d.text = u.file; ch = true; } } }
                 else { inlineTextHint = d.kind == Do::Countdown ? "label (Escape!)" : nullptr;
                        ch |= InlineFields(needOf(d.kind), d.target, d.text, d.text, d.number, NameKind(d.kind), false, false, d.kind == Do::Particles, ImGui::GetContentRegionAvail().x - btn); inlineTextHint = nullptr; inlineChoices = nullptr; }
                 ImGui::SameLine(); ImGui::BeginDisabled(k == 0); if (ImGui::ArrowButton("##up", ImGuiDir_Up)) up = k; ImGui::EndDisabled();

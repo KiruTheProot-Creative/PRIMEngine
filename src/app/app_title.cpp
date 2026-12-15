@@ -350,7 +350,7 @@ void App::ScreensEditor() {   // each screen's sounds (more of each screen comes
         case ScreenTitle: if (ImGui::Button("Show the title screen")) OpenTitle(true); ImGui::SameLine(); ImGui::TextDisabled("(its texts, font and music: Game settings)"); break;
         case ScreenPause: Hint("Play (F5) and press Esc. Its buttons: arrow keys or W / S, Enter, or the mouse."); break;
         case ScreenOptions: Hint("The Options menu, from the title screen or the pause menu."); break;
-        case ScreenHud: Hint("While playing."); break;
+        case ScreenHud: Hint("While playing: health, stamina and mana, the minimap and quest, lock-on and the finisher prompt (stamina and mana: Player > Body and movement; the quest: the event actions \"set the quest\", \"point the quest marker at\", \"finish the quest\")."); break;
         case ScreenEveryMenu: Hint("Used by every screen that has none of its own for moving, choosing and going back."); break;
         }
         ImGui::Spacing();

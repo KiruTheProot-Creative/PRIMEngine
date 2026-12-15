@@ -14,7 +14,8 @@ enum class If { HasKey, NoKey, CountAtLeast, FlagOn, FlagOff, HealthBelow, COUNT
 enum class Do { Message, OpenDoor, CloseDoor, LockDoor, UnlockDoor, MovePlatform, Show, Hide, LightOn, LightOff, Particles, Teleport,
                 Heal, Hurt, Kill, Checkpoint, GiveKey, TakeKey, AddCount, FlagOn, FlagOff, Wait, Win,
                 HudShow, HudHide, HudFlash,
-                StartFight, Shake, Countdown, StopCountdown, PlayMusic, StopMusic, VisorEffect, PlayCutscene, UnlockSite, LockSite, COUNT };   // UnlockSite / LockSite: a landing site on the gunship's travel map (name: the site's name)   // VisorEffect: something on the visor's glass (text: which, glassHitNames(); number: how strong)   // HUD: an element on the player's HUD, by name; StartFight: a boss
+                StartFight, Shake, Countdown, StopCountdown, PlayMusic, StopMusic, VisorEffect, PlayCutscene, UnlockSite, LockSite,
+                SetQuest, QuestMarker, QuestDone, COUNT };   // the quest under the minimap: its name and objective, its marker (an object), finished   // UnlockSite / LockSite: a landing site on the gunship's travel map (name: the site's name)   // VisorEffect: something on the visor's glass (text: which, glassHitNames(); number: how strong)   // HUD: an element on the player's HUD, by name; StartFight: a boss
 
 // kinds kept only so older event files keep their numbers: the Metroid parts are gone (shots, scans, enemies and bosses, the HUD, visors,
 // cutscenes, the gunship's landing sites). The editor doesn't offer them and the game does nothing for them (enemies, the HUD and
