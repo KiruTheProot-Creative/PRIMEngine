@@ -57,6 +57,13 @@ bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir);
 // the model has the ledge clips (else the hero never grabs ledges)
 bool heroCanLedge(const MeshModel& m, const HeroClips& c);
+// the clips for what he has drawn (Lorey's v26 weapon locomotion): prefix "" nothing, "ss_" sword and shield, "sw_" the sword alone.
+// Each clip the model has with that prefix replaces the base one (the rest stay base). Locked on: standing is <prefix>guard (else
+// ss_guard), walking forward <prefix>walk_guard. The legs of these clips are the base ones', so speeds and timings stay the same.
+HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::string& prefix, bool lockedOn);
+bool heroHasWeaponMoves(const MeshModel& m, const std::string& prefix);   // the model has that set (its idle, walk and run)
+// a pose blended toward another (k 0: a, 1: b); turns the short way round
+void heroPoseMix(std::vector<double>& a, const std::vector<double>& b, float k);
 // this frame's pose (9 numbers a part, as MeshModel::pose); moves the state on by in.dt
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in);
 

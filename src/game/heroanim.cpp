@@ -180,4 +180,27 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     return p;
 }
 
+HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::string& prefix, bool lockedOn) {
+    HeroClips c = base; if (prefix.empty()) return c;
+    std::string* names[] = { &c.idle, &c.walk, &c.run, &c.sprint, &c.walkBack, &c.strafeLeft, &c.strafeRight, &c.crouchIdle, &c.crouchWalk, &c.crouchEnter, &c.crouchExit,
+                             &c.jumpStart, &c.jumpRise, &c.jumpFall, &c.jumpLand, &c.rollForward, &c.rollLeft, &c.rollRight, &c.dodgeBack };
+    for (std::string* n : names) if (m.findClip(prefix + *n) >= 0) *n = prefix + *n;
+    if (lockedOn) {
+        if (m.findClip(prefix + "guard") >= 0) c.idle = prefix + "guard"; else if (m.findClip("ss_guard") >= 0) c.idle = "ss_guard";
+        if (m.findClip(prefix + "walk_guard") >= 0) c.walk = prefix + "walk_guard";
+    }
+    return c;
+}
+bool heroHasWeaponMoves(const MeshModel& m, const std::string& prefix) {
+    return !prefix.empty() && m.findClip(prefix + "idle") >= 0 && m.findClip(prefix + "walk") >= 0 && m.findClip(prefix + "run") >= 0;
+}
+void heroPoseMix(std::vector<double>& a, const std::vector<double>& b, float k) {
+    if (a.size() != b.size()) { if (k >= 0.5f) a = b; return; }
+    for (size_t i = 0; i < a.size(); i++) {
+        double d = b[i] - a[i]; int ch = (int)(i % 9);
+        if (ch >= 3 && ch <= 5) d = std::remainder(d, 360.0);   // (a turn: the short way round)
+        a[i] += d * k;
+    }
+}
+
 } // namespace mc

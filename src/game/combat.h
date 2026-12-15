@@ -29,6 +29,7 @@ struct CombatInput {
     bool shield = false;              // his shield is on his arm: block, parry, bash
     bool attack = false, block = false, parry = false, bash = false;   // the keys held this frame
     float moving = 0;                 // how much he is walking (0..1): only his upper body takes the stance
+    bool stance = true;               // the raised guard over his body while armed (false: the weapon-movement clips' relaxed carry shows instead - not locked on)
     float dt = 0;
 };
 struct CombatState {

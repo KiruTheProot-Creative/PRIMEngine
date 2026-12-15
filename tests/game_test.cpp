@@ -2026,6 +2026,20 @@ int main() {
         GameSettings g; g.player.maxStamina = 150; g.player.costRoll = 30; g.player.staminaLimits = false; g.player.maxMana = 80; g.save("/tmp/prim_stam.txt"); GameSettings g2; g2.load("/tmp/prim_stam.txt");
         CHECK(g2.player.maxStamina == 150 && g2.player.costRoll == 30 && !g2.player.staminaLimits && g2.player.maxMana == 80 && g2.player.costHeavy == PlayerRules{}.costHeavy, "stamina and mana rules saved and read back");
     }
+    {   // weapons drawn: Lorey's v26 movement sets (ss_ sword and shield, sw_ the sword alone); locked on the guard ones; a change crossfades
+        MeshModel m;
+        for (const char* n : { "idle", "walk", "run", "sprint", "walk_back", "roll_forward", "ss_idle", "ss_walk", "ss_run", "ss_walk_guard", "ss_walk_back", "ss_guard", "ss_roll_forward", "sw_idle", "sw_walk" }) {
+            AnimClip c; c.name = n; c.length = 1; m.clips.push_back(c);
+        }
+        HeroClips base;
+        HeroClips ss = heroClipSet(m, base, "ss_", false), ssLock = heroClipSet(m, base, "ss_", true), sw = heroClipSet(m, base, "sw_", true), none = heroClipSet(m, base, "", true);
+        bool picked = ss.idle == "ss_idle" && ss.walk == "ss_walk" && ss.run == "ss_run" && ss.sprint == "sprint" && ss.rollForward == "ss_roll_forward" && ss.walkBack == "ss_walk_back";
+        bool locked = ssLock.idle == "ss_guard" && ssLock.walk == "ss_walk_guard" && sw.idle == "ss_guard" && none.idle == "idle";
+        bool sets = heroHasWeaponMoves(m, "ss_") && !heroHasWeaponMoves(m, "sw_") && !heroHasWeaponMoves(m, "");
+        std::vector<double> a(18, 0.0), b(18, 0.0); a[3] = 170; b[3] = -170; b[0] = 10; heroPoseMix(a, b, 0.5f);
+        bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
+        CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

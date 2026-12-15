@@ -128,7 +128,7 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     // the poses: the stance (his upper body while he walks), the raised shield, then the attack or parry over everything
     const std::vector<char> up = upperBody(m);
     const float mv = std::clamp(in.moving, 0.f, 1.f);
-    s.wGuard = approach(s.wGuard, in.armed && m.findClip(c.guard) >= 0 ? 1.f : 0.f, 6, dt); s.tGuard += dt;
+    s.wGuard = approach(s.wGuard, in.armed && in.stance && m.findClip(c.guard) >= 0 ? 1.f : 0.f, 6, dt); s.tGuard += dt;
     s.wBlock = approach(s.wBlock, s.guard == CombatState::Block || s.guard == CombatState::BlockHit ? 1.f : 0.f, 12, dt); s.tBlock += dt;
     s.blocking = (s.guard == CombatState::Block || s.guard == CombatState::BlockHit) && s.wBlock > 0.5f;
     std::vector<double> out = pose;

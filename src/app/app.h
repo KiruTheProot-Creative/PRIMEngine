@@ -1358,6 +1358,7 @@ struct App {
     bool heroTargetOn = false, heroLockKeyPrev = false;   // the target button's state (held, or toggled - Options > Controls > Lock-on button)   // the Crouch key's state (held, or toggled by presses - Options > Controls)
     int heroLedge = 0; LedgeSpot heroLedgeAt; double heroLedgeCool = 0;   // on a ledge: 1 hanging, 2 climbing up (ledge.h); after letting go, a moment before the next grab
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
+    HeroClips heroClipsNow; std::string heroSetNow; std::vector<double> heroSetFrom, heroPoseLast; float heroSetXf = 1;   // the clips for what he has drawn (base, ss_, sw_) and the crossfade when that changes
     void HeroControls(Controls& c, bool lockedOn);
     // the block editor: a face glowing on its own, a face varying from block to block
     bool FaceVaryUI(FaceVary& v, const char* label, int baseLayer, const std::string& baseName);

@@ -163,7 +163,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
 
         if (m && !heroLedge) {
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
-            if (jumpEdge && player.onGround && !heroRollOn && !play.dead() && stam.can(playRules.costJump, playRules.staminaLimits)) { heroJump(*m, heroClips, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
+            if (jumpEdge && player.onGround && !heroRollOn && !play.dead() && stam.can(playRules.costJump, playRules.staminaLimits)) { heroJump(*m, heroClipsNow, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
             if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0 && stam.can(playRules.costRoll, playRules.staminaLimits)) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
                 combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
@@ -178,11 +178,11 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 } else if (none) backstep = true;   // (no direction: a backstep, as in the Souls games)
                 else heroYaw = std::atan2(d.x, d.z);   // (he turns at once and rolls that way)
                 if (backstep) {
-                    if (m->findClip(heroClips.dodgeBack) >= 0) { dir = 2; d = hf * -1.0; }   // (Lorey's dodge_back: 24 px back, facing the same way)
+                    if (m->findClip(heroClipsNow.dodgeBack) >= 0) { dir = 2; d = hf * -1.0; }   // (Lorey's dodge_back: 24 px back, facing the same way)
                     else if (lockedOn && !none) heroYaw = std::atan2(d.x, d.z);   // (no such clip: turn and roll away, as before; no direction: roll forward)
                 }
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
-                if (!heroCrouch && heroRoll(*m, heroClips, heroSt, dir)) { heroRollDir = d; stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
+                if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
             }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
         }

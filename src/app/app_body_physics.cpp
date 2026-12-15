@@ -35,10 +35,21 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
         HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint; hi.ledge = heroLedge;
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
-        std::vector<double> pose = heroPose(m, heroClips, heroSt, hi);
+        // the clips for what he has drawn (Lorey's v26): sword and shield ss_, the sword alone sw_, else the base ones; a change crossfades
+        std::string set = HeroArmed(WeaponKind::Sword) ? (HeroArmed(WeaponKind::Shield) ? "ss_" : "sw_") : "";
+        bool weaponMoves = heroHasWeaponMoves(m, set); if (!weaponMoves) set.clear();
+        heroClipsNow = heroClipSet(m, heroClips, set, heroLocked);
+        if (set != heroSetNow) { heroSetFrom = heroPoseLast; heroSetXf = 0; heroSetNow = set; }
+        std::vector<double> pose = heroPose(m, heroClipsNow, heroSt, hi);
+        if (heroSetXf < 1 && heroSetFrom.size() == pose.size()) {
+            heroSetXf = std::min(1.f, heroSetXf + (float)dt / 0.25f); float k = heroSetXf * heroSetXf * (3 - 2 * heroSetXf);
+            std::vector<double> f = heroSetFrom; heroPoseMix(f, pose, k); pose = f;
+        }
+        heroPoseLast = pose;
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
             ci.attack = heroKeyAttack; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
+            ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);

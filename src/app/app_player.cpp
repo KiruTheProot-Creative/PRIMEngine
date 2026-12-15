@@ -139,6 +139,16 @@ void App::BodyTab() {
                 ImGui::TextDisabled("%d of %d found in the model", have, (int)(sizeof want / sizeof want[0]));
                 for (auto& w : want) { bool ok = m.findClip(*w.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s", ok ? "ok" : "--", w.first); ImGui::SameLine(); ImGui::TextDisabled("\"%s\"", w.second->c_str()); }
                 Hint("A missing one: that move plays the nearest clip it has (or the plain pose). Name them like this in Blockbench.");
+                ImGui::SeparatorText("Moving with weapons drawn");   // (Lorey's v26: ss_ and sw_ + each base name, and walk_guard)
+                for (const char* pre : { "ss_", "sw_" }) {
+                    int n = 0, total = 0; std::string missing;
+                    for (auto& w : want) { if (w.second->rfind("ledge", 0) == 0) continue; total++; if (m.findClip(pre + *w.second) >= 0) n++; else if (missing.size() < 80) missing += (missing.empty() ? "" : ", ") + std::string(pre) + *w.second; }
+                    total++; if (m.findClip(std::string(pre) + "walk_guard") >= 0) n++; else if (missing.size() < 80) missing += (missing.empty() ? "" : ", ") + std::string(pre) + "walk_guard";
+                    bool used = heroHasWeaponMoves(m, pre);
+                    ImGui::TextColored(used ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s: %d of %d%s", used ? "ok" : "--", std::strcmp(pre, "ss_") == 0 ? "Sword and shield (ss_)" : "Sword alone (sw_)", n, total, used ? "" : " - the base clips play");
+                    if (!missing.empty() && n > 0) { ImGui::SameLine(); ImGui::TextDisabled("missing: %s", missing.c_str()); }
+                }
+                Hint("With the weapons drawn each move plays its ss_ / sw_ clip (Lorey's v26). Not locked on he carries them relaxed (ss_idle); locked on: ss_guard, ss_walk_guard, ss_walk_back, ss_strafe_*.");
                 ImGui::SeparatorText("Sword and shield, finishers");   // (Lorey's ss_* and fin_* clips: missing ones mean that move can't play)
                 std::vector<std::pair<std::string, std::string>> fight = { { "Guard stance", combatClips.guard }, { "Block", combatClips.block }, { "Block: hit", combatClips.blockHit }, { "Parry", combatClips.parry }, { "Parry: recover", combatClips.parryRecover } };
                 for (int k = 1; k < (int)Move::COUNT; k++) { const MoveClips& mc2 = combatClips.move[k]; for (const std::string* n : { &mc2.windup, &mc2.strike, &mc2.recover }) fight.push_back({ moveName((Move)k), *n }); }
