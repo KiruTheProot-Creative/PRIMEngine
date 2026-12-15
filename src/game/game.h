@@ -167,7 +167,8 @@ struct GameSettings {
     float sheatheAfter = 6;                           // with nothing to fight, he puts his weapons away after this long (seconds; 0: never)
     bool titleScreen = true;                          // the built game starts with the title screen (titlescreen.h)
     std::string titleFont, titleMusic;                // its font (in the project's fonts folder) and music (in sounds); empty: the first one there
-    float titleLoop = 9.6f;                           // where the title music starts again when it ends (seconds)
+    float titleLoop = 0;                              // where the title music starts again when it ends (seconds; 0: from the start)
+    float titleBloom = 8.86f, titleBurnIn = 13.1f, titleMenuIn = 17.65f;   // timed to the music: the series blooms in, LIGHTKEEPER starts burning in, the menu appears (seconds)
     std::string titleSplash1 = "Made by Kiru", titleSplash2 = "Powered by Claude Code's ZS-Engine", titleFranchise = "LEGENDS OF TENERAM", titleName = "LIGHTKEEPER";
     bool load(const std::string& path);
     bool save(const std::string& path) const;

@@ -2040,6 +2040,13 @@ int main() {
         bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
         CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
     }
+    {   // the title timed to another theme: the series on its hit, LIGHTKEEPER on the next, the menu with the swell; saved with the game
+        GameSettings g; TitleState s; s.times.timeTo(g.titleBloom, g.titleBurnIn, g.titleMenuIn);
+        bool times = std::fabs(s.times.franchiseIn - 8.86f) < 1e-4f && std::fabs(s.times.breakThrough - 8.86f) < 1e-4f && std::fabs(s.times.titleIn - 13.1f) < 1e-4f && std::fabs(s.times.menuIn - 17.65f) < 1e-4f && s.times.fogFrom <= 6.36f && s.times.done > 17.65f;
+        s.skippable = true; s.update(1); s.skip(); bool skipped = s.introDone() && std::fabs(s.t - s.times.done) < 1e-4f;
+        g.titleBloom = 9.6f; g.titleBurnIn = 11; g.titleMenuIn = 13.2f; g.titleLoop = 0; g.save("/tmp/prim_ttimes.txt"); GameSettings g2; g2.load("/tmp/prim_ttimes.txt");
+        CHECK(times && skipped && std::fabs(g2.titleBloom - 9.6f) < 1e-4f && std::fabs(g2.titleMenuIn - 13.2f) < 1e-4f && g2.titleLoop == 0, "title timed to the music: 8.86 / 13.10 / 17.65 by default, skipping lands after the menu, saved with the game");
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

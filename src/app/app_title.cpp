@@ -117,7 +117,7 @@ void App::OpenTitle(bool fromEditor) {
         if (captured) Capture(false);
         StopMusic(0.2f);
         titleOn = true; titleFromEditor = fromEditor; showSettings = false;
-        titleS = TitleState{}; titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
+        titleS = TitleState{}; titleS.times.timeTo(game.titleBloom, game.titleBurnIn, game.titleMenuIn); titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
         titleFontOk = false; titleTex.clear();   // (the font and texts may have changed in the editor)
         if (!TitleArtReady()) { titleOn = false; Toast("The title screen couldn't be made (its font?)"); return; }
         titleS.selected = 0; for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::Continue) titleS.selected = (int)i;   // (a save: Continue first)

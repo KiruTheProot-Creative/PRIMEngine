@@ -1290,6 +1290,10 @@ void App::Inspector() {
                 if (ml && ml->on) { Prop("Loops"); ImGui::Text("by its loop points: %.2f s to %s", ml->loopStart, ml->loopEnd > 0 ? (std::to_string(ml->loopEnd).substr(0, 6) + " s").c_str() : "the end"); }
                 else { Prop("Music loops back to"); ch_ |= ImGui::DragFloat("##tloop", &game.titleLoop, 0.01f, 0.f, 3600.f, "%.2f s");
                     Hint("Where the music starts again after its end (the theme's entry: 9.60 s). Or give it loop points:"); }
+                Prop("Series blooms in at"); ch_ |= ImGui::DragFloat("##tbloom", &game.titleBloom, 0.01f, 7.f, 120.f, "%.2f s");
+                Prop("LIGHTKEEPER burns in at"); ch_ |= ImGui::DragFloat("##tburn", &game.titleBurnIn, 0.01f, game.titleBloom + 0.5f, 180.f, "%.2f s");
+                Prop("The menu appears at"); ch_ |= ImGui::DragFloat("##tmenu", &game.titleMenuIn, 0.01f, game.titleBurnIn + 1.f, 240.f, "%.2f s");
+                Hint("Timed to the music's hits. current_final_sound.wav: 8.86 / 13.10 / 17.65. The first theme (menu_theme_-_final.wav): 9.60 / 11.00 / 13.20.");
                 if (!mNow.empty() && ImGui::Button("Loop points in the Audio editor...")) { if (mNow.rfind("music/", 0) != 0 && !musicMarked.count(mNow)) MakeMusic(mNow, true); OpenAudioEditor(mNow); }
             }
             title("Player");

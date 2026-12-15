@@ -2,6 +2,7 @@
 // the title blooming and burning in, the menu, and the screen burning away into a new game. Everything is made of pictures drawn
 // in layers (the app draws them with ImGui, the tests and previews with drawTitle), so it can be checked without a graphics card.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -54,6 +55,8 @@ struct TitleTimes {
     float done = 14.2f;                // everything is in (skipping jumps here)
     float musicLength = 240.f, loopTo = 9.6f;   // the music's length; where it starts again (straight into the theme)
     float burnOut = 1.6f, black = 0.4f;   // New Game: the screen burns away, then black
+    // timed to the music: the series blooms in (the light breaks through with it), LIGHTKEEPER starts burning in, the menu appears
+    void timeTo(float bloom, float burnIn, float menu) { franchiseIn = breakThrough = bloom; titleIn = burnIn; menuIn = menu; done = menu + menuLen; fogFrom = std::min(6.3f, bloom - 2.5f); }
 };
 
 // the screen's state: time, the menu, the burn out into a new game
