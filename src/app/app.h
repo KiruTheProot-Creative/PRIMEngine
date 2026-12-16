@@ -458,6 +458,7 @@ struct App {
     SpellBook spellBook; SpellKnowledge spellsKnown; bool spellsWin = false, wheelOn = false, castPrev = false, wheelForce = false; int spellSel = 0, wheelSel = -1;
     float wheelAmt = 0, spellCool = 0, wardLeft = 0, lightLeft = 0, manaWait = 0; uint32_t lightTint = 0xF6E3B0; ImVec2 wheelAim{ 0, 0 };
     void LoadSpells(); void SaveSpells(); void UpdateWheel(double dt); float WheelTimeScale() const; void SpellsStep(double dt); void CastReadied();
+    CastClips castClips; CastState heroCast; std::string heroCastSpell; float heroCastPower = 0; void SpellFire(const SpellDef& d, float power);   // (Lorey's v27 casts: the spell goes on the clip's frame)
     void MagicWheel(ImDrawList* dl); void SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, float th); void SpellsWindow();
     // the skill trees (app_skills.cpp)
     SkillTrees skillTrees; SkillProgress skillProg, skEdProg, skEdAll; int menuTree = 0, skEdTree = 0; std::string menuSkill, skEdSel, skEdLink; bool skillsWin = false, skEdTest = false, skEdDrag = false, skEdMoved = false;

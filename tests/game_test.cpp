@@ -8,6 +8,7 @@
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
 #include "../src/game/archery.h"
+#include "../src/game/casting.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2265,6 +2266,25 @@ int main() {
         heroRoll(m, hc, s, 0); run(10 / 24.f); in.moveInput = true; run(0.02f); bool notYet = s.shot == HeroShot::Roll; run(4 / 24.f); bool exited = s.shot != HeroShot::Roll || s.shotW < 1;
         CHECK(table && turnClip && turned && stopped && stag && lying && gettingUp && up && drank && hard && hardExit && runJump && air && landRun && jogOn && notYet && exited,
               "v27: roll table, a turn (90 to the game, the root still), run_stop 7 px on, a stagger 9 back, knocked down and up on a key, one sip, a hard landing held then left, the running jump, its air and land_run, early exits");
+    }
+    {   // casting (Lorey's v27): a bolt goes on cast_bolt_release's frame 2, a summon on frame 4, a hold when cast_tk_start ends; the left copies through a wand
+        MeshModel m; m.unitScale = 1.0 / 16;
+        for (int i = 0; i < 3; i++) { MeshPart pt{}; pt.name = i == 0 ? "root" : i == 1 ? "torso" : "r_upper_arm"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; m.parts.push_back(pt); }
+        auto clip = [&](const std::string& n, float len, float val) { AnimClip c; c.name = n; c.length = len; for (int part = 0; part < 3; part++) { AnimTrack t; t.part = part; t.prop = 1; t.axis = 0; t.time = { 0, len }; t.value = { val, val }; c.tracks.push_back(t); } m.clips.push_back(c); };
+        clip("cast_bolt_windup", 6 / 24.f, 10); clip("cast_bolt_release", 4 / 24.f, 20); clip("cast_bolt_recover", 12 / 24.f, 30); clip("cast_bolt_windup_l", 6 / 24.f, 11);
+        clip("cast_summon_windup", 12 / 24.f, 40); clip("cast_summon_release", 6 / 24.f, 50); clip("cast_summon_recover", 18 / 24.f, 60);
+        clip("cast_tk_start", 8 / 24.f, 70); clip("cast_tk_hold", 1.5f, 80); clip("cast_tk_end", 8 / 24.f, 90); clip("cast_ready", 2, 5);
+        CastClips cc; CastState s; CastInput in; in.dt = 1 / 240.f; std::vector<double> p; int fires = 0; float firedAt = -1, tt = 0;
+        auto run = [&](float secs) { for (int i = 0; i < (int)std::lround(secs * 240); i++) { p = m.pose(-1, 0); castUpdate(m, cc, s, in, p); tt += in.dt; if (s.fire) { fires++; firedAt = tt; } } };
+        bool started = castStart(m, cc, s, CastAnim::Bolt, false); tt = 0; run(0.1f); bool windup = std::fabs(p[9 + 3] - 10) < 1 && std::fabs(p[3] - 10) < 1 && fires == 0;   // (standing still with free hands: all of him)
+        run(1); bool bolt = started && fires == 1 && std::fabs(firedAt - 8 / 24.f) < 0.01f && !s.busy();
+        fires = 0; castStart(m, cc, s, CastAnim::Summon, false); tt = 0; run(2); bool summon = fires == 1 && std::fabs(firedAt - 16 / 24.f) < 0.01f;
+        fires = 0; castStart(m, cc, s, CastAnim::Hold, false); tt = 0; run(0.6f); bool hold = fires == 1 && std::fabs(firedAt - 8 / 24.f) < 0.01f && s.stage == CastState::TkHold; run(2); bool held = !s.busy();
+        castStart(m, cc, s, CastAnim::Bolt, true); run(0.1f); bool left = std::fabs(p[9 + 3] - 11) < 1; run(1);
+        bool none = !castStart(m, cc, s, CastAnim::None, false) && castClip(m, "cast_bolt_release", true) == "cast_bolt_release";
+        castReady(s, cc); run(0.6f); bool ready = s.wReady > 0.9f; run(3); bool readyGone = s.wReady < 0.05f;
+        in.weaponOther = true; castStart(m, cc, s, CastAnim::Bolt, false); run(0.1f); bool arm = std::fabs(p[18 + 3] - 10) < 1 && std::fabs(p[9 + 3] - 10) < 1 && std::fabs(p[3]) < 1e-6; run(1);   // (a weapon in the other hand: the arm and torso, not his legs)
+        CHECK(windup && bolt && summon && hold && held && left && none && ready && readyGone && arm, "casting: a bolt on release frame 2, a summon on frame 4, a hold at the start's end, the left copies, cast_ready for a while, the casting arm with a weapon in the other hand");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

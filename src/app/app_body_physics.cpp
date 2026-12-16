@@ -160,6 +160,14 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (heroBow.started && playMode) { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); stam.spend(wi && wi->st.swingStamina > 0 ? wi->st.swingStamina : playRules.costLight); }
             if (!bowHasClips(m, bowClips) && heroKeyAttack && !bladeWarned) { bladeWarned = true; Toast("The hero's model has no bow clips (bow_draw, bow_aim, bow_release): they come with Lorey's animation file"); }
         } else heroBow = BowState{};
+        {   // casting (Lorey's v27): the cast over his upper body (only the torso, head and casting arm with a weapon in the other hand); the spell goes on its frame
+            bool left = heroCast.busy() ? heroCast.left : HeroArmed(WeaponKind::Wand);
+            CastInput cin; cin.dt = (float)dt; cin.moving = heroSt.wMove; cin.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
+            cin.weaponOther = left ? HeroArmed(WeaponKind::Shield) : (HeroArmed(WeaponKind::Sword) || HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Bow));
+            if (heroLedge || heroSt.locked || heroSt.rolling) castCancel(heroCast);
+            castUpdate(m, castClips, heroCast, cin, pose);
+            if (heroCast.fire && playMode) if (const SpellDef* sd = spellBook.find(heroCastSpell)) SpellFire(*sd, heroCastPower);
+        }
         if (heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
             const FinisherDef& fd = finishers[heroFin.which]; int hc2 = m.findClip(fd.hero);
             float rate = 1;   // (Lorey's timing: a hit stop holds the moment, slow motion around the cut)

@@ -28,6 +28,7 @@ std::string SpellBook::text() const {
         f << "spell " << d.id << "\n name " << d.name << "\n school " << (d.school.empty() ? "-" : d.school) << "\n element " << (d.element.empty() ? "-" : d.element) << "\n cost " << d.cost
           << "\n icon " << spellIconName(d.icon) << " " << t << "\n effect " << spellEffectName(d.effect) << " " << d.power << " " << d.time << " " << d.stun << " " << d.range << "\n";
         if (!d.line.empty()) f << " line " << d.line << "\n";
+        f << " anim " << castAnimName(d.anim) << "\n";
         f << "end\n";
     }
     return f.str();
@@ -43,10 +44,13 @@ bool SpellBook::parse(const std::string& text) {
         else if (k == "name") d->name = rest(); else if (k == "school") d->school = rest(); else if (k == "element") d->element = rest(); else if (k == "line") d->line = rest();
         else if (k == "cost") { f >> d->cost; d->cost = std::max(0, d->cost); }
         else if (k == "icon") { std::string v, c; f >> v >> c; for (int i = 0; i < (int)SpellIcon::Count; i++) if (v == kIcons[i]) d->icon = (SpellIcon)i; d->tint = (uint32_t)std::strtoul(c.c_str(), nullptr, 16); }
+        else if (k == "anim") { std::string v; f >> v; for (int i = 0; i < (int)CastAnim::Count; i++) if (v == castAnimName((CastAnim)i)) d->anim = (CastAnim)i; }
         else if (k == "effect") { std::string v; f >> v >> d->power >> d->time >> d->stun >> d->range; for (int i = 0; i < (int)SpellEffect::Count; i++) if (v == kFx[i]) d->effect = (SpellEffect)i; }
         else { std::string skip; std::getline(f, skip); }
         if (!f && !f.eof()) f.clear();
     }
+    for (SpellDef& d : defs) if (text.find("spell " + d.id) != std::string::npos && text.find(" anim ") == std::string::npos)   // (an older file: by the effect)
+        d.anim = d.effect == SpellEffect::Bolt ? (d.stun >= 60 ? CastAnim::Hold : CastAnim::Bolt) : d.effect == SpellEffect::Light ? CastAnim::None : CastAnim::Summon;
     return true;
 }
 bool SpellBook::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
@@ -65,6 +69,7 @@ SpellBook SpellBook::examples() {
     add("lantern", "Lantern", "Wisdom", "Light", 25, SpellIcon::Lantern, 0xF6E3B0, SpellEffect::Light, 0, 30, "A small sun in your hand. Pushes back dark zones while it burns.");
     add("grasp", "Grasp", "Charisma", "Shadow", 15, SpellIcon::Grasp, 0xC4A6E0, SpellEffect::Bolt, 6, 0, "A hand of shadow that holds them where they stand.");
     b.defs[1].stun = 45; b.defs[6].stun = 70;
+    b.defs[3].anim = CastAnim::Summon; b.defs[4].anim = CastAnim::Summon; b.defs[5].anim = CastAnim::None; b.defs[6].anim = CastAnim::Hold;   // (Mend and Ward: both hands; Lantern just lights in his hand; Grasp: telekinesis)
     return b;
 }
 

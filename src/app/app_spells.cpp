@@ -35,7 +35,7 @@ void App::UpdateWheel(double dt) {   // (real time: the wheel itself is not slow
             if (!want) {   // let go: the spell under the pointer in his hand
                 wheelOn = false;
                 const SpellDef* d = wheelSel >= 0 ? spellBook.find(spellsKnown.wheel[wheelSel]) : nullptr;
-                if (d && d->id != spellsKnown.readied) { spellsKnown.readied = d->id; Toast("Readied: " + d->name + " (" + KeyLabel(settings.keys.key[(int)Act::Cast][0]) + " to cast)"); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); }
+                if (d && d->id != spellsKnown.readied) { spellsKnown.readied = d->id; castReady(heroCast, castClips); Toast("Readied: " + d->name + " (" + KeyLabel(settings.keys.key[(int)Act::Cast][0]) + " to cast)"); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); }
                 lPrev = Down(VK_LBUTTON); rPrev = Down(VK_RBUTTON);
             }
         }
@@ -55,6 +55,20 @@ void App::CastReadied() {
         if (spellCool > 0) return;
         const int cost = std::max(0, (int)std::lround(d->cost * std::max(0.f, 1 + SkillFx("mana_cost") / 100))); const float power = d->power * std::max(0.f, 1 + SkillFx("spell_power") / 100);   // (the skill trees)
         if (mana < cost) { Toast("Not enough mana for " + d->name); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); return; }
+        if (heroCast.busy()) return;   // (one cast at a time)
+        mana -= (float)cost; manaWait = 2.5f; spellCool = 0.45f;
+        if (!d->school.empty()) SkillUse("cast_" + Lower(d->school));
+        {   // his cast (the clip), the spell going on its frame; no clips for it: at once
+            auto mi = meshModels.find(game.player.bodyModel);
+            bool left = HeroArmed(WeaponKind::Wand);   // (through a wand: the left hand's copies)
+            if (playMode && mi != meshModels.end() && bodyReady && castStart(mi->second, castClips, heroCast, d->anim, left)) { heroCastSpell = d->id; heroCastPower = power; GameSnd(&PlayerSounds::menuOpen); return; }
+        }
+        SpellFire(*d, power);
+        GameSnd(&PlayerSounds::menuOpen);
+    }
+
+void App::SpellFire(const SpellDef& sd, float power) {   // the spell's effect, now
+        const SpellDef* d = &sd;
         V3 hand = player.feet + V3{ 0, playRules.height * 0.75, 0 }; double yaw = player.yaw; V3 fw{ std::sin(yaw), 0, std::cos(yaw) };
         ParticleSettings ps; ps.rate = 0; ps.burst = 26; ps.life = 0.55f; ps.lifeVar = 0.2f; ps.spread = 22; ps.speed = 9; ps.speedVar = 3; ps.drag = 1.5f; ps.size0 = 0.16f; ps.size1 = 0.02f; ps.color0 = 0xFFFFFF; ps.glow = 3;
         switch (d->effect) {
@@ -82,9 +96,6 @@ void App::CastReadied() {
         case SpellEffect::Light: lightLeft = std::max(lightLeft, d->time); lightTint = d->tint; ps.spread = 180; ps.speed = 1.5f; SpawnFx(ps, hand, { 0, 1, 0 }, d->tint); break;
         default: break;
         }
-        mana -= (float)cost; manaWait = 2.5f; spellCool = 0.45f;
-        if (!d->school.empty()) SkillUse("cast_" + Lower(d->school));
-        GameSnd(&PlayerSounds::menuOpen);
     }
 
 // a spell's mark (Lorey's glyphs: flame, snowflake, bolt, heart, shield, sun, hand; -1: the empty slot's plus), r: half its size
@@ -282,6 +293,8 @@ void App::SpellsWindow() {
             prop("A line about it"); ch |= ImGui::InputText("##sline", &d.line);
             prop("Mark"); if (ImGui::BeginCombo("##sicon", spellIconName(d.icon))) { for (int i = 0; i < (int)SpellIcon::Count; i++) if (ImGui::Selectable(spellIconName((SpellIcon)i), (int)d.icon == i)) { d.icon = (SpellIcon)i; ch = true; } ImGui::EndCombo(); }
             prop("Its colour"); { float c3[3] = { ((d.tint >> 16) & 255) / 255.f, ((d.tint >> 8) & 255) / 255.f, (d.tint & 255) / 255.f }; if (ImGui::ColorEdit3("##stint", c3)) { d.tint = ((uint32_t)(c3[0] * 255 + 0.5f) << 16) | ((uint32_t)(c3[1] * 255 + 0.5f) << 8) | (uint32_t)(c3[2] * 255 + 0.5f); ch = true; } }
+            prop("How he casts it"); if (ImGui::BeginCombo("##sanim", castAnimLabel(d.anim))) { for (int i = 0; i < (int)CastAnim::Count; i++) if (ImGui::Selectable(castAnimLabel((CastAnim)i), (int)d.anim == i)) { d.anim = (CastAnim)i; ch = true; } ImGui::EndCombo(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's cast clips: a bolt leaves the palm on cast_bolt_release's frame 2, a summon appears on cast_summon_release's frame 4,\na hold takes hold when cast_tk_start ends. Through a wand: the left hand's copies (_l).");
             ImGui::SeparatorText("What it does");
             prop("Effect"); if (ImGui::BeginCombo("##sfx", spellEffectLabel(d.effect))) { for (int i = 0; i < (int)SpellEffect::Count; i++) if (ImGui::Selectable(spellEffectLabel((SpellEffect)i), (int)d.effect == i)) { d.effect = (SpellEffect)i; ch = true; } ImGui::EndCombo(); }
             if (d.effect == SpellEffect::Bolt) { prop("Damage"); ch |= ImGui::SliderFloat("##spow", &d.power, 0, 200, "%.0f"); prop("Stun"); ch |= ImGui::SliderFloat("##sstun", &d.stun, 0, 100, "%.0f"); prop("Reach (blocks)"); ch |= ImGui::SliderFloat("##srange", &d.range, 2, 60, "%.0f"); }

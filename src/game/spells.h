@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "casting.h"
 
 namespace mc {
 
@@ -20,6 +21,7 @@ struct SpellDef {
     std::string line;
     SpellIcon icon = SpellIcon::Flame; uint32_t tint = 0xE39A5A;
     SpellEffect effect = SpellEffect::Bolt; float power = 20, time = 0, stun = 10, range = 16;
+    CastAnim anim = CastAnim::Bolt;                   // how he casts it (Lorey's v27 cast clips)
 };
 struct SpellBook {
     std::vector<SpellDef> defs;
