@@ -1453,7 +1453,7 @@ struct App {
     bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false, heroSprint = false;
     bool heroCrouchOn = false, heroCrouchKeyPrev = false;
     bool heroTargetOn = false, heroLockKeyPrev = false;   // the target button's state (held, or toggled - Options > Controls > Lock-on button)   // the Crouch key's state (held, or toggled by presses - Options > Controls)
-    int heroLedge = 0; LedgeSpot heroLedgeAt; double heroLedgeCool = 0;   // on a ledge: 1 hanging, 2 climbing up, 3 climbing out of the water (ledge.h); after letting go, a moment before the next grab
+    int heroLedge = 0; LedgeSpot heroLedgeAt; double heroLedgeCool = 0; bool heroLedgeUpReady = false;   // on a ledge: 1 hanging, 2 climbing up, 3 climbing out of the water (ledge.h); after letting go, a moment before the next grab
     int heroSwim = 0; double heroSwimLift = 0; float heroSwimPitch = 0; V3 heroDiveVel{ 0, 0, 0 };   // in deep water (v27): 1 on the surface, 2 under it; his swimming box sits this far above the model's origin; tilted up or down under water (degrees); a dive's speed through the air
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;
     HeroClips heroClipsNow; std::string heroSetNow; std::vector<double> heroSetFrom, heroPoseLast; float heroSetXf = 1;   // the clips for what he has drawn (base, ss_, sw_) and the crossfade when that changes

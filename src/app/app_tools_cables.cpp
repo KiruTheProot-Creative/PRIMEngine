@@ -182,14 +182,15 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             const MeshModel& bm = *m; double k = game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, bm.sy);
             LedgeReach lr; lr.standBack = 6 * k / 16.0;   // (the climb ends 6 px back from the edge)
             LedgeSpot sp = findLedge(*world, player.feet, keys, player.halfW, player.height, lr);
-            if (sp.found) { heroLedge = 1; heroLedgeAt = sp; player.feet = sp.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true; heroCrouchOn = false; }
+            if (sp.found) { heroLedge = 1; heroLedgeUpReady = false; heroLedgeAt = sp; player.feet = sp.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true; heroCrouchOn = false; }
         }
         heroShimmy = 0;
         if (heroLedge == 1) {
             double toward = -(keys.x * heroLedgeAt.normal.x + keys.z * heroLedgeAt.normal.z);
             V3 along{ -heroLedgeAt.normal.z, 0, heroLedgeAt.normal.x };   // (along the wall: his right, facing it)
             double side = keys.x * along.x + keys.z * along.z;
-            if (jumpEdge || toward > 0.5) heroLedge = 2;   // up
+            if (toward < 0.3) heroLedgeUpReady = true;   // (the key that steered him into the wall must be let go first, or he'd climb the moment he grabs)
+            if (jumpEdge || (toward > 0.5 && heroLedgeUpReady)) heroLedge = 2;   // up
             else if (toward < -0.5 || crouchPress) {   // let go: ledge_drop (the hands open into the fall), a moment before he can grab again
                 heroLedge = 0; heroLedgeCool = 0.5; player.feet = heroLedgeAt.hangFeet + heroLedgeAt.normal * 0.05; player.vel = heroLedgeAt.normal * 1.0;
                 if (m) heroLedgeDrop(*m, heroClipsNow, heroSt);
