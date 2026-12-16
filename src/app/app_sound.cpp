@@ -46,8 +46,8 @@ void App::UpdateMuffle(double dt, bool under) {   // under water: a low-pass fil
         gameMix->SetFilterParameters(&fp);
     }
 
-void App::ShutdownAudio() {
-        StopSoundBackground();
+void App::ShutdownAudio() {   // (on quitting, before the sounds' data goes: XAudio's own thread still reads it until its voices are gone)
+        StopSoundBackground(); TitleMusicStop();
         for (Voice& v : voices) if (v.v) v.v->DestroyVoice(); voices.clear();
         if (gameMix) gameMix->DestroyVoice(); gameMix = nullptr;
         if (master) master->DestroyVoice(); master = nullptr; if (xa) xa->Release(); xa = nullptr; audioOk = false;
