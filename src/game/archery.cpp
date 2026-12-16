@@ -62,7 +62,7 @@ void bowUpdate(const MeshModel& m, const BowClips& c, BowState& s, const BowInpu
     // the poses: bow_idle while it is out (his upper body while he walks), the shot over it, the aim's pitch on top
     const std::vector<char> up = upperB(m); const float mv = std::clamp(in.moving, 0.f, 1.f);
     std::vector<double> out = pose;
-    s.wIdle = approachB(s.wIdle, in.armed && cIdle >= 0 ? 1.f : 0.f, 6, dt);
+    s.wIdle = approachB(s.wIdle, in.armed && cIdle >= 0 && !in.idleOff ? 1.f : 0.f, 6, dt);
     if (s.wIdle > 0 && cIdle >= 0) { s.tIdle += dt; mixB(out, atB(m, cIdle, s.tIdle, true), s.wIdle, s.wIdle * (1 - mv), up); }
     std::vector<double> act; float pitchW = 0;
     switch (s.stage) {

@@ -103,6 +103,13 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
         // the clips for what he has drawn (Lorey's v26): sword and shield ss_, the sword alone sw_, else the base ones; a change crossfades
         std::string set = HeroArmed(WeaponKind::Sword) ? (HeroArmed(WeaponKind::Shield) ? "ss_" : "sw_") : "";
+        {   // (v27: the staff, the wand and the bow have a guard and its locked-on moves; not locked on, their guard rides on his upper body)
+            std::string g = HeroArmed(WeaponKind::Staff) ? "st_" : HeroArmed(WeaponKind::Wand) ? "wd_" : HeroArmed(WeaponKind::Bow) ? "bow_" : "";
+            if (!g.empty() && m.findClip(g + "guard") < 0) g.clear();
+            if (!g.empty()) heroGuardSet = g;
+            if (!g.empty() && heroLocked) set = g;
+            heroGuardW = std::clamp(heroGuardW + (float)dt * (!g.empty() && !heroLocked ? 7.f : -7.f), 0.f, 1.f);
+        }
         bool weaponMoves = heroHasWeaponMoves(m, set); if (!weaponMoves) set.clear();
         heroClipsNow = heroClipSet(m, heroClips, set, heroLocked);
         if (set != heroSetNow) { heroSetFrom = heroPoseLast; heroSetXf = 0; heroSetNow = set; }
@@ -111,10 +118,24 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             heroSetXf = std::min(1.f, heroSetXf + (float)dt / 0.25f); float k = heroSetXf * heroSetXf * (3 - 2 * heroSetXf);
             std::vector<double> f = heroSetFrom; heroPoseMix(f, pose, k); pose = f;
         }
+        if (heroGuardW > 0 && !heroGuardSet.empty()) {   // the weapon's guard on his upper body (torso and up)
+            int gc = m.findClip(heroGuardSet + "guard");
+            if (gc >= 0) {
+                heroGuardT += (float)dt; std::vector<double> gp = m.pose(gc, std::fmod(heroGuardT, std::max(0.05f, m.clips[gc].length)));
+                int torso = bowTorso(m);
+                for (size_t i = 0; i < pose.size() && i < gp.size(); i++) {
+                    int part = (int)(i / 9); bool up = false; for (int q = part, g2 = 0; q >= 0 && g2 < 64; q = m.parts[q].parentPart, g2++) if (q == torso) { up = true; break; }
+                    if (!up) continue; double d = gp[i] - pose[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); pose[i] += d * heroGuardW;
+                }
+            }
+        }
         heroPoseLast = pose;
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
-            ci.attack = heroKeyAttack && !HeroBowWeapon(); ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
+            bool caster = HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Wand);
+            if (caster && playMode && heroKeyAttack && !heroCastKeyPrev && heroFin.which < 0) CastReadied();   // (a staff or a wand: Attack casts the readied spell)
+            heroCastKeyPrev = heroKeyAttack;
+            ci.attack = heroKeyAttack && !HeroBowWeapon() && !caster; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
@@ -130,7 +151,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
-            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling;
+            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
             bi.canShoot = !HeroAmmo().empty() || !playMode; bi.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
             if (bi.attack && !heroBow.attackPrev && bi.armed && !bi.canShoot) Toast("No arrows in the pack");

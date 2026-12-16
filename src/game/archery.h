@@ -23,6 +23,7 @@ struct BowInput {
     float pitchDeg = 0;               // the aim, up +
     float twistDeg = 0;               // his upper body turned from his facing (in the model's own turn about y)
     float moving = 0;                 // how much he is walking (0..1): only his upper body takes the bow
+    bool idleOff = false;             // the animator already holds the bow (Lorey's v27 bow_guard set): no bow_idle over it
     float dt = 0;
 };
 struct BowState {

@@ -53,13 +53,13 @@ void App::ItemHandsSection(ItemDef& d, bool& ch) {
         auto prop = [&](const char* l) { Prop(l); };
         if (wi < 0) {
             ImGui::TextDisabled(focus ? "A focus can go without a model (he holds nothing for it)." : "No model yet: in play he holds nothing for it.");
-            WeaponKind k = d.kind == ItemKind::Support ? WeaponKind::Shield : d.icon == ItemIcon::Bow ? WeaponKind::Bow : WeaponKind::Sword;
+            WeaponKind k = d.kind == ItemKind::Support ? WeaponKind::Shield : d.icon == ItemIcon::Bow ? WeaponKind::Bow : d.icon == ItemIcon::Staff ? WeaponKind::Staff : WeaponKind::Sword;
             if (ImGui::Button("Give it a model")) {
                 std::string nm = d.name; for (int n = 2; std::any_of(ws.begin(), ws.end(), [&](const WeaponDef& w) { return w.name == nm; }); n++) nm = d.name + " " + std::to_string(n);
                 WeaponDef w = defaultWeapon(k, nm, "");
                 if (body != meshModels.end()) {   // (Lorey's grip points, when his model has them: the sword in the left hand's, the bow in the right's)
                     auto has = [&](const char* b) { for (const MeshPart& p : body->second.parts) if (p.name == b) return true; return false; };
-                    if (k == WeaponKind::Sword && has("l_grip")) { w.hand.bone = "l_grip"; w.hand.pos = { 0, 0, 0 }; }
+                    if ((k == WeaponKind::Sword || k == WeaponKind::Staff || k == WeaponKind::Wand) && has("l_grip")) { w.hand.bone = "l_grip"; w.hand.pos = { 0, 0, 0 }; }
                     if (k == WeaponKind::Bow && has("r_grip")) { w.hand.bone = "r_grip"; w.hand.pos = { 0, 0, 0 }; }
                 }
                 ws.push_back(w); d.weapon = nm; wi = (int)ws.size() - 1; ch = chGame = true;
@@ -79,10 +79,15 @@ void App::ItemHandsSection(ItemDef& d, bool& ch) {
             if (!also.empty()) Hint("Shared with %s: a change here changes it for them too.", also.c_str());
         }
         if (d.kind == ItemKind::Weapon) {
-            prop("Type"); int kd = w.kind == WeaponKind::Bow ? 1 : 0;
-            if (ImGui::RadioButton("Sword (or any blade)", kd == 0)) { w.kind = WeaponKind::Sword; chGame = true; } ImGui::SameLine();
-            if (ImGui::RadioButton("Bow", kd == 1)) { w.kind = WeaponKind::Bow; chGame = true; }
+            prop("Type");
+            if (ImGui::RadioButton("Sword (or any blade)", w.kind == WeaponKind::Sword)) { w.kind = WeaponKind::Sword; chGame = true; } ImGui::SameLine();
+            if (ImGui::RadioButton("Bow", w.kind == WeaponKind::Bow)) { w.kind = WeaponKind::Bow; chGame = true; } ImGui::SameLine();
+            if (ImGui::RadioButton("Staff", w.kind == WeaponKind::Staff)) { w.kind = WeaponKind::Staff; chGame = true; } ImGui::SameLine();
+            if (ImGui::RadioButton("Wand", w.kind == WeaponKind::Wand)) { w.kind = WeaponKind::Wand; chGame = true; }
+            if (w.kind == WeaponKind::Shield) { w.kind = WeaponKind::Sword; chGame = true; }
             if (w.kind == WeaponKind::Bow) Hint("A bow shoots the pack's Ammo items (arrows): hold Attack to draw and aim, let go to loose.");
+            if (w.kind == WeaponKind::Staff) Hint("Held at l_grip (Lorey: 10 px from its tip, along the left hand's -z; the right hand 12 px further back). Attack casts the readied spell; its own attacks come later.");
+            if (w.kind == WeaponKind::Wand) Hint("Held at l_grip along the left hand's -z. Attack casts the readied spell, from the left hand (the casts' _l copies).");
         } else if (w.kind != WeaponKind::Shield) { w.kind = WeaponKind::Shield; chGame = true; }
         prop("Model");
         if (ImGui::BeginCombo("##wm", w.model.empty() ? "(pick an imported model)" : w.model.c_str())) {

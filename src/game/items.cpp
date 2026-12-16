@@ -13,7 +13,7 @@ namespace mc {
 static const char* kKinds[] = { "weapon", "support", "helmet", "chest", "hands", "legs", "feet", "ring", "potion", "food", "material", "ammo", "tool", "key", "scroll", "misc" };
 static const char* kKindLabels[] = { "Weapon", "Support (shield or focus)", "Helmet", "Chest", "Hands", "Legs", "Feet", "Ring", "Potion", "Food", "Material", "Ammunition", "Tool", "Key", "Scroll", "Other" };
 static const char* kSlots[] = { "Helmet", "Chest", "Hands", "Legs", "Feet", "Ring", "Ring", "Ring", "Weapon", "Support" };
-static const char* kIcons[] = { "sword", "bow", "arrows", "shield", "helmet", "potion", "ring", "key", "ore", "cloth", "food", "torch", "scroll", "bandage", "coat", "trousers", "gloves", "boots", "focus", "knife", "gem", "bag", "wood", "feather", "herb", "leather", "whetstone" };
+static const char* kIcons[] = { "sword", "bow", "arrows", "shield", "helmet", "potion", "ring", "key", "ore", "cloth", "food", "torch", "scroll", "bandage", "coat", "trousers", "gloves", "boots", "focus", "knife", "gem", "bag", "wood", "feather", "herb", "leather", "whetstone", "staff", "wand" };
 static const char* kAttrs[] = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
 static_assert(sizeof(kKinds) / sizeof(*kKinds) == (int)ItemKind::Count, "kinds");
 static_assert(sizeof(kIcons) / sizeof(*kIcons) == (int)ItemIcon::Count, "icons");

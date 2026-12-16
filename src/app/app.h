@@ -436,7 +436,7 @@ struct App {
     void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
     // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
     // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
-    float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;
+    float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
     double heroRestT = 0; ItemStats heroDrinkGives; std::string heroDrinkName; V3 heroRestAt{ 0, 0, 0 };
     bool HeroNearCheckpoint(V3* at = nullptr) const; void HeroStartRest(); void HeroRestStep(double dt); void HeroHitReact(float dmg, V3 from, bool hasFrom);
     BowClips bowClips; BowState heroBow; std::vector<Arrow> arrows; V3 bowGripNow{ 0, 0, 0 }; bool bowHas = false; float aimZoom = 0, bowTwistSign = 1; std::string bowTwistFor;

@@ -311,7 +311,7 @@ HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::stri
     return c;
 }
 bool heroHasWeaponMoves(const MeshModel& m, const std::string& prefix) {
-    return !prefix.empty() && m.findClip(prefix + "idle") >= 0 && m.findClip(prefix + "walk") >= 0 && m.findClip(prefix + "run") >= 0;
+    return !prefix.empty() && ((m.findClip(prefix + "idle") >= 0 && m.findClip(prefix + "walk") >= 0 && m.findClip(prefix + "run") >= 0) || m.findClip(prefix + "guard") >= 0);   // (v27: staff, wand and bow have only their guard and its moves)
 }
 void heroPoseMix(std::vector<double>& a, const std::vector<double>& b, float k) {
     if (a.size() != b.size()) { if (k >= 0.5f) a = b; return; }

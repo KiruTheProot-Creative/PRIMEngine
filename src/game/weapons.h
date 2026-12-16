@@ -8,7 +8,7 @@ namespace mc {
 
 struct MeshModel; struct WorldObject; struct MeshReach;   // (meshmodel.h, objects.h)
 
-enum class WeaponKind { Sword = 0, Shield = 1, Bow = 2, COUNT };
+enum class WeaponKind { Sword = 0, Shield = 1, Bow = 2, Staff = 3, Wand = 4, COUNT };   // (staff and wand: Lorey's v27 stances; Attack casts the readied spell)
 const char* weaponKindName(WeaponKind k);
 
 // where it sits on the body: on a bone, moved and turned from that bone's turning point (as the bone is at rest)

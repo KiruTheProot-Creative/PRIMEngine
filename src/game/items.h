@@ -12,7 +12,7 @@ namespace mc {
 enum class ItemKind { Weapon, Support, Helmet, Chest, Hands, Legs, Feet, Ring, Potion, Food, Material, Ammo, Tool, Key, Scroll, Misc, Count };
 enum class EquipSlot { Helmet, Chest, Hands, Legs, Feet, Ring1, Ring2, Ring3, Weapon, Support, Count };
 // the drawn icons (a project picture can stand in for one: ItemDef::picture)
-enum class ItemIcon { Sword, Bow, Arrows, Shield, Helmet, Potion, Ring, Key, Ore, Cloth, Food, Torch, Scroll, Bandage, Coat, Trousers, Gloves, Boots, Focus, Knife, Gem, Bag, Wood, Feather, Herb, Leather, Whetstone, Count };
+enum class ItemIcon { Sword, Bow, Arrows, Shield, Helmet, Potion, Ring, Key, Ore, Cloth, Food, Torch, Scroll, Bandage, Coat, Trousers, Gloves, Boots, Focus, Knife, Gem, Bag, Wood, Feather, Herb, Leather, Whetstone, Staff, Wand, Count };
 enum Attr { STR, DEX, CON, INT, WIS, CHA, AttrCount };
 
 const char* itemKindName(ItemKind k);      // "weapon", "support" ... (also the word in items.txt)

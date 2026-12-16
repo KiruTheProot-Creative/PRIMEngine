@@ -74,6 +74,8 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
         case ItemIcon::Herb: line(50, 88, 50, 30, 0x4A6A30, 4); for (int i = 0; i < 3; i++) { float y = 40.f + i * 16; poly({ 50, y + 8, 30, y - 2, 22, y + 10, 40, y + 16 }, t); poly({ 50, y + 8, 70, y - 2, 78, y + 10, 60, y + 16 }, t); } break;
         case ItemIcon::Leather: poly({ 20, 30, 40, 22, 60, 26, 80, 20, 84, 50, 78, 80, 54, 76, 30, 82, 18, 60 }, t, 0xC9A77C, 3); break;
         case ItemIcon::Whetstone: dl->AddRectFilled(P(16, 38), P(84, 62), C(t), 4 * k); dl->AddRect(P(16, 38), P(84, 62), C(0xD0D0D0), 4 * k, 0, std::max(1.f, 2 * k)); line(26, 46, 74, 46, 0xD0D0D0, 2); break;
+        case ItemIcon::Staff: line(30, 92, 70, 12, t, 6); dl->AddCircleFilled(P(71, 11), 7 * k, C(0xC9D8F0)); dl->AddCircle(P(71, 11), 7 * k, C(edge), 16, std::max(1.f, 2 * k)); line(36, 80, 44, 64, 0x5A4632, 7); break;
+        case ItemIcon::Wand: line(30, 78, 66, 30, t, 5); line(66, 30, 70, 24, 0xE8E0C8, 4); for (int q = 0; q < 4; q++) { float a = q * 1.5708f + 0.785f; line(72, 22, 72 + std::cos(a) * 9, 22 + std::sin(a) * 9, 0xF0E6B8, 2); } break;
         default: poly({ 28, 34, 72, 34, 76, 78, 24, 78 }, t, edge, 4); qcurve(40, 30, 40, 22, 50, 22, edge, 5); qcurve(50, 22, 60, 22, 60, 30, edge, 5); break;
         }
     }
