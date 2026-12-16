@@ -289,7 +289,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests();
+        LoadItems(); LoadQuests(); LoadRecipes();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -1004,6 +1004,7 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
             if (ImGui::MenuItem("Items (what the hero can carry)")) itemsWin = true;
             if (ImGui::MenuItem("Quests (stories, objectives, rewards)")) questsWin = true;
+            if (ImGui::MenuItem("Crafting (recipes)")) craftWin = true;
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
             ImGui::EndMenu();
         }
@@ -1029,6 +1030,7 @@ void App::Toolbar() {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
             ImGui::SameLine(); if (ImGui::Button("Items")) itemsWin = !itemsWin;
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
+            ImGui::SameLine(); if (ImGui::Button("Crafting")) craftWin = !craftWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with");
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");

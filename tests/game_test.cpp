@@ -4,6 +4,7 @@
 #include "../src/game/armor.h"
 #include "../src/game/quests.h"
 #include "../src/game/worldmap.h"
+#include "../src/game/crafting.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2146,6 +2147,20 @@ int main() {
         auto r = [&](int bx, int bz) { return P.rgba[((size_t)((bz - P.z0) * 2 + 1) * P.w + (size_t)((bx - P.x0) * 2 + 1)) * 4]; };
         bool drawn = P.w == 96 && P.h == 96 && a(8, 3) == 255 && a(-10, 10) == 0 && r(16, 2) > r(16, 13);   // (land paler than water)
         CHECK(kinds && b && at && rt && drawn, "world map: blocks sorted into kinds, chunks recorded and saved, parchment (paper over land, darker water, see-through where unexplored)");
+    }
+    {   // crafting: the most batches the pack allows, crafting takes the ingredients and adds the results (+skill, +XP), stations, room, saved
+        ItemLibrary L = ItemLibrary::examples(); RecipeBook R = RecipeBook::examples(); Bag b; std::string why;
+        b.pack.add(L, "wood", 9); b.pack.add(L, "feathers", 4); b.pack.add(L, "iron_ore", 7);
+        const Recipe* ar = R.find("arrows"); int most = craftMost(R, *ar, L, b);
+        bool made = most == 4 && craft(*ar, 3, L, b, why) && b.pack.countOf("arrows") == 30 && b.pack.countOf("wood") == 3 && b.pack.countOf("feathers") == 1 && b.craftSkill == 3 && b.xp == 15;
+        bool tooMany = !craft(*ar, 2, L, b, why) && why == "Not enough to make that many" && b.pack.countOf("arrows") == 30;
+        const Recipe* sw = R.find("steel_longsword"); bool station = !craft(*sw, 1, L, b, why) && why == "Needs a Forge";
+        b.pack.add(L, "iron_ore", 10); bool skill = craftMost(R, *sw, L, b) == 0 && !craft(*sw, 1, L, b, why, true) && why == "Needs crafting 20";
+        Bag full; full.pack.cols = 1; full.pack.rows = 1; full.pack.add(L, "linen", 1); bool room = craft(*R.find("bandages"), 1, L, full, why) && full.pack.countOf("bandage") == 2;   // (the linen's space is free again)
+        Bag tight; tight.pack.cols = 1; tight.pack.rows = 2; tight.pack.add(L, "wood", 2); tight.pack.add(L, "feathers", 1); tight.pack.items[1].count = 1; tight.pack.add(L, "iron_ore", 1);
+        RecipeBook R2; R2.parse(R.text()); bool saved = R2.text() == R.text() && R2.find("health_draught")->station == "Alchemy table" && R2.find("arrows")->needs.size() == 3;
+        Bag b2; b2.parse(b.text()); bool bagSaved = b2.craftSkill == 3 && b2.xp == 15;
+        CHECK(made && tooMany && station && skill && room && saved && bagSaved, "crafting: 4 batches possible, 3 made (30 arrows, skill 3, 15 XP), not more than there is, stations, skill, room counted after the ingredients go, saved");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

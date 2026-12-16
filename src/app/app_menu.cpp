@@ -69,6 +69,11 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
         case ItemIcon::Boots: poly({ 26, 10, 50, 10, 50, 56, 70, 62, 84, 72, 84, 88, 26, 88 }, t, edge, 3); line(26, 80, 84, 80, edge, 3); break;
         case ItemIcon::Focus: line(50, 80, 50, 186, wood, 10); circ(50, 50, 30, t, edge, 4); circ(50, 50, 12, 0xF3D48A); break;
         case ItemIcon::Gem: poly({ 50, 14, 80, 40, 50, 86, 20, 40 }, t, 0xE3E3E3, 2); break;
+        case ItemIcon::Wood: dl->AddRectFilled(P(14, 40), P(86, 60), C(t), 8 * k); dl->AddRect(P(14, 40), P(86, 60), C(0xC9A77C), 8 * k, 0, std::max(1.f, 3 * k)); circ(22, 50, 6, 0xC9A77C); break;   // (Lorey's)
+        case ItemIcon::Feather: qcurve(30, 84, 40, 40, 76, 16, t, 4); qcurve(76, 16, 70, 56, 30, 84, t, 4); line(30, 84, 62, 34, t, 4); break;
+        case ItemIcon::Herb: line(50, 88, 50, 30, 0x4A6A30, 4); for (int i = 0; i < 3; i++) { float y = 40.f + i * 16; poly({ 50, y + 8, 30, y - 2, 22, y + 10, 40, y + 16 }, t); poly({ 50, y + 8, 70, y - 2, 78, y + 10, 60, y + 16 }, t); } break;
+        case ItemIcon::Leather: poly({ 20, 30, 40, 22, 60, 26, 80, 20, 84, 50, 78, 80, 54, 76, 30, 82, 18, 60 }, t, 0xC9A77C, 3); break;
+        case ItemIcon::Whetstone: dl->AddRectFilled(P(16, 38), P(84, 62), C(t), 4 * k); dl->AddRect(P(16, 38), P(84, 62), C(0xD0D0D0), 4 * k, 0, std::max(1.f, 2 * k)); line(26, 46, 74, 46, 0xD0D0D0, 2); break;
         default: poly({ 28, 34, 72, 34, 76, 78, 24, 78 }, t, edge, 4); qcurve(40, 30, 40, 22, 50, 22, edge, 5); qcurve(50, 22, 60, 22, 60, 30, edge, 5); break;
         }
     }
@@ -110,6 +115,15 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
             else if ((k == VK_DOWN || k == 'S') && n) { menuQuest = (menuQuest + 1) % n; tabSnd(); }
             else if (k == 'F' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); } }
             else if (k == 'M' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); } menuTab = 2; mapFocusQuest = true; tabSnd(); }
+            return true;
+        }
+        if (menuTab == 4) {   // Crafting: up / down picks, A / D the batches, F crafts (held: the most you can)
+            std::vector<int> order = MenuRecipeOrder(); int n = (int)order.size();
+            if ((k == VK_UP || k == 'W') && n) { menuRecipe = (menuRecipe + n - 1) % n; menuBatches = 1; tabSnd(); }
+            else if ((k == VK_DOWN || k == 'S') && n) { menuRecipe = (menuRecipe + 1) % n; menuBatches = 1; tabSnd(); }
+            else if (k == VK_LEFT || k == 'A') { menuBatches = std::max(1, menuBatches - 1); tabSnd(); }
+            else if (k == VK_RIGHT || k == 'D') { menuBatches++; tabSnd(); }
+            else if (k == 'F' || k == VK_RETURN) { if (!repeat) { craftHeldDone = false; CraftNow(false); } else if (!craftHeldDone) { craftHeldDone = true; CraftNow(true); } }
             return true;
         }
         if (menuTab == 2) {   // Map: the keys move it, + / - zoom, C back to him
@@ -233,7 +247,14 @@ void App::GameMenu(float dt) {
             SpacedText(dl, 14 * s, m.P(cx, 98), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i], 0.16f);
             if (click && inRect(mouse, cx - 48, 14, 96, 100) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }
         }
-        {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", bag.level);
+        if (menuTab == 4) {   // Crafting: the crafting skill instead of level and gold
+            float x0b = 1920 - 64 - 260; char v[8]; std::snprintf(v, sizeof v, "%d ", bag.craftSkill);
+            SpacedText(dl, 20 * s, m.P(x0b, 46), col(pal::metalHi, fa), "Crafting", 0.01f, 0);
+            float w100 = SpacedWidth(16 * s, "/ 100", 0.02f) / s; SpacedText(dl, 16 * s, m.P(1920 - 64, 47), col(pal::textMuted, fa), "/ 100", 0.02f, 1);
+            SpacedText(dl, 20 * s, m.P(1920 - 64 - w100 - 4, 46), col(pal::textBright, fa), v, 0.02f, 1);
+            dl->AddRectFilled(m.P(x0b, 62), m.P(x0b + 260, 69), col(0x080808, 0.6f * fa)); dl->AddRect(m.P(x0b, 62), m.P(x0b + 260, 69), col(0xA9A9A9, 0.32f * fa), 0.f, 0, 1.f);
+            dl->AddRectFilled(m.P(x0b + 1, 63), m.P(x0b + 1 + 258 * bag.craftSkill / 100.f, 68), col(0xBCA86E, fa));
+        } else {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", bag.level);
             float x = 1920 - 64; float gw = SpacedWidth(21 * s, "gold", 0.02f) / s, nw = SpacedWidth(21 * s, g, 0.02f) / s;
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), "gold", 0.02f, 1); x -= gw + 8;
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textBright, fa), g, 0.02f, 1); x -= nw + 14;
@@ -247,6 +268,7 @@ void App::GameMenu(float dt) {
         std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" }, { "Q / E", "Switch tab" } };
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
+        else if (menuTab == 4) { MenuCrafting(dl, m, mouse, click); keys.push_back({ "HOLD F", "Craft the most you can" }); }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }

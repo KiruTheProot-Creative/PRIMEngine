@@ -13,7 +13,7 @@ namespace mc {
 static const char* kKinds[] = { "weapon", "support", "helmet", "chest", "hands", "legs", "feet", "ring", "potion", "food", "material", "ammo", "tool", "key", "scroll", "misc" };
 static const char* kKindLabels[] = { "Weapon", "Support (shield or focus)", "Helmet", "Chest", "Hands", "Legs", "Feet", "Ring", "Potion", "Food", "Material", "Ammunition", "Tool", "Key", "Scroll", "Other" };
 static const char* kSlots[] = { "Helmet", "Chest", "Hands", "Legs", "Feet", "Ring", "Ring", "Ring", "Weapon", "Support" };
-static const char* kIcons[] = { "sword", "bow", "arrows", "shield", "helmet", "potion", "ring", "key", "ore", "cloth", "food", "torch", "scroll", "bandage", "coat", "trousers", "gloves", "boots", "focus", "knife", "gem", "bag" };
+static const char* kIcons[] = { "sword", "bow", "arrows", "shield", "helmet", "potion", "ring", "key", "ore", "cloth", "food", "torch", "scroll", "bandage", "coat", "trousers", "gloves", "boots", "focus", "knife", "gem", "bag", "wood", "feather", "herb", "leather", "whetstone" };
 static const char* kAttrs[] = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
 static_assert(sizeof(kKinds) / sizeof(*kKinds) == (int)ItemKind::Count, "kinds");
 static_assert(sizeof(kIcons) / sizeof(*kIcons) == (int)ItemIcon::Count, "icons");
@@ -133,6 +133,13 @@ ItemLibrary ItemLibrary::examples() {   // Lorey's draft items (Main.dc.html), w
     { ItemDef& d = add("iron_ore", "Iron Ore", ItemKind::Material, 1, 1, ItemIcon::Ore, 0x5D5F66, 20); d.value = 5; }
     { ItemDef& d = add("linen", "Linen", ItemKind::Material, 1, 1, ItemIcon::Cloth, 0xCBBF9E, 20); d.value = 3; }
     { ItemDef& d = add("old_key", "Old Key", ItemKind::Key, 1, 1, ItemIcon::Key, 0xBCA86E); d.flavour = "It opens something, somewhere."; }
+    { ItemDef& d = add("wood", "Wood", ItemKind::Material, 1, 1, ItemIcon::Wood, 0x8A6440, 20); d.value = 1; }
+    { ItemDef& d = add("feathers", "Feathers", ItemKind::Material, 1, 1, ItemIcon::Feather, 0xACACAC, 20); d.value = 1; }
+    { ItemDef& d = add("resin", "Resin", ItemKind::Material, 1, 1, ItemIcon::Gem, 0xC98D3A, 20); d.value = 2; }
+    { ItemDef& d = add("leather", "Leather", ItemKind::Material, 1, 1, ItemIcon::Leather, 0x8A5A3A, 20); d.value = 4; }
+    { ItemDef& d = add("herbs", "Herbs", ItemKind::Material, 1, 1, ItemIcon::Herb, 0x6A8A4A, 20); d.value = 2; }
+    { ItemDef& d = add("stone", "Stone", ItemKind::Material, 1, 1, ItemIcon::Ore, 0x8A8C90, 20); d.value = 1; }
+    { ItemDef& d = add("whetstone", "Whetstone", ItemKind::Tool, 1, 1, ItemIcon::Whetstone, 0x9A9CA4, 5); d.value = 6; d.flavour = "A few strokes and the edge comes back."; }
     { ItemDef& d = add("map_scroll", "Map Scroll", ItemKind::Scroll, 1, 1, ItemIcon::Scroll, 0xD9CCB0); d.value = 10; }
     L.start = { { "wool_trousers", 1 }, { "worn_boots", 1 }, { "health_draught", 3 }, { "stamina_tonic", 2 }, { "bread", 4 }, { "torch", 2 } };
     L.talents[0] = { "Swordsman", "Steel in one hand, a shield in the other. Stands his ground.", { { "iron_sword", 1 }, { "round_shield", 1 }, { "travellers_coat", 1 }, { "bandage", 3 } }, STR, 2 };
@@ -278,7 +285,7 @@ float Bag::total(const ItemLibrary& lib, float ItemStats::* f) const { float v =
 
 std::string Bag::text() const {
     std::ostringstream f;
-    f << "gold " << gold << "\nlevel " << level << "\nxp " << xp << "\nattrs"; for (int a : attrs) f << " " << a;
+    f << "gold " << gold << "\nlevel " << level << "\nxp " << xp << "\ncraft " << craftSkill << "\nattrs"; for (int a : attrs) f << " " << a;
     f << "\npack " << pack.cols << " " << pack.rows << "\n";
     for (const PackItem& it : pack.items) f << "it " << it.id << " " << it.count << " " << it.x << " " << it.y << " " << (it.turned ? 1 : 0) << "\n";
     for (int s = 0; s < (int)EquipSlot::Count; s++) if (!eq.slot[s].empty()) f << "worn " << s << " " << eq.slot[s] << "\n";
@@ -289,7 +296,7 @@ bool Bag::parse(const std::string& text) {
     *this = Bag{};
     std::istringstream f(text); std::string k;
     while (f >> k) {
-        if (k == "gold") f >> gold; else if (k == "level") f >> level; else if (k == "xp") f >> xp;
+        if (k == "gold") f >> gold; else if (k == "level") f >> level; else if (k == "xp") f >> xp; else if (k == "craft") f >> craftSkill;
         else if (k == "attrs") { for (int& a : attrs) f >> a; }
         else if (k == "pack") f >> pack.cols >> pack.rows;
         else if (k == "it") { PackItem it; int t = 0; f >> it.id >> it.count >> it.x >> it.y >> t; it.turned = t != 0; pack.items.push_back(it); }

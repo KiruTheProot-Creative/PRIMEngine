@@ -16,6 +16,7 @@
 #include "../game/armor.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
+#include "../game/crafting.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -438,6 +439,10 @@ struct App {
     bool MapColumnAt(int x, int z, MapColumn& c); void MapExploreStep(); void MapBuildPicture();
     void MenuMap(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick);
     std::vector<uint8_t> MapSaveBytes() const; void MapLoadBytes(const std::vector<uint8_t>& b);
+    // crafting (app_crafting.cpp): the recipes (Game > Crafting, crafting.txt), the Crafting tab
+    RecipeBook recipes; bool craftWin = false, craftHeldDone = false; int craftSel = 0, menuRecipe = 0, menuBatches = 1;
+    void LoadRecipes(); void SaveRecipes(); std::vector<int> MenuRecipeOrder() const; void CraftNow(bool most); void CraftingWindow();
+    void MenuCrafting(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
