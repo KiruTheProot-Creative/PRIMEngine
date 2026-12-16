@@ -100,9 +100,15 @@ void App::PadMenuStep(float dt) {   // the controller in the title screen, the p
         }
         if (!menus) {   // playing: Start pauses (the rest are the actions)
             if (playMode && press[(int)PadButton::Start]) OnKey(VK_ESCAPE, false);
+            if (playMode && !paused) {   // the game menu's button, the map's (its tab); the quick items on the d-pad's left and right
+                int mb = settings.pad.of(Act::Menu), mp = settings.pad.of(Act::Map);
+                if (mb >= 0 && press[mb]) { padLast = true; OpenGameMenu(menuTab); }
+                else if (mp >= 0 && press[mp]) { padLast = true; OpenGameMenu(2); }
+            }
             padNav = PadMenuNav{}; for (int i = 0; i < (int)PadButton::COUNT; i++) padNav.prev[i] = pad.b[i];
             return;
         }
+        if (menuOn && !optOn && press[(int)PadButton::West]) { padLast = true; OnKey('F', false); }   // (the game menu: equip / use)
         PadNav ev[8]; int n = padNav.step(pad, dt, settings.padConfirm, ev);
         for (int i = 0; i < n; i++) {
             WPARAM k = 0;
@@ -112,9 +118,9 @@ void App::PadMenuStep(float dt) {   // the controller in the title screen, the p
                 if (optOn) { const OptionDef* d = optMenu.picked(); if (d && d->type == OptType::Pad) { optMenu.startPadRebind(); UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); padNav = PadMenuNav{}; for (int j = 0; j < (int)PadButton::COUNT; j++) padNav.prev[j] = pad.b[j]; return; } }
                 k = VK_RETURN; break;
             case PadNav::Back: k = VK_ESCAPE; break;
-            case PadNav::TabLeft: if (optOn) k = 'Q'; break;
-            case PadNav::TabRight: if (optOn) k = VK_NEXT; break;
-            case PadNav::Reset: if (optOn) k = 'R'; break;
+            case PadNav::TabLeft: if (optOn || menuOn) k = 'Q'; break;
+            case PadNav::TabRight: if (optOn || menuOn) k = VK_NEXT; break;
+            case PadNav::Reset: if (optOn || menuOn) k = 'R'; break;
             case PadNav::Start: if (playMode && paused && !optOn) k = VK_ESCAPE; break;   // (Start again: back into the game)
             default: break;
             }

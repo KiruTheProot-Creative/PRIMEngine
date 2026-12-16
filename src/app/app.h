@@ -11,6 +11,8 @@
 #include "../game/project.h"
 #include "../game/brush.h"
 #include "../game/objects.h"
+#include "../game/items.h"
+#include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
 #include "../game/particles.h"
@@ -388,7 +390,7 @@ struct App {
     void GameFontStep(); float SpacedWidth(float size, const char* s, float track); void SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align = 0.5f);
     // the game's dark fantasy look (app_uikit.cpp): pictures from the project's ui folder, drawn plainly without them
     struct UiTex { ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
-    UiTex uiFrame, uiFrameSel, uiPanel, uiPlate, uiCrest; std::string uiArtFor = "\x01";
+    UiTex uiFrame, uiFrameSel, uiPanel, uiPlate, uiCrest, uiHero; std::string uiArtFor = "\x01";
     void UiArtLoad();
     void UiVGrad(ImDrawList* dl, ImVec2 a, ImVec2 b, uint32_t top, uint32_t mid, uint32_t bottom, float alpha = 1);
     void UiRadial(ImDrawList* dl, ImVec2 c, float r, uint32_t inner, uint32_t outer, float alpha = 1);
@@ -403,6 +405,21 @@ struct App {
     float UiKeyCap(ImDrawList* dl, ImVec2 at, const char* key, float s, float fontPx = 15);
     static uint32_t UiBronzeAt(float t); void UiRing(ImDrawList* dl, ImVec2 c, float rIn, float rOut, float alpha = 1); void UiInnerShadow(ImDrawList* dl, ImVec2 c, float r, float blur, float strength);
     void UiBarTip(ImDrawList* dl, float x, float cy, float dir, float s);
+    // the game menu (app_menu.cpp): Tab, Q / E for the tabs; the items (Game > Items, items.txt) and what the hero carries (bag)
+    ItemLibrary items; Bag bag; bool itemsWin = false; int itemsSel = 0;
+    bool menuOn = false, menuMouse = true; int menuTab = 0, menuCurX = 0, menuCurY = 0, menuDropAsk = -1; float menuFade = 0;
+    struct MenuHeld { bool on = false; PackItem it; int fromSlot = -1; } menuHeld;
+    const ItemDef* menuTip = nullptr; int menuTipSlot = -1; ImVec2 menuTipAt;
+    void OpenGameMenu(int tab); void CloseGameMenu(); void GameMenu(float dt); bool GameMenuKey(WPARAM k, bool repeat); void MenuReturnHeld();
+    int MenuHoverIndex(); void MenuUseOrWear(int i); bool UseItem(const std::string& id); void UseQuickItem(int q);
+    void MenuGridClick(int cx, int cy); void MenuSlotClick(EquipSlot sl); void MenuHeldPlace(int w, int h, int& x, int& y); float menuCurFX = 0, menuCurFY = 0;
+    void MenuInventory(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick); void MenuSoon(ImDrawList* dl, const uik::MenuSpace& m, const char* tab);
+    void MenuSlot(ImDrawList* dl, const uik::MenuSpace& m, EquipSlot sl, ImVec2 mouse, bool& click);
+    void MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha = 1); void MenuItemTurned(ImDrawList* dl, const ItemDef& d, bool turned, ImVec2 a, ImVec2 b, float alpha);
+    float MenuTooltipHeight(const ItemDef& d, const ItemDef* worn);
+    void MenuTooltip(ImDrawList* dl, const uik::MenuSpace& m, const ItemDef& d, const ItemDef* worn, float x, float y, bool dropAsk, const char* heading = nullptr);
+    void ItemsWindow(); void LoadItems(); void SaveItems();
+    void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);

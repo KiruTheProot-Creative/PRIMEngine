@@ -87,6 +87,7 @@ void App::HudStaminaStep(float dt, bool sprinting) {
 
 // ---------------------------------------------------------------- drawing
 void App::GameHud(ImDrawList* dl) {
+        if (menuOn) return;   // (the game menu covers it)
         HudMinimapStep();
         HudVitals(dl); HudMinimap(dl); HudQuest(dl); HudCombat(dl);
     }

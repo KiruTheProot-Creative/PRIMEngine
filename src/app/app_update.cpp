@@ -13,6 +13,7 @@ void App::UpdateGame(double dt) {
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y')));
                                    if (playMode) PadMove(c, dt); }   // (a controller: the sticks)
             if (demoDrive) c = demoCtl;
+            UpdatePlayRules();   // (the Player window's rules: since the ZS clean-up play had run on the built-in ones)
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
             if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
             if (playMode && (heroLedge || heroFin.which >= 0)) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)

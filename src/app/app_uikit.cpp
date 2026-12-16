@@ -24,7 +24,7 @@ void App::UiArtLoad() {   // the project's ui pictures (again when the project c
             if (FAILED(dev->CreateTexture2D(&d, nullptr, &tx)) || FAILED(dev->CreateShaderResourceView(tx.Get(), nullptr, &t.srv))) { t.srv.Reset(); return; }
             ctx->UpdateSubresource(tx.Get(), 0, nullptr, px.data(), (UINT)w * 4, 0); ctx->GenerateMips(t.srv.Get()); t.w = w; t.h = h;
         };
-        load("frame.png", uiFrame); load("frame_sel.png", uiFrameSel); load("panel.png", uiPanel); load("plate.png", uiPlate); load("crest.png", uiCrest);
+        load("frame.png", uiFrame); load("frame_sel.png", uiFrameSel); load("panel.png", uiPanel); load("plate.png", uiPlate); load("crest.png", uiCrest); load("hero.png", uiHero);
     }
 
 void App::UiVGrad(ImDrawList* dl, ImVec2 a, ImVec2 b, uint32_t top, uint32_t mid, uint32_t bottom, float alpha) {   // a vertical gradient through three colours

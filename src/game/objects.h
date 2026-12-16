@@ -75,7 +75,7 @@ struct DoorSettings {
     SoundUse openSound, closeSound;                   // its own sounds (none: the game's door sounds, Player > Sounds)
 };
 
-enum class PickupType { Health, Key, Collectible };
+enum class PickupType { Health, Key, Collectible, Item };   // Item: an item of the game's items (name: its id, amount: how many)
 struct PickupSettings {
     PickupType type = PickupType::Health;
     float amount = 25;                                // health it gives
@@ -153,6 +153,7 @@ void turnAxes(double yawDeg, double pitchDeg, double rollDeg, V3& ax, V3& ay, V3
 const char* pickupName(PickupType t);
 const char* triggerName(TriggerAction a);
 
+struct Bag; struct ItemLibrary;   // (items.h)
 // what you carry in Play mode: keys, collectibles; which pickups are gone (and when they come back)
 struct PlayInventory {
     std::set<std::string> keys;
@@ -160,7 +161,8 @@ struct PlayInventory {
     std::map<uint32_t, float> taken;                  // object id -> seconds until it is back (< 0: gone for good)
     bool has(uint32_t id) const { return taken.count(id) > 0; }
     // picks it up (false if it is not there): health goes up to at most maxHealth
-    bool collect(const WorldObject& o, float& health, float maxHealth, std::string& said);
+    // items go into the bag's pack (not picked up when there is no room for any of it)
+    bool collect(const WorldObject& o, float& health, float maxHealth, std::string& said, Bag* bag = nullptr, const ItemLibrary* lib = nullptr);
     void tick(float dt);
 };
 

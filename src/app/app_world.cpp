@@ -131,7 +131,9 @@ void App::UpdateHelpers(double dt) {
             if (!Overlaps(b, player.feet, player.halfW, player.height, o.kind == ObjKind::Trigger ? 0.0 : 0.15)) continue;
             now.insert(o.id); bool entered = !insideNow.count(o.id);
             switch (o.kind) {
-            case ObjKind::Pickup: { SlowTimer st{ this, "picking up " + (o.pickup.name.empty() ? std::string("a pickup") : o.pickup.name) + " (all of it)" }; std::string said; if (!play.dead() && inv.collect(o, play.health, playRules.maxHealth, said)) {
+            case ObjKind::Pickup: { SlowTimer st{ this, "picking up " + (o.pickup.name.empty() ? std::string("a pickup") : o.pickup.name) + " (all of it)" }; std::string said; bool took = !play.dead() && inv.collect(o, play.health, playRules.maxHealth, said, &bag, &items);
+                if (!took && entered && o.pickup.type == PickupType::Item && !said.empty()) Toast(said);   // ("No room in the pack")
+                if (took) {
                 if (o.pickup.type == PickupType::Health) { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
                 else { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
                 { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
@@ -253,9 +255,15 @@ void App::HelperInspector(WorldObject& o) {
         switch (o.kind) {
         case ObjKind::Pickup: {
             ImGui::SeparatorText("Pickup");
-            int t = (int)o.pickup.type; const char* tn[] = { pickupName(PickupType::Health), pickupName(PickupType::Key), pickupName(PickupType::Collectible) };
-            Prop("Gives"); ImGui::Combo("##ptype", &t, tn, 3); o.pickup.type = (PickupType)t;
+            int t = (int)o.pickup.type; const char* tn[] = { pickupName(PickupType::Health), pickupName(PickupType::Key), pickupName(PickupType::Collectible), pickupName(PickupType::Item) };
+            Prop("Gives"); if (ImGui::Combo("##ptype", &t, tn, 4)) { o.pickup.type = (PickupType)t; if (o.pickup.type == PickupType::Item) { if (!items.find(o.pickup.name) && !items.defs.empty()) o.pickup.name = items.defs[0].id; o.pickup.amount = 1; } }
             if (o.pickup.type == PickupType::Health) { Prop("Health"); ImGui::SliderFloat("##pamt", &o.pickup.amount, 1, 200, "+%.0f"); }
+            else if (o.pickup.type == PickupType::Item) {
+                const ItemDef* cur = items.find(o.pickup.name);
+                Prop("Item"); if (ImGui::BeginCombo("##pitem", cur ? cur->name.c_str() : "(pick one)")) { for (const ItemDef& d : items.defs) if (ImGui::Selectable(d.name.c_str(), &d == cur)) o.pickup.name = d.id; ImGui::EndCombo(); }
+                int n = std::max(1, (int)std::lround(o.pickup.amount)); Prop("How many"); if (ImGui::SliderInt("##pitemn", &n, 1, 99)) o.pickup.amount = (float)n;
+                Hint("Items are made in Game > Items. Picked up, it goes into the pack (not when there is no room).");
+            }
             else {
                 Prop(o.pickup.type == PickupType::Key ? "Key name" : "Counted as"); ImGui::InputText("##pname", &o.pickup.name);
             }

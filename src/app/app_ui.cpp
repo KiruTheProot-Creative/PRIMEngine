@@ -289,6 +289,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
+        LoadItems();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -405,12 +406,12 @@ void App::StartPlay(bool grabMouse) {
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false;
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
-        inv = PlayInventory{};
+        inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{};
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
         debris.clear(); goneForGood.clear(); playerInvuln = 0; camShake = 0; countdownT = -1;
         takenByWorld.clear(); insideNow.clear(); firedOnce.clear(); teleportLock = 0; bigMsgT = 0; playStartWorld = CurrentWorld(); startEditCam = editCam;
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
-        play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
+        UpdatePlayRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
@@ -423,6 +424,7 @@ void App::StartPlay(bool grabMouse) {
 
 void App::StopPlay(bool quitBuilt) {
         if (!playMode) return;
+        menuOn = false; menuHeld = MenuHeld{};
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
         if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
         if (gameOnly && quitBuilt) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
@@ -1000,6 +1002,7 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Game settings")) Select(Sel::Game);
             if (ImGui::MenuItem("Player (body, moves, health)")) { playerEdOpen = true; focusPlayerEd = true; }
             if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
+            if (ImGui::MenuItem("Items (what the hero can carry)")) itemsWin = true;
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
             ImGui::EndMenu();
         }
@@ -1023,6 +1026,8 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Player")) { playerEdOpen = !playerEdOpen; focusPlayerEd = playerEdOpen; }
             ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
+            ImGui::SameLine(); if (ImGui::Button("Items")) itemsWin = !itemsWin;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with");
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");
             ImGui::SameLine(); if (ImGui::Button(bench.on || bench.loading ? "Benchmark ..." : "Benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("flatbench");

@@ -981,6 +981,7 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
 void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
         if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the pause menu)
+        if (screen == Screen::Game && GameMenuKey(k, repeat)) return;   // (the game menu: Tab; the quick items 1 to 4)
         if (screen == Screen::Game && PauseKey(k, repeat)) return;   // (paused: the pause menu's buttons)
         if (screen != Screen::Game) {
             if (k == VK_ESCAPE) { if (bindCapture >= 0) bindCapture = -1; else if (editorOpen) editorOpen = false; else if (showSettings) showSettings = false; else libraryOpen = false; }

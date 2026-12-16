@@ -24,7 +24,7 @@ PadBinds::PadBinds() {
     auto put = [&](Act a, PadButton p) { btn[(int)a] = (int)p; };
     put(Act::Jump, PadButton::South); put(Act::Dodge, PadButton::East); put(Act::Use, PadButton::West); put(Act::Finisher, PadButton::North);
     put(Act::Attack, PadButton::RightShoulder); put(Act::Block, PadButton::LeftShoulder); put(Act::LockOn, PadButton::LeftTrigger); put(Act::Parry, PadButton::RightTrigger);
-    put(Act::Bash, PadButton::RightStick); put(Act::Sprint, PadButton::LeftStick); put(Act::Crouch, PadButton::DpadDown); put(Act::Map, PadButton::Back);
+    put(Act::Bash, PadButton::RightStick); put(Act::Sprint, PadButton::LeftStick); put(Act::Crouch, PadButton::DpadDown); put(Act::Map, PadButton::Back); put(Act::Menu, PadButton::DpadUp);
 }
 int PadBinds::of(Act a) const { int i = (int)a; return i >= 0 && i < 32 ? btn[i] : -1; }
 bool PadBinds::uses(Act a, int button) const { return button >= 0 && of(a) == button; }

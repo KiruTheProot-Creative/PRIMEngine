@@ -1,4 +1,5 @@
 #include "objects.h"
+#include "items.h"
 #include "../core/vfs.h"
 #include "breakable.h"
 #include "../world/shapes.h"
@@ -92,15 +93,20 @@ const char* kindName(ObjKind k) {
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
     case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; default: return "Prop"; }
 }
-const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : "Health"; }
+const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
-bool PlayInventory::collect(const WorldObject& o, float& health, float maxHealth, std::string& said) {
+bool PlayInventory::collect(const WorldObject& o, float& health, float maxHealth, std::string& said, Bag* bag, const ItemLibrary* lib) {
     if (o.kind != ObjKind::Pickup || has(o.id)) return false;
     const PickupSettings& p = o.pickup;
     switch (p.type) {
     case PickupType::Health: if (health >= maxHealth) return false; health = std::min(maxHealth, health + p.amount); said = "+" + std::to_string((int)p.amount) + " health"; break;
     case PickupType::Key: keys.insert(p.name); said = "Got the " + p.name; break;
     case PickupType::Collectible: { int n = ++counts[p.name]; said = p.name + " " + std::to_string(n); break; }
+    case PickupType::Item: {
+        const ItemDef* d = lib ? lib->find(p.name) : nullptr; if (!bag || !d) return false;
+        int want = std::max(1, (int)std::lround(p.amount)), left = bag->pack.add(*lib, d->id, want);
+        if (left == want) { said = "No room in the pack"; return false; }
+        int got = want - left; said = got > 1 ? d->name + " x " + std::to_string(got) : d->name; break; }
     }
     taken[o.id] = p.respawn > 0 ? p.respawn : -1;
     return true;
@@ -306,7 +312,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
         }
         int pt, ta, once; std::string pn, tw, tt, tx, dk;   // pickups, teleporters, trigger zones (newer files)
         if (l >> o.size.x >> o.size.y >> o.size.z >> pt >> o.pickup.amount >> pn >> o.pickup.respawn >> tw >> tt >> ta >> tx >> o.trigger.amount >> once >> dk) {
-            o.pickup.type = (PickupType)std::clamp(pt, 0, 2); o.pickup.name = unesc(pn); o.teleport.world = unesc(tw); o.teleport.target = unesc(tt);
+            o.pickup.type = (PickupType)std::clamp(pt, 0, 3); o.pickup.name = unesc(pn); o.teleport.world = unesc(tw); o.teleport.target = unesc(tt);
             o.trigger.action = (TriggerAction)std::clamp(ta, 0, 4); o.trigger.text = unesc(tx); o.trigger.once = once != 0; o.door.key = unesc(dk);
         }
         int lt, fl; LightSettings L;   // lights and particles (newer files)

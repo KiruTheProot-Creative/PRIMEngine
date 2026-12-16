@@ -282,7 +282,7 @@ bool App::PauseArtReady() {
     }
 
 void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, the buttons (Options opens over it)
-        if (!playMode || !paused) { pauseFade = 0; return; }
+        if (!playMode || !paused || menuOn) { pauseFade = 0; return; }
         if (!PauseArtReady()) { PausedNote(ImGui::GetForegroundDrawList()); return; }
         if (pauseFade == 0) pauseSel = 0;
         pauseFade = std::min(1.f, pauseFade + dt * 7);
@@ -307,7 +307,7 @@ void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, th
     }
 
 bool App::PauseKey(WPARAM k, bool repeat) {   // the pause menu's keys (Esc stays the game's: back into it)
-        if (!playMode || !paused || optOn || pauseButtons.empty()) return false;
+        if (!playMode || !paused || optOn || menuOn || pauseButtons.empty()) return false;
         int n = (int)pauseButtons.size();
         if (k == VK_UP || k == 'W') { pauseSel = (pauseSel + n - 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }
         if (k == VK_DOWN || k == 'S') { pauseSel = (pauseSel + 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }

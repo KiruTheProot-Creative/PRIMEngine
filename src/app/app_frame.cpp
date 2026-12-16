@@ -814,12 +814,13 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor();
+            PlayerEditor(); ScreensEditor(); ItemsWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
             PauseMenu((float)dt);   // (paused in play: the pause menu; Options opens over it)
+            GameMenu((float)dt);    // (Tab in play: the game menu)
         }
         OptionsFrame((float)dt);   // (the game's Options menu: over the title screen or the pause menu)
         if (showSettings) SettingsWindow();

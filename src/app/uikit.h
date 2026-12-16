@@ -23,4 +23,10 @@ inline ImU32 mix(uint32_t a, uint32_t b, float t, float alpha = 1) {   // a to b
     auto c = [&](int sh) { int x = (int)((a >> sh) & 255), y = (int)((b >> sh) & 255); return (int)(x + (y - x) * std::clamp(t, 0.f, 1.f) + 0.5f); };
     return IM_COL32(c(16), c(8), c(0), (int)(std::clamp(alpha, 0.f, 1.f) * 255));
 }
+// the menus' layout space: 1920 x 1080, scaled to the screen's height and centred
+struct MenuSpace {
+    float s = 1, ox = 0, oy = 0;
+    ImVec2 P(float x, float y) const { return ImVec2(ox + x * s, oy + y * s); }
+    ImVec2 Inv(ImVec2 p) const { return ImVec2((p.x - ox) / s, (p.y - oy) / s); }
+};
 }

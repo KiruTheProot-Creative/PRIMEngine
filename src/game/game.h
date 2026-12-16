@@ -13,7 +13,7 @@
 namespace mc {
 
 // what the player's keys do (Options > Controls): two keys each (Windows key codes: 1 left mouse, 2 right mouse, 'W'...; 0: none)
-enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Attack, LockOn, Use, Map, Dodge, Crouch, Block, Parry, Bash, Finisher, COUNT };   // (keys are saved by name: the order may change)
+enum class Act { Forward, Back, Left, Right, Jump, Sprint, Walk, Attack, LockOn, Use, Map, Dodge, Crouch, Block, Parry, Bash, Finisher, Menu, COUNT };   // (keys are saved by name: the order may change)
 const char* actName(Act a);   // "Move forward"...
 const char* actKey(Act a);    // "forward"... (in settings.txt)
 struct KeyBinds {

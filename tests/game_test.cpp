@@ -1,4 +1,5 @@
 // Game logic tests: creative player, undo/redo, world info and settings files.
+#include "../src/game/items.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2046,6 +2047,38 @@ int main() {
         s.skippable = true; s.update(1); s.skip(); bool skipped = s.introDone() && std::fabs(s.t - s.times.done) < 1e-4f;
         g.titleBloom = 9.6f; g.titleBurnIn = 11; g.titleMenuIn = 13.2f; g.titleLoop = 0; g.save("/tmp/prim_ttimes.txt"); GameSettings g2; g2.load("/tmp/prim_ttimes.txt");
         CHECK(times && skipped && std::fabs(g2.titleBloom - 9.6f) < 1e-4f && std::fabs(g2.titleMenuIn - 13.2f) < 1e-4f && g2.titleLoop == 0, "title timed to the music: 8.86 / 13.10 / 17.65 by default, skipping lands after the menu, saved with the game");
+    }
+    {   // items (Lorey's menus): the pack grid, stacking, turning, equipping with the old one back, needs, using, comparing, saving
+        ItemLibrary L = ItemLibrary::examples(); Pack p;
+        int left = p.add(L, "iron_sword", 1); const PackItem& sw = p.items[0];
+        bool sword = left == 0 && sw.x == 0 && sw.y == 0 && p.at(L, 0, 2) == 0 && p.at(L, 1, 0) == -1 && p.spacesUsed(L) == 3;
+        p.add(L, "health_draught", 12); bool stacks = p.countOf("health_draught") == 12 && p.items.size() == 3 && p.items[1].count == 10;   // 10 to a stack
+        bool fitsNot = !p.fits(L, 0, 1, 1, 1) && p.fits(L, 2, 0, 2, 2) && !p.fits(L, 11, 5, 2, 1);
+        Pack full; full.cols = 2; full.rows = 1; int over = full.add(L, "iron_sword", 1);   // 1 x 3 only fits turned in a 2 x 1? no: 3 long
+        Pack wide; wide.cols = 3; wide.rows = 1; wide.add(L, "iron_sword", 1); bool turned = wide.items.size() == 1 && wide.items[0].turned && over == 1;
+        bool take = p.take("health_draught", 11) && p.countOf("health_draught") == 1 && !p.take("health_draught", 5);
+        Bag b; b.startWith(L); std::string why;
+        bool start = b.eq[EquipSlot::Weapon] == "iron_sword" && b.eq[EquipSlot::Support] == "round_shield" && b.eq[EquipSlot::Feet] == "worn_boots" && b.pack.countOf("health_draught") == 3 && b.quick[0] == "health_draught";
+        b.pack.add(L, "steel_longsword", 1); int li = -1; for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "steel_longsword") li = i;
+        bool needs = !b.equip(L, li, why) && why == "Needs STR 14";
+        b.attrs[STR] = 14; bool swapped = b.equip(L, li, why) && b.eq[EquipSlot::Weapon] == "steel_longsword" && b.pack.countOf("iron_sword") == 1 && b.pack.countOf("steel_longsword") == 0;
+        auto lines = itemLines(*L.find("steel_longsword"), L.find("iron_sword")); bool cmp = !lines.empty() && lines[0].label == "Damage" && lines[0].value == 31 && lines[0].diff == 7 && lines[2].lowerBetter;
+        b.pack.add(L, "silver_ring", 2); int ri = -1; for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "silver_ring") ri = i;
+        b.equip(L, ri, why); for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "silver_ring") ri = i; b.equip(L, ri, why);
+        bool rings = b.eq[EquipSlot::Ring1] == "silver_ring" && b.eq[EquipSlot::Ring2] == "silver_ring" && b.total(L, &ItemStats::health) == 50;
+        ItemStats g; bool used = b.use(L, "health_draught", g) && g.health == 60 && b.pack.countOf("health_draught") == 2 && !b.use(L, "iron_sword", g);
+        Bag b2; b2.parse(b.text()); bool saved = b2.text() == b.text() && b2.eq[EquipSlot::Weapon] == "steel_longsword";
+        ItemLibrary L2; L2.parse(L.text()); bool lib = L2.text() == L.text() && L2.defs.size() == L.defs.size() && L2.find("round_shield")->w == 2 && L2.uniqueId("Iron Sword") == "iron_sword_2";
+        CHECK(sword && stacks && fitsNot && turned && take && start && needs && swapped && cmp && rings && used && saved && lib,
+              "items: a sword takes 1 x 3, stacks of 10, turned when only that fits, starting gear worn, needs STR, the old one back in the pack, compare +7 damage, 2 rings, a potion used, saved");
+    }
+    {   // item pickups: into the pack; a full pack leaves it lying there
+        ItemLibrary L = ItemLibrary::examples(); Bag b; PlayInventory pi; float hp = 50; std::string said;
+        WorldObject o; o.kind = ObjKind::Pickup; o.id = 7; o.pickup.type = PickupType::Item; o.pickup.name = "health_draught"; o.pickup.amount = 3;
+        bool got = pi.collect(o, hp, 100, said, &b, &L) && b.pack.countOf("health_draught") == 3 && said == "Health Draught x 3" && pi.has(7);
+        Bag full; full.pack.cols = 1; full.pack.rows = 1; full.pack.add(L, "old_key", 1); PlayInventory p2; WorldObject o2 = o; o2.id = 8;
+        bool left = !p2.collect(o2, hp, 100, said, &full, &L) && said == "No room in the pack" && !p2.has(8);
+        CHECK(got && left, "item pickups: 3 draughts into the pack; with no room it stays there");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
