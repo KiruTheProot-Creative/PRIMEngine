@@ -414,7 +414,7 @@ void App::StartPlay(bool grabMouse) {
         UpdatePlayRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
-        stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
+        stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
         hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
         EvStart();
         if (grabMouse) { Capture(false); captureNext = true; }   // grabbed next frame, once the picture fills the window

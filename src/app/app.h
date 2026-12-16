@@ -15,6 +15,7 @@
 #include "../game/savegame.h"
 #include "../game/armor.h"
 #include "../game/quests.h"
+#include "../game/worldmap.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -431,6 +432,12 @@ struct App {
     void LoadQuests(); void SaveQuests(); void QuestSync(); void QuestReward(const QuestDef& d); void QuestsWindow();
     void MenuQuests(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     std::vector<std::string> MenuQuestOrder();   // the Quests tab's rows: main, side, done
+    // the world map (app_map.cpp): what he has seen of each world, its parchment picture, the Map tab's view, his own marker, the places found
+    std::map<std::string, WorldMapData> worldMaps; Parchment mapPic; UiTex mapTex; bool mapDirty = true, mapDragging = false, mapOpenedFresh = true, ownMarkerOn = false; double mapBuiltAt = -10, mapZoom = 4;
+    struct MapXZ { double x = 0, y = 0; } mapCenter, ownMarker; std::string ownMarkerWorld; std::set<std::string> placesFound; int menuTabWas = -1;
+    bool MapColumnAt(int x, int z, MapColumn& c); void MapExploreStep(); void MapBuildPicture();
+    void MenuMap(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick);
+    std::vector<uint8_t> MapSaveBytes() const; void MapLoadBytes(const std::vector<uint8_t>& b);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);

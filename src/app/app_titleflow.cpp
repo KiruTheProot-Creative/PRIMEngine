@@ -48,6 +48,10 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
             }
             writePng(saveSlotPicture(projectDir, journeySlot), W, H, px);
         }
+        {   // the map he has drawn so far (each world's), beside it
+            std::string mp = saveSlotPath(projectDir, journeySlot); mp = mp.substr(0, mp.size() - 4) + ".map";
+            std::vector<uint8_t> b = MapSaveBytes(); std::ofstream o(mp, std::ios::binary); if (o) o.write((const char*)b.data(), (std::streamsize)b.size());
+        }
         if (why && *why) Toast(why);
     }
 bool App::LoadJourney(int slot) {   // (in play: the game has just started) where he was, what he carried, the quest
@@ -56,6 +60,8 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         if (!g.world.empty() && g.world != CurrentWorld()) TravelTo(g.world, "");
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
         questLog.parse(g.questLog);
+        {   std::string mp = saveSlotPath(projectDir, slot); mp = mp.substr(0, mp.size() - 4) + ".map";
+            std::ifstream in(mp, std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); MapLoadBytes(b); }
         if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)
         QuestSync();
         player.feet = g.pos; player.yaw = g.yaw; player.vel = { 0, 0, 0 }; playSpawn = g.pos; playYaw = g.yaw;

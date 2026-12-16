@@ -3,6 +3,7 @@
 #include "../src/game/savegame.h"
 #include "../src/game/armor.h"
 #include "../src/game/quests.h"
+#include "../src/game/worldmap.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2131,6 +2132,20 @@ int main() {
         bool saved = L2.text() == L.text() && L2.tracked == L.tracked && L2.find("a_smith_without_iron")->marker == "Smith";
         QuestBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("the_last_lantern")->objectives[3].hidden && B2.find("wolves_at_the_mill")->item == "silver_ring" && B2.find("the_last_lantern")->story.size() > 50;
         CHECK(start && fresh && step && lastNot && done && madeUp && saved && book, "quests: started with a new game, side ones leave the main one tracked, objectives one by one, done (the next tracked), made-up ones, saved");
+    }
+    {   // the world map: blocks sorted into kinds, chunks recorded, saved and read back, drawn as parchment (see-through where unexplored)
+        bool kinds = mapKindOfBlock("Oak Leaves", false) == MapKind::Trees && mapKindOfBlock("Water", true) == MapKind::Water && mapKindOfBlock("Gravel Path", false) == MapKind::Road
+                     && mapKindOfBlock("Granite", false) == MapKind::Rock && mapKindOfBlock("Grass", false) == MapKind::Land && mapKindOfBlock("Lava", true) == MapKind::Rock;
+        WorldMapData M; std::array<MapColumn, 256> c; for (int i = 0; i < 256; i++) { c[i].kind = i < 128 ? MapKind::Land : MapKind::Water; c[i].h = 64; }
+        M.put(0, 0, c); M.put(1, 0, c); M.put(-1, 2, c);
+        int x0, z0, x1, z1; bool b = M.bounds(x0, z0, x1, z1) && x0 == -16 && z0 == 0 && x1 == 32 && z1 == 48;
+        bool at = M.at(5, 3).kind == MapKind::Land && M.at(5, 12).kind == MapKind::Water && M.at(-30, 5).kind == MapKind::Unknown && M.at(-16, 32).kind == MapKind::Land;
+        WorldMapData M2; bool rt = M2.fromBytes(M.bytes()) && M2.bytes() == M.bytes() && M2.chunks.size() == 3;
+        Parchment P; drawParchment(M, -16, 0, 32, 48, 2, P);
+        auto a = [&](int bx, int bz) { return P.rgba[((size_t)((bz - P.z0) * 2 + 1) * P.w + (size_t)((bx - P.x0) * 2 + 1)) * 4 + 3]; };
+        auto r = [&](int bx, int bz) { return P.rgba[((size_t)((bz - P.z0) * 2 + 1) * P.w + (size_t)((bx - P.x0) * 2 + 1)) * 4]; };
+        bool drawn = P.w == 96 && P.h == 96 && a(8, 3) == 255 && a(-10, 10) == 0 && r(16, 2) > r(16, 13);   // (land paler than water)
+        CHECK(kinds && b && at && rt && drawn, "world map: blocks sorted into kinds, chunks recorded and saved, parchment (paper over land, darker water, see-through where unexplored)");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

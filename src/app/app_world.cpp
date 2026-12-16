@@ -153,6 +153,7 @@ void App::UpdateHelpers(double dt) {
                 if (teleportLock != o.id && !travel) { travel = true; travelWorld = o.teleport.world; travelTarget = o.teleport.target; from = o.id; }
                 break;
             case ObjKind::Trigger:
+                if (entered && !o.name.empty() && o.name[0] != '_') placesFound.insert(CurrentWorld() + "|" + o.name);   // (a place found: named on the map)
                 if (entered) Signal(When::EnterZone, o.name);
                 if (!entered || (o.trigger.once && firedOnce.count(o.id))) break;
                 firedOnce.insert(o.id);

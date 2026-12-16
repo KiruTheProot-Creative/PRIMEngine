@@ -142,6 +142,11 @@ void App::HudMinimap(ImDrawList* dl) {
                 dl->AddCircleFilled(ImVec2(mc.x + ox, mc.y + oy), 11 * s, hudCol(pal::marker, 0.18f));
                 hudDiamond(dl, ImVec2(mc.x + ox, mc.y + oy), 8 * s, hudCol(pal::marker, 1), hudCol(pal::back, 1), s);
             }
+            if (ownMarkerOn && ownMarkerWorld == CurrentWorld()) {   // his own marker (set on the map)
+                float ox, oy; bool in; minimapPoint(player.feet.x, player.feet.z, ownMarker.x, ownMarker.y, blocksAcross, 248 * s, ox, oy, in);
+                if (!in) { float l = std::sqrt(ox * ox + oy * oy); if (l > 1e-3f) { ox *= (mr - 10 * s) / l; oy *= (mr - 10 * s) / l; } }
+                hudDiamond(dl, ImVec2(mc.x + ox, mc.y + oy), 6 * s, hudCol(0x7A1F12, 0.9f), hudCol(0xE6E6E6, 1), 1.2f * s);
+            }
             // the ring
             dl->AddCircle(mc, 146 * s, hudCol(pal::line, 0.55f), 128, 1 * s);
             UiRing(dl, mc, 125.5f * s, 140.5f * s);

@@ -76,7 +76,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
 // ---------------------------------------------------------------- opening, closing, keys
 void App::OpenGameMenu(int tab) {
         if (!playMode || menuOn) return;
-        menuOn = true; menuTab = std::clamp(tab, 0, 5); menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{};
+        menuOn = true; menuTab = std::clamp(tab, 0, 5); menuTabWas = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{};
         paused = true; Capture(false); GameSnd(&PlayerSounds::menuOpen);
     }
 void App::CloseGameMenu() {
@@ -110,6 +110,15 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
             else if ((k == VK_DOWN || k == 'S') && n) { menuQuest = (menuQuest + 1) % n; tabSnd(); }
             else if (k == 'F' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); } }
             else if (k == 'M' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); } menuTab = 2; mapFocusQuest = true; tabSnd(); }
+            return true;
+        }
+        if (menuTab == 2) {   // Map: the keys move it, + / - zoom, C back to him
+            double step = 60 / mapZoom;
+            if (k == VK_LEFT || k == 'A') mapCenter.x -= step; else if (k == VK_RIGHT || k == 'D') mapCenter.x += step;
+            else if (k == VK_UP || k == 'W') mapCenter.y -= step; else if (k == VK_DOWN || k == 'S') mapCenter.y += step;
+            else if (k == VK_OEM_PLUS || k == VK_ADD || k == 'R') mapZoom = std::min(16.0, mapZoom * 1.25);
+            else if (k == VK_OEM_MINUS || k == VK_SUBTRACT || k == 'F') mapZoom = std::max(0.6, mapZoom / 1.25);
+            else if (k == 'C') mapCenter = { player.feet.x, player.feet.z };
             return true;
         }
         if (menuTab != 0) return true;
@@ -233,9 +242,12 @@ void App::GameMenu(float dt) {
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), "Level", 0.02f, 1);
         }
         // ---- the tab
+        if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
+        menuTabWas = menuTab;
         std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" }, { "Q / E", "Switch tab" } };
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
+        else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }
     }

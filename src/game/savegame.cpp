@@ -57,7 +57,7 @@ bool readSave(const std::string& path, SaveGame& g) {
     return true;
 }
 bool deleteSave(const std::string& dir, int slot) {
-    std::error_code ec; bool a = std::filesystem::remove(saveSlotPath(dir, slot), ec); std::filesystem::remove(saveSlotPicture(dir, slot), ec);
+    std::error_code ec; bool a = std::filesystem::remove(saveSlotPath(dir, slot), ec); std::filesystem::remove(saveSlotPicture(dir, slot), ec); std::filesystem::remove(slotBase(dir, slot) + ".map", ec);
     return a;
 }
 
