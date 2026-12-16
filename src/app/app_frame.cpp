@@ -212,6 +212,14 @@ int App::RunQuickLook() {
                 if (playMode) { loadingOn = false; quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
+                if (playMode) {   // the game menu: open, every tab drawn, an item picked up and put back, closed
+                    OpenGameMenu(0); int drawn = 0;
+                    for (int t = 0; t < 6; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }
+                    menuTab = 0; menuMouse = false; menuCurX = menuCurY = 0; size_t before = bag.pack.items.size(); MenuGridClick(0, 0); bool held = menuHeld.on; MenuGridClick(0, 0); bool back = !menuHeld.on && bag.pack.items.size() == before;
+                    uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
+                    Log("game menu: " + std::to_string(drawn) + " of 6 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
+                    if (drawn < 6 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
+                }
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
                 if (playMode) StopPlay();
