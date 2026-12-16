@@ -81,7 +81,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
 // ---------------------------------------------------------------- opening, closing, keys
 void App::OpenGameMenu(int tab) {
         if (!playMode || menuOn) return;
-        menuOn = true; menuTab = std::clamp(tab, 0, 5); menuTabWas = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{};
+        menuOn = true; menuTab = std::clamp(tab, 0, 5); menuTabWas = -1; menuSysAsk = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{};
         paused = true; Capture(false); GameSnd(&PlayerSounds::menuOpen);
     }
 void App::CloseGameMenu() {
@@ -110,7 +110,8 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         if ((k == 'Q' || k == VK_PRIOR || k == 'E' || k == VK_NEXT) && menuTab == 1) MenuSkillsLeave();   // (leaving the Skills tab: points not confirmed go back)
         if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + 5) % 6; menuDropAsk = -1; tabSnd(); return true; }
         if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % 6; menuDropAsk = -1; tabSnd(); return true; }
-        if (menuTab == 1) return MenuSkillsKey(k, repeat);   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
+        if (menuTab == 1) return MenuSkillsKey(k, repeat);
+        if (menuTab == 5) return MenuSystemKey(k, repeat);   // System: up / down, Enter   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
         if (menuTab == 3) {   // Quests: up / down picks, F tracks, M shows it on the map
             std::vector<std::string> order = MenuQuestOrder(); int n = (int)order.size();
             if ((k == VK_UP || k == 'W') && n) { menuQuest = (menuQuest + n - 1) % n; tabSnd(); }
@@ -276,6 +277,7 @@ void App::GameMenu(float dt) {
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
         else if (menuTab == 4) { MenuCrafting(dl, m, mouse, click); keys.push_back({ "HOLD F", "Craft the most you can" }); }
         else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); keys.push_back({ "1 - 6", "Switch tree" }); }
+        else if (menuTab == 5) { MenuSystem(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }

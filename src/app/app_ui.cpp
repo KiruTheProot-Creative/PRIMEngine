@@ -416,7 +416,7 @@ void App::StartPlay(bool grabMouse) {
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
-        skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
+        journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
         wheelOn = false; wheelAmt = 0; wheelSel = -1; spellCool = wardLeft = lightLeft = manaWait = 0; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
         hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
         EvStart();

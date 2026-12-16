@@ -453,6 +453,9 @@ struct App {
     void LoadSkillTrees(); void SaveSkillTrees(); void SkillTreeDraw(ImDrawList* dl, ImVec2 o, float z, int tree, const SkillProgress& p, const std::string& sel, const std::string& hover, float fa);
     std::string SkillTreeHit(ImVec2 local, int tree) const; void SkillsStep(); float SkillFx(const char* name) const; void SkillUse(const std::string& kind, float times = 1);
     std::vector<const SkillDef*> MenuTreeSkills() const; void MenuSkillAdd(); void MenuSkillsLeave(); void MenuSkills(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuSkillsKey(WPARAM k, bool repeat); void SkillTreesWindow();
+    // the menu's System tab (app_system.cpp)
+    enum class SysBtn { Save, Options, Title, Quit }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
+    std::vector<SysBtn> MenuSystemButtons() const; void MenuSystemChoose(int i); bool MenuSystemKey(WPARAM k, bool repeat); void MenuSystem(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void LoadRecipes(); void SaveRecipes(); std::vector<int> MenuRecipeOrder() const; void CraftNow(bool most); void CraftingWindow();
     void MenuCrafting(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
