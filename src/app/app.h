@@ -14,6 +14,7 @@
 #include "../game/items.h"
 #include "../game/savegame.h"
 #include "../game/armor.h"
+#include "../game/quests.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -425,6 +426,11 @@ struct App {
     ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; std::array<ArmorPicture, ArmorParts> armorMasks; int armorMasksFound = 0; bool armorMasksTold = false;
     std::string ArmorDir() const { std::error_code ec; std::string b = projectDir + "/teneram_armor_folder/armor"; return std::filesystem::exists(projectDir + "/armor", ec) || !std::filesystem::exists(b, ec) ? projectDir + "/armor" : b; }
     void HeroSkinStep(); const std::string& HeroSword() const; const std::string& HeroShield() const;
+    // quests (app_quests.cpp): the book (Game > Quests, quests.txt), the journey's log; `quest` is what the HUD shows (the tracked one)
+    QuestBook questBook; QuestLog questLog; bool questsWin = false, mapFocusQuest = false; int questsSel = 0, menuQuest = 0;
+    void LoadQuests(); void SaveQuests(); void QuestSync(); void QuestReward(const QuestDef& d); void QuestsWindow();
+    void MenuQuests(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
+    std::vector<std::string> MenuQuestOrder();   // the Quests tab's rows: main, side, done
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);

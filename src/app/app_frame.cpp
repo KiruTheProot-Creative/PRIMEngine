@@ -220,7 +220,7 @@ int App::RunQuickLook() {
                 }
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
-                if (playMode) { loadingOn = false; quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }   // (past the loading screen: the HUD itself)
+                if (playMode) { loadingOn = false; questLog.set(questBook, "Quick look", "Draw the HUD"); QuestSync(); }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
                 if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(projectDir, journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
@@ -834,7 +834,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());

@@ -278,7 +278,7 @@ float Bag::total(const ItemLibrary& lib, float ItemStats::* f) const { float v =
 
 std::string Bag::text() const {
     std::ostringstream f;
-    f << "gold " << gold << "\nlevel " << level << "\nattrs"; for (int a : attrs) f << " " << a;
+    f << "gold " << gold << "\nlevel " << level << "\nxp " << xp << "\nattrs"; for (int a : attrs) f << " " << a;
     f << "\npack " << pack.cols << " " << pack.rows << "\n";
     for (const PackItem& it : pack.items) f << "it " << it.id << " " << it.count << " " << it.x << " " << it.y << " " << (it.turned ? 1 : 0) << "\n";
     for (int s = 0; s < (int)EquipSlot::Count; s++) if (!eq.slot[s].empty()) f << "worn " << s << " " << eq.slot[s] << "\n";
@@ -289,7 +289,7 @@ bool Bag::parse(const std::string& text) {
     *this = Bag{};
     std::istringstream f(text); std::string k;
     while (f >> k) {
-        if (k == "gold") f >> gold; else if (k == "level") f >> level;
+        if (k == "gold") f >> gold; else if (k == "level") f >> level; else if (k == "xp") f >> xp;
         else if (k == "attrs") { for (int& a : attrs) f >> a; }
         else if (k == "pack") f >> pack.cols >> pack.rows;
         else if (k == "it") { PackItem it; int t = 0; f >> it.id >> it.count >> it.x >> it.y >> t; it.turned = t != 0; pack.items.push_back(it); }

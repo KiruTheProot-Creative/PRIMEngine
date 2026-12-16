@@ -14,6 +14,7 @@ void App::UpdateGame(double dt) {
                                    if (playMode) PadMove(c, dt); }   // (a controller: the sticks)
             if (demoDrive) c = demoCtl;
             UpdatePlayRules();   // (the Player window's rules: since the ZS clean-up play had run on the built-in ones)
+            if (playMode) QuestSync();   // (the HUD's quest: the tracked one)
             if (playMode && !paused && !Frozen()) playedSecs += std::min(dt, 0.25);   // (the journey's time played)
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
             if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)

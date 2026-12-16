@@ -2,6 +2,7 @@
 #include "../src/game/items.h"
 #include "../src/game/savegame.h"
 #include "../src/game/armor.h"
+#include "../src/game/quests.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2118,6 +2119,18 @@ int main() {
         ItemLibrary L = ItemLibrary::examples(); L.find("leather_cap")->skin = "leather.png"; L.find("iron_sword")->weapon = "Iron sword"; ItemLibrary L2; L2.parse(L.text());
         bool saved = L2.find("leather_cap")->skin == "leather.png" && L2.find("iron_sword")->weapon == "Iron sword";
         CHECK(ok && bareOk && saved, "armor as texture: helmet and boots put on through their masks (scaled to the body), see-through pixels keep the body, nothing worn = bare; saved with the item");
+    }
+    {   // quests: the book's quest started by an event, its objectives one by one (a hidden one shown when it comes), done; made-up ones; tracking; saved
+        QuestBook B = QuestBook::examples(); QuestLog L; L.startNewGame(B);
+        std::string n, o, m; bool start = L.quests.size() == 1 && L.tracked == "the_last_lantern" && L.shown(B, n, o, m) && n == "The Last Lantern" && o == "Speak with Brother Aldric at the smithy";
+        bool fresh = L.set(B, "A Smith Without Iron", "") && L.tracked == "the_last_lantern" && !L.set(B, "a_smith_without_iron", "");   // (a side quest: the main one stays tracked)
+        L.next(B, "the_last_lantern"); L.next(B, "The Last Lantern"); L.shown(B, n, o, m); bool step = o == "Reach the ruined chapel" && L.find("the_last_lantern")->step == 2;
+        bool lastNot = !L.next(B, "the_last_lantern"); bool done = L.next(B, "the_last_lantern") && L.find("the_last_lantern")->done && L.tracked == "a_smith_without_iron";
+        bool madeUp = L.set(B, "Find the cat", "Look behind the mill") && L.find("q_find_the_cat") && L.find("q_find_the_cat")->objective == "Look behind the mill" && L.next(B, "Find the cat");
+        L.find("a_smith_without_iron")->marker = "Smith"; L.find("a_smith_without_iron")->seen = true; QuestLog L2; L2.parse(L.text());
+        bool saved = L2.text() == L.text() && L2.tracked == L.tracked && L2.find("a_smith_without_iron")->marker == "Smith";
+        QuestBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("the_last_lantern")->objectives[3].hidden && B2.find("wolves_at_the_mill")->item == "silver_ring" && B2.find("the_last_lantern")->story.size() > 50;
+        CHECK(start && fresh && step && lastNot && done && madeUp && saved && book, "quests: started with a new game, side ones leave the main one tracked, objectives one by one, done (the next tracked), made-up ones, saved");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

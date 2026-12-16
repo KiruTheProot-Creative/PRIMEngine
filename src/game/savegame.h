@@ -20,7 +20,8 @@ struct SaveGame {
     float health = 0, mana = 0;
     std::string bag;                                  // Bag::text()
     std::set<std::string> keys; std::map<std::string, int> counts;
-    bool questOn = false; std::string questName, questObjective, questMarker;
+    bool questOn = false; std::string questName, questObjective, questMarker;   // (the tracked quest, as the HUD showed it)
+    std::string questLog;                             // QuestLog::text()
 };
 constexpr int kSaveSlots = 3;
 std::string saveSlotPath(const std::string& projectDir, int slot);   // <project>/saves/slot_1.txt (slot from 0)

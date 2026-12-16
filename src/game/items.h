@@ -92,7 +92,7 @@ std::vector<ItemLine> itemLines(const ItemDef& d, const ItemDef* worn);
 struct Bag {
     Pack pack; Equipment eq;
     std::array<std::string, 4> quick;                 // the quick items (keys 1 to 4): item ids
-    int gold = 0, level = 1;
+    int gold = 0, level = 1, xp = 0;
     std::array<int, AttrCount> attrs{ 10, 10, 10, 10, 10, 10 };
     // what an item would be compared with: what is in its slot (rings: the first ring, or an empty slot)
     EquipSlot slotFor(const ItemDef& d) const;

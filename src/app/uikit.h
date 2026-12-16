@@ -29,4 +29,5 @@ struct MenuSpace {
     ImVec2 P(float x, float y) const { return ImVec2(ox + x * s, oy + y * s); }
     ImVec2 Inv(ImVec2 p) const { return ImVec2((p.x - ox) / s, (p.y - oy) / s); }
 };
+inline bool inRectM(ImVec2 p, float x, float y, float w, float h) { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
 }

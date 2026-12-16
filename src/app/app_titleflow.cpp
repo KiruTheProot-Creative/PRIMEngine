@@ -38,7 +38,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana;
-        g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker;
+        g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
             const int W = 160, H = 104; std::vector<uint8_t> px(W * H * 4); int N = hudMapShown.size;
@@ -55,14 +55,16 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; playedSecs = g.played;
         if (!g.world.empty() && g.world != CurrentWorld()) TravelTo(g.world, "");
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
-        quest.on = g.questOn; quest.name = g.questName; quest.objective = g.questObjective; quest.marker = g.questMarker;
+        questLog.parse(g.questLog);
+        if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)
+        QuestSync();
         player.feet = g.pos; player.yaw = g.yaw; player.vel = { 0, 0, 0 }; playSpawn = g.pos; playYaw = g.yaw;
         UpdatePlayRules(); play.health = g.health > 0 ? std::min(g.health, playRules.maxHealth) : playRules.maxHealth; mana = g.mana;
         return true;
     }
 void App::StartJourney() {   // (in play: a new game has just started) the keeper's name, his talent's gear, his slot
         journeySlot = flowNewSlot; heroName = flowName; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
-        bag = Bag{}; bag.startWith(items, flowTalent); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
+        bag = Bag{}; bag.startWith(items, flowTalent); questLog.startNewGame(questBook); QuestSync(); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
         SaveJourney(nullptr);
     }
 

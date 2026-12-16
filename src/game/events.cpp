@@ -68,7 +68,8 @@ const Need& needOf(Do d) {
         { "on the visor:", false, false, true, true, "", "how strong" },
         { "play the cutscene", false, false, true },
         { "unlock the landing site", false, true }, { "lock the landing site", false, true },
-        { "set the quest", false, false, true }, { "point the quest marker at", true, false, false, false, "any" }, { "finish the quest" },
+        { "set the quest", false, false, true }, { "point the quest marker at", true, false, false, false, "any" }, { "finish the quest", false, true },
+        { "move the quest on (its objective done)", false, true }, { "give the item", false, true, false, true, "", "how many" }, { "give gold", false, false, false, true, "", "how much" },
     };
     return n[std::clamp((int)d, 0, (int)Do::COUNT - 1)];
 }
@@ -155,7 +156,10 @@ std::string describe(const EventCard& c) {
         case Do::LockSite: a = "lock the landing site " + orAny(n, "?"); break;
         case Do::SetQuest: a = "set the quest " + orAny(t, "?") + (d.text.empty() ? "" : " (\"" + d.text + "\")"); break;   // (target: its name; text: the objective)
         case Do::QuestMarker: a = "point the quest marker at " + orAny(t, "?"); break;
-        case Do::QuestDone: a = "finish the quest"; break;
+        case Do::QuestDone: a = "finish the quest" + (t.empty() ? std::string() : " " + t); break;
+        case Do::QuestNext: a = "move the quest " + orAny(t, "?") + " on"; break;
+        case Do::GiveItem: a = "give " + std::to_string((int)std::max(1.f, d.number)) + " " + orAny(t, "?"); break;
+        case Do::GiveGold: a = "give " + std::to_string((int)d.number) + " gold"; break;
         default: break;
         }
         s += (k == 0 ? " " : ", ") + a;

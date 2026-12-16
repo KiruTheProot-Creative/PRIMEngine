@@ -96,7 +96,7 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         if (!menuOn) {
             if (!playMode || paused || repeat || optOn) return false;
             if (settings.keys.uses(Act::Menu, (int)k)) { OpenGameMenu(menuTab); return true; }
-            if (settings.keys.uses(Act::Map, (int)k)) { OpenGameMenu(2); return true; }
+            if (settings.keys.uses(Act::Map, (int)k)) { OpenGameMenu(2); mapFocusQuest = false; return true; }
             if (k >= '1' && k <= '4') { UseQuickItem((int)(k - '1')); return true; }
             return false;
         }
@@ -104,6 +104,14 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         if (k == VK_ESCAPE || (!repeat && settings.keys.uses(Act::Menu, (int)k))) { if (menuHeld.on) { MenuReturnHeld(); return true; } CloseGameMenu(); return true; }
         if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + 5) % 6; menuDropAsk = -1; tabSnd(); return true; }
         if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % 6; menuDropAsk = -1; tabSnd(); return true; }
+        if (menuTab == 3) {   // Quests: up / down picks, F tracks, M shows it on the map
+            std::vector<std::string> order = MenuQuestOrder(); int n = (int)order.size();
+            if ((k == VK_UP || k == 'W') && n) { menuQuest = (menuQuest + n - 1) % n; tabSnd(); }
+            else if ((k == VK_DOWN || k == 'S') && n) { menuQuest = (menuQuest + 1) % n; tabSnd(); }
+            else if (k == 'F' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); } }
+            else if (k == 'M' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); } menuTab = 2; mapFocusQuest = true; tabSnd(); }
+            return true;
+        }
         if (menuTab != 0) return true;
         if (k == VK_LEFT || k == 'A') { menuCurX = std::max(0, menuCurX - 1); menuMouse = false; tabSnd(); }
         else if (k == VK_RIGHT || k == 'D') { menuCurX = std::min(bag.pack.cols - 1, menuCurX + 1); menuMouse = false; tabSnd(); }
@@ -227,6 +235,7 @@ void App::GameMenu(float dt) {
         // ---- the tab
         std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" }, { "Q / E", "Switch tab" } };
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); }
+        else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }
     }
