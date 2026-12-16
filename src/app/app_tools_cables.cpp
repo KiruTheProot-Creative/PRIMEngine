@@ -120,7 +120,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         {   // fighting: attacking or parrying he stands his ground; behind the shield he moves at the targeting pace; a swing goes where the keys point
             if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
             if (heroCombat.blocking) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (behind the shield: the targeting pace)
-            if (heroKeyAttack && heroCombat.move == Move::None && !lockedOn && (keys.x != 0 || keys.z != 0)) { heroYaw = std::atan2(keys.x, keys.z); heroYawSet = true; }   // (a swing goes where the keys point)
+            if (heroBow.busy()) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; }   // (the bow drawn: the targeting pace, no jumping)
+            if (heroKeyAttack && heroCombat.move == Move::None && !lockedOn && !HeroBowWeapon() && (keys.x != 0 || keys.z != 0)) { heroYaw = std::atan2(keys.x, keys.z); heroYawSet = true; }   // (a swing goes where the keys point)
         }
 
         // ---- crouching: held or pressed (Options > Controls); standing up again only where there is room
@@ -182,7 +183,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                     else if (lockedOn && !none) heroYaw = std::atan2(d.x, d.z);   // (no such clip: turn and roll away, as before; no direction: roll forward)
                 }
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
-                if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
+                if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; bowCancel(heroBow); stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
             }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
         }
@@ -195,7 +196,10 @@ void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, 
         V3 head = player.feet + V3{ 0, std::max(0.3, player.eyeH) * 0.97, 0 };   // (crouched: lower)
         double cp = std::clamp(player.pitch, -1.25, 1.1);
         V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
-        V3 want = head - d * (double)heroCamDist + V3{ 0, 0.45, 0 };
+        aimZoom += ((heroBow.aiming() || heroBow.stage == BowState::Release ? 1.f : 0.f) - aimZoom) * (float)std::min(1.0, dt * 9);   // (aiming the bow: closer, over his left shoulder)
+        double camD = heroCamDist + (std::min((double)heroCamDist, 1.9) - heroCamDist) * aimZoom;
+        V3 side{ -std::cos(player.yaw), 0, std::sin(player.yaw) };   // (the camera's left)
+        V3 want = head - d * camD + V3{ 0, 0.45 - 0.2 * aimZoom, 0 } + side * (0.55 * aimZoom);
         V3 e = want - head; double L = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z); e = e * (1 / std::max(1e-6, L));
         Hit h; if (world->raycast(head, e, L, h)) want = head + e * std::max(0.3, h.t - 0.3);
         if (!heroCamSet) { heroCamEye = want; heroCamSet = true; }

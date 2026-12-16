@@ -6,9 +6,31 @@
 
 Box3 App::PlayerBox() const { return { { player.feet.x - player.halfW, player.feet.y, player.feet.z - player.halfW }, { player.feet.x + player.halfW, player.feet.y + player.height, player.feet.z + player.halfW } }; }
 
+void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const {   // a hit's damage and stun (as multipliers of the move's own), and what it trains
+        bool bash = mv == Move::Bash; const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]);
+        std::string ln = wi ? Lower(wi->line) : std::string(); bool two = ln.find("two-handed") != std::string::npos || ln.find("two handed") != std::string::npos;
+        use = bash ? "shield" : two ? "hit_two_handed" : "hit_one_handed";
+        float dm = 1, sm = 1;
+        if (!bash && wi && wi->kind == ItemKind::Weapon && wi->st.damage > 0 && moveDamage(mv) > 0) {   // (the weapon's damage, its share by the move; its stagger against a light hit's 20)
+            dm = bag.weaponDamage(items, *wi) * moveFactor((int)mv) / moveDamage(mv);
+            if (wi->st.stagger > 0) sm = wi->st.stagger / 20.f;
+        }
+        dmgMul = dm * (bash ? 1.f : 1 + SkillFx(two ? "damage_two_handed" : "damage_one_handed") / 100); stunMul = sm * (1 + (bash ? SkillFx("bash_stun") : SkillFx("stagger")) / 100);
+    }
+float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised shield, a hit from in front: the shield's block % kept off it, paid for in stamina; what gets through
+        if (!heroCombat.blocking || dmg <= 0) return dmg;
+        const ItemDef* sh = items.find(bag.eq[EquipSlot::Support]); float pct = sh ? sh->st.block : 50.f;   // (a shield from the Player window, not an item: half)
+        if (hasFrom) { V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l > 1e-3 && (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l < -0.2) return dmg; }   // (from behind: not blocked)
+        float kept = dmg * (1 - blockTakes(pct)), cost = kept * 0.8f + 4;
+        if (stam.value < cost) { float part = std::max(0.f, stam.value) / std::max(1.f, cost); kept *= part; stam.spend(stam.value); combatCancel(heroCombat); heroCombat.guard = CombatState::Off; Toast("Guard broken"); }   // (out of breath: the guard breaks, the rest of the blow gets through)
+        else { stam.spend(cost); combatBlockHit(heroCombat); }
+        SkillUse("shield"); GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
+        return dmg - kept;
+    }
 void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
         if (!playMode || play.dead() || playerInvuln > 0 || dmg <= 0) return;
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
+        dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
         if (play.health <= 0) { play.health = 0; static std::string why; why = "defeated by " + by; play.cause = why.c_str(); }
@@ -23,7 +45,11 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         {   // he faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
             double sp = std::hypot(player.vel.x, player.vel.z);
             if (!heroYawSet) { heroYaw = player.yaw; heroYawSet = true; }
-            if (heroLocked) {   // (locked on: he faces the target - a training dummy in view - else where the camera looks)
+            if (heroBow.aiming() || heroBow.stage == BowState::Release) {   // (the bow up: his legs stay planted and his upper body turns to the aim; past 45 degrees his feet turn after it)
+                double tw = std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979), lim = 45 * 3.14159265358979 / 180;
+                if (std::fabs(tw) > lim) heroYaw += (std::fabs(tw) - lim) * (tw > 0 ? 1 : -1) * std::min(1.0, dt * 10);
+            }
+            else if (heroLocked) {   // (locked on: he faces the target - a training dummy in view - else where the camera looks)
                 V3 tp; double want = player.yaw; if (HudTargetPos(tp)) want = std::atan2(tp.x - player.feet.x, tp.z - player.feet.z);
                 double dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979); heroYaw += dyaw * std::min(1.0, dt * 14); }
             else if (sp > 0.3 && !heroRollOn) {
@@ -48,19 +74,31 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         heroPoseLast = pose;
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
-            ci.attack = heroKeyAttack; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
+            ci.attack = heroKeyAttack && !HeroBowWeapon(); ci.block = heroKeyBlock;   // (with a bow, Attack draws the bow instead) ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
                 bool newSwing = heroCombat.swing != heroSwingSeen; const PlayerRules& pr = playRules;
-                float cost = heroCombat.move == Move::Heavy ? pr.costHeavy : heroCombat.move == Move::Bash ? pr.costBash : pr.costLight;
-                if (!newSwing && heroCombat.move == Move::Heavy && heroMoveSeen != Move::Heavy) cost = std::max(0.f, pr.costHeavy - pr.costLight);
+                float light = pr.costLight, heavy = pr.costHeavy;   // (the worn weapon's stamina per swing, if it has one: heavy swings take 1.8 times it)
+                if (const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); wi && wi->st.swingStamina > 0) { light = wi->st.swingStamina; heavy = wi->st.swingStamina * 1.8f; }
+                float cost = heroCombat.move == Move::Heavy ? heavy : heroCombat.move == Move::Bash ? pr.costBash : light;
+                if (!newSwing && heroCombat.move == Move::Heavy && heroMoveSeen != Move::Heavy) cost = std::max(0.f, heavy - light);
                 if (newSwing || heroCombat.move == Move::Heavy) stam.spend(cost);
                 heroSwingSeen = heroCombat.swing; heroMoveSeen = heroCombat.move;
             }
         }
+        if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
+            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling;
+            bi.canShoot = !HeroAmmo().empty() || !playMode; bi.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
+            bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
+            if (bi.attack && !heroBow.attackPrev && bi.armed && !bi.canShoot) Toast("No arrows in the pack");
+            if (playMode && !stam.can(1, playRules.staminaLimits) && heroBow.stage == BowState::Idle) bi.attack = false;   // (out of stamina: no new draw)
+            bowUpdate(m, bowClips, heroBow, bi, pose);
+            if (heroBow.started && playMode) { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); stam.spend(wi && wi->st.swingStamina > 0 ? wi->st.swingStamina : playRules.costLight); }
+            if (!bowHasClips(m, bowClips) && heroKeyAttack && !bladeWarned) { bladeWarned = true; Toast("The hero's model has no bow clips (bow_draw, bow_aim, bow_release): they come with Lorey's animation file"); }
+        } else heroBow = BowState{};
         if (heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {   // a finisher: his clip alone (it moves its own root); he stands where it began
             const FinisherDef& fd = finishers[heroFin.which]; int hc2 = m.findClip(fd.hero);
             float rate = 1;   // (Lorey's timing: a hit stop holds the moment, slow motion around the cut)
@@ -101,7 +139,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
-        bool swordOut = false, shieldOut = false;
+        bool swordOut = false, shieldOut = false, bowOut = false;
         for (const Carried& c : carried) {
             WorldObject away, hand; double k2 = heroDraw.toHand();
             bool a1 = placeWeapon(m, pose, at, c.w->sheath, *c.m, c.w->grip, away, &ikOn, &reach), a2 = k2 > 0 && placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, hand, &ikOn, &reach);
@@ -110,13 +148,26 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 const WorldObject& wo = heroWeapons.back();
                 if (c.w->kind == WeaponKind::Sword && length(c.w->bladeTip - c.w->bladeBase) > 1e-6) { bladeNow[0] = weaponPoint(*c.m, wo, c.w->bladeBase); bladeNow[1] = weaponPoint(*c.m, wo, c.w->bladeTip); swordOut = true; }
                 if (c.w->kind == WeaponKind::Shield) { shieldNow = weaponPoint(*c.m, wo, { c.m->sx * 8, c.m->sy * 8, c.m->sz * 8 }); shieldOut = true; }
+                if (c.w->kind == WeaponKind::Bow) { bowGripNow = weaponPoint(*c.m, wo, c.w->grip); bowOut = true; }
             }
         }
-        bladeHas = swordOut; shieldHas = shieldOut;
+        bladeHas = swordOut; shieldHas = shieldOut; bowHas = bowOut;
+        if (bowOut && bowTwistFor != r.bodyModel) {   // (which way his torso turns in the world for a + turn of its bone: measured once on his own model)
+            bowTwistFor = r.bodyModel; int tp = bowTorso(m);
+            if (tp >= 0) {
+                std::vector<double> p0 = m.pose(-1, 0), p1 = p0; p1[(size_t)tp * 9 + 4] += 20;
+                V3 j = m.jointRest(tp), f = j + V3{ 0, 0, -8 };   // (a point in front of his chest: the model's forward is -z)
+                auto world = [&](const std::vector<double>& pp) { std::vector<V3> c2 = m.partCarry(pp, tp, { j, f }); auto bp = [&](V3 q) { return objectPoint(at, m.frame(), V3{ (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
+                    V3 d = bp(c2[1]) - bp(c2[0]); return std::atan2(d.x, d.z); };
+                double dy = std::remainder(world(p1) - world(p0), 2 * 3.14159265358979); bowTwistSign = dy >= 0 ? 1.f : -1.f;
+            }
+        }
+        if (heroBow.loosed && playMode) ShootArrow(heroBow.power);
         if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {
             bladeWarned = true; Toast("The sword has no blade line yet, so it can't hit anything: Player > Weapons > Blade: along its length");
         }
         UpdateDummies(dt);
+        UpdateArrows(dt);
     }
 
 double App::HeroBodyScale() const {
@@ -183,10 +234,9 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                 bool hit = false; V3 where = feet + V3{ 0, h * 0.6, 0 };
                 if (heroCombat.move == Move::Bash) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
                 else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
-                if (hit) {   // (the skill trees: the damage and stun his ranks add; the use skill the hit raises)
-                    bool bash = heroCombat.move == Move::Bash; const ItemDef* wd = items.find(HeroSword()); std::string ln = wd ? Lower(wd->line) : std::string(); bool two = ln.find("two-handed") != std::string::npos || ln.find("two handed") != std::string::npos;
-                    float dm = bash ? 1.f : 1 + SkillFx(two ? "damage_two_handed" : "damage_one_handed") / 100, sm = 1 + (bash ? SkillFx("bash_stun") : SkillFx("stagger")) / 100;
-                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) SkillUse(bash ? "shield" : two ? "hit_two_handed" : "hit_one_handed");
+                if (hit) {   // the worn weapon's numbers (its damage with his attributes, its stagger), the skill trees' ranks; the use skill the hit raises
+                    float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
+                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) SkillUse(use);
                 }
             }
             // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had
@@ -312,6 +362,7 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
     }
 
 void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each dummy's health and stun bars, damage numbers, the finisher prompt
+        DrawArrows(dl);
         for (size_t i = 1; i < swingTrail.size(); i++) {
             const TrailPt& p = swingTrail[i - 1], & q = swingTrail[i]; ImVec2 a, b, c, d;
             if (!Project(p.a, a) || !Project(p.b, b) || !Project(q.a, c) || !Project(q.b, d)) continue;

@@ -89,7 +89,7 @@ void App::RunAction(const EventDo& d) {
             ParticleSettings p = particlePreset(d.text.empty() ? "Sparks" : d.text); p.burst = std::max(p.burst, 30); SpawnFx(p, at, { 0, 1, 0 }); }); break;
         case Do::Teleport: { std::string t = d.target; pending = [this, t] { TravelTo("", t); }; break; }
         case Do::Heal: play.health = std::min(playRules.maxHealth, play.health + d.number); Toast("+" + std::to_string((int)d.number) + " health"); break;
-        case Do::Hurt: if (!play.dead()) { play.health -= d.number * playRules.damageTaken; play.hurtFlash = 0.4; GameSnd(&PlayerSounds::hurt, SND_MOVEMENT); if (play.health <= 0) { play.health = 0; play.cause = "got hurt too much"; } } break;
+        case Do::Hurt: if (!play.dead()) { float dmg = HeroBlock(d.number, player.feet, false); play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; GameSnd(&PlayerSounds::hurt, SND_MOVEMENT); if (play.health <= 0) { play.health = 0; play.cause = "got hurt too much"; } } break;
         case Do::Kill: if (!play.dead()) { play.health = 0; play.cause = "were killed"; } break;
         case Do::Checkpoint: playSpawn = player.feet; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); break;
         case Do::GiveKey: if (!nm.empty()) { inv.keys.insert(nm); Toast("You got the " + nm); } break;

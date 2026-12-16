@@ -7,6 +7,7 @@
 #include "../src/game/crafting.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
+#include "../src/game/archery.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2068,8 +2069,9 @@ int main() {
         bool start = b.eq[EquipSlot::Weapon] == "iron_sword" && b.eq[EquipSlot::Support] == "round_shield" && b.eq[EquipSlot::Feet] == "worn_boots" && b.pack.countOf("health_draught") == 3
                      && std::find(b.quick.begin(), b.quick.end(), "health_draught") != b.quick.end() && b.attrs[STR] == 12;
         b.pack.add(L, "steel_longsword", 1); int li = -1; for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "steel_longsword") li = i;
-        bool needs = !b.equip(L, li, why) && why == "Needs STR 14";
-        b.attrs[STR] = 14; bool swapped = b.equip(L, li, why) && b.eq[EquipSlot::Weapon] == "steel_longsword" && b.pack.countOf("iron_sword") == 1 && b.pack.countOf("steel_longsword") == 0;
+        bool needs = !b.meetsNeeds(*L.find("steel_longsword")) && b.weaponDamage(L, *L.find("steel_longsword")) < 31 * 0.65f;
+        bool swapped = b.equip(L, li, why) && why.find("needs STR 14") != std::string::npos && b.eq[EquipSlot::Weapon] == "steel_longsword" && b.pack.countOf("iron_sword") == 1 && b.pack.countOf("steel_longsword") == 0;
+        b.attrs[STR] = 14;
         auto lines = itemLines(*L.find("steel_longsword"), L.find("iron_sword")); bool cmp = !lines.empty() && lines[0].label == "Damage" && lines[0].value == 31 && lines[0].diff == 7 && lines[2].lowerBetter;
         b.pack.add(L, "silver_ring", 2); int ri = -1; for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "silver_ring") ri = i;
         b.equip(L, ri, why); for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "silver_ring") ri = i; b.equip(L, ri, why);
@@ -2187,6 +2189,51 @@ int main() {
         SkillProgress P2; P2.parse(P.text()); bool saved = P2.text() == P.text();
         Bag b; b.level = 1; b.xp = 250 + 500 + 10; SkillProgress Q; int up = levelUps(b, T, Q); bool lv = up == 2 && b.level == 3 && b.xp == 10 && Q.points == 4;
         CHECK(file && needs && buy && useNeed && back && conf && rose && st && fx && saved && lv, "skill trees: saved, ranks need the skill before and the use level, take back and confirm, use rises, effects, levels from XP");
+    }
+    {   // the gear's rules: armor softens (50: two thirds through, 100: half), scaling raises damage, unmet needs weaken it, block, carry weight and limit, the moves' shares
+        ItemLibrary L = ItemLibrary::examples(); Bag b; b.attrs = { 10, 10, 10, 10, 10, 10 };
+        bool armor = std::fabs(armorTakes(0) - 1) < 1e-5f && std::fabs(armorTakes(50) - 2 / 3.f) < 1e-4f && std::fabs(armorTakes(100) - 0.5f) < 1e-5f;
+        const ItemDef& sw = *L.find("iron_sword"); float d10 = b.weaponDamage(L, sw); b.attrs[STR] = 30; float d30 = b.weaponDamage(L, sw); b.attrs[STR] = 50; b.attrs[DEX] = 50; float d50 = b.weaponDamage(L, sw);
+        bool scale = std::fabs(d10 - 24) < 1e-3f && std::fabs(d30 - 24 * 1.35f) < 1e-3f && std::fabs(d50 - 24 * 2.0f) < 1e-3f && std::string(scaleGrade(0.7f)) == "C" && std::string(scaleGrade(0)) == "-" && std::string(scaleGrade(1.4f)) == "S";
+        b.attrs = { 8, 10, 10, 10, 10, 10 }; bool weak = std::fabs(b.weaponDamage(L, sw) - 24 * 0.6f) < 1e-3f;
+        bool block = std::fabs(blockTakes(45) - 0.55f) < 1e-5f && blockTakes(150) == 0;
+        Bag c; c.attrs = { 10, 10, 10, 10, 10, 10 }; c.pack.add(L, "iron_ore", 1); c.eq[EquipSlot::Weapon] = "iron_sword"; c.eq[EquipSlot::Chest] = "travellers_coat"; c.pack.add(L, "arrows", 20);
+        bool carry = std::fabs(c.carried(L) - (6 + 4 + 20 * 0.05f)) < 1e-3f && c.carryLimit(L) == 60 && (c.attrs[CON] = 20, c.carryLimit(L) == 90);
+        bool moves = moveFactor(1) == 1 && moveFactor(3) == 1.25f && moveFactor(4) == 1.7f;
+        ItemLibrary L2; L2.parse(L.text()); bool saved = L2.find("iron_sword")->st.scale[STR] == 0.7f && L2.text() == L.text();
+        CHECK(armor && scale && weak && block && carry && moves && saved, "gear: armor softens hits, scaling and unmet needs change damage, block, carry weight and limit, saved");
+    }
+    {   // the bow (Lorey's bow_* clips): draw -> aim while held -> release (the arrow leaves) -> recover; a quick shot; pitch; the twist; arrows fly, drop and stick
+        MeshModel m; m.name = "archer"; m.unitScale = 1.0 / 16;
+        for (int i = 0; i < 2; i++) {
+            MeshPart pt{}; pt.name = i ? "torso" : "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; pt.pivot[1] = i ? 12 : 8; m.parts.push_back(pt);
+            for (int v = 0; v < 3; v++) { MeshVert q{}; q.p[0] = (float)v; q.p[1] = (float)(i * 10 + v); m.raw.push_back(q); m.vpart.push_back((uint16_t)i); }
+        }
+        for (uint32_t i = 0; i < 6; i++) m.idx.push_back(i);
+        auto clip = [&](const std::string& n, float len, float val) { AnimClip c; c.name = n; c.length = len; for (int part = 0; part < 2; part++) { AnimTrack t; t.part = part; t.prop = 1; t.axis = 0; t.time = { 0, len }; t.value = { val, val }; c.tracks.push_back(t); } m.clips.push_back(c); };
+        clip("bow_idle", 3, 5); clip("bow_draw", 13 / 24.f, 20); clip("bow_quick_draw", 7 / 24.f, 22); clip("bow_aim", 2, 30); clip("bow_aim_up", 2, 70); clip("bow_aim_down", 2, 0); clip("bow_release", 6 / 24.f, 35); clip("bow_recover", 16 / 24.f, 15);
+        m.update();
+        BowClips bc; BowState s; BowInput in; in.armed = true; const float dt = 1 / 120.f; std::vector<double> rest = m.pose(-1, 0), p;
+        int loosed = 0; float power = 0; bool sawAim = false;
+        auto run = [&](float secs) { for (float t = 0; t < secs; t += dt) { p = rest; in.dt = dt; bowUpdate(m, bc, s, in, p); if (s.loosed) { loosed++; power = s.power; } sawAim |= s.stage == BowState::Aim; } };
+        in.attack = true; run(0.1f); bool drawing = s.stage == BowState::Draw && loosed == 0;
+        run(1.0f); bool aimed = s.stage == BowState::Aim && sawAim && loosed == 0 && std::fabs(p[9 + 3] - 30) < 1;   // (held: at full draw, bow_aim's 30)
+        in.pitchDeg = 20; run(0.3f); bool pitched = std::fabs(p[9 + 3] - 50) < 1.5 && std::fabs(p[3] - 30) < 1.5;   // (half way up: the torso 30 -> 50; the root (below the torso) not)
+        in.pitchDeg = 0; in.attack = false; run(1 / 60.f); bool full = loosed == 1 && std::fabs(power - 1) < 1e-4f && s.stage == BowState::Release;
+        run(2); bool back = s.stage == BowState::Idle;
+        in.attack = true; run(0.05f); in.attack = false; run(1.0f); bool quickShot = loosed == 2 && std::fabs(power - 0.6f) < 1e-4f;
+        in.attack = true; run(0.05f); in.attack = false; run(0.95f); in.attack = true; run(1 / 60.f); bool chained = s.stage == BowState::Draw && s.quick;
+        in.attack = false; run(2);
+        in.canShoot = false; in.attack = false; run(0.05f); in.attack = true; run(0.5f); bool noArrows = s.stage == BowState::Idle && loosed == 4; in.canShoot = true; in.attack = false; run(0.1f);
+        in.attack = true; in.twistDeg = 30; run(1); bool twist = std::fabs(p[9 + 4] - 30) < 0.5 && std::fabs(p[4]) < 1e-6; in.twistDeg = 90; run(0.1f); bool clamp = std::fabs(p[9 + 4] - 60) < 0.5;
+        in.armed = false; run(0.5f); bool away = s.stage == BowState::Idle;
+        Arrow a; a.pos = { 0, 2, 0 }; a.vel = { 0, 0, arrowSpeed(1) }; bool flew = false, stuck = false; V3 wall{ 0, 0, 20 };
+        auto solid = [&](V3 f, V3 t, V3& hit) { if (t.z >= wall.z && f.z < wall.z) { double k = (wall.z - f.z) / (t.z - f.z); hit = f + (t - f) * k; return true; } return false; };
+        for (int i = 0; i < 200 && !a.stuck; i++) { stuck = arrowStep(a, 1 / 120.f, 12, solid); flew |= a.pos.z > 5; }
+        bool arrow = flew && stuck && a.stuck && std::fabs(a.pos.z - 20) < 1e-6 && a.pos.y < 1.5 && a.pos.y > 1.0;   // (it dropped about 0.8 over 20 blocks)
+        V3 at = a.pos; arrowStep(a, 1, 12, solid); bool stays = length(a.pos - at) < 1e-9;
+        CHECK(drawing && aimed && pitched && full && back && quickShot && chained && noArrows && twist && clamp && away && arrow && stays,
+              "bow: draw, aim while held, pitch blends the aim clips (upper body only), loosed at full power, a quick shot, a chained quick draw, no arrows: no draw, the twist (clamped), arrows drop and stick");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

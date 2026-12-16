@@ -160,7 +160,7 @@ void App::MenuUseOrWear(int i) {
         if (i < 0 || i >= (int)bag.pack.items.size()) return;
         const ItemDef* d = items.find(bag.pack.items[i].id); if (!d) return;
         std::string why;
-        if (itemKindWorn(d->kind)) { if (bag.equip(items, i, why)) UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); else if (!why.empty()) Toast(why); return; }
+        if (itemKindWorn(d->kind)) { if (bag.equip(items, i, why)) { UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); if (!why.empty()) Toast(why); } else if (!why.empty()) Toast(why); return; }
         if (UseItem(d->id)) UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick);
     }
 bool App::UseItem(const std::string& id) {   // potions, food, bandages: what they give back
@@ -215,7 +215,7 @@ void App::MenuSlotClick(EquipSlot sl) {
         }
         const ItemDef* d = items.find(menuHeld.it.id); if (!d) return;
         if (!slotTakes(sl, d->kind)) { Toast(std::string("That doesn't go in the ") + equipSlotName(sl) + " slot"); return; }
-        if (!bag.meetsNeeds(*d)) { for (int a = 0; a < AttrCount; a++) if (bag.attrs[a] < d->needs[a]) { Toast(std::string("Needs ") + attrName(a) + " " + std::to_string(d->needs[a])); break; } return; }
+        if (!bag.meetsNeeds(*d)) { for (int a = 0; a < AttrCount; a++) if (bag.attrs[a] < d->needs[a]) { Toast(std::string("Too weak for it (needs ") + attrName(a) + " " + std::to_string(d->needs[a]) + "): it works, but badly"); break; } }   // (worn anyway)
         std::string old = bag.eq[sl]; bag.eq[sl] = menuHeld.it.id;
         if (--menuHeld.it.count > 0) { MenuReturnHeld(); if (!old.empty()) bag.pack.add(items, old, 1); snd(); return; }
         menuHeld = MenuHeld{};
@@ -334,7 +334,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
             float maxH = playRules.maxHealth, maxS = playRules.maxStamina, maxM = playRules.maxMana;   // (with what he wears: UpdatePlayRules)
             char v[6][32];
             std::snprintf(v[0], 32, "%.0f / %.0f", std::max(0.f, play.health), maxH); std::snprintf(v[1], 32, "%.0f", maxS); std::snprintf(v[2], 32, "%.0f", maxM);
-            std::snprintf(v[3], 32, "%.0f", bag.total(items, &ItemStats::damage)); std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
+            { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); std::snprintf(v[3], 32, "%.0f", wi ? bag.weaponDamage(items, *wi) : 0.f); }   // (with his attributes) std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
             const char* L[6] = { "Health", "Stamina", "Mana", "Damage", "Armor", "Block" };
             for (int i = 0; i < 6; i++) { float x = 102 + (i % 3) * 222.f, y = 892 + (i / 3) * 30.f; SpacedText(dl, 19 * s, m.P(x, y), col(pal::textMuted), L[i], 0.02f, 0); SpacedText(dl, 19 * s, m.P(x + 196, y), col(pal::text), v[i], 0.02f, 1); }
             for (int a = 0; a < AttrCount; a++) {
@@ -346,7 +346,9 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         // ---- the pack
         UiPanel(dl, m.P(812, 148), m.P(1848, 1008), s);
         UiPlate(dl, m.P(842, 194), "PACK", s);
-        { char t[48]; std::snprintf(t, sizeof t, "%d of %d spaces used", p.spacesUsed(items), p.cols * p.rows); SpacedText(dl, 18 * s, m.P(1818, 194), col(pal::textMuted), t, 0.02f, 1); }
+        { char t[48]; std::snprintf(t, sizeof t, "%d of %d spaces used", p.spacesUsed(items), p.cols * p.rows); SpacedText(dl, 18 * s, m.P(1818, 194), col(pal::textMuted), t, 0.02f, 1);
+          float kg = bag.carried(items), lim = bag.carryLimit(items); char w[48]; std::snprintf(w, sizeof w, "Weight %.0f / %.0f", kg, lim);
+          SpacedText(dl, 18 * s, m.P(1818 - SpacedWidth(18 * s, t, 0.02f) / s - 44, 194), kg > lim ? col(pal::worse) : col(pal::textMuted), w, 0.02f, 1); }   // (over: he only walks, slowly)
         const float gx = kGridX, gy = kGridY, C = kCell;
         dl->AddRectFilled(m.P(gx, gy), m.P(gx + p.cols * C, gy + p.rows * C), col(0x141414, 0.6f));
         for (int i = 1; i < p.cols; i++) dl->AddLine(m.P(gx + i * C, gy), m.P(gx + i * C, gy + p.rows * C), col(pal::line, 0.09f), 1);
@@ -425,6 +427,7 @@ static std::string fmtNum(float v, bool percent) { char t[32]; if (std::fabs(v -
 float App::MenuTooltipHeight(const ItemDef& d, const ItemDef* worn) {
         float h = 18 + 30 + 22 + 25 + (float)itemLines(d, worn).size() * 29;
         bool needs = false; for (int a : d.needs) needs |= a > 0; if (needs) h += 28;
+        bool sc = false; for (float v : d.st.scale) sc |= v > 0.001f; if (sc) h += 28;
         if (!d.flavour.empty()) h += 12 + 26 * (1 + (float)d.flavour.size() / 34);
         return h + 14 + 26 + 18;
     }
@@ -444,13 +447,22 @@ void App::MenuTooltip(ImDrawList* dl, const MenuSpace& m, const ItemDef& d, cons
             if (l.hasDiff) { bool better = l.lowerBetter ? l.diff < 0 : l.diff > 0; std::string dd = (l.diff > 0 ? "+" : "") + fmtNum(l.diff, l.percent); SpacedText(dl, 19 * s, m.P(x + w - 20, cy), col(better ? pal::better : pal::worse), dd.c_str(), 0.02f, 1); }
             cy += 29;
         }
+        {   // its scaling: a letter an attribute (E low .. S high), how much he hits with it now
+            std::string t = "Scaling"; bool any = false;
+            for (int a = 0; a < AttrCount; a++) if (d.st.scale[a] > 0.001f) { t += std::string("  ") + attrName(a) + " " + scaleGrade(d.st.scale[a]); any = true; }
+            if (any) {
+                SpacedText(dl, 17 * s, m.P(x + 20, cy), col(pal::textMuted), t.c_str(), 0.02f, 0);
+                if (d.kind == ItemKind::Weapon) { std::string now = "hits for " + fmtNum(std::round(bag.weaponDamage(items, d)), false); SpacedText(dl, 17 * s, m.P(x + w - 20, cy), col(pal::text), now.c_str(), 0.02f, 1); }
+                cy += 28;
+            }
+        }
         bool needs = false; for (int a : d.needs) needs |= a > 0;
         if (needs) {
             std::string t = "Needs"; bool ok = true;
             for (int a = 0; a < AttrCount; a++) if (d.needs[a] > 0) { t += std::string(" ") + attrName(a) + " " + std::to_string(d.needs[a]); ok &= bag.attrs[a] >= d.needs[a]; }
             float tw = SpacedWidth(17 * s, t.c_str(), 0.02f) / s;
             SpacedText(dl, 17 * s, m.P(x + 20, cy), col(pal::textMuted), t.c_str(), 0.02f, 0);
-            SpacedText(dl, 17 * s, m.P(x + 20 + tw + 8, cy), col(ok ? pal::better : pal::worse), ok ? "(you have it)" : "(not yet)", 0.02f, 0); cy += 28;
+            SpacedText(dl, 17 * s, m.P(x + 20 + tw + 8, cy), col(ok ? pal::better : pal::worse), ok ? "(you have it)" : "(not yet: weaker)", 0.02f, 0); cy += 28;
         }
         if (!d.flavour.empty()) {   // the flavour line, wrapped
             cy += 12; std::string line, word; std::istringstream ws(d.flavour);
@@ -508,6 +520,12 @@ void App::UpdatePlayRules() {
         playRules = game.player;
         if (!playMode) return;
         if (wardLeft > 0) playRules.damageTaken *= 0.5f;   // (the Ward spell)
+        playRules.damageTaken *= armorTakes(bag.total(items, &ItemStats::armor));   // (what he wears: softening - 50 armor lets two thirds through, 100 half)
+        {   // carrying too much: he only walks, slowly (Constitution raises the limit)
+            bool over = bag.carried(items) > bag.carryLimit(items) + 1e-3f;
+            if (over) { playRules.walkSpeed = std::min(playRules.walkSpeed, std::max(0.5f, playRules.walkSpeed * 0.45f)); playRules.canSprint = false; }
+            if (over && !overloaded) Toast("Carrying too much: you can only walk slowly"); overloaded = over;
+        }
         {   // the skill trees: what his levels give, and what the ranks he has do
             const float lv = (float)skillProg.levelsGained;
             playRules.maxHealth += lv * skillTrees.levelHealth + SkillFx("max_health"); playRules.maxStamina += lv * skillTrees.levelStamina + SkillFx("max_stamina"); playRules.maxMana += lv * skillTrees.levelMana + SkillFx("max_mana");

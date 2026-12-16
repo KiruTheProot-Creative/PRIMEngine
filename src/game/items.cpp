@@ -60,7 +60,9 @@ std::string ItemLibrary::text() const {
         if (!d.weapon.empty()) f << " weapon " << d.weapon << "\n";
         const ItemStats& s = d.st;
         f << " stats " << s.damage << " " << s.stagger << " " << s.swingStamina << " " << s.armor << " " << s.block << " " << s.weight << " " << s.health << " " << s.stamina << " " << s.mana << "\n";
-        f << " attrs"; for (int a : s.attrs) f << " " << a; f << "\n needs"; for (int a : d.needs) f << " " << a; f << "\nend\n";
+        f << " attrs"; for (int a : s.attrs) f << " " << a; f << "\n needs"; for (int a : d.needs) f << " " << a;
+        bool sc = false; for (float v : s.scale) sc |= v != 0; if (sc) { f << "\n scale"; for (float v : s.scale) f << " " << v; }
+        f << "\nend\n";
     }
     for (auto& s : start) f << "start " << s.first << " " << s.second << "\n";
     for (int t = 0; t < 3; t++) {
@@ -100,6 +102,7 @@ bool ItemLibrary::parse(const std::string& text) {
         else if (k == "stats") { ItemStats& s = d->st; f >> s.damage >> s.stagger >> s.swingStamina >> s.armor >> s.block >> s.weight >> s.health >> s.stamina >> s.mana; }
         else if (k == "attrs") { for (int& a : d->st.attrs) f >> a; }
         else if (k == "needs") { for (int& a : d->needs) f >> a; }
+        else if (k == "scale") { for (float& a : d->st.scale) f >> a; }
         else { std::string skip; std::getline(f, skip); }
         if (!f && !f.eof()) f.clear();
     }
@@ -113,11 +116,11 @@ ItemLibrary ItemLibrary::examples() {   // Lorey's draft items (Main.dc.html), w
     auto add = [&](const char* id, const char* name, ItemKind k, int w, int h, ItemIcon ic, uint32_t tint, int stack = 1) -> ItemDef& {
         ItemDef d; d.id = id; d.name = name; d.kind = k; d.w = w; d.h = h; d.icon = ic; d.tint = tint; d.stack = stack; L.defs.push_back(d); return L.defs.back();
     };
-    { ItemDef& d = add("iron_sword", "Iron Sword", ItemKind::Weapon, 1, 3, ItemIcon::Sword, 0xCFD3DA); d.line = "One-handed sword"; d.st.damage = 24; d.st.stagger = 14; d.st.swingStamina = 12; d.st.weight = 6; d.needs[STR] = 10; d.value = 40; d.flavour = "Plain, honest iron. It has seen more fog than battles."; }
-    { ItemDef& d = add("steel_longsword", "Steel Longsword", ItemKind::Weapon, 1, 3, ItemIcon::Sword, 0xDFE2E8); d.line = "One-handed sword"; d.st.damage = 31; d.st.stagger = 18; d.st.swingStamina = 14; d.st.weight = 7; d.needs[STR] = 14; d.value = 120; d.flavour = "Forged in the lowland smithies before the fog came."; }
-    { ItemDef& d = add("hunting_bow", "Hunting Bow", ItemKind::Weapon, 1, 4, ItemIcon::Bow, 0x9A6B43); d.line = "Bow"; d.st.damage = 18; d.st.stagger = 6; d.st.swingStamina = 8; d.st.weight = 3; d.needs[DEX] = 10; d.value = 55; d.flavour = "Yew, waxed against the damp."; }
-    { ItemDef& d = add("hunting_knife", "Hunting Knife", ItemKind::Weapon, 1, 2, ItemIcon::Knife, 0xC8CCD2); d.line = "Dagger"; d.st.damage = 12; d.st.stagger = 4; d.st.swingStamina = 6; d.st.weight = 1; d.value = 15; }
-    { ItemDef& d = add("arrows", "Arrows", ItemKind::Ammo, 1, 3, ItemIcon::Arrows, 0xA88A62, 99); d.value = 1; d.flavour = "Fletched with grey goose feathers."; }
+    { ItemDef& d = add("iron_sword", "Iron Sword", ItemKind::Weapon, 1, 3, ItemIcon::Sword, 0xCFD3DA); d.line = "One-handed sword"; d.st.damage = 24; d.st.stagger = 14; d.st.swingStamina = 12; d.st.weight = 6; d.needs[STR] = 10; d.st.scale[STR] = 0.7f; d.st.scale[DEX] = 0.3f; d.value = 40; d.flavour = "Plain, honest iron. It has seen more fog than battles."; }
+    { ItemDef& d = add("steel_longsword", "Steel Longsword", ItemKind::Weapon, 1, 3, ItemIcon::Sword, 0xDFE2E8); d.line = "One-handed sword"; d.st.damage = 31; d.st.stagger = 18; d.st.swingStamina = 14; d.st.weight = 7; d.needs[STR] = 14; d.st.scale[STR] = 0.9f; d.st.scale[DEX] = 0.4f; d.value = 120; d.flavour = "Forged in the lowland smithies before the fog came."; }
+    { ItemDef& d = add("hunting_bow", "Hunting Bow", ItemKind::Weapon, 1, 4, ItemIcon::Bow, 0x9A6B43); d.line = "Bow"; d.st.damage = 18; d.st.stagger = 6; d.st.swingStamina = 8; d.st.weight = 3; d.needs[DEX] = 10; d.st.scale[DEX] = 0.9f; d.value = 55; d.flavour = "Yew, waxed against the damp."; }
+    { ItemDef& d = add("hunting_knife", "Hunting Knife", ItemKind::Weapon, 1, 2, ItemIcon::Knife, 0xC8CCD2); d.line = "Dagger"; d.st.damage = 12; d.st.stagger = 4; d.st.swingStamina = 6; d.st.weight = 1; d.st.scale[DEX] = 1.1f; d.value = 15; }
+    { ItemDef& d = add("arrows", "Arrows", ItemKind::Ammo, 1, 3, ItemIcon::Arrows, 0xA88A62, 99); d.st.damage = 4; d.st.weight = 0.05f; d.value = 1; d.flavour = "Fletched with grey goose feathers."; }
     { ItemDef& d = add("round_shield", "Round Shield", ItemKind::Support, 2, 2, ItemIcon::Shield, 0x5A3A26); d.line = "Wooden shield"; d.st.block = 45; d.st.armor = 6; d.st.weight = 5; d.value = 35; d.flavour = "Oak boards behind an iron boss."; }
     { ItemDef& d = add("ember_focus", "Ember Focus", ItemKind::Support, 1, 2, ItemIcon::Focus, 0xD98A3A); d.line = "Sorcerer's focus"; d.st.mana = 30; d.st.weight = 1; d.needs[INT] = 10; d.value = 80; d.flavour = "A coal that never quite goes out."; }
     { ItemDef& d = add("leather_cap", "Leather Cap", ItemKind::Helmet, 2, 2, ItemIcon::Helmet, 0x6B5137); d.st.armor = 5; d.st.weight = 1; d.value = 20; }
@@ -221,6 +224,11 @@ std::vector<ItemLine> itemLines(const ItemDef& d, const ItemDef* worn) {
     return out;
 }
 
+const char* scaleGrade(float s) { return s <= 0.001f ? "-" : s < 0.25f ? "E" : s < 0.5f ? "D" : s < 0.75f ? "C" : s < 1.0f ? "B" : s < 1.3f ? "A" : "S"; }
+float armorTakes(float armor) { return 100.f / (100.f + std::max(0.f, armor)); }
+float moveFactor(int move) { switch (move) { case 1: case 2: return 1.f; case 3: return 1.25f; case 4: return 1.7f; default: return 1.f; } }   // (Move::Light1, Light2, Light3, Heavy)
+float blockTakes(float blockPct) { return 1.f - std::clamp(blockPct, 0.f, 100.f) / 100.f; }
+
 // ---------------------------------------------------------------- the bag
 EquipSlot Bag::slotFor(const ItemDef& d) const {
     if (d.kind == ItemKind::Ring) { for (EquipSlot s : { EquipSlot::Ring1, EquipSlot::Ring2, EquipSlot::Ring3 }) if (eq[s].empty()) return s; return EquipSlot::Ring1; }
@@ -228,6 +236,17 @@ EquipSlot Bag::slotFor(const ItemDef& d) const {
     return EquipSlot::Count;
 }
 const ItemDef* Bag::wornFor(const ItemLibrary& lib, const ItemDef& d) const { EquipSlot s = slotFor(d); return s == EquipSlot::Count ? nullptr : lib.find(eq[s]); }
+float Bag::weaponDamage(const ItemLibrary& lib, const ItemDef& w) const {   // Souls-style: an attribute over 10 adds its scaling's share (+100% at 50 with scaling 1)
+    float k = 1; for (int a = 0; a < AttrCount; a++) k += w.st.scale[a] * std::clamp((attrTotal(lib, a) - 10) / 40.f, 0.f, 1.f);
+    for (int a = 0; a < AttrCount; a++) if (attrTotal(lib, a) < w.needs[a]) { k *= 0.6f; break; }   // (too weak for it: it still swings, badly)
+    return w.st.damage * k;
+}
+float Bag::carried(const ItemLibrary& lib) const {
+    float kg = 0; for (const PackItem& it : pack.items) if (const ItemDef* d = lib.find(it.id)) kg += d->st.weight * it.count;
+    for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) kg += d->st.weight;
+    return kg;
+}
+float Bag::carryLimit(const ItemLibrary& lib) const { return 60.f + 3.f * (attrTotal(lib, CON) - 10); }
 bool Bag::meetsNeeds(const ItemDef& d) const { for (int a = 0; a < AttrCount; a++) if (attrs[a] < d.needs[a]) return false; return true; }
 bool Bag::equip(const ItemLibrary& lib, int i, std::string& why) {
     if (i < 0 || i >= (int)pack.items.size()) return false;
@@ -239,7 +258,7 @@ bool Bag::equipTo(const ItemLibrary& lib, int i, EquipSlot s, std::string& why) 
     if (i < 0 || i >= (int)pack.items.size()) return false;
     PackItem it = pack.items[i]; const ItemDef* d = lib.find(it.id); if (!d) return false;
     if (!slotTakes(s, d->kind)) { why = std::string("That doesn't go in the ") + equipSlotName(s) + " slot"; return false; }
-    for (int a = 0; a < AttrCount; a++) if (attrs[a] < d->needs[a]) { why = std::string("Needs ") + attrName(a) + " " + std::to_string(d->needs[a]); return false; }
+    why.clear(); for (int a = 0; a < AttrCount; a++) if (attrs[a] < d->needs[a]) { why = std::string("Too weak for it (needs ") + attrName(a) + " " + std::to_string(d->needs[a]) + "): it works, but badly"; break; }   // (worn anyway: a warning, not a no)
     std::string old = eq[s];
     if (it.count > 1) { pack.items[i].count--; }
     else pack.items.erase(pack.items.begin() + i);

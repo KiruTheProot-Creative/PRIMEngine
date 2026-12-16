@@ -12,7 +12,7 @@ namespace mc {
 
 const char* const kSkillUses[] = { "hit_one_handed", "hit_two_handed", "shield", "bow", "sneak", "cast_intelligence", "cast_wisdom", "cast_charisma", "run", "talk" };
 const int kSkillUseCount = (int)(sizeof kSkillUses / sizeof kSkillUses[0]);
-const char* const kSkillEffects[] = { "damage_one_handed", "damage_two_handed", "stagger", "bash_stun", "max_health", "max_stamina", "max_mana", "stamina_regen", "mana_cost", "spell_power", "damage_taken", "unlock" };
+const char* const kSkillEffects[] = { "damage_one_handed", "damage_two_handed", "damage_bow", "stagger", "bash_stun", "max_health", "max_stamina", "max_mana", "stamina_regen", "mana_cost", "spell_power", "damage_taken", "unlock" };
 const int kSkillEffectCount = (int)(sizeof kSkillEffects / sizeof kSkillEffects[0]);
 
 SkillDef* SkillTrees::find(const std::string& id) { for (SkillDef& d : skills) if (d.id == id) return &d; return nullptr; }

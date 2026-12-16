@@ -90,6 +90,7 @@ void App::GameHud(ImDrawList* dl) {
         if (menuOn) return;   // (the game menu covers it)
         HudMinimapStep();
         HudVitals(dl); HudMinimap(dl); HudQuest(dl); HudCombat(dl);
+        BowCrosshair(dl);   // (aiming the bow)
         MagicWheel(dl);   // (held: over the rest, the vitals still showing)
     }
 #define HUD_FRAME const float s = rh / 1080.f, W = (float)rw; (void)W; \

@@ -19,6 +19,7 @@
 #include "../game/crafting.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
+#include "../game/archery.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -430,6 +431,10 @@ struct App {
     ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; std::array<ArmorPicture, ArmorParts> armorMasks; int armorMasksFound = 0; bool armorMasksTold = false;
     std::string ArmorDir() const { std::error_code ec; std::string b = projectDir + "/teneram_armor_folder/armor"; return std::filesystem::exists(projectDir + "/armor", ec) || !std::filesystem::exists(b, ec) ? projectDir + "/armor" : b; }
     void HeroSkinStep(); const std::string& HeroSword() const; const std::string& HeroShield() const;
+    void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
+    // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
+    BowClips bowClips; BowState heroBow; std::vector<Arrow> arrows; V3 bowGripNow{ 0, 0, 0 }; bool bowHas = false; float aimZoom = 0, bowTwistSign = 1; std::string bowTwistFor;
+    bool HeroBowWeapon() const; std::string HeroAmmo() const; void ShootArrow(float power); void UpdateArrows(double dt); void DrawArrows(ImDrawList* dl); void BowCrosshair(ImDrawList* dl);
     // quests (app_quests.cpp): the book (Game > Quests, quests.txt), the journey's log; `quest` is what the HUD shows (the tracked one)
     QuestBook questBook; QuestLog questLog; bool questsWin = false, mapFocusQuest = false; int questsSel = 0, menuQuest = 0;
     void LoadQuests(); void SaveQuests(); void QuestSync(); void QuestReward(const QuestDef& d); void QuestsWindow();

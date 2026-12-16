@@ -21,6 +21,12 @@ const char* equipSlotName(EquipSlot s);    // "Helmet", "Ring", "Weapon" ...
 const char* itemIconName(ItemIcon i);      // "sword", "bow" ...
 const char* attrName(int a);               // "STR" ...
 bool itemKindWorn(ItemKind k);             // worn in a slot (weapons, supports, armor, rings)
+const char* scaleGrade(float s);           // a weapon's scaling as a letter: "-" (none), E, D, C, B, A, S
+
+// the gear's rules (the developer's, 2026-12-16)
+float armorTakes(float armor);             // armor: the part of a hit that still gets through, softening (50 armor: two thirds, 100: half)
+float moveFactor(int move);                // a hit's share of the weapon's damage by the move (combat.h Move: light 1, the third light 1.25, heavy 1.7)
+float blockTakes(float blockPct);          // a blocked hit: the part that gets through the shield
 bool slotTakes(EquipSlot s, ItemKind k);
 
 struct ItemStats {
@@ -29,6 +35,7 @@ struct ItemStats {
     float weight = 0;
     float health = 0, stamina = 0, mana = 0;          // rings: more of each; potions and food: given back when used
     std::array<int, AttrCount> attrs{};               // rings, armor: attribute bonuses
+    std::array<float, AttrCount> scale{};             // weapons: how much an attribute raises its damage (0 none .. 1.5; shown as E D C B A S)
 };
 struct ItemDef {
     std::string id, name;                             // id: lowercase, no spaces (items.txt, pickups, events)
@@ -106,6 +113,9 @@ struct Bag {
     bool use(const ItemLibrary& lib, const std::string& id, ItemStats& gives);
     void startWith(const ItemLibrary& lib, int talent = -1);   // a new game: the start items (and the talent's), weapons and armor worn; the talent's lean
     int attrTotal(const ItemLibrary& lib, int a) const;
+    float weaponDamage(const ItemLibrary& lib, const ItemDef& w) const;   // its damage with his attributes (scaling), and weaker when he doesn't meet its needs
+    float carried(const ItemLibrary& lib) const;      // the weight of everything he carries (the pack and what he wears)
+    float carryLimit(const ItemLibrary& lib) const;   // how much he can carry before he slows down (Constitution raises it)
     float total(const ItemLibrary& lib, float ItemStats::* f) const;   // the worn items' sum of one number
     std::string text() const; bool parse(const std::string& text);    // (saves)
 };
