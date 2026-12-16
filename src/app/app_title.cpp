@@ -113,7 +113,8 @@ void App::TitleMusicStart(float from) {   // the theme from `from` seconds; at i
 void App::TitleMusicStop() { if (titleVoice) { titleVoice->Stop(); titleVoice->DestroyVoice(); titleVoice = nullptr; } }
 
 void App::OpenTitle(bool fromEditor) {
-        if (playMode) StopPlay(false);   // (a built game: back to its title, not closed)
+        if (playMode) { SaveJourney(nullptr); StopPlay(false); }   // (the journey saved first)
+        flow = TitleStep::None; flowLeaving = false; flowGo = -1;   // (a built game: back to its title, not closed)
         if (captured) Capture(false);
         StopMusic(0.2f);
         titleOn = true; titleFromEditor = fromEditor; showSettings = false;
@@ -147,7 +148,8 @@ bool App::TitleFogReady() {   // the fog's shader, made the first time the title
     }
 
 void App::TitleFogDraw() {   // (inside ImGui's drawing: the state goes back to ImGui's right after)
-        if (!psTitleFog || !cbTitle || titleTex.empty()) return;
+        ID3D11ShaderResourceView* noise = fogNoise ? fogNoise : (titleTex.empty() ? nullptr : titleTex[TitleArt::Noise].Get());   // (the loading screen: the pause art's noise)
+        if (!psTitleFog || !cbTitle || !noise) return;
         D3D11_MAPPED_SUBRESOURCE m;
         if (SUCCEEDED(ctx->Map(cbTitle.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
             float c[8] = { titleFogNow[0], titleFogNow[1], titleFogNow[2], 0, (float)cw, (float)ch, 0, 0 };
@@ -155,7 +157,7 @@ void App::TitleFogDraw() {   // (inside ImGui's drawing: the state goes back to 
         }
         ctx->IASetInputLayout(nullptr); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vsTitleFog.Get(), nullptr, 0); ctx->PSSetShader(psTitleFog.Get(), nullptr, 0);
-        ctx->PSSetConstantBuffers(0, 1, cbTitle.GetAddressOf()); ctx->PSSetShaderResources(0, 1, titleTex[TitleArt::Noise].GetAddressOf()); ctx->PSSetSamplers(0, 1, sampLinear.GetAddressOf());
+        ctx->PSSetConstantBuffers(0, 1, cbTitle.GetAddressOf()); ctx->PSSetShaderResources(0, 1, &noise); ctx->PSSetSamplers(0, 1, sampLinear.GetAddressOf());
         const float f[4] = { 0, 0, 0, 0 }; ctx->OMSetBlendState(bsOff.Get(), f, 0xffffffff);
         D3D11_RECT all{ 0, 0, cw, ch }; ctx->RSSetScissorRects(1, &all);   // (ImGui sets the scissor only for its own drawing: whatever it last was would cut the fog)
         D3D11_VIEWPORT vp{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &vp);
@@ -167,7 +169,8 @@ void App::TitleChoose(int i) {
         if (!titleS.introDone()) return;
         UiSnd(&PlayerSounds::titleConfirm, &PlayerSounds::uiClick);
         switch (titleButtons[i]) {
-        case TitleBtn::NewGame: case TitleBtn::Continue: titleS.leaving = true; titleS.leaveT = 0; titleS.chosen = 0; UiSnd(&PlayerSounds::titleBurn); break;   // (burns away; then the game - the opening cutscene comes here later)
+        case TitleBtn::NewGame: FlowNewGame(-1); break;   // (brightness, the name, the talent; then it burns away into the game)
+        case TitleBtn::Continue: FlowOpen(TitleStep::Files); break;
         case TitleBtn::Options: OpenOptions(); break;
         case TitleBtn::Quit: if (gameOnly) PostMessageA(hwnd, WM_CLOSE, 0, 0); else CloseTitle(); break;   // (the editor: back to it)
         }
@@ -176,6 +179,7 @@ void App::TitleChoose(int i) {
 void App::TitleKey(WPARAM k, bool repeat) {
         if (optOn) { OptionsKey(k, repeat); return; }   // (Options open over it)
         if (titleS.leaving) return;
+        if (FlowKey(k, repeat)) return;   // (New Game's and Continue's screens)
         if (!titleS.introDone()) {
             if (k == VK_ESCAPE && !gameOnly) { CloseTitle(); return; }   // (the editor: never mind)
             if (titleS.skippable && !repeat) { titleS.skip(); TitleMusicStart(titleS.musicT); }   // (seen once: any key goes to the finished title)
@@ -196,7 +200,7 @@ void App::TitleFrame(float dt) {
         if (titleVoice) titleVoice->SetVolume(CatVolume(SND_MUSIC) * (1 - titleS.burn()));   // (New Game: the music goes with the screen)
         // the mouse: pointing picks a button, a click chooses it
         const float s = titleArt.scale, cx = titleArt.screenW * 0.5f; ImGuiIO& io = ImGui::GetIO();
-        if (titleS.introDone() && !titleS.leaving && !optOn && !io.WantCaptureMouse) {
+        if (titleS.introDone() && !titleS.leaving && !optOn && flow == TitleStep::None && !io.WantCaptureMouse) {
             for (int i = 0; i < (int)titleButtons.size(); i++) {
                 const Rgba& p = titleArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = (680 + 60.f * i) * s, hw = p.w * 0.5f + 20 * s;
                 bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
@@ -212,13 +216,13 @@ void App::TitleFrame(float dt) {
         dl->AddCallback(TitleWrapCb, nullptr); bool add = false;
         for (const TitleQuad& q : titleFrame(titleArt, titleS)) {
             if (q.pic == TitleArt::FogPass) {
-                titleFogNow[0] = q.time; titleFogNow[1] = q.fog; titleFogNow[2] = q.light;
+                titleFogNow[0] = q.time; titleFogNow[1] = q.fog; titleFogNow[2] = q.light; fogNoise = nullptr;
                 if (fogOk) { dl->AddCallback(TitleFogCb, nullptr); dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); add = false; }
                 else dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(6, 6, 7, 255));   // (no shader: dark, at least)
                 continue;
             }
             if (q.pic < 0 || q.pic >= (int)titleTex.size()) continue;
-            if (optOn && q.pic != TitleArt::Vignette && q.pic != TitleArt::Grain) continue;   // (Options open: the fog and its light stay, the title's words make room)
+            if ((optOn || flow != TitleStep::None) && q.pic != TitleArt::Vignette && q.pic != TitleArt::Grain) continue;   // (Options or the new game's screens: the fog and its light stay, the title's words make room)
             if (q.add != add) {
                 if (q.add) dl->AddCallback(TitleAddCb, nullptr); else { dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); }
                 add = q.add;
@@ -228,11 +232,12 @@ void App::TitleFrame(float dt) {
                 ImVec2(q.u[0], q.v[0]), ImVec2(q.u[1], q.v[1]), ImVec2(q.u[2], q.v[2]), ImVec2(q.u[3], q.v[3]), (ImU32)q.col);
         }
         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        FlowDraw(dl, std::min(dt, 0.1f));   // (New Game's and Continue's screens, over the fog: they burn away with it)
         if (titleS.leaving) {   // New Game: the screen burns away, then black
             float b = titleS.burn();
             if (b < 1) { burnMask(b, titleScreenField, TITLE_BURN_W, TITLE_BURN_H, titleBurnPx); TitleUpload(titleBurnTx.Get(), titleBurnPx); dl->AddImage((ImTextureID)(intptr_t)titleBurnSRV.Get(), ImVec2(0, 0), io.DisplaySize); }
             else dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 255));
-            if (titleS.finished()) { CloseTitle(); titleBlackIn = 1; StartPlay(); }   // (the opening cutscene goes here once there is a story; for now: into the game, out of black)
+            if (titleS.finished()) { CloseTitle(); titleBlackIn = 1; StartPlay(); FlowAfterStart(); }   // (the opening cutscene goes here once there is a story; for now: into the game, out of black)
         }
     }
 
@@ -322,6 +327,7 @@ void App::PauseChoose(int i) {
         case PauseBtn::Resume: paused = false; Capture(true); GameSnd(&PlayerSounds::menuClose); break;
         case PauseBtn::Options: OpenOptions(); break;
         case PauseBtn::Quit:
+            SaveJourney(nullptr);
             if (!gameOnly) StopPlay();
             else if (game.titleScreen) OpenTitle(false);
             else PostMessageA(hwnd, WM_CLOSE, 0, 0);

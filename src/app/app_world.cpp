@@ -91,7 +91,7 @@ void App::RunAction(const EventDo& d) {
         case Do::Heal: play.health = std::min(playRules.maxHealth, play.health + d.number); Toast("+" + std::to_string((int)d.number) + " health"); break;
         case Do::Hurt: if (!play.dead()) { play.health -= d.number * playRules.damageTaken; play.hurtFlash = 0.4; GameSnd(&PlayerSounds::hurt, SND_MOVEMENT); if (play.health <= 0) { play.health = 0; play.cause = "got hurt too much"; } } break;
         case Do::Kill: if (!play.dead()) { play.health = 0; play.cause = "were killed"; } break;
-        case Do::Checkpoint: playSpawn = player.feet; playYaw = player.yaw; Toast("Checkpoint"); break;
+        case Do::Checkpoint: playSpawn = player.feet; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); break;
         case Do::GiveKey: if (!nm.empty()) { inv.keys.insert(nm); Toast("You got the " + nm); } break;
         case Do::TakeKey: inv.keys.erase(nm); break;
         case Do::AddCount: if (!nm.empty()) inv.counts[nm] += (int)std::lround(d.number); break;
@@ -138,7 +138,7 @@ void App::UpdateHelpers(double dt) {
                 else { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
                 { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
             case ObjKind::Checkpoint:
-                if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; Toast("Checkpoint"); }
+                if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); }
                 break;
             case ObjKind::Teleporter:
                 if (teleportLock != o.id && !travel) { travel = true; travelWorld = o.teleport.world; travelTarget = o.teleport.target; from = o.id; }
@@ -151,7 +151,7 @@ void App::UpdateHelpers(double dt) {
                 case TriggerAction::Message: if (!o.trigger.text.empty()) Message(o.trigger.text); break;   // empty: the event cards do the talking
                 case TriggerAction::Kill: if (!play.dead()) { play.health = 0; play.cause = "walked into a trap"; if (!o.trigger.text.empty()) Message(o.trigger.text); } break;
                 case TriggerAction::Heal: play.health = std::min(playRules.maxHealth, play.health + o.trigger.amount); Toast("+" + std::to_string((int)o.trigger.amount) + " health"); break;
-                case TriggerAction::Checkpoint: playSpawn = player.feet; playYaw = player.yaw; Toast("Checkpoint"); break;
+                case TriggerAction::Checkpoint: playSpawn = player.feet; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); break;
                 case TriggerAction::RoomEdge: break;   // (only rooms see it)
                 }
                 break;

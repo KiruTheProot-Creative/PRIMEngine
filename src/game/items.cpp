@@ -61,10 +61,16 @@ std::string ItemLibrary::text() const {
         f << " attrs"; for (int a : s.attrs) f << " " << a; f << "\n needs"; for (int a : d.needs) f << " " << a; f << "\nend\n";
     }
     for (auto& s : start) f << "start " << s.first << " " << s.second << "\n";
+    for (int t = 0; t < 3; t++) {
+        const Talent& T = talents[t];
+        f << "talent " << t << " " << T.lean << " " << T.leanBy << "\ntalent_name " << t << " " << T.name << "\ntalent_line " << t << " " << T.line << "\n";
+        for (auto& s : T.start) f << "talent_start " << t << " " << s.first << " " << s.second << "\n";
+    }
     return f.str();
 }
 bool ItemLibrary::parse(const std::string& text) {
-    defs.clear(); start.clear();
+    defs.clear(); start.clear(); bool talentsRead = false;
+    { ItemLibrary ex = examples(); talents = ex.talents; }   // (an older items.txt without talents: the examples)
     std::istringstream f(text); std::string k; ItemDef* d = nullptr;
     auto rest = [&]() { std::string v; f >> std::ws; std::getline(f, v); while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back(); return v; };
     while (f >> k) {
@@ -72,6 +78,13 @@ bool ItemLibrary::parse(const std::string& text) {
         else if (k == "item") { defs.emplace_back(); d = &defs.back(); f >> d->id; d->name = d->id; }
         else if (k == "end") d = nullptr;
         else if (k == "start") { std::string id; int n = 1; f >> id >> n; start.push_back({ id, n }); }
+        else if (k.rfind("talent", 0) == 0) {
+            int t = -1; f >> t; if (t < 0 || t > 2) { std::string skip; std::getline(f, skip); continue; }
+            if (!talentsRead) { for (Talent& T : talents) T = Talent{}; talentsRead = true; }
+            Talent& T = talents[t];
+            if (k == "talent") f >> T.lean >> T.leanBy; else if (k == "talent_name") T.name = rest(); else if (k == "talent_line") T.line = rest();
+            else if (k == "talent_start") { std::string id; int n = 1; f >> id >> n; T.start.push_back({ id, n }); }
+        }
         else if (!d) { std::string skip; std::getline(f, skip); }
         else if (k == "name") d->name = rest(); else if (k == "line") d->line = rest(); else if (k == "flavour") d->flavour = rest(); else if (k == "picture") d->picture = rest();
         else if (k == "kind") { std::string v; f >> v; for (int i = 0; i < (int)ItemKind::Count; i++) if (v == kKinds[i]) d->kind = (ItemKind)i; }
@@ -118,8 +131,10 @@ ItemLibrary ItemLibrary::examples() {   // Lorey's draft items (Main.dc.html), w
     { ItemDef& d = add("linen", "Linen", ItemKind::Material, 1, 1, ItemIcon::Cloth, 0xCBBF9E, 20); d.value = 3; }
     { ItemDef& d = add("old_key", "Old Key", ItemKind::Key, 1, 1, ItemIcon::Key, 0xBCA86E); d.flavour = "It opens something, somewhere."; }
     { ItemDef& d = add("map_scroll", "Map Scroll", ItemKind::Scroll, 1, 1, ItemIcon::Scroll, 0xD9CCB0); d.value = 10; }
-    L.start = { { "iron_sword", 1 }, { "round_shield", 1 }, { "travellers_coat", 1 }, { "wool_trousers", 1 }, { "worn_boots", 1 }, { "leather_wraps", 1 },
-                { "health_draught", 3 }, { "stamina_tonic", 2 }, { "bandage", 6 }, { "bread", 4 }, { "torch", 3 } };
+    L.start = { { "wool_trousers", 1 }, { "worn_boots", 1 }, { "health_draught", 3 }, { "stamina_tonic", 2 }, { "bread", 4 }, { "torch", 2 } };
+    L.talents[0] = { "Swordsman", "Steel in one hand, a shield in the other. Stands his ground.", { { "iron_sword", 1 }, { "round_shield", 1 }, { "travellers_coat", 1 }, { "bandage", 3 } }, STR, 2 };
+    L.talents[1] = { "Sorcerer", "A small light called up from nothing, and the knowledge to shape it.", { { "ember_focus", 1 }, { "travellers_coat", 1 }, { "mana_phial", 2 } }, INT, 2 };
+    L.talents[2] = { "Archer", "Sees the danger first, and ends it before it comes close.", { { "hunting_bow", 1 }, { "arrows", 40 }, { "hunting_knife", 1 }, { "leather_wraps", 1 } }, DEX, 2 };
     return L;
 }
 
@@ -238,9 +253,12 @@ bool Bag::use(const ItemLibrary& lib, const std::string& id, ItemStats& gives) {
     if (!pack.take(id, 1)) return false;
     gives = d->st; return true;
 }
-void Bag::startWith(const ItemLibrary& lib) {
-    pack.items.clear(); eq = Equipment{}; quick = {};
-    for (auto& s : lib.start) {
+void Bag::startWith(const ItemLibrary& lib, int talent) {
+    pack.items.clear(); eq = Equipment{}; quick = {}; attrs = { 10, 10, 10, 10, 10, 10 };
+    std::vector<std::pair<std::string, int>> all;
+    if (talent >= 0 && talent < 3) { all = lib.talents[talent].start; int a = lib.talents[talent].lean; if (a >= 0 && a < AttrCount) attrs[a] += lib.talents[talent].leanBy; }
+    all.insert(all.end(), lib.start.begin(), lib.start.end());
+    for (auto& s : all) {
         const ItemDef* d = lib.find(s.first); if (!d) continue;
         int n = s.second;
         if (itemKindWorn(d->kind)) { EquipSlot sl = slotFor(*d); if (sl != EquipSlot::Count && eq[sl].empty()) { eq[sl] = d->id; n--; } }

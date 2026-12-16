@@ -1,5 +1,6 @@
 // Game logic tests: creative player, undo/redo, world info and settings files.
 #include "../src/game/items.h"
+#include "../src/game/savegame.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2057,8 +2058,9 @@ int main() {
         Pack full; full.cols = 2; full.rows = 1; int over = full.add(L, "iron_sword", 1);   // 1 x 3 only fits turned in a 2 x 1? no: 3 long
         Pack wide; wide.cols = 3; wide.rows = 1; wide.add(L, "iron_sword", 1); bool turned = wide.items.size() == 1 && wide.items[0].turned && over == 1;
         bool take = p.take("health_draught", 11) && p.countOf("health_draught") == 1 && !p.take("health_draught", 5);
-        Bag b; b.startWith(L); std::string why;
-        bool start = b.eq[EquipSlot::Weapon] == "iron_sword" && b.eq[EquipSlot::Support] == "round_shield" && b.eq[EquipSlot::Feet] == "worn_boots" && b.pack.countOf("health_draught") == 3 && b.quick[0] == "health_draught";
+        Bag b; b.startWith(L, 0); std::string why;
+        bool start = b.eq[EquipSlot::Weapon] == "iron_sword" && b.eq[EquipSlot::Support] == "round_shield" && b.eq[EquipSlot::Feet] == "worn_boots" && b.pack.countOf("health_draught") == 3
+                     && std::find(b.quick.begin(), b.quick.end(), "health_draught") != b.quick.end() && b.attrs[STR] == 12;
         b.pack.add(L, "steel_longsword", 1); int li = -1; for (int i = 0; i < (int)b.pack.items.size(); i++) if (b.pack.items[i].id == "steel_longsword") li = i;
         bool needs = !b.equip(L, li, why) && why == "Needs STR 14";
         b.attrs[STR] = 14; bool swapped = b.equip(L, li, why) && b.eq[EquipSlot::Weapon] == "steel_longsword" && b.pack.countOf("iron_sword") == 1 && b.pack.countOf("steel_longsword") == 0;
@@ -2079,6 +2081,26 @@ int main() {
         Bag full; full.pack.cols = 1; full.pack.rows = 1; full.pack.add(L, "old_key", 1); PlayInventory p2; WorldObject o2 = o; o2.id = 8;
         bool left = !p2.collect(o2, hp, 100, said, &full, &L) && said == "No room in the pack" && !p2.has(8);
         CHECK(got && left, "item pickups: 3 draughts into the pack; with no room it stays there");
+    }
+    {   // talents and saves: a new archer's gear and lean; a journey saved and read back; slots' texts; names
+        ItemLibrary L = ItemLibrary::examples(); Bag a; a.startWith(L, 2);
+        bool archer = a.eq[EquipSlot::Weapon] == "hunting_bow" && a.pack.countOf("arrows") == 40 && a.pack.countOf("hunting_knife") == 1 && a.eq[EquipSlot::Hands] == "leather_wraps" && a.attrs[DEX] == 12 && a.attrs[STR] == 10;
+        ItemLibrary L2; L2.parse(L.text()); bool tal = L2.talents[1].name == "Sorcerer" && L2.talents[1].start.size() == 3 && L2.talents[1].lean == INT;
+        ItemLibrary L3; L3.parse("item x\n name X\nend\n"); bool old = L3.talents[0].name == "Swordsman";   // (an items.txt from before talents)
+        SaveGame g; g.hero = "Aren"; g.talent = "Swordsman"; g.level = 12; g.world = "lowlands"; g.region = "The Lowlands"; g.played = 9 * 3600 + 41 * 60 + 5; g.savedAt = 1797400000;
+        g.pos = { 10.5, 64, -3.25 }; g.yaw = 1.5; g.health = 312; g.mana = 40; g.bag = a.text(); g.keys = { "Red key" }; g.counts["Gem"] = 2; g.questOn = true; g.questName = "The Drowned Shrine"; g.questObjective = "Light the brazier";
+        std::string dir = "/tmp/prim_saves"; std::filesystem::remove_all(dir);
+        bool wrote = writeSave(saveSlotPath(dir, 1), g); SaveGame r; bool read = readSave(saveSlotPath(dir, 1), r);
+        Bag rb; rb.parse(r.bag);
+        bool same = read && r.used && r.hero == "Aren" && r.level == 12 && r.region == "The Lowlands" && std::fabs(r.played - g.played) < 1 && r.savedAt == g.savedAt && std::fabs(r.pos.z + 3.25) < 1e-6
+                    && r.health == 312 && r.keys.count("Red key") && r.counts["Gem"] == 2 && r.questOn && r.questName == "The Drowned Shrine" && rb.text() == a.text();
+        SaveGame none; bool empty = !readSave(saveSlotPath(dir, 0), none) && !none.used; bool del = deleteSave(dir, 1) && !std::filesystem::exists(saveSlotPath(dir, 1));
+        bool texts = playedText(g.played) == "9 h 41 min played" && playedText(720) == "12 min played"
+                     && savedWhenText(86400 * 100 + 21 * 3600 + 14 * 60, 86400 * 100 + 23 * 3600, 0) == "Saved today, 21:14" && savedWhenText(86400 * 100, 86400 * 103 + 5, 0) == "Saved 3 days ago";
+        bool names = !randomKeeperName(1).empty() && randomKeeperName(1) != randomKeeperName(2) && keeperNameTyped("Are", 'n', 16) == "Aren" && keeperNameTyped("", ' ', 16) == "" && keeperNameTyped("Aren", '7', 16) == "Aren"
+                     && keeperNameTyped(std::string(16, 'a'), 'b', 16).size() == 16;
+        bool bright = std::fabs(brightnessFromSlider(50) - 1) < 1e-6 && sliderFromBrightness(1.f) == 50 && sliderFromBrightness(brightnessFromSlider(83)) == 83;
+        CHECK(archer && tal && old && wrote && same && empty && del && texts && names && bright, "talents and saves: an archer starts with bow, 40 arrows, knife, DEX 12; a journey saved and read back whole; 'Saved today, 21:14'; names; brightness 50 = 1.0");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

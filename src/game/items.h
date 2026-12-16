@@ -44,9 +44,12 @@ struct ItemDef {
     int value = 0;                                    // gold
 };
 
+// a natural talent (the new game's third screen): a starting class only; what it adds to the start, and the attribute it leans to
+struct Talent { std::string name, line; std::vector<std::pair<std::string, int>> start; int lean = STR, leanBy = 2; };
 struct ItemLibrary {
     std::vector<ItemDef> defs;
-    std::vector<std::pair<std::string, int>> start;   // what a new game starts with (id, count)
+    std::vector<std::pair<std::string, int>> start;   // what every new game starts with (id, count)
+    std::array<Talent, 3> talents;                    // Swordsman, Sorcerer, Archer (their own start on top)
     const ItemDef* find(const std::string& id) const;
     ItemDef* find(const std::string& id);
     std::string uniqueId(const std::string& name) const;   // "Iron Sword" -> "iron_sword" (", iron_sword_2" when taken)
@@ -99,7 +102,7 @@ struct Bag {
     bool unequip(const ItemLibrary& lib, EquipSlot s, std::string& why);   // into the pack (false if it doesn't fit)
     // uses one of an item (potions, food): what it gives back; false if it can't be used
     bool use(const ItemLibrary& lib, const std::string& id, ItemStats& gives);
-    void startWith(const ItemLibrary& lib);           // a new game: the library's start items, weapons and armor worn
+    void startWith(const ItemLibrary& lib, int talent = -1);   // a new game: the start items (and the talent's), weapons and armor worn; the talent's lean
     int attrTotal(const ItemLibrary& lib, int a) const;
     float total(const ItemLibrary& lib, float ItemStats::* f) const;   // the worn items' sum of one number
     std::string text() const; bool parse(const std::string& text);    // (saves)

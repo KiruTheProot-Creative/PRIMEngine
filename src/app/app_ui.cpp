@@ -406,7 +406,7 @@ void App::StartPlay(bool grabMouse) {
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false;
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
-        inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{};
+        inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0;   // (a journey: set by the title flow right after)
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
         debris.clear(); goneForGood.clear(); playerInvuln = 0; camShake = 0; countdownT = -1;
         takenByWorld.clear(); insideNow.clear(); firedOnce.clear(); teleportLock = 0; bigMsgT = 0; playStartWorld = CurrentWorld(); startEditCam = editCam;

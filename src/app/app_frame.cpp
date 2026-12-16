@@ -207,11 +207,23 @@ int App::RunQuickLook() {
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "title_screen");
                 Pic p; p.name = "title_screen"; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
                 for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
+                {   // New Game's screens: brightness, the name (typed: Enter takes a random one), the talent; each drawn a few frames, then Enter
+                    std::string steps; padLast = false;
+                    for (int st = 0; st < 3 && flow != TitleStep::None; st++) {
+                        steps += st == 0 ? "brightness" : st == 1 ? ", name" : ", talent";
+                        for (int f = 0; f < 4; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                        if (st == 1) { char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_name"); Pic p2; p2.name = "new_game_name"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); pics.push_back(std::move(p2)); Log(shot); }
+                        OnKey(VK_RETURN, false);
+                    }
+                    Log("title flow: " + steps + (flowLeaving ? " - burning into the game as " + flowName : " - DIDN'T reach the burn"));
+                    if (!flowLeaving) titleProblem = "New Game's screens didn't lead into the game";
+                }
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
                 if (playMode) { loadingOn = false; quest.on = true; quest.name = "Quick look"; quest.objective = "Draw the HUD"; }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
+                if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(projectDir, journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
                 if (playMode) {   // the game menu: open, every tab drawn, an item picked up and put back, closed
                     OpenGameMenu(0); int drawn = 0;
                     for (int t = 0; t < 6; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }

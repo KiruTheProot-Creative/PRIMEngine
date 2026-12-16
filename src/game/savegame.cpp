@@ -1,0 +1,90 @@
+// savegame.cpp : the game's saves (savegame.h)
+#include "savegame.h"
+#include "../core/vfs.h"
+#include <cctype>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace mc {
+
+static std::string slotBase(const std::string& dir, int slot) { return dir + "/saves/slot_" + std::to_string(slot + 1); }
+std::string saveSlotPath(const std::string& dir, int slot) { return slotBase(dir, slot) + ".txt"; }
+std::string saveSlotPicture(const std::string& dir, int slot) { return slotBase(dir, slot) + ".png"; }
+
+static std::string oneLine(std::string s) { for (char& c : s) if (c == '\n' || c == '\r') c = ' '; return s.empty() ? "-" : s; }
+static std::string fromLine(const std::string& s) { return s == "-" ? std::string() : s; }
+
+bool writeSave(const std::string& path, const SaveGame& g) {
+    std::error_code ec; std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    std::ostringstream f;
+    f << "save 1\nhero " << oneLine(g.hero) << "\ntalent " << oneLine(g.talent) << "\nlevel " << g.level << "\nworld " << oneLine(g.world) << "\nregion " << oneLine(g.region)
+      << "\nplayed " << g.played << "\nsaved_at " << g.savedAt << "\npos " << g.pos.x << " " << g.pos.y << " " << g.pos.z << " " << g.yaw
+      << "\nhealth " << g.health << "\nmana " << g.mana << "\nquest " << (g.questOn ? 1 : 0) << "\nquest_name " << oneLine(g.questName)
+      << "\nquest_objective " << oneLine(g.questObjective) << "\nquest_marker " << oneLine(g.questMarker) << "\n";
+    for (const std::string& k : g.keys) f << "key " << oneLine(k) << "\n";
+    for (auto& c : g.counts) f << "count " << c.second << " " << oneLine(c.first) << "\n";
+    f << "bag\n" << g.bag << "end_bag\n";
+    std::string tmp = path + ".new";   // (written whole, then put in place: a crash while saving leaves the old save)
+    { std::ofstream o(tmp, std::ios::binary); if (!o) return false; o << f.str(); if (!o) return false; }
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) { std::filesystem::remove(path, ec); ec.clear(); std::filesystem::rename(tmp, path, ec); }
+    return !ec;
+}
+bool readSave(const std::string& path, SaveGame& g) {
+    g = SaveGame{};
+    VIn f(path); if (!f) return false;
+    std::string k; auto rest = [&]() { std::string v; f >> std::ws; std::getline(f, v); while (!v.empty() && v.back() == '\r') v.pop_back(); return v; };
+    while (f >> k) {
+        if (k == "save") { int v; f >> v; }
+        else if (k == "hero") g.hero = fromLine(rest()); else if (k == "talent") g.talent = fromLine(rest()); else if (k == "level") f >> g.level;
+        else if (k == "world") g.world = fromLine(rest()); else if (k == "region") g.region = fromLine(rest());
+        else if (k == "played") f >> g.played; else if (k == "saved_at") f >> g.savedAt;
+        else if (k == "pos") f >> g.pos.x >> g.pos.y >> g.pos.z >> g.yaw;
+        else if (k == "health") f >> g.health; else if (k == "mana") f >> g.mana;
+        else if (k == "quest") { int v = 0; f >> v; g.questOn = v != 0; }
+        else if (k == "quest_name") g.questName = fromLine(rest()); else if (k == "quest_objective") g.questObjective = fromLine(rest()); else if (k == "quest_marker") g.questMarker = fromLine(rest());
+        else if (k == "key") g.keys.insert(fromLine(rest()));
+        else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
+        else if (k == "bag") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_bag") b += line + "\n"; g.bag = b; }
+        else { std::string skip; std::getline(f, skip); }
+    }
+    g.used = true;
+    return true;
+}
+bool deleteSave(const std::string& dir, int slot) {
+    std::error_code ec; bool a = std::filesystem::remove(saveSlotPath(dir, slot), ec); std::filesystem::remove(saveSlotPicture(dir, slot), ec);
+    return a;
+}
+
+std::string playedText(double s) {
+    long m = (long)(s / 60); char t[48];
+    if (m >= 60) std::snprintf(t, sizeof t, "%ld h %02ld min played", m / 60, m % 60); else std::snprintf(t, sizeof t, "%ld min played", m);
+    return t;
+}
+std::string savedWhenText(int64_t at, int64_t now, int off) {
+    if (at <= 0) return "";
+    int64_t dayA = (at + off * 60) / 86400, dayN = (now + off * 60) / 86400, days = dayN - dayA;
+    int64_t local = (at + off * 60) % 86400; if (local < 0) local += 86400;
+    char t[48];
+    if (days <= 0) std::snprintf(t, sizeof t, "Saved today, %02d:%02d", (int)(local / 3600), (int)(local / 60 % 60));
+    else if (days == 1) std::snprintf(t, sizeof t, "Saved yesterday, %02d:%02d", (int)(local / 3600), (int)(local / 60 % 60));
+    else if (days < 14) std::snprintf(t, sizeof t, "Saved %d days ago", (int)days);
+    else std::snprintf(t, sizeof t, "Saved %d weeks ago", (int)(days / 7));
+    return t;
+}
+std::string randomKeeperName(uint32_t seed) {
+    static const char* a[] = { "Ar", "Mi", "Ser", "Tov", "El", "Ha", "Bren", "Cal", "Ys", "Dun", "Ro", "Fen", "Ila", "Kas", "Vel", "Or" };
+    static const char* b[] = { "en", "ra", "ith", "a", "wyn", "dric", "ane", "is", "olt", "ia", "mar", "et", "un", "ver", "is", "ael" };
+    uint32_t x = seed * 2654435761u + 12345; x ^= x >> 13; x *= 0x5bd1e995; x ^= x >> 15;
+    return std::string(a[x % 16]) + b[(x >> 8) % 16];
+}
+std::string keeperNameTyped(const std::string& name, unsigned c, size_t maxLetters) {
+    if (name.size() >= maxLetters || c >= 128) return name;
+    bool ok = std::isalpha((int)c) || ((c == ' ' || c == '\'' || c == '-') && !name.empty() && name.back() != ' ');
+    return ok ? name + (char)c : name;
+}
+
+}

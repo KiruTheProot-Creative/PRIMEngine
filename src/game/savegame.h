@@ -1,0 +1,40 @@
+// savegame.h : the game's saves (Lorey's title flow, 2026-12-15): a journey in a slot (the project's saves folder): the keeper's name
+// and natural talent, where and when, what he carries, the current quest, a picture of the map around him (slot_N.png).
+#pragma once
+#include "../core/math.h"
+#include <cstdint>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace mc {
+
+struct SaveGame {
+    bool used = false;
+    std::string hero, talent; int level = 1;
+    std::string world, region;                        // the world folder; what to call where he is ("The Lowlands")
+    double played = 0;                                // seconds
+    int64_t savedAt = 0;                              // unix time
+    V3 pos{ 0, 0, 0 }; double yaw = 0;
+    float health = 0, mana = 0;
+    std::string bag;                                  // Bag::text()
+    std::set<std::string> keys; std::map<std::string, int> counts;
+    bool questOn = false; std::string questName, questObjective, questMarker;
+};
+constexpr int kSaveSlots = 3;
+std::string saveSlotPath(const std::string& projectDir, int slot);   // <project>/saves/slot_1.txt (slot from 0)
+std::string saveSlotPicture(const std::string& projectDir, int slot);  // ... slot_1.png
+bool writeSave(const std::string& path, const SaveGame& g);
+bool readSave(const std::string& path, SaveGame& g);
+bool deleteSave(const std::string& projectDir, int slot);
+std::string playedText(double seconds);              // "9 h 41 min played", "12 min played"
+std::string savedWhenText(int64_t savedAt, int64_t now, int utcOffsetMinutes);   // "Saved today, 21:14" / "Saved yesterday" / "Saved 3 days ago"
+std::string randomKeeperName(uint32_t seed);         // "Aren", "Mira" ...
+std::string keeperNameTyped(const std::string& name, unsigned c, size_t maxLetters);   // a letter added (letters, spaces, ' and -), up to maxLetters
+
+// the brightness screen's slider (0..100, 50 the usual) and the picture's brightness (Options): 0.6 .. 1.4, 1 at 50
+inline float brightnessFromSlider(int v) { return 0.6f + (v < 0 ? 0 : v > 100 ? 100 : v) / 125.f; }
+inline int sliderFromBrightness(float b) { int v = (int)((b - 0.6f) * 125 + 0.5f); return v < 0 ? 0 : v > 100 ? 100 : v; }
+
+}

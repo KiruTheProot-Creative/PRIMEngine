@@ -12,6 +12,7 @@
 #include "../game/brush.h"
 #include "../game/objects.h"
 #include "../game/items.h"
+#include "../game/savegame.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -425,7 +426,16 @@ struct App {
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();
-    bool TitleHasSave() { return false; }   // (no saving yet: Continue appears once there is)
+    bool TitleHasSave();
+    // New Game's and Continue's screens (app_titleflow.cpp): brightness, the keeper's name, his talent; the file select; the journeys' saves
+    enum class TitleStep { None, Brightness, Naming, Talent, Files };
+    TitleStep flow = TitleStep::None; bool flowLeaving = false; float flowT = 0; int flowBright = 50, flowGrid = 0, flowTalent = 0, flowFile = 0, flowDeleteAsk = -1, flowNewSlot = -1, flowGo = -1;
+    std::string flowName; std::array<SaveGame, kSaveSlots> flowSaves; std::array<UiTex, kSaveSlots> flowSavePics;
+    int journeySlot = -1; std::string heroName, heroTalentName; double playedSecs = 0;
+    std::vector<std::string> loadTips; int loadTip = 0; ID3D11ShaderResourceView* fogNoise = nullptr;
+    void FlowOpen(TitleStep f); void FlowNewGame(int slot); void FlowBurn(bool newGame, int loadSlot); void FlowAfterStart(); bool FlowKey(WPARAM k, bool repeat); void FlowDraw(ImDrawList* dl, float dt);
+    void FlowReadSlots(); void SaveJourney(const char* why); bool LoadJourney(int slot); void StartJourney(); std::string RegionName() const;
+    void UiLoadTex(const std::string& path, UiTex& t); void DrawLoadingLook(ImDrawList* dl, float vx, float vy, float cw, float ch); void TitleRebuild();
     void PickFinisherData();                     // a file dialog: copies the chosen finishers JSON into the project folder, then reads it
     bool ReimportModel(const std::string& name); // a newer file for an imported model, keeping its name (the hero's body: Lorey's next version)
     float finFlash = 0, finCamW = 0, finCamFov = 46; V3 finCamEye{ 0, 0, 0 }, finCamFwd{ 0, 0, 1 };   // a finisher's white flash; its camera and how much of it is used (blends in and out)
