@@ -167,9 +167,9 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
         flowT += dt; float a = std::min(1.f, flowT * 5); MenuSpace m = flowSpace(); const float s = m.s; ImGuiIO& io = ImGui::GetIO();
         ImVec2 mouse = m.Inv(io.MousePos); bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !optOn && !flowLeaving;
         bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0; if (moved) padLast = false;
-        auto heading = [&](const char* small, const char* big) {
-            SpacedText(dl, 16 * s, m.P(960, 78), col(pal::textMuted, a), small, 0.34f);
-            SpacedText(dl, 44 * s, m.P(960, 128), col(pal::textBright, a), big, 0.14f);
+        auto heading = [&](const char* above, const char* title) {
+            SpacedText(dl, 16 * s, m.P(960, 78), col(pal::textMuted, a), above, 0.34f);
+            SpacedText(dl, 44 * s, m.P(960, 128), col(pal::textBright, a), title, 0.14f);
             flourish(dl, m, 960, 174, a);
         };
         if (flow != TitleStep::Brightness) dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, col(0x080808, 0.55f * a));
