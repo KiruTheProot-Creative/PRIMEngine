@@ -74,7 +74,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         heroPoseLast = pose;
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
-            ci.attack = heroKeyAttack && !HeroBowWeapon(); ci.block = heroKeyBlock;   // (with a bow, Attack draws the bow instead) ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;
+            ci.attack = heroKeyAttack && !HeroBowWeapon(); ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
