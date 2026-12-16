@@ -164,7 +164,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         }
         if (heroBow.loosed && playMode) ShootArrow(heroBow.power);
         if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {
-            bladeWarned = true; Toast("The sword has no blade line yet, so it can't hit anything: Player > Weapons > Blade: along its length");
+            bladeWarned = true; Toast("The sword has no blade line yet, so it can't hit anything: Item maker > the sword > Blade: along its length");
         }
         UpdateDummies(dt);
         UpdateArrows(dt);
@@ -327,7 +327,7 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || heroCombat.busy || !player.onGround) return false;
         // (when it can't start, say why: a silent F looks broken)
         auto sw = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == HeroSword() && w.kind == WeaponKind::Sword; });
-        if (HeroSword().empty() || sw == game.weapons.end()) { Toast("A finisher needs a sword: Player > Weapons, tick \"He carries this weapon\""); return false; }
+        if (HeroSword().empty() || sw == game.weapons.end()) { Toast("A finisher needs a sword: wear a sword item that has a model (Item maker)"); return false; }
         if (!HeroArmed(WeaponKind::Sword)) { heroDraw.draw(); heroDrawIdle = 0; Toast("Drawing the sword - press " + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + " again"); return false; }
         const WorldObject* best = nullptr; double bestD = 1e9;
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
@@ -338,7 +338,7 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         }
         if (!best) {
             bool dummyNear = false; for (const WorldObject& o : objects) if (o.kind == ObjKind::Dummy && !Gone(o) && length(V3{ o.pos.x - player.feet.x, 0, o.pos.z - player.feet.z }) < 4) dummyNear = true;
-            if (length(sw->bladeTip - sw->bladeBase) < 1e-6) Toast("The sword has no blade line yet, so it can't hit (Player > Weapons > Blade: along its length)");
+            if (length(sw->bladeTip - sw->bladeBase) < 1e-6) Toast("The sword has no blade line yet, so it can't hit (Item maker > the sword > Blade: along its length)");
             else if (dummyNear) Toast("Stun it first: hit it until its yellow stun bar is full, then press " + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + " facing it");
             else Toast("No stunned enemy close by");
             return false;

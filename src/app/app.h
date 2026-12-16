@@ -361,6 +361,8 @@ struct App {
     // the 3D viewer
     bool viewerOpen = false, viewerFit = true, viewerPeople = true, viewerBoxes = false, viewerBounds = true; std::string viewerModel;
     int viewerClip = -1; float viewerTime = 0; bool viewerLoop = false; ModelGpu viewerAnim;   // an animation playing in the viewer
+    int itemsFilter = 0; std::string itemsSearch; ComPtr<ID3D11ShaderResourceView> viewerSkinSRV; std::string viewerSkinFor;   // the Item maker: the kind shown, a search; the 3D viewer: him in an armor set
+    void ItemHandsSection(ItemDef& d, bool& ch); void ViewerWearSet(const std::string& skin);
     int weaponSel = -1; bool weaponSheathEdit = false, viewerWeaponOn = false, viewerPause = false;   // the Weapons tab: the weapon being placed (in his hand / put away), shown on the hero in the 3D viewer
     WeaponDraw viewerDraw; bool viewerDrawDemo = false; float viewerDrawHold = 0; std::vector<MeshReach> viewerReach;   // the 3D viewer showing him draw the weapon and put it away (Player > Weapons)
     WeaponDraw heroDraw; double heroDrawIdle = 0;

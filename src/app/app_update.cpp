@@ -337,7 +337,8 @@ void App::ModelViewer() {
                 }
             }
         } else if (const BlockModel* bm = models.find(viewerModel)) Hint("Made of %d blocks. Block models are always 1 block per block; size objects in the Inspector.", bm->blockCount());
-        if (viewerModel == game.player.bodyModel && !game.weapons.empty()) { ImGui::Checkbox("With the weapon (Player > Weapons)", &viewerWeaponOn); ImGui::SameLine(); }
+        if (viewerModel == game.player.bodyModel && !game.weapons.empty()) { ImGui::Checkbox("With the weapon (Item maker)", &viewerWeaponOn); ImGui::SameLine(); }
+        if (viewerModel == game.player.bodyModel && viewerSkinSRV) { ImGui::TextDisabled("In %s", viewerSkinFor.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("Bare")) ViewerWearSet(""); ImGui::SameLine(); }
         ImGui::Checkbox("Player and morph ball", &viewerPeople); ImGui::SameLine(); ImGui::Checkbox("Collision boxes", &viewerBoxes); ImGui::SameLine(); ImGui::Checkbox("Size box", &viewerBounds);
         if (ImGui::Button("Place it")) StartPlacing(viewerModel);
         ImGui::SameLine(); if (ImGui::Button("Close")) viewerOpen = false;
@@ -389,9 +390,10 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
                 if (viewerDraw.stage == WeaponDraw::Away) viewerDrawDemo = false;
                 MeshReach rr; if (viewerDraw.reachWeight() > 0 && weaponReach(it->second, p, game.weapons[weaponSel], viewerDraw.reachWeight(), rr)) viewerReach.push_back(rr);
             } else viewerDrawDemo = false;
-            if (viewerClip >= 0 || viewerBlend.busy() || !viewerReach.empty()) {
+            bool skin = viewerSkinSRV && viewerModel == game.player.bodyModel;   // (the Item maker: him in an armor set)
+            if (viewerClip >= 0 || viewerBlend.busy() || !viewerReach.empty() || skin) {
                 const ModelGpu& base = GpuModel(viewerModel);
-                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p, nullptr, &viewerReach)); viewerAnim.mesh = true; viewerAnim.tex = base.tex; use = &viewerAnim;
+                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p, nullptr, &viewerReach)); viewerAnim.mesh = true; viewerAnim.tex = skin ? viewerSkinSRV : base.tex; use = &viewerAnim;
             }
         }
         DrawObject(vo, 0, viewerEye, use); DrawObject(vo, 1, viewerEye, use);

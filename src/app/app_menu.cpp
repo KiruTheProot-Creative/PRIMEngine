@@ -334,7 +334,8 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
             float maxH = playRules.maxHealth, maxS = playRules.maxStamina, maxM = playRules.maxMana;   // (with what he wears: UpdatePlayRules)
             char v[6][32];
             std::snprintf(v[0], 32, "%.0f / %.0f", std::max(0.f, play.health), maxH); std::snprintf(v[1], 32, "%.0f", maxS); std::snprintf(v[2], 32, "%.0f", maxM);
-            { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); std::snprintf(v[3], 32, "%.0f", wi ? bag.weaponDamage(items, *wi) : 0.f); }   // (with his attributes) std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
+            { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); std::snprintf(v[3], 32, "%.0f", wi ? bag.weaponDamage(items, *wi) : 0.f); }   // (with his attributes)
+            std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block)); std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
             const char* L[6] = { "Health", "Stamina", "Mana", "Damage", "Armor", "Block" };
             for (int i = 0; i < 6; i++) { float x = 102 + (i % 3) * 222.f, y = 892 + (i / 3) * 30.f; SpacedText(dl, 19 * s, m.P(x, y), col(pal::textMuted), L[i], 0.02f, 0); SpacedText(dl, 19 * s, m.P(x + 196, y), col(pal::text), v[i], 0.02f, 1); }
             for (int a = 0; a < AttrCount; a++) {
@@ -546,110 +547,4 @@ void App::LoadItems() {
     }
 void App::SaveItems() { if (!projectDir.empty() && !items.save(projectDir + "/items.txt")) Toast("Couldn't save items.txt"); }
 
-void App::ItemsWindow() {
-        if (!itemsWin) return;
-        const ImGuiViewport* mv = ImGui::GetMainViewport();
-        ImGui::SetNextWindowSize(ImVec2(mv->WorkSize.x * 0.55f, mv->WorkSize.y * 0.72f), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowPos(ImVec2(mv->WorkPos.x + mv->WorkSize.x * 0.5f, mv->WorkPos.y + mv->WorkSize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-        if (!ImGui::Begin("Items", &itemsWin)) { ImGui::End(); return; }
-        bool ch = false; float ui = settings.uiScale;
-        ImGui::BeginChild("##itemlist", ImVec2(230 * ui, 0), ImGuiChildFlags_Borders);
-        if (ImGui::Button("New item")) { ItemDef d; d.name = "New item"; d.id = items.uniqueId(d.name); items.defs.push_back(d); itemsSel = (int)items.defs.size() - 1; ch = true; }
-        ImGui::SameLine(); ImGui::BeginDisabled(itemsSel < 0 || itemsSel >= (int)items.defs.size());
-        if (ImGui::Button("Copy")) { ItemDef d = items.defs[itemsSel]; d.name += " (copy)"; d.id = items.uniqueId(d.name); items.defs.push_back(d); itemsSel = (int)items.defs.size() - 1; ch = true; }
-        ImGui::SameLine(); if (ImGui::Button("Delete")) { items.defs.erase(items.defs.begin() + itemsSel); itemsSel = std::min(itemsSel, (int)items.defs.size() - 1); ch = true; }
-        ImGui::EndDisabled();
-        ImGui::Separator();
-        for (int i = 0; i < (int)items.defs.size(); i++) {
-            const ItemDef& d = items.defs[i]; ImVec2 p = ImGui::GetCursorScreenPos(); float h = ImGui::GetTextLineHeight() * 1.6f;
-            ImGui::PushID(i); if (ImGui::Selectable("##it", i == itemsSel, 0, ImVec2(0, h))) itemsSel = i; ImGui::PopID();
-            ImDrawList* dl = ImGui::GetWindowDrawList(); MenuItemIcon(dl, d, ImVec2(p.x + 2, p.y + 2), ImVec2(p.x + h - 2, p.y + h - 2));
-            dl->AddText(ImVec2(p.x + h + 6, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f), ImGui::GetColorU32(ImGuiCol_Text), d.name.c_str());
-            dl->AddText(ImVec2(p.x + 160 * ui, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled), itemKindName(d.kind));
-        }
-        ImGui::EndChild(); ImGui::SameLine();
-        ImGui::BeginChild("##itemedit", ImVec2(0, 0));
-        if (itemsSel >= 0 && itemsSel < (int)items.defs.size()) {
-            ItemDef& d = items.defs[itemsSel];
-            {   // how it looks in the pack: its spaces, its icon
-                ImDrawList* dl = ImGui::GetWindowDrawList(); ImVec2 p = ImGui::GetCursorScreenPos(); float c = 34 * ui;
-                dl->AddRectFilled(p, ImVec2(p.x + d.w * c, p.y + d.h * c), IM_COL32(38, 38, 38, 255));
-                for (int x = 0; x <= d.w; x++) dl->AddLine(ImVec2(p.x + x * c, p.y), ImVec2(p.x + x * c, p.y + d.h * c), IM_COL32(172, 172, 172, 70));
-                for (int y = 0; y <= d.h; y++) dl->AddLine(ImVec2(p.x, p.y + y * c), ImVec2(p.x + d.w * c, p.y + y * c), IM_COL32(172, 172, 172, 70));
-                MenuItemIcon(dl, d, ImVec2(p.x + 5, p.y + 5), ImVec2(p.x + d.w * c - 5, p.y + d.h * c - 5));
-                ImGui::Dummy(ImVec2(6 * c, std::max(d.h, 1) * c + 6));
-            }
-            auto prop = [&](const char* l) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(l); ImGui::SameLine(150 * ui); ImGui::SetNextItemWidth(-1); };
-            prop("Name"); if (ImGui::InputText("##iname", &d.name)) ch = true;
-            prop("Id"); ImGui::TextDisabled("%s", d.id.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("From the name")) { std::string old = d.id; d.id.clear(); d.id = items.uniqueId(d.name); for (auto& s0 : items.start) if (s0.first == old) s0.first = d.id; ch = true; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pickups and events find items by their id. Changing it: pickups that gave the old id give nothing.");
-            int k = (int)d.kind; prop("Kind"); if (ImGui::BeginCombo("##ikind", itemKindLabel(d.kind))) { for (int i = 0; i < (int)ItemKind::Count; i++) if (ImGui::Selectable(itemKindLabel((ItemKind)i), i == k)) { d.kind = (ItemKind)i; ch = true; } ImGui::EndCombo(); }
-            prop("Line under its name"); if (ImGui::InputTextWithHint("##iline", itemKindLabel(d.kind), &d.line)) ch = true;
-            int sz[2] = { d.w, d.h }; prop("Spaces (across, down)"); if (ImGui::SliderInt2("##isize", sz, 1, 6)) { d.w = sz[0]; d.h = sz[1]; ch = true; }
-            prop("Stack"); if (ImGui::SliderInt("##istack", &d.stack, 1, 99, d.stack == 1 ? "1 (doesn't stack)" : "%d")) ch = true;
-            int ic = (int)d.icon; prop("Icon"); if (ImGui::BeginCombo("##iicon", itemIconName(d.icon))) { for (int i = 0; i < (int)ItemIcon::Count; i++) if (ImGui::Selectable(itemIconName((ItemIcon)i), i == ic)) { d.icon = (ItemIcon)i; ch = true; } ImGui::EndCombo(); }
-            float tc[3] = { ((d.tint >> 16) & 255) / 255.f, ((d.tint >> 8) & 255) / 255.f, (d.tint & 255) / 255.f };
-            prop("Its colour"); if (ImGui::ColorEdit3("##itint", tc)) { d.tint = ((uint32_t)(tc[0] * 255 + 0.5f) << 16) | ((uint32_t)(tc[1] * 255 + 0.5f) << 8) | (uint32_t)(tc[2] * 255 + 0.5f); ch = true; }
-            prop("Or a picture"); if (ImGui::InputTextWithHint("##ipic", "a file in the pictures folder (instead of the icon)", &d.picture)) ch = true;
-            if (d.kind >= ItemKind::Helmet && d.kind <= ItemKind::Feet) {   // armor is texture: its set's full-body picture
-                prop("Its set's picture");
-                std::vector<std::string> files; { std::error_code ec; for (auto& e : std::filesystem::directory_iterator(ArmorDir(), ec)) { std::string n = e.path().filename().string(); if (e.is_regular_file() && Lower(n).size() > 4 && Lower(n).substr(Lower(n).size() - 4) == ".png" && Lower(n).rfind("mask_", 0) != 0) files.push_back(n); } }
-                std::sort(files.begin(), files.end());
-                if (ImGui::BeginCombo("##iskin", d.skin.empty() ? "(none: he wears no picture for it)" : d.skin.c_str())) {
-                    if (ImGui::Selectable("(none)", d.skin.empty())) { d.skin.clear(); ch = true; }
-                    for (const std::string& f : files) if (ImGui::Selectable(f.c_str(), f == d.skin)) { d.skin = f; ch = true; }
-                    ImGui::EndCombo();
-                }
-                ImGui::SetCursorPosX(150 * ui);
-                if (ImGui::SmallButton("Start one from his own texture")) {   // (his bare texture, to paint the set over in a paint program)
-                    auto mi = meshModels.find(game.player.bodyModel);
-                    if (mi == meshModels.end() || mi->second.tex.size() != (size_t)mi->second.tw * mi->second.th * 4) Toast("Pick his body model first (Player > Body and movement)");
-                    else {
-                        std::error_code ec; std::filesystem::create_directories(ArmorDir(), ec);
-                        std::string base = d.id + "_set"; std::string f = base + ".png"; for (int n = 2; std::filesystem::exists(ArmorDir() + "/" + f, ec); n++) f = base + "_" + std::to_string(n) + ".png";
-                        if (writePng(ArmorDir() + "/" + f, mi->second.tw, mi->second.th, mi->second.tex)) { d.skin = f; ch = true; Toast("Made armor/" + f + ": paint the set over his body in it"); } else Toast("Couldn't write the picture");
-                    }
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves his bare texture into the armor folder as a new picture to paint the set over.\nOnly this slot's part of it is used (the slot's mask): one picture can hold a whole set.");
-                int found = 0; for (int p2 = 0; p2 < ArmorParts; p2++) { std::error_code ec; found += std::filesystem::exists(ArmorDir() + "/" + armorMaskFile(p2), ec); }
-                if (found < ArmorParts) ImGui::TextColored(ImVec4(1, 0.7f, 0.4f, 1), "The armor folder needs the masks (mask_helmet.png ... mask_feet.png): %d of 5 there.", found);
-                else ImGui::TextDisabled("Worn in play, his texture takes the %s mask's part of this picture.", Lower(itemKindLabel(d.kind)).c_str());
-            }
-            if (d.kind == ItemKind::Weapon || d.kind == ItemKind::Support) {   // weapons and shields stay models
-                prop("The weapon he holds");
-                if (ImGui::BeginCombo("##iweap", d.weapon.empty() ? "(the Player window's)" : d.weapon.c_str())) {
-                    if (ImGui::Selectable("(the Player window's)", d.weapon.empty())) { d.weapon.clear(); ch = true; }
-                    for (const WeaponDef& w : game.weapons) if ((d.kind == ItemKind::Support) == (w.kind == WeaponKind::Shield) && ImGui::Selectable(w.name.c_str(), w.name == d.weapon)) { d.weapon = w.name; ch = true; }
-                    ImGui::EndCombo();
-                }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Worn in play, he draws and fights with this one (its model, its moves). Made in Player > Weapons.");
-            }
-            prop("Value (gold)"); if (ImGui::InputInt("##ival", &d.value)) { d.value = std::max(0, d.value); ch = true; }
-            prop("Flavour text"); if (ImGui::InputTextMultiline("##iflav", &d.flavour, ImVec2(-1, ImGui::GetTextLineHeight() * 3))) ch = true;
-            ImGui::SeparatorText("Numbers");
-            auto num = [&](const char* l, float& v, float hi, const char* fmt = "%.0f") { prop(l); ImGui::PushID(l); if (ImGui::SliderFloat("##n", &v, 0, hi, fmt)) ch = true; ImGui::PopID(); };
-            if (d.kind == ItemKind::Weapon) { num("Damage", d.st.damage, 200); num("Stagger", d.st.stagger, 100); num("Stamina per swing", d.st.swingStamina, 60); }
-            if (itemKindWorn(d.kind) && d.kind != ItemKind::Weapon) num("Armor", d.st.armor, 100);
-            if (d.kind == ItemKind::Support) num("Block", d.st.block, 100, "%.0f %%");
-            if (itemKindWorn(d.kind)) { num("Weight", d.st.weight, 30); num("Health +", d.st.health, 200); num("Stamina +", d.st.stamina, 200); num("Mana +", d.st.mana, 200); }
-            else { num("Restores health", d.st.health, 400); num("Restores stamina", d.st.stamina, 200); num("Restores mana", d.st.mana, 200); }
-            if (itemKindWorn(d.kind)) {
-                ImGui::SeparatorText("Attributes");
-                for (int a = 0; a < AttrCount; a++) { ImGui::PushID(a); prop((std::string(attrName(a)) + " +").c_str()); if (ImGui::SliderInt("##ab", &d.st.attrs[a], 0, 20)) ch = true; ImGui::PopID(); }
-                for (int a = 0; a < AttrCount; a++) { ImGui::PushID(100 + a); prop((std::string("Needs ") + attrName(a)).c_str()); if (ImGui::SliderInt("##an", &d.needs[a], 0, 60, d.needs[a] ? "%d" : "nothing")) ch = true; ImGui::PopID(); }
-            }
-        }
-        ImGui::SeparatorText("A new game starts with");
-        for (int i = 0; i < (int)items.start.size(); i++) {
-            auto& st = items.start[i]; const ItemDef* d = items.find(st.first); ImGui::PushID(1000 + i);
-            ImGui::SetNextItemWidth(220 * ui); if (ImGui::BeginCombo("##sid", d ? d->name.c_str() : st.first.c_str())) { for (const ItemDef& o : items.defs) if (ImGui::Selectable(o.name.c_str(), &o == d)) { st.first = o.id; ch = true; } ImGui::EndCombo(); }
-            ImGui::SameLine(); ImGui::SetNextItemWidth(90 * ui); if (ImGui::InputInt("##sn", &st.second)) { st.second = std::clamp(st.second, 1, 999); ch = true; }
-            ImGui::SameLine(); if (ImGui::SmallButton("x")) { items.start.erase(items.start.begin() + i); ch = true; ImGui::PopID(); break; }
-            ImGui::PopID();
-        }
-        if (ImGui::Button("Add a starting item") && !items.defs.empty()) { items.start.push_back({ items.defs[std::clamp(itemsSel, 0, (int)items.defs.size() - 1)].id, 1 }); ch = true; }
-        ImGui::TextDisabled("Weapons and armor in the list are worn at the start; the rest goes into the pack.");
-        ImGui::EndChild();
-        if (ch) SaveItems();
-        ImGui::End();
-    }
+// (the Item maker: app_itemmaker.cpp)

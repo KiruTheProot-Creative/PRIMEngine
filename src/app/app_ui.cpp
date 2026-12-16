@@ -1005,7 +1005,7 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Game settings")) Select(Sel::Game);
             if (ImGui::MenuItem("Player (body, moves, health)")) { playerEdOpen = true; focusPlayerEd = true; }
             if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
-            if (ImGui::MenuItem("Items (what the hero can carry)")) itemsWin = true;
+            if (ImGui::MenuItem("Item maker (weapons, armor, everything he carries)")) itemsWin = true;
             if (ImGui::MenuItem("Quests (stories, objectives, rewards)")) questsWin = true;
             if (ImGui::MenuItem("Crafting (recipes)")) craftWin = true;
             if (ImGui::MenuItem("Spells (the magic wheel)")) spellsWin = true;
@@ -1033,7 +1033,7 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Player")) { playerEdOpen = !playerEdOpen; focusPlayerEd = playerEdOpen; }
             ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
-            ImGui::SameLine(); if (ImGui::Button("Items")) itemsWin = !itemsWin;
+            ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
             ImGui::SameLine(); if (ImGui::Button("Crafting")) craftWin = !craftWin;
             ImGui::SameLine(); if (ImGui::Button("Spells")) spellsWin = !spellsWin;
