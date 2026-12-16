@@ -192,7 +192,7 @@ int App::RunQuickLook() {
                 titleOld.clear();
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
                 if (titleOn) TitleFrame(dt);
-                else if (playMode) DrawHud(ImGui::GetForegroundDrawList());   // (in play: the HUD too - bars, minimap, quest)
+                else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); GameMenu(dt); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
                 TitleBlackFade(dt); ImGui::Render();
                 const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
