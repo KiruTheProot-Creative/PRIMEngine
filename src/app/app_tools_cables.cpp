@@ -83,6 +83,16 @@ bool App::TryBreak(int x, int y, int z, const std::string& weapon, bool missile,
 
 
 
+static bool waterTop(const World& w, V3 p, double& top) {   // the water's surface above p (false: no water at p)
+    if (w.liquidAt(p) != 1) return false;
+    double y = std::floor(p.y); bool first = true;
+    for (int i = 0; i < 96 && w.liquidAt({ p.x, y + 1.5, p.z }) == 1; i++) { y += 1; first = false; }   // (up through whole blocks of water)
+    double lo = first ? p.y : y + 0.5, hi = y + 1;   // (in the top block: where the water stops)
+    if (w.liquidAt({ p.x, hi - 0.001, p.z }) == 1) { top = hi; return true; }
+    for (int i = 0; i < 12; i++) { double mid = (lo + hi) / 2; if (w.liquidAt({ p.x, mid, p.z }) == 1) lo = mid; else hi = mid; }
+    top = lo; return true;
+}
+
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
         bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn;   // (the magic wheel open: his hands are busy)
@@ -91,7 +101,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             if (settings.lockMode == 2) { if (lockKey && !heroLockKeyPrev) heroTargetOn = !heroTargetOn; } else heroTargetOn = lockKey;
             if (!act) heroTargetOn = false;
             heroLockKeyPrev = lockKey;
-            if (heroTargetOn && !heroLedge && !player.flying) lockedOn = true;
+            if (heroTargetOn && !heroLedge && !heroSwim && !player.flying) lockedOn = true;
         }
         heroLocked = lockedOn;
         if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
@@ -100,7 +110,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             heroKeyAttack = act && ActDown(Act::Attack) && !HeroSword().empty(); heroKeyBlock = act && ActDown(Act::Block) && !HeroShield().empty();
             heroKeyParry = act && ActDown(Act::Parry) && !HeroShield().empty(); heroKeyBash = act && ActDown(Act::Bash) && !HeroShield().empty();
             bool fighting = heroKeyAttack || heroKeyBlock || heroKeyParry || heroKeyBash || heroCombat.busy || heroCombat.blocking;
-            if (!carries || heroLedge || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
+            if (!carries || heroLedge || heroSwim || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
             else if ((fighting || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }
             else if (heroDraw.out() && heroDraw.stage == WeaponDraw::Out && game.sheatheAfter > 0 && (heroDrawIdle += dt) >= game.sheatheAfter) { heroDraw.putAway(); heroDrawIdle = 0; }
         }
@@ -153,7 +163,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         // ---- crouching: held or pressed (Options > Controls); standing up again only where there is room
         if (settings.crouchMode == 1) { if (crouchPress && !heroLedge) heroCrouchOn = !heroCrouchOn; }
         else heroCrouchOn = crouchKey;
-        bool crouchNow = heroCrouchOn && !player.flying && !heroLedge;
+        if (heroSwim) heroCrouchOn = false;   // (swimming: Crouch dives and goes down)
+        bool crouchNow = heroCrouchOn && !player.flying && !heroLedge && !heroSwim;
         if (!crouchNow && player.crouched) {
             Player t = player; t.crouched = false; t.applySize(game.player);
             if (!world->boxFree(player.feet, t.halfW, t.height)) crouchNow = true;   // (a low ceiling: he stays down)
@@ -166,7 +177,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
 
         // ---- ledges: in the air, steering toward a wall whose top is near his head: he grabs it, hangs, climbs up or lets go
         heroLedgeCool = std::max(0.0, heroLedgeCool - dt);
-        if (!heroLedge && m && heroCanLedge(*m, heroClips) && !player.onGround && !player.flying && !heroRollOn && heroLedgeCool <= 0 && player.vel.y < 2.5
+        if (!heroLedge && !heroSwim && m && heroCanLedge(*m, heroClips) && !player.onGround && !player.flying && !heroRollOn && heroLedgeCool <= 0 && player.vel.y < 2.5
             && (keys.x != 0 || keys.z != 0)) {
             const MeshModel& bm = *m; double k = game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, bm.sy);
             LedgeReach lr; lr.standBack = 6 * k / 16.0;   // (the climb ends 6 px back from the edge)
@@ -196,7 +207,84 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 }
             }
         }
-        if (heroLedge == 2) {   // climbing: up first, then back over the edge (the camera follows his head, never through the wall)
+        // ---- swimming (v27): deep water floats him with the body's swim clips. On the surface he treads water and swims (Sprint: the crawl), Crouch dives under;
+        // under it he swims where the camera looks, Jump goes up and Crouch down, and near the surface he comes up. A bank in front: Jump or swimming into it climbs out
+        const bool canSwim = m && heroCanSwim(*m, heroClipsNow) && !player.flying && !game.player.freeInLiquid && !heroLedge;
+        const double spx = (m ? (game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, m->sy)) : 0.9) / 16.0;   // (one model pixel, in blocks)
+        auto swimBox = [&](bool on) {   // swimming: a small box around his hips (the standing one would reach 30 px below him)
+            player.crouched = false; player.applySize(game.player);
+            if (on) { player.height = 0.9; player.halfW = std::min(player.halfW, 0.3); player.eyeH = 0.75; player.stepH = 0.05; }
+        };
+        if (canSwim && !heroSwim) {   // into deep water: walking in, falling in (water_land) or diving in (dive_enter)
+            double top;
+            if (waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top) && top - player.feet.y >= 29.5 * spx * 0.92) {
+                int how = heroSt.diving ? 0 : (!player.onGround && player.vel.y < -3.0) ? 1 : -1;
+                double lift = 29.6 * spx - 0.45;
+                V3 to = player.feet + V3{ 0, lift - (how == 0 ? 10.6 * spx : 0), 0 };   // (head-first: 10.6 px further down, where dive_enter starts)
+                if (world->boxFree(to, std::min(player.halfW, 0.3), 0.9)) {
+                    heroSwim = how == 0 ? 2 : 1; heroSwimLift = lift; swimBox(true); player.feet = to;
+                    player.vel.y = std::max(player.vel.y, how == 0 ? -6.0 : -4.0);   // (the water takes the fall)
+                    if (how >= 0) heroIntoWater(*m, heroClipsNow, heroSt, how); else heroSt.diving = false;
+                    heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); bowCancel(heroBow); castCancel(heroCast); heroTargetOn = false; heroCrouch = false;
+                }
+            }
+        }
+        if (heroSwim) {
+            double top = 0; V3 hips = player.feet + V3{ 0, 0.45, 0 };
+            bool wet = waterTop(*world, hips, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
+            double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;   // (where the model's origin is; where it floats on the surface)
+            Hit h; double floorY = -1e9;
+            if (world->raycast(hips, V3{ 0, -1, 0 }, 29.6 * spx + 0.5, h)) floorY = hips.y - h.t;
+            bool shallow = heroSwim == 1 && floorY > -1e8 && top - floorY < 29.5 * spx * 0.85;
+            heroFallTop = player.feet.y;
+            if (!canSwim || !wet || shallow) {   // shallow enough to stand, or out of the water: back on his feet
+                Player t = player; t.applySize(game.player);
+                V3 to{ player.feet.x, floorY > -1e8 ? std::max(floorY, originY) : originY, player.feet.z };
+                if (!wet || world->boxFree(to, t.halfW, t.height)) {
+                    heroSwim = 0; swimBox(false); heroSwimPitch = 0;
+                    if (wet || world->boxFree(to, t.halfW, t.height)) player.feet = to;
+                }
+            }
+        }
+        if (heroSwim == 1) {   // on the surface
+            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.45, 0 }, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
+            double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;
+            bool fast = c.sprint && heroMoveHeld;
+            c.swim = 1; c.floatFeetY = floatO + heroSwimLift;
+            c.swimVel = keys * ((fast ? heroClipsNow.swimFastPx : heroClipsNow.swimPx) * spx);
+            if (crouchPress && !heroSt.locked && heroSwimDown(*m, heroClipsNow, heroSt)) heroSwim = 2;
+            else if (heroMoveHeld || jumpEdge) {   // a bank in front, 0 to 8 px above the water: climb out (water_exit, placed like the ledge clips)
+                V3 dir = heroMoveHeld ? keys : V3{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                Player t = player; t.applySize(game.player);
+                LedgeReach lr; lr.standBack = 6 * spx;
+                LedgeSpot sp = findLedge(*world, V3{ player.feet.x, originY, player.feet.z }, dir, t.halfW, t.height, lr);
+                bool into = sp.found && -(dir.x * sp.normal.x + dir.z * sp.normal.z) > 0.7;
+                if (sp.found && sp.edge.y >= top - 0.1 && sp.edge.y <= top + 8 * spx + 0.1 && (jumpEdge || into)) {
+                    heroSwim = 0; swimBox(false); heroSwimPitch = 0;
+                    heroLedge = 3; heroLedgeAt = sp; heroLedgeAt.hangFeet = V3{ sp.hangFeet.x, originY, sp.hangFeet.z };
+                    player.feet = heroLedgeAt.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true;
+                }
+            }
+        } else if (heroSwim == 2) {   // under the surface
+            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.45, 0 }, top);
+            double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;
+            bool fast = c.sprint && (heroMoveHeld || jumpDown || crouchKey);
+            double cp = std::clamp(player.pitch, -1.3, 1.3);
+            V3 look{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
+            double fa = keys.x * cf.x + keys.z * cf.z, sa = keys.x * cr.x + keys.z * cr.z;
+            V3 v = look * fa + cr * sa + V3{ 0, (jumpDown ? 1.0 : 0.0) - (crouchKey ? 1.0 : 0.0), 0 };
+            double vl = length(v); if (vl > 1) v = v * (1 / vl);
+            c.swim = 2; c.swimVel = v * ((fast ? heroClipsNow.underFastPx : heroClipsNow.underPx) * spx);
+            if (heroSt.shot == HeroShot::SwimDown) {   // the surface dive: 22 px down and 8 px forward over its frames 4 to 25
+                double t = heroSt.shotT, T = 21 / 24.0; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                c.swimVel = t >= 4 / 24.0 && t <= 25 / 24.0 ? hf * (8 * spx / T) + V3{ 0, -22 * spx / T, 0 } : V3{ 0, 0, 0 };
+                player.vel = c.swimVel;   // (the clip's own path, not eased)
+            } else if (originY > floatO - 14 * spx && c.swimVel.y > 0.05) { heroSwimUp(*m, heroClipsNow, heroSt); heroSwim = 1; }   // (coming up: swim_surface, the float lifts him the last 14 px)
+            else if (originY > floatO) heroSwim = 1;
+        }
+        heroSprint = heroSprint && (!heroSwim || heroMoveHeld || heroSwim == 2);
+
+        if (heroLedge == 2 || heroLedge == 3) {   // climbing: up first, then back over the edge (the camera follows his head, never through the wall); 3: out of the water
             float k = heroSt.climbDone; auto sm = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
             const LedgeSpot& L = heroLedgeAt; double up = sm(k / 0.7), back = sm((k - 0.45) / 0.55);
             player.feet = { L.hangFeet.x + (L.topFeet.x - L.hangFeet.x) * back, L.hangFeet.y + (L.topFeet.y - L.hangFeet.y) * up, L.hangFeet.z + (L.topFeet.z - L.hangFeet.z) * back };
@@ -204,9 +292,26 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         }
         if (heroLedge) { c = Controls{}; player.vel = { 0, 0, 0 }; }
 
-        if (m && !heroLedge) {
+        if (m && !heroLedge && !heroSwim) {
+            if (heroSt.pushOffNow && heroSt.diving) { double sp = std::hypot(player.vel.x, player.vel.z); heroDiveVel = V3{ std::sin(heroYaw), 0, std::cos(heroYaw) } * std::max(sp, 3.5); }   // (a dive: off the edge, out over the water)
             c.jump = heroSt.pushOffNow && player.onGround && !heroCrouch; heroSt.pushOffNow = false;   // (the jump goes up when the clip pushes off)
-            if (jumpEdge && player.onGround && !heroRollOn && !play.dead() && stam.can(playRules.costJump, playRules.staminaLimits)) { heroJump(*m, heroClipsNow, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
+            auto diveSpot = [&]() {   // at an edge with deep water below in front: Jump dives in
+                if (!canSwim) return false;
+                V3 d = heroMoveHeld ? keys : V3{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                V3 p = player.feet + d * (player.halfW + 0.7);
+                if (!world->boxFree(p + V3{ 0, 0.05, 0 }, 0.2, 1.0) || !world->boxFree(p + V3{ 0, -0.6, 0 }, 0.2, 0.6)) return false;   // (a wall, or ground right ahead: no edge)
+                for (int i = 1; i <= 24; i++) {   // (down to the water, at most 6 blocks)
+                    V3 q = p + V3{ 0, -0.25 * i, 0 }; double top; Hit h;
+                    if (waterTop(*world, q, top)) return top < player.feet.y - 0.2 && (!world->raycast(V3{ q.x, top, q.z }, V3{ 0, -1, 0 }, 2.0, h));   // (2 blocks deep at least)
+                    if (!world->boxFree(q, 0.2, 0.2)) return false;
+                }
+                return false;
+            };
+            if (jumpEdge && player.onGround && !heroRollOn && !play.dead() && stam.can(playRules.costJump, playRules.staminaLimits)) {
+                if (diveSpot() && heroDive(*m, heroClipsNow, heroSt, heroSt.speedPx > heroClipsNow.runPx * 0.7f)) stam.spend(playRules.costJump);
+                else { heroJump(*m, heroClipsNow, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
+            }
+            if (heroSt.diving && heroSt.pushed) { c.push = true; c.pushVel = heroDiveVel; if (player.onGround && heroSt.shot != HeroShot::DiveStart) heroSt.diving = false; }   // (through the air head-first; missed the water: just landed)
             if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0 && stam.can(playRules.costRoll, playRules.staminaLimits)) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
                 combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };

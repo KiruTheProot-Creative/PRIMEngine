@@ -97,7 +97,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x };
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
         HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint; hi.ledge = heroLedge;
-        hi.moveInput = heroMoveHeld; hi.anyInput = heroAnyHeld; hi.shimmy = heroShimmy;
+        hi.moveInput = heroMoveHeld; hi.anyInput = heroAnyHeld; hi.shimmy = heroShimmy; hi.swim = heroSwim; hi.swimFast = heroSprint && heroSwim;
         if (player.onGround || heroLedge) { hi.fallBlocks = std::max(0.0, heroFallTop - player.feet.y); heroFallTop = player.feet.y; }   // (how far he came down: a long fall lands hard)
         else { heroFallTop = std::max(heroFallTop, player.feet.y); hi.fallBlocks = heroFallTop - player.feet.y; }
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
@@ -137,7 +137,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             heroCastKeyPrev = heroKeyAttack;
             ci.attack = heroKeyAttack && !HeroBowWeapon() && !caster; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
-            if (heroLedge || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge; }
+            if (heroLedge || heroSwim || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge && !heroSwim; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
@@ -151,7 +151,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
-            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
+            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSwim && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
             bi.canShoot = !HeroAmmo().empty() || !playMode; bi.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
             if (bi.attack && !heroBow.attackPrev && bi.armed && !bi.canShoot) Toast("No arrows in the pack");
@@ -164,7 +164,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             bool left = heroCast.busy() ? heroCast.left : HeroArmed(WeaponKind::Wand);
             CastInput cin; cin.dt = (float)dt; cin.moving = heroSt.wMove; cin.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             cin.weaponOther = left ? HeroArmed(WeaponKind::Shield) : (HeroArmed(WeaponKind::Sword) || HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Bow));
-            if (heroLedge || heroSt.locked || heroSt.rolling) castCancel(heroCast);
+            if (heroLedge || heroSwim || heroSt.locked || heroSt.rolling) castCancel(heroCast);
             castUpdate(m, castClips, heroCast, cin, pose);
             if (heroCast.fire && playMode) if (const SpellDef* sd = spellBook.find(heroCastSpell)) SpellFire(*sd, heroCastPower);
         }
@@ -204,6 +204,23 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = heroYaw * 180 / 3.14159265358979 + r.bodyTurn;
         at.pos = player.feet; at.scale = k;
         if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
+        {   // swimming: the model's origin sits below his swimming box; under water he tilts up and down about his hips (Lorey: origin + 29.6 px)
+            float want = 0;
+            if (heroSwim) {
+                at.pos.y -= heroSwimLift;
+                double hs = std::hypot(player.vel.x, player.vel.z);
+                if (heroSwim == 2 && heroSt.shot != HeroShot::SwimDown && heroSt.shot != HeroShot::SwimUp && hs + std::fabs(player.vel.y) > 0.2)
+                    want = (float)std::clamp(std::atan2(player.vel.y, hs) * 180 / 3.14159265358979, -70.0, 70.0) * heroSt.wUnder;
+            }
+            heroSwimPitch += (want - heroSwimPitch) * (float)std::min(1.0, dt * 4);
+            if (!heroSwim && !heroSt.diving) heroSwimPitch = 0;
+            if (std::fabs(heroSwimPitch) > 0.01f && k > 0) {
+                double a = at.yaw * 3.14159265358979 / 180, pz = std::sin(heroYaw) * std::sin(a) + std::cos(heroYaw) * std::cos(a);   // (his forward, in the model: its tilt turns it up for a positive pitch)
+                double hip = 29.6 * k / 16; ModelFrame fr = m.frame(); V3 l = fr.pivot + V3{ 0, hip / k, 0 }, want3 = at.pos + V3{ 0, hip, 0 };
+                at.pitch = heroSwimPitch * (pz >= 0 ? 1 : -1);
+                at.pos = at.pos + (want3 - objectPoint(at, fr, l));
+            }
+        }
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
         UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;

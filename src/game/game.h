@@ -121,6 +121,7 @@ struct Controls { bool forward = false, back = false, left = false, right = fals
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
                   bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
                   bool stick = false; float stickX = 0, stickY = 0;   // a controller's stick: which way (x right, y ahead) and how far (a little: slower)
+                  int swim = 0; V3 swimVel{ 0, 0, 0 }; double floatFeetY = 0;   // swimming with the body's swim clips: 1 on the surface (the feet held at floatFeetY), 2 under it; the speed eases to swimVel
 };
 
 // the rules of the player while playing (the game maker sets these)

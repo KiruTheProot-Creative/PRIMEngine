@@ -193,6 +193,12 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
         vel.x += (mv.x - vel.x) * k; vel.z += (mv.z - vel.z) * k;
         double vy = (c.jump ? 7.5 : 0) - (c.sneak ? 7.5 : 0);
         vel.y += (vy - vel.y) * k;
+    } else if (c.swim) {
+        // swimming with the body's swim clips (the game says how fast and where): eases into the strokes, floats at the surface
+        double k = std::min(1.0, dt * 3.5);
+        vel.x += (c.swimVel.x - vel.x) * k; vel.z += (c.swimVel.z - vel.z) * k;
+        if (c.swim == 1) { double want = std::clamp((c.floatFeetY - feet.y) * 5, -3.0, 3.0); vel.y += (want - vel.y) * std::min(1.0, dt * 6); }
+        else vel.y += (c.swimVel.y - vel.y) * k;
     } else if (int liq = r.freeInLiquid ? 0 : w.liquidAt({ feet.x, feet.y + 0.6, feet.z })) {   // (the Gravity Suit moves as on land)
         // swimming: slow, you sink a little, Space swims up; lava is much thicker
         double k = liq == 2 ? 0.3 : 0.55;

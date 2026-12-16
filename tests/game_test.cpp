@@ -2267,6 +2267,31 @@ int main() {
         CHECK(table && turnClip && turned && stopped && stag && lying && gettingUp && up && drank && hard && hardExit && runJump && air && landRun && jogOn && notYet && exited,
               "v27: roll table, a turn (90 to the game, the root still), run_stop 7 px on, a stagger 9 back, knocked down and up on a key, one sip, a hard landing held then left, the running jump, its air and land_run, early exits");
     }
+    {   // swimming (Lorey's v27): treading, the stroke and the crawl by speed, under water its own set, the surface dive and coming up, a dive's push-off on frame 9 (a run: from frame 4), into the water
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        auto clip = [&](const char* n, float len, float v) { AnimClip c; c.name = n; c.length = len; AnimTrack t; t.part = 0; t.prop = 1; t.axis = 0; t.time = { 0, len }; t.value = { v, v }; c.tracks.push_back(t); m.clips.push_back(c); };
+        clip("idle", 3, 0); clip("walk", 1, 0); clip("run", 0.75f, 0); clip("jump_fall", 0.667f, 0);
+        clip("swim_idle", 2, 10); clip("swim", 1.25f, 20); clip("swim_fast", 0.792f, 30); clip("swim_under_idle", 3, 40); clip("swim_under", 1.5f, 50); clip("swim_under_fast", 0.75f, 60);
+        clip("swim_dive_down", 25 / 24.f, 70); clip("swim_surface", 1, 75); clip("dive_start", 14 / 24.f, 80); clip("dive_fall", 0.667f, 85); clip("dive_enter", 20 / 24.f, 90); clip("water_land", 1, 95);
+        HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 120.f; std::vector<double> p;
+        int pushes = 0; float pushAt = -1, t = 0;
+        auto run = [&](float secs) { for (int i = 0; i < (int)std::lround(secs * 120); i++) { p = heroPose(m, hc, s, in); t += in.dt; if (s.pushOffNow) { pushes++; pushAt = s.shotT; s.pushOffNow = false; } } };
+        bool can = heroCanSwim(m, hc);
+        in.swim = 1; run(1); bool tread = std::fabs(p[3] - 10) < 0.5;
+        in.fwd = 18 / 16.0; run(1); bool stroke = std::fabs(p[3] - 20) < 0.5;
+        in.fwd = 34 / 16.0; in.swimFast = true; run(1); bool crawl = std::fabs(p[3] - 30) < 0.5;
+        in.fwd = 0; in.swimFast = false; bool down = heroSwimDown(m, hc, s); run(0.3f); bool diving = s.shot == HeroShot::SwimDown && std::fabs(p[3] - 70) < 1;
+        in.swim = 2; run(1.5f); bool hover = s.shot == HeroShot::None && std::fabs(p[3] - 40) < 0.5;
+        in.fwd = 16 / 16.0; run(1); bool under = std::fabs(p[3] - 50) < 0.5;
+        in.fwd = 0; heroSwimUp(m, hc, s); in.swim = 1; run(0.3f); bool upClip = s.shot == HeroShot::SwimUp; run(1.5f); bool afloat = s.shot == HeroShot::None && std::fabs(p[3] - 10) < 0.5;
+        in.swim = 0; in.onGround = true; run(1.5f);
+        bool dived = heroDive(m, hc, s, false); run(0.5f); bool pushed9 = pushes == 1 && std::fabs(pushAt - 9 / 24.f) < 0.01f;
+        in.onGround = false; run(0.3f); bool fall = std::fabs(p[3] - 85) < 1;
+        in.swim = 2; heroIntoWater(m, hc, s, 0); run(0.2f); bool enter = s.shot == HeroShot::DiveEnter && !s.diving;
+        in.swim = 0; in.onGround = true; run(1.5f); pushes = 0; heroDive(m, hc, s, true); run(5.5f / 24); bool runDive = pushes == 1;
+        CHECK(can && tread && stroke && crawl && down && diving && hover && under && upClip && afloat && dived && pushed9 && fall && enter && runDive,
+              "swimming: treading, the stroke, the crawl, the surface dive, under water, coming up, a dive pushing off on frame 9 (from a run sooner), head-first in the air, into the water");
+    }
     {   // casting (Lorey's v27): a bolt goes on cast_bolt_release's frame 2, a summon on frame 4, a hold when cast_tk_start ends; the left copies through a wand
         MeshModel m; m.unitScale = 1.0 / 16;
         for (int i = 0; i < 3; i++) { MeshPart pt{}; pt.name = i == 0 ? "root" : i == 1 ? "torso" : "r_upper_arm"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; m.parts.push_back(pt); }

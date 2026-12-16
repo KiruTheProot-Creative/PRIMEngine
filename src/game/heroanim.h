@@ -22,6 +22,12 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     std::string runJumpStart = "run_jump_start", runJumpAir = "run_jump_air", landRun = "land_run", landHard = "land_hard";
     std::string hitFront = "hit_front", hitBack = "hit_back", hitLeft = "hit_left", hitRight = "hit_right", stagger = "stagger", knockdown = "knockdown", getUp = "get_up";
     std::string drink = "use_drink", restEnter = "rest_enter", restLoop = "rest_loop", restExit = "rest_exit";
+    // swimming and diving (v27): on the surface, under it, going between them, diving in, falling in, climbing out (posed from the bank's edge)
+    std::string swimIdle = "swim_idle", swim = "swim", swimFast = "swim_fast", underIdle = "swim_under_idle", under = "swim_under", underFast = "swim_under_fast";
+    std::string diveDown = "swim_dive_down", surfaceUp = "swim_surface", diveStart = "dive_start", diveFall = "dive_fall", diveEnter = "dive_enter", waterLand = "water_land", waterExit = "water_exit";
+    float swimPx = 18, swimFastPx = 34, underPx = 16, underFastPx = 30;   // (Lorey's proposed speeds, model pixels a second)
+    float diveLeaves = 9 / 24.f, diveRunFrom = 4 / 24.f;   // dive_start: the feet leave the ground; from a run it starts here (skipping the crouch)
+    float exitWater = 24 / 24.f;      // water_exit: a move can leave it from here
     float walkPx = 24, runPx = 45.3f, sprintPx = 90, backPx = 15, strafePx = 10.4f, crouchPx = 11.3f;
     float pushOff = 0.083f;           // seconds into jump_start: the feet leave the ground (v21: frame 2; 0: the jump goes up at once)
     float rollPx = 56;                // how far a roll goes (model pixels)
@@ -47,13 +53,16 @@ struct HeroInput {
     bool sprinting = false;           // Sprint held: the sprint clip takes over from the run (from about run speed)
     int ledge = 0;                    // on a ledge: 1 hanging (ledge_grab, then ledge_hang), 2 climbing up (ledge_climb) - the pose is then from the edge
     int shimmy = 0;                   // hanging: moving along the ledge (-1 his left, 1 his right)
+    int swim = 0;                     // in deep water: 1 on the surface, 2 under it (ledge 3: climbing out, water_exit)
+    bool swimFast = false;            // Sprint held while swimming (the crawl / the dolphin kick)
     bool moveInput = false;           // a move key is held (early exits)
     bool anyInput = false;            // any key at all (a knocked-down hero gets up)
     double fallBlocks = 0;            // in the air: how far he has come down from the top of the fall
     double pxBlocks = 1 / 16.0;       // one model pixel, in blocks (the model's scale)
     float dt = 0;
 };
-enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit, Turn, RunStop, LandRun, LandHard, Stagger, Knockdown, Lying, GetUp, RestEnter, Rest, RestExit, LedgeDrop };
+enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit, Turn, RunStop, LandRun, LandHard, Stagger, Knockdown, Lying, GetUp, RestEnter, Rest, RestExit, LedgeDrop,
+                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp };
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
@@ -67,6 +76,8 @@ struct HeroState {
     float shotSpeed = 1;              // the one-off clip's playback speed
     int over = -1; float overT = 0, overW = 0; bool overDrink = false;   // a clip over his upper body (a light hit, drinking)
     bool restWant = false;            // resting at a shrine (rest_enter, rest_loop until this goes off, rest_exit)
+    float wSwim = 0, wUnder = 0, wSwimMove = 0, wSwimFast = 0, tSwim = 0;   // the swim blend: in the water, under it, moving, fast
+    bool diving = false;              // a dive in progress (dive_start, dive_fall in the air, dive_enter on entering the water)
     bool crouchPrev = false;
     int ledgeMode = 0; float ledgeT = 0;   // the ledge clip playing (as HeroInput::ledge) and how far in
     std::vector<double> ledgeEnd; float ledgeFade = 0;   // after a climb: its last pose, faded out into the normal ones
@@ -91,6 +102,13 @@ bool heroHit(const MeshModel& m, const HeroClips& c, HeroState& s, int kind);
 bool heroDrink(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroRest(const MeshModel& m, const HeroClips& c, HeroState& s, bool on);
 bool heroLedgeDrop(const MeshModel& m, const HeroClips& c, HeroState& s);
+// swimming (v27): a dive from the edge (pushOffNow at its frame 9; from a run it skips the crouch), into the water (0 head-first: dive_enter,
+// 1 feet-first: water_land), down from the surface, up to it; true: the clip plays. heroCanSwim: the model has the swim clips
+bool heroCanSwim(const MeshModel& m, const HeroClips& c);
+bool heroDive(const MeshModel& m, const HeroClips& c, HeroState& s, bool fromRun);
+bool heroIntoWater(const MeshModel& m, const HeroClips& c, HeroState& s, int how);
+bool heroSwimDown(const MeshModel& m, const HeroClips& c, HeroState& s);
+bool heroSwimUp(const MeshModel& m, const HeroClips& c, HeroState& s);
 float heroClipTurn(const MeshModel& m, const std::string& clip);   // how far a clip turns his root about y from start to end (degrees, the model's own way)
 int heroRootPart(const MeshModel& m);
 // the clips for what he has drawn (Lorey's v26 weapon locomotion): prefix "" nothing, "ss_" sword and shield, "sw_" the sword alone.

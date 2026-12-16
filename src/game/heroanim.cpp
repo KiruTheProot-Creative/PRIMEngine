@@ -96,6 +96,18 @@ bool heroRest(const MeshModel& m, const HeroClips& c, HeroState& s, bool on) {
     s.restWant = false; return true;
 }
 bool heroLedgeDrop(const MeshModel& m, const HeroClips& c, HeroState& s) { return startShot(m, s, HeroShot::LedgeDrop, c.ledgeDrop); }
+bool heroCanSwim(const MeshModel& m, const HeroClips& c) { return m.findClip(c.swimIdle) >= 0 && m.findClip(c.swim) >= 0; }
+bool heroDive(const MeshModel& m, const HeroClips& c, HeroState& s, bool fromRun) {
+    if (busyShot(s) || s.air > 0.1f || !startShot(m, s, HeroShot::DiveStart, c.diveStart)) return false;
+    if (fromRun) s.shotT = c.diveRunFrom;
+    s.pushed = false; s.diving = true; return true;
+}
+bool heroIntoWater(const MeshModel& m, const HeroClips& c, HeroState& s, int how) {
+    s.diving = false; s.air = 0; s.runJump = false;
+    return startShot(m, s, how == 0 ? HeroShot::DiveEnter : HeroShot::WaterLand, how == 0 ? c.diveEnter : c.waterLand);
+}
+bool heroSwimDown(const MeshModel& m, const HeroClips& c, HeroState& s) { if (s.shot == HeroShot::SwimDown || s.shot == HeroShot::SwimUp) return false; return startShot(m, s, HeroShot::SwimDown, c.diveDown); }
+bool heroSwimUp(const MeshModel& m, const HeroClips& c, HeroState& s) { if (s.shot == HeroShot::SwimDown || s.shot == HeroShot::SwimUp) return false; return startShot(m, s, HeroShot::SwimUp, c.surfaceUp); }
 
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
     const float dt = std::max(0.f, in.dt);
@@ -107,7 +119,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.speedPx = sp;
 
     // in the air: rise while going up, fall after the top; coming down after a real fall plays the landing
-    if (!in.onGround) s.air += dt;
+    if (in.swim) { s.air = 0; s.runJump = false; }
+    else if (!in.onGround) s.air += dt;
     else {
         if (s.air > 0.25f && s.shot != HeroShot::Roll && !busyShot(s)) {   // landing: hard after a long fall; still jogging after a running jump; else jump_land
             if (in.fallBlocks >= c.hardFall && startShot(m, s, HeroShot::LandHard, c.landHard)) {}
@@ -179,6 +192,29 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         mix(p, ap, s.wAir);
     }
 
+    // in deep water: treading / the breaststroke / the crawl on the surface, hovering / the breaststroke / the dolphin kick under it
+    s.wSwim = approach(s.wSwim, in.swim ? 1.f : 0.f, 6, dt); s.wUnder = approach(s.wUnder, in.swim == 2 ? 1.f : 0.f, 3, dt);
+    {
+        float spx = (float)(std::sqrt(in.fwd * in.fwd + in.side * in.side + (in.swim == 2 ? in.vy * in.vy : 0)) / px);
+        float slow = in.swim == 2 ? c.underPx : c.swimPx;
+        s.wSwimMove = approach(s.wSwimMove, std::clamp(spx / (slow * 0.5f), 0.f, 1.f), 5, dt);
+        s.wSwimFast = approach(s.wSwimFast, in.swimFast && spx > slow * 1.1f ? 1.f : 0.f, 4, dt);
+        s.tSwim += dt;
+    }
+    if (s.wSwim > 0) {
+        auto blend3 = [&](const std::string& idle, const std::string& slow, const std::string& fast) {
+            int a = m.findClip(idle), b = m.findClip(slow), f = m.findClip(fast);
+            std::vector<double> q = a >= 0 ? at(m, a, s.tSwim, true) : p;
+            if (b >= 0) mix(q, at(m, b, s.tSwim, true), s.wSwimMove);
+            if (f >= 0) mix(q, at(m, f, s.tSwim, true), s.wSwimFast * s.wSwimMove);
+            return q;
+        };
+        std::vector<double> sw = blend3(c.swimIdle, c.swim, c.swimFast);
+        if (s.wUnder > 0) mix(sw, blend3(c.underIdle, c.under, c.underFast), s.wUnder);
+        mix(p, sw, s.wSwim);
+    }
+    if (s.diving && !in.swim && s.wAir > 0) { int cf = m.findClip(c.diveFall); if (cf >= 0) mix(p, at(m, cf, s.air, true), s.wAir); }   // (head-first in the air)
+
     // crouching down / standing up on the spot: their own clips (walking: just the blend)
     if (in.crouch != s.crouchPrev) {
         int ce = m.findClip(in.crouch ? c.crouchEnter : c.crouchExit);
@@ -228,6 +264,10 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         case HeroShot::Rest: s.locked = true; break;
         case HeroShot::RestExit: exitAt = c.exitRest; s.locked = s.shotT < exitAt; ending = s.shotT >= L - 0.05f; break;
         case HeroShot::LedgeDrop: ending = s.shotT >= L; break;
+        case HeroShot::DiveStart:
+            if (!s.pushed && s.shotT >= c.diveLeaves) { s.pushed = true; s.pushOffNow = true; }
+            s.locked = true; ending = s.shotT >= L || in.swim; break;
+        case HeroShot::DiveEnter: case HeroShot::WaterLand: case HeroShot::SwimDown: case HeroShot::SwimUp: ending = s.shotT >= L - 0.05f; break;
         default: ending = true; break;
         }
         if (in.moveInput && s.shotT >= exitAt) ending = true;
@@ -284,9 +324,12 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
             int cm = in.shimmy < 0 ? m.findClip(c.shimmyLeft) : in.shimmy > 0 ? m.findClip(c.shimmyRight) : -1;   // (moving along the ledge: its own loop)
             if (cm >= 0 && s.ledgeT >= gl) lp = at(m, cm, s.ledgeT, true);
         } else {
-            float L = cc >= 0 ? lenOf(m, cc) : 1.f;
+            int cx = in.ledge == 3 ? m.findClip(c.waterExit) : cc;   // (3: climbing out of the water onto a bank)
+            float L = cx >= 0 ? lenOf(m, cx) : 1.f;
             s.climbDone = std::min(1.f, s.ledgeT / L);
-            lp = cc >= 0 ? at(m, cc, s.ledgeT, false) : p;
+            if (in.ledge == 3 && in.moveInput && s.ledgeT >= c.exitWater) s.climbDone = 1;
+            if (in.ledge == 2 && in.moveInput && s.ledgeT >= c.exitClimb) s.climbDone = 1;
+            lp = cx >= 0 ? at(m, cx, s.ledgeT, false) : p;
             s.ledgeEnd = lp; s.ledgeFade = 1;
         }
         return lp;
