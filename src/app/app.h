@@ -18,6 +18,7 @@
 #include "../game/worldmap.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
+#include "../game/skills.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -447,6 +448,11 @@ struct App {
     float wheelAmt = 0, spellCool = 0, wardLeft = 0, lightLeft = 0, manaWait = 0; uint32_t lightTint = 0xF6E3B0; ImVec2 wheelAim{ 0, 0 };
     void LoadSpells(); void SaveSpells(); void UpdateWheel(double dt); float WheelTimeScale() const; void SpellsStep(double dt); void CastReadied();
     void MagicWheel(ImDrawList* dl); void SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, float th); void SpellsWindow();
+    // the skill trees (app_skills.cpp)
+    SkillTrees skillTrees; SkillProgress skillProg, skEdProg, skEdAll; int menuTree = 0, skEdTree = 0; std::string menuSkill, skEdSel, skEdLink; bool skillsWin = false, skEdTest = false, skEdDrag = false, skEdMoved = false;
+    void LoadSkillTrees(); void SaveSkillTrees(); void SkillTreeDraw(ImDrawList* dl, ImVec2 o, float z, int tree, const SkillProgress& p, const std::string& sel, const std::string& hover, float fa);
+    std::string SkillTreeHit(ImVec2 local, int tree) const; void SkillsStep(); float SkillFx(const char* name) const; void SkillUse(const std::string& kind, float times = 1);
+    std::vector<const SkillDef*> MenuTreeSkills() const; void MenuSkillAdd(); void MenuSkillsLeave(); void MenuSkills(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuSkillsKey(WPARAM k, bool repeat); void SkillTreesWindow();
     void LoadRecipes(); void SaveRecipes(); std::vector<int> MenuRecipeOrder() const; void CraftNow(bool most); void CraftingWindow();
     void MenuCrafting(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added

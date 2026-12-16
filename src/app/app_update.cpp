@@ -15,7 +15,7 @@ void App::UpdateGame(double dt) {
                                    if (playMode) PadMove(c, dt); }   // (a controller: the sticks)
             if (demoDrive) c = demoCtl;
             UpdatePlayRules();   // (the Player window's rules: since the ZS clean-up play had run on the built-in ones)
-            if (playMode && !paused) SpellsStep(dt);   // (spells: their effects running out, mana coming back)
+            if (playMode && !paused) { SpellsStep(dt); SkillsStep(); }   // (spells running out, mana coming back; XP into levels)   // (spells: their effects running out, mana coming back)
             if (playMode) QuestSync();   // (the HUD's quest: the tracked one)
             if (playMode && !paused) MapExploreStep();   // (the map draws itself as he walks)
             if (playMode && !paused && !Frozen()) playedSecs += std::min(dt, 0.25);   // (the journey's time played)

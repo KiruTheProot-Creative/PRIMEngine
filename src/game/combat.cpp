@@ -232,11 +232,11 @@ bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std:
 float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; default: return 0; } }
 float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; default: return 0; } }
 
-bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg) {
+bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg, float dmgMul, float stunMul) {
     if (swing == lastSwing || down > 0) return false;
-    lastSwing = swing; float dmg = moveDamage(m);
+    lastSwing = swing; float dmg = moveDamage(m) * dmgMul;
     hp = std::max(0.f, hp - dmg); sinceHit = 0; flash = 0.15f;
-    if (stunned <= 0) { stun += moveStun(m); if (stun >= 100) { stun = 0; stunned = stunTime; } }
+    if (stunned <= 0) { stun += moveStun(m) * stunMul; if (stun >= 100) { stun = 0; stunned = stunTime; } }
     wobYaw = fromYawDeg; wobV += 160 + dmg * 6;   // (knocked back the way the hit went)
     pops.push_back({ dmg, 0, at });
     if (hp <= 0) { down = 4; stunned = 0; stun = 0; }

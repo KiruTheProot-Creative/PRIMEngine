@@ -6,6 +6,7 @@
 #include "../src/game/worldmap.h"
 #include "../src/game/crafting.h"
 #include "../src/game/spells.h"
+#include "../src/game/skills.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2171,6 +2172,21 @@ int main() {
         ItemLibrary L = ItemLibrary::examples(); bool sorc = L.talents[1].spells.size() == 2 && L.talents[1].spells[0] == "flame_bolt"; ItemLibrary L2; L2.parse(L.text()); sorc = sorc && L2.talents[1].spells == L.talents[1].spells;
         TrainingDummy d; bool hit = d.hitBy(22, 45, { 0, 1, 0 }, 0) && d.hp == 78 && d.stun == 45 && d.hitBy(5, 60, { 0, 1, 0 }, 0) && d.stunned > 0;
         CHECK(book && l1 && refill && saved && sorc && hit, "spells: saved, learning fills the wheel (an emptied slot first), the sorcerer starts with Flame Bolt and Ward, a spell hits and stuns the dummy");
+    }
+    {   // skill trees: saved and read back; buying ranks (needs, use levels, points), taking back, confirming; use raising; levels from XP; effects
+        SkillTrees T = SkillTrees::examples(); SkillTrees T2; T2.parse(T.text()); bool file = T2.text() == T.text() && T2.skills.size() == 14 && T2.find("heavy_cuts")->ranks.size() == 5 && T2.find("heavy_cuts")->ranks[1].text == "+10% damage, +5% stagger";
+        SkillProgress P; P.points = 3; std::string why;
+        bool needs = !P.add(T, "heavy_cuts", why) && why == "Needs Blade Training first";
+        bool buy = P.add(T, "blade_training", why) && P.add(T, "blade_training", why) && P.rank("blade_training") == 2 && P.available(T) == 1;
+        bool useNeed = !P.add(T, "blade_training", why) && why == "Needs One-handed 10";
+        bool back = P.takeBack(T, "blade_training") && P.available(T) == 2 && P.state(T, *T.find("blade_training")) == SkillProgress::Partial;
+        P.confirm(T); bool conf = P.points == 2 && P.pending.empty() && P.ranks["blade_training"] == 1 && !P.takeBack(T, "blade_training");
+        for (int i = 0; i < 400; i++) P.raise(T, "hit_one_handed"); bool rose = P.use("one_handed") > 20 && P.use("one_handed") < 100 && P.use("shield") == 0;
+        bool st = P.state(T, *T.find("heavy_cuts")) == SkillProgress::Buy && P.state(T, *T.find("riposte")) == SkillProgress::Locked;
+        P.add(T, "heavy_cuts", why); P.add(T, "heavy_cuts", why); P.confirm(T); bool fx = std::fabs(P.effect(T, "damage_one_handed") - 14) < 1e-3 && std::fabs(P.effect(T, "stagger") - 5) < 1e-3;
+        SkillProgress P2; P2.parse(P.text()); bool saved = P2.text() == P.text();
+        Bag b; b.level = 1; b.xp = 250 + 500 + 10; SkillProgress Q; int up = levelUps(b, T, Q); bool lv = up == 2 && b.level == 3 && b.xp == 10 && Q.points == 4;
+        CHECK(file && needs && buy && useNeed && back && conf && rose && st && fx && saved && lv, "skill trees: saved, ranks need the skill before and the use level, take back and confirm, use rises, effects, levels from XP");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

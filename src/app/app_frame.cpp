@@ -234,12 +234,20 @@ int App::RunQuickLook() {
                 }
                 if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
                     spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;
-                    for (int f = 0; f < 10; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); slowest = std::min(slowest, WheelTimeScale()); }
-                    bool open = wheelOn && wheelAmt > 0.5f; wheelForce = false; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                    for (int f = 0; f < 10; f++) { UpdateWheel(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); slowest = std::min(slowest, WheelTimeScale()); }
+                    bool open = wheelOn && wheelAmt > 0.5f; wheelForce = false; for (int f = 0; f < 3; f++) { UpdateWheel(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
                     spellsKnown.readied = "flame_bolt"; mana = playRules.maxMana; float before = mana; spellCool = 0; CastReadied(); float spent = before - mana;
                     const SpellDef* fb = spellBook.find("flame_bolt");
                     Log(std::string("magic wheel: ") + (open ? "opened" : "DIDN'T open") + ", time at " + std::to_string((int)std::lround(slowest * 100)) + "%, " + (fb ? fb->name + " cast for " + std::to_string((int)std::lround(spent)) + " mana" : "no Flame Bolt in spells.txt"));
                     if (!open || wheelOn || (fb && std::lround(spent) != fb->cost)) titleProblem = "the magic wheel didn't work";
+                }
+                if (playMode) {   // the Skills tab: a point added, taken back, added again and confirmed (5 to try)
+                    skillProg.points = std::max(skillProg.points, 1); int before = skillProg.points; OpenGameMenu(1); for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                    std::string first = menuSkill; MenuSkillsKey('F', false); bool added = skillProg.pendingTotal() == 1; MenuSkillsKey('X', false); bool back = skillProg.pendingTotal() == 0;
+                    MenuSkillsKey('F', false); MenuSkillsKey(VK_RETURN, false); bool conf = skillProg.rank(first) == 1 && skillProg.points == before - (skillTrees.find(first) ? skillTrees.find(first)->cost : 1);
+                    uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
+                    Log("skills: " + std::to_string(skillTrees.skills.size()) + " skills in skills.txt, " + (first.empty() ? std::string("none to pick") : first) + (added && back && conf ? ": a point added, taken back, added and confirmed" : ": buying FAILED"));
+                    if (!first.empty() && !(added && back && conf)) titleProblem = "the Skills tab didn't work";
                 }
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
@@ -843,7 +851,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow(); SkillTreesWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());

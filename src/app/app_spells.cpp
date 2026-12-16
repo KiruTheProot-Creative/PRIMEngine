@@ -53,7 +53,8 @@ void App::CastReadied() {
         const SpellDef* d = spellBook.find(spellsKnown.readied);
         if (!d) { Toast(spellsKnown.learned.empty() ? "You know no spells yet" : "No spell readied: hold " + KeyLabel(settings.keys.key[(int)Act::Wheel][0]) + " and pick one"); return; }
         if (spellCool > 0) return;
-        if (mana < d->cost) { Toast("Not enough mana for " + d->name); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); return; }
+        const int cost = std::max(0, (int)std::lround(d->cost * std::max(0.f, 1 + SkillFx("mana_cost") / 100))); const float power = d->power * std::max(0.f, 1 + SkillFx("spell_power") / 100);   // (the skill trees)
+        if (mana < cost) { Toast("Not enough mana for " + d->name); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); return; }
         V3 hand = player.feet + V3{ 0, playRules.height * 0.75, 0 }; double yaw = player.yaw; V3 fw{ std::sin(yaw), 0, std::cos(yaw) };
         ParticleSettings ps; ps.rate = 0; ps.burst = 26; ps.life = 0.55f; ps.lifeVar = 0.2f; ps.spread = 22; ps.speed = 9; ps.speedVar = 3; ps.drag = 1.5f; ps.size0 = 0.16f; ps.size1 = 0.02f; ps.color0 = 0xFFFFFF; ps.glow = 3;
         switch (d->effect) {
@@ -72,16 +73,17 @@ void App::CastReadied() {
             else ps.dir = normalize(player.forward());
             SpawnFx(ps, hand, ps.dir, d->tint);
             if (best) {
-                DummyRt& r = dummyRt[best]; r.d.hitBy(d->power, d->stun, bestAt, std::atan2(bestAt.x - player.feet.x, bestAt.z - player.feet.z) * 180 / 3.14159265358979);
+                DummyRt& r = dummyRt[best]; r.d.hitBy(power, d->stun, bestAt, std::atan2(bestAt.x - player.feet.x, bestAt.z - player.feet.z) * 180 / 3.14159265358979);
                 ParticleSettings hit = ps; hit.burst = 40; hit.spread = 180; hit.speed = 4; hit.life = 0.5f; SpawnFx(hit, bestAt, { 0, 1, 0 }, d->tint);
             }
             break; }
-        case SpellEffect::Heal: { float before = play.health; play.health = std::min(playRules.maxHealth, play.health + d->power); ps.spread = 180; ps.speed = 2; ps.dir = { 0, 1, 0 }; SpawnFx(ps, player.feet + V3{ 0, 0.9, 0 }, ps.dir, d->tint); if (play.health <= before) Toast("Your health is full"); break; }
+        case SpellEffect::Heal: { float before = play.health; play.health = std::min(playRules.maxHealth, play.health + power); ps.spread = 180; ps.speed = 2; ps.dir = { 0, 1, 0 }; SpawnFx(ps, player.feet + V3{ 0, 0.9, 0 }, ps.dir, d->tint); if (play.health <= before) Toast("Your health is full"); break; }
         case SpellEffect::Ward: wardLeft = std::max(wardLeft, d->time); UpdatePlayRules(); ps.spread = 180; ps.speed = 3; SpawnFx(ps, player.feet + V3{ 0, 0.9, 0 }, { 0, 1, 0 }, d->tint); Toast(d->name + ": blows land half as hard"); break;
         case SpellEffect::Light: lightLeft = std::max(lightLeft, d->time); lightTint = d->tint; ps.spread = 180; ps.speed = 1.5f; SpawnFx(ps, hand, { 0, 1, 0 }, d->tint); break;
         default: break;
         }
-        mana -= (float)d->cost; manaWait = 2.5f; spellCool = 0.45f;
+        mana -= (float)cost; manaWait = 2.5f; spellCool = 0.45f;
+        if (!d->school.empty()) SkillUse("cast_" + Lower(d->school));
         GameSnd(&PlayerSounds::menuOpen);
     }
 

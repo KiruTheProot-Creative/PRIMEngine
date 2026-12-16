@@ -183,7 +183,11 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                 bool hit = false; V3 where = feet + V3{ 0, h * 0.6, 0 };
                 if (heroCombat.move == Move::Bash) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
                 else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
-                if (hit) r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979);
+                if (hit) {   // (the skill trees: the damage and stun his ranks add; the use skill the hit raises)
+                    bool bash = heroCombat.move == Move::Bash; const ItemDef* wd = items.find(HeroSword()); std::string ln = wd ? Lower(wd->line) : std::string(); bool two = ln.find("two-handed") != std::string::npos || ln.find("two handed") != std::string::npos;
+                    float dm = bash ? 1.f : 1 + SkillFx(two ? "damage_two_handed" : "damage_one_handed") / 100, sm = 1 + (bash ? SkillFx("bash_stun") : SkillFx("stagger")) / 100;
+                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) SkillUse(bash ? "shield" : two ? "hit_two_handed" : "hit_one_handed");
+                }
             }
             // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had
             std::vector<double> pose; int c = -1;

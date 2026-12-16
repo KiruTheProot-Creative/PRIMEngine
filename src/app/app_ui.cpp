@@ -289,7 +289,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests(); LoadRecipes(); LoadSpells();
+        LoadItems(); LoadQuests(); LoadRecipes(); LoadSpells(); LoadSkillTrees();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -416,6 +416,7 @@ void App::StartPlay(bool grabMouse) {
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
+        skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
         wheelOn = false; wheelAmt = 0; wheelSel = -1; spellCool = wardLeft = lightLeft = manaWait = 0; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
         hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
         EvStart();
@@ -1008,6 +1009,7 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Quests (stories, objectives, rewards)")) questsWin = true;
             if (ImGui::MenuItem("Crafting (recipes)")) craftWin = true;
             if (ImGui::MenuItem("Spells (the magic wheel)")) spellsWin = true;
+            if (ImGui::MenuItem("Skill trees")) skillsWin = true;
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
             ImGui::EndMenu();
         }
@@ -1035,6 +1037,7 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
             ImGui::SameLine(); if (ImGui::Button("Crafting")) craftWin = !craftWin;
             ImGui::SameLine(); if (ImGui::Button("Spells")) spellsWin = !spellsWin;
+            ImGui::SameLine(); if (ImGui::Button("Skill trees")) skillsWin = !skillsWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with");
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");

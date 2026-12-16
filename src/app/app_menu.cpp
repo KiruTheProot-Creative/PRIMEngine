@@ -86,7 +86,7 @@ void App::OpenGameMenu(int tab) {
     }
 void App::CloseGameMenu() {
         if (!menuOn) return;
-        MenuReturnHeld();
+        MenuReturnHeld(); MenuSkillsLeave();
         menuOn = false; paused = false; Capture(true); GameSnd(&PlayerSounds::menuClose);
     }
 void App::MenuReturnHeld() {   // the held item back where it came from (else anywhere in the pack, else back on him)
@@ -107,8 +107,10 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         }
         auto tabSnd = [&]() { UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); };
         if (k == VK_ESCAPE || (!repeat && settings.keys.uses(Act::Menu, (int)k))) { if (menuHeld.on) { MenuReturnHeld(); return true; } CloseGameMenu(); return true; }
+        if ((k == 'Q' || k == VK_PRIOR || k == 'E' || k == VK_NEXT) && menuTab == 1) MenuSkillsLeave();   // (leaving the Skills tab: points not confirmed go back)
         if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + 5) % 6; menuDropAsk = -1; tabSnd(); return true; }
         if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % 6; menuDropAsk = -1; tabSnd(); return true; }
+        if (menuTab == 1) return MenuSkillsKey(k, repeat);   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
         if (menuTab == 3) {   // Quests: up / down picks, F tracks, M shows it on the map
             std::vector<std::string> order = MenuQuestOrder(); int n = (int)order.size();
             if ((k == VK_UP || k == 'W') && n) { menuQuest = (menuQuest + n - 1) % n; tabSnd(); }
@@ -247,7 +249,11 @@ void App::GameMenu(float dt) {
             SpacedText(dl, 14 * s, m.P(cx, 98), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i], 0.16f);
             if (click && inRect(mouse, cx - 48, 14, 96, 100) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }
         }
-        if (menuTab == 4) {   // Crafting: the crafting skill instead of level and gold
+        if (menuTab == 1) {   // Skills: the points to spend instead of level and gold
+            std::string n = std::to_string(skillProg.available(skillTrees)); float nw = SpacedWidth(24 * s, n.c_str(), 0.02f) / s;
+            SpacedText(dl, 24 * s, m.P(1920 - 64, 51), col(pal::textBright, fa), n.c_str(), 0.02f, 1);
+            SpacedText(dl, 21 * s, m.P(1920 - 64 - nw - 8, 52), col(pal::text, fa), "Skill points", 0.02f, 1);
+        } else if (menuTab == 4) {   // Crafting: the crafting skill instead of level and gold
             float x0b = 1920 - 64 - 260; char v[8]; std::snprintf(v, sizeof v, "%d ", bag.craftSkill);
             SpacedText(dl, 20 * s, m.P(x0b, 46), col(pal::metalHi, fa), "Crafting", 0.01f, 0);
             float w100 = SpacedWidth(16 * s, "/ 100", 0.02f) / s; SpacedText(dl, 16 * s, m.P(1920 - 64, 47), col(pal::textMuted, fa), "/ 100", 0.02f, 1);
@@ -269,6 +275,7 @@ void App::GameMenu(float dt) {
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
         else if (menuTab == 4) { MenuCrafting(dl, m, mouse, click); keys.push_back({ "HOLD F", "Craft the most you can" }); }
+        else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); keys.push_back({ "1 - 6", "Switch tree" }); }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }
@@ -499,6 +506,11 @@ void App::UpdatePlayRules() {
         playRules = game.player;
         if (!playMode) return;
         if (wardLeft > 0) playRules.damageTaken *= 0.5f;   // (the Ward spell)
+        {   // the skill trees: what his levels give, and what the ranks he has do
+            const float lv = (float)skillProg.levelsGained;
+            playRules.maxHealth += lv * skillTrees.levelHealth + SkillFx("max_health"); playRules.maxStamina += lv * skillTrees.levelStamina + SkillFx("max_stamina"); playRules.maxMana += lv * skillTrees.levelMana + SkillFx("max_mana");
+            playRules.damageTaken *= std::max(0.f, 1 + SkillFx("damage_taken") / 100); playRules.staminaRegen *= std::max(0.f, 1 + SkillFx("stamina_regen") / 100);
+        }
         playRules.maxHealth += bag.total(items, &ItemStats::health); playRules.maxStamina += bag.total(items, &ItemStats::stamina); playRules.maxMana += bag.total(items, &ItemStats::mana);
     }
 

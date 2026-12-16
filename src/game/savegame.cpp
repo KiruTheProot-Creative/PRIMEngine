@@ -29,6 +29,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
     f << "bag\n" << g.bag << "end_bag\n";
     f << "quest_log\n" << g.questLog << "end_quest_log\n";
     f << "spells\n" << g.spells << "end_spells\n";
+    f << "skills\n" << g.skills << "end_skills\n";
     std::string tmp = path + ".new";   // (written whole, then put in place: a crash while saving leaves the old save)
     { std::ofstream o(tmp, std::ios::binary); if (!o) return false; o << f.str(); if (!o) return false; }
     std::filesystem::rename(tmp, path, ec);
@@ -50,6 +51,7 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "quest_name") g.questName = fromLine(rest()); else if (k == "quest_objective") g.questObjective = fromLine(rest()); else if (k == "quest_marker") g.questMarker = fromLine(rest());
         else if (k == "key") g.keys.insert(fromLine(rest()));
         else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
+        else if (k == "skills") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_skills") b += line + "\n"; g.skills = b; }
         else if (k == "spells") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_spells") b += line + "\n"; g.spells = b; }
         else if (k == "quest_log") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_quest_log") b += line + "\n"; g.questLog = b; }
         else if (k == "bag") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_bag") b += line + "\n"; g.bag = b; }
