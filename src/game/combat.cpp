@@ -242,6 +242,14 @@ bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg) {
     if (hp <= 0) { down = 4; stunned = 0; stun = 0; }
     return true;
 }
+bool TrainingDummy::hitBy(float dmg, float stunAdd, V3 at, double fromYawDeg) {
+    if (down > 0) return false;
+    hp = std::max(0.f, hp - dmg); sinceHit = 0; flash = 0.15f;
+    if (stunned <= 0) { stun += stunAdd; if (stun >= 100) { stun = 0; stunned = stunTime; } }
+    wobYaw = fromYawDeg; wobV += 140 + dmg * 6; pops.push_back({ dmg, 0, at });
+    if (hp <= 0) { down = 4; stunned = 0; stun = 0; }
+    return true;
+}
 void TrainingDummy::update(float dt) {
     sinceHit += dt; flash = std::max(0.f, flash - dt);
     if (stunned > 0) stunned = std::max(0.f, stunned - dt);

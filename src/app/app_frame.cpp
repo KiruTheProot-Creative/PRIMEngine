@@ -232,6 +232,15 @@ int App::RunQuickLook() {
                     Log("game menu: " + std::to_string(drawn) + " of 6 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
                     if (drawn < 6 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
                 }
+                if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
+                    spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;
+                    for (int f = 0; f < 10; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); slowest = std::min(slowest, WheelTimeScale()); }
+                    bool open = wheelOn && wheelAmt > 0.5f; wheelForce = false; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                    spellsKnown.readied = "flame_bolt"; mana = playRules.maxMana; float before = mana; spellCool = 0; CastReadied(); float spent = before - mana;
+                    const SpellDef* fb = spellBook.find("flame_bolt");
+                    Log(std::string("magic wheel: ") + (open ? "opened" : "DIDN'T open") + ", time at " + std::to_string((int)std::lround(slowest * 100)) + "%, " + (fb ? fb->name + " cast for " + std::to_string((int)std::lround(spent)) + " mana" : "no Flame Bolt in spells.txt"));
+                    if (!open || wheelOn || (fb && std::lround(spent) != fb->cost)) titleProblem = "the magic wheel didn't work";
+                }
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
                 if (playMode) StopPlay();
@@ -834,7 +843,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());

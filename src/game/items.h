@@ -47,7 +47,7 @@ struct ItemDef {
 };
 
 // a natural talent (the new game's third screen): a starting class only; what it adds to the start, and the attribute it leans to
-struct Talent { std::string name, line; std::vector<std::pair<std::string, int>> start; int lean = STR, leanBy = 2; };
+struct Talent { std::string name, line; std::vector<std::pair<std::string, int>> start; int lean = STR, leanBy = 2; std::vector<std::string> spells; };   // spells: learned at the start
 struct ItemLibrary {
     std::vector<ItemDef> defs;
     std::vector<std::pair<std::string, int>> start;   // what every new game starts with (id, count)

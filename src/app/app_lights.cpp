@@ -534,6 +534,10 @@ void App::CollectLights() {
             }
         }
         for (const Flash& fl : flashes) simple(fl.pos, fl.range, fl.col * (1 - fl.t / 0.35));
+        if (playMode && lightLeft > 0) {   // the Lantern spell: a small sun at his hand (fading out over its last two seconds)
+            double f = std::min(1.0, lightLeft / 2.0); V3 lc{ ((lightTint >> 16) & 255) / 255.0, ((lightTint >> 8) & 255) / 255.0, (lightTint & 255) / 255.0 };
+            simple(player.feet + V3{ 0, playRules.height * 0.85, 0 }, 10, lc * (2.6 * f));
+        }
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
         {   // real lamp blocks, fading out toward their distance (no popping as you walk away)
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);

@@ -22,6 +22,7 @@ struct SaveGame {
     std::set<std::string> keys; std::map<std::string, int> counts;
     bool questOn = false; std::string questName, questObjective, questMarker;   // (the tracked quest, as the HUD showed it)
     std::string questLog;                             // QuestLog::text()
+    std::string spells;                               // SpellKnowledge::text()
 };
 constexpr int kSaveSlots = 3;
 std::string saveSlotPath(const std::string& projectDir, int slot);   // <project>/saves/slot_1.txt (slot from 0)

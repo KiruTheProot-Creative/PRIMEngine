@@ -1205,6 +1205,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         {   // the picture's look over the world (what was the visor's): plain - nothing tinted, outlined or lined
             VisorCB vc{};
             for (int k = 0; k < 4; k++) vc.tint[k] = 1; vc.tint[3] = 0; vc.grade[0] = vc.grade[1] = vc.grade[2] = 1; vc.grade[3] = 0;
+            if (wheelAmt > 0) { vc.grade[0] = 1 - wheelAmt; vc.grade[2] = 1 - 0.25f * wheelAmt; vc.grade[3] = 0.8f * wheelAmt; }   // (the magic wheel: the world grey, darker, darker at the edges)
             vc.lines[1] = 240; vc.edge[0] = vc.edge[1] = vc.edge[2] = 1; vc.misc[1] = (float)std::fmod(uiClock, 1000.0);
             vc.hud[0] = vc.hud[1] = -1;
             ctx->UpdateSubresource(cbVisor.Get(), 0, nullptr, &vc, 0, 0); ctx->PSSetConstantBuffers(6, 1, cbVisor.GetAddressOf());

@@ -498,6 +498,7 @@ void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made 
 void App::UpdatePlayRules() {
         playRules = game.player;
         if (!playMode) return;
+        if (wardLeft > 0) playRules.damageTaken *= 0.5f;   // (the Ward spell)
         playRules.maxHealth += bag.total(items, &ItemStats::health); playRules.maxStamina += bag.total(items, &ItemStats::stamina); playRules.maxMana += bag.total(items, &ItemStats::mana);
     }
 

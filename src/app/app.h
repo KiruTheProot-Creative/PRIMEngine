@@ -17,6 +17,7 @@
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/crafting.h"
+#include "../game/spells.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/platform.h"
@@ -441,6 +442,11 @@ struct App {
     std::vector<uint8_t> MapSaveBytes() const; void MapLoadBytes(const std::vector<uint8_t>& b);
     // crafting (app_crafting.cpp): the recipes (Game > Crafting, crafting.txt), the Crafting tab
     RecipeBook recipes; bool craftWin = false, craftHeldDone = false; int craftSel = 0, menuRecipe = 0, menuBatches = 1;
+    // spells and the magic wheel (app_spells.cpp)
+    SpellBook spellBook; SpellKnowledge spellsKnown; bool spellsWin = false, wheelOn = false, castPrev = false, wheelForce = false; int spellSel = 0, wheelSel = -1;
+    float wheelAmt = 0, spellCool = 0, wardLeft = 0, lightLeft = 0, manaWait = 0; uint32_t lightTint = 0xF6E3B0; ImVec2 wheelAim{ 0, 0 };
+    void LoadSpells(); void SaveSpells(); void UpdateWheel(double dt); float WheelTimeScale() const; void SpellsStep(double dt); void CastReadied();
+    void MagicWheel(ImDrawList* dl); void SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, float th); void SpellsWindow();
     void LoadRecipes(); void SaveRecipes(); std::vector<int> MenuRecipeOrder() const; void CraftNow(bool most); void CraftingWindow();
     void MenuCrafting(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added

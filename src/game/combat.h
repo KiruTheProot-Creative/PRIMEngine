@@ -72,6 +72,7 @@ struct TrainingDummy {
     float stunTime = 5;
     struct Pop { float dmg, age; V3 at; }; std::vector<Pop> pops;   // damage numbers floating up
     bool hit(Move m, int swing, V3 at, double fromYawDeg);   // false: this swing already hit it (or it is down)
+    bool hitBy(float dmg, float stunAdd, V3 at, double fromYawDeg);   // a spell, an arrow: any amount (false: it is down)
     void update(float dt);
     bool canFinish() const { return stunned > 0 && down <= 0; }
     void finished() { hp = 0; stunned = 0; stun = 0; down = 4; }   // (a finisher kills it)

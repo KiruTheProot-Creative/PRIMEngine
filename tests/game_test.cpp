@@ -5,6 +5,7 @@
 #include "../src/game/quests.h"
 #include "../src/game/worldmap.h"
 #include "../src/game/crafting.h"
+#include "../src/game/spells.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2161,6 +2162,15 @@ int main() {
         RecipeBook R2; R2.parse(R.text()); bool saved = R2.text() == R.text() && R2.find("health_draught")->station == "Alchemy table" && R2.find("arrows")->needs.size() == 3;
         Bag b2; b2.parse(b.text()); bool bagSaved = b2.craftSkill == 3 && b2.xp == 15;
         CHECK(made && tooMany && station && skill && room && saved && bagSaved, "crafting: 4 batches possible, 3 made (30 arrows, skill 3, 15 XP), not more than there is, stations, skill, room counted after the ingredients go, saved");
+    }
+    {   // spells: the book saved and read back; learning fills the wheel's empty slots; the sorcerer's start; saved; a spell hit on the dummy
+        SpellBook B = SpellBook::examples(); SpellBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("lantern")->effect == SpellEffect::Light && B2.find("frost_shard")->stun == 45;
+        SpellKnowledge K; bool l1 = K.learn("flame_bolt") && K.learn("ward") && !K.learn("ward") && K.wheel[0] == "flame_bolt" && K.wheel[1] == "ward" && K.readied == "flame_bolt";
+        K.wheel[0].clear(); K.learn("mend"); bool refill = K.wheel[0] == "mend";
+        SpellKnowledge K2; K2.parse(K.text()); bool saved = K2.text() == K.text();
+        ItemLibrary L = ItemLibrary::examples(); bool sorc = L.talents[1].spells.size() == 2 && L.talents[1].spells[0] == "flame_bolt"; ItemLibrary L2; L2.parse(L.text()); sorc = sorc && L2.talents[1].spells == L.talents[1].spells;
+        TrainingDummy d; bool hit = d.hitBy(22, 45, { 0, 1, 0 }, 0) && d.hp == 78 && d.stun == 45 && d.hitBy(5, 60, { 0, 1, 0 }, 0) && d.stunned > 0;
+        CHECK(book && l1 && refill && saved && sorc && hit, "spells: saved, learning fills the wheel (an emptied slot first), the sorcerer starts with Flame Bolt and Ward, a spell hits and stuns the dummy");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

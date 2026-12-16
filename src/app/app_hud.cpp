@@ -90,6 +90,7 @@ void App::GameHud(ImDrawList* dl) {
         if (menuOn) return;   // (the game menu covers it)
         HudMinimapStep();
         HudVitals(dl); HudMinimap(dl); HudQuest(dl); HudCombat(dl);
+        MagicWheel(dl);   // (held: over the rest, the vitals still showing)
     }
 #define HUD_FRAME const float s = rh / 1080.f, W = (float)rw; (void)W; \
         auto X = [&](float x) { return vx + x * s; }; auto Y = [&](float y) { return vy + y * s; }; auto XR = [&](float fromRight) { return vx + W - fromRight * s; }; (void)X; (void)Y; (void)XR;
@@ -110,6 +111,8 @@ void App::HudVitals(ImDrawList* dl) {
             nx += SpacedWidth(16 * s, now, 0.06f); SpacedText(dl, 16 * s, ImVec2(nx, Y(46)), hudCol(pal::textMuted, 1), mx, 0.06f, 0);
             row(76, 6, 1, 8, 330, 10, stam.value / stam.max, stam.value / stam.max, pal::stamina0, pal::stamina1, pal::stamina2);
             if (r.maxMana > 0) row(106, 6, 1, 8, 290, 10, mana / r.maxMana, mana / r.maxMana, pal::mana0, pal::mana1, pal::mana2);
+            if (wheelAmt > 0.01f && wheelSel >= 0) if (const SpellDef* sd = spellBook.find(spellsKnown.wheel[wheelSel])) {   // (the wheel: what the spell under the pointer would cost)
+                std::string c = "-" + std::to_string(sd->cost); SpacedText(dl, 15 * s, ImVec2(X(470), Y(95)), hudCol(mana >= sd->cost ? 0x9FBDE3 : pal::worse, wheelAmt), c.c_str(), 0.02f); }
             ImVec2 cc(X(86), Y(76)); float cr = 46 * s;   // (the medallion over the bars' lead lines, as drawn)
             for (int i = 3; i >= 1; i--) dl->AddCircleFilled(ImVec2(cc.x, cc.y + 4 * s), cr + 4 * s + 4.f * i * s, IM_COL32(0, 0, 0, 40), 64);   // (drop shadow)
             dl->AddCircleFilled(cc, cr + 4 * s, hudCol(pal::line, 0.5f), 64); dl->AddCircleFilled(cc, cr + 2 * s, IM_COL32(10, 10, 10, 255), 64);

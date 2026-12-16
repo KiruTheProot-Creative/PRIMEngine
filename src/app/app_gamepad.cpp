@@ -79,7 +79,7 @@ void App::PadMove(Controls& c, double dt) {   // the left stick: which way and h
         float x, y; padStick(pad.lx, pad.ly, settings.padDeadzone, x, y);
         if (x != 0 || y != 0) { c.stick = true; c.stickX = x; c.stickY = -y; }
         float rx, ry; padStick(pad.rx, pad.ry, settings.padDeadzone, rx, ry);
-        if (rx != 0 || ry != 0) {   // (a curve: small pushes aim finely, a full push turns fast)
+        if ((rx != 0 || ry != 0) && !wheelOn) {   // (a curve: small pushes aim finely, a full push turns fast)
             double k = settings.padLookSpeed * dt;
             player.look(rx * (0.35 + 0.65 * std::fabs(rx)) * 2.8 * k, ry * (0.35 + 0.65 * std::fabs(ry)) * 1.9 * k * (settings.padInvertY ? -1 : 1));
         }
