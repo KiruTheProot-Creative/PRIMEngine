@@ -97,12 +97,6 @@ void App::HudVitals(ImDrawList* dl) {
         HUD_FRAME const PlayerRules& r = playRules;
         // ---- the crest medallion (top left, 92 px) and from its right edge health, stamina, mana (Lorey's restyle, 2026-12-15)
         {
-            ImVec2 cc(X(86), Y(76)); float cr = 46 * s;
-            for (int i = 3; i >= 1; i--) dl->AddCircleFilled(ImVec2(cc.x, cc.y + 4 * s), cr + 4 * s + 4.f * i * s, IM_COL32(0, 0, 0, 40), 64);   // (drop shadow)
-            dl->AddCircleFilled(cc, cr + 4 * s, hudCol(pal::line, 0.5f), 64); dl->AddCircleFilled(cc, cr + 2 * s, IM_COL32(10, 10, 10, 255), 64);
-            UiRadial(dl, ImVec2(cc.x, cc.y - cr * 0.24f), cr, pal::medalInner, pal::back); dl->AddCircle(cc, cr - 1.5f * s, hudCol(pal::rim, 1), 64, 3 * s);
-            UiInnerShadow(dl, cc, cr - 3 * s, 14 * s, 0.9f);
-            UiCrest(dl, cc, 46 * s, uik::col(pal::crest));
             auto row = [&](float yMid, float lead, float leadTh, float pad, float w, float h, float frac, float lagFrac, uint32_t t0, uint32_t t1, uint32_t t2) {
                 float x0 = X(126 + pad); dl->AddLine(ImVec2(x0, Y(yMid)), ImVec2(x0 + lead * s, Y(yMid)), hudCol(pal::line, 1), leadTh * s);
                 ImVec2 a(x0 + lead * s, std::round(Y(yMid) - h * 0.5f * s)), b(x0 + (lead + w) * s, std::round(Y(yMid) + h * 0.5f * s));
@@ -116,6 +110,12 @@ void App::HudVitals(ImDrawList* dl) {
             nx += SpacedWidth(16 * s, now, 0.06f); SpacedText(dl, 16 * s, ImVec2(nx, Y(46)), hudCol(pal::textMuted, 1), mx, 0.06f, 0);
             row(76, 6, 1, 8, 330, 10, stam.value / stam.max, stam.value / stam.max, pal::stamina0, pal::stamina1, pal::stamina2);
             if (r.maxMana > 0) row(106, 6, 1, 8, 290, 10, mana / r.maxMana, mana / r.maxMana, pal::mana0, pal::mana1, pal::mana2);
+            ImVec2 cc(X(86), Y(76)); float cr = 46 * s;   // (the medallion over the bars' lead lines, as drawn)
+            for (int i = 3; i >= 1; i--) dl->AddCircleFilled(ImVec2(cc.x, cc.y + 4 * s), cr + 4 * s + 4.f * i * s, IM_COL32(0, 0, 0, 40), 64);   // (drop shadow)
+            dl->AddCircleFilled(cc, cr + 4 * s, hudCol(pal::line, 0.5f), 64); dl->AddCircleFilled(cc, cr + 2 * s, IM_COL32(10, 10, 10, 255), 64);
+            UiRadial(dl, ImVec2(cc.x, cc.y - cr * 0.24f), cr, pal::medalInner, pal::back); dl->AddCircle(cc, cr - 1.5f * s, hudCol(pal::rim, 1), 64, 3 * s);
+            UiInnerShadow(dl, cc, cr - 3 * s, 14 * s, 0.9f);
+            UiCrest(dl, cc, 46 * s, uik::col(pal::crest));
             float iy = 150;   // what he carries (keys, counted things), small, under the medallion
             for (const std::string& k : inv.keys) { hudDiamond(dl, ImVec2(X(62), Y(iy)), 4 * s, hudCol(pal::line, 1)); SpacedText(dl, 17 * s, ImVec2(X(74), Y(iy)), hudCol(pal::text, 0.9f), k.c_str(), 0.04f, 0); iy += 24; }
             for (auto& c : inv.counts) { std::string tt = c.first + "  x " + std::to_string(c.second); hudDiamond(dl, ImVec2(X(62), Y(iy)), 4 * s, 0, hudCol(pal::line, 1), s); SpacedText(dl, 17 * s, ImVec2(X(74), Y(iy)), hudCol(pal::text, 0.9f), tt.c_str(), 0.04f, 0); iy += 24; }

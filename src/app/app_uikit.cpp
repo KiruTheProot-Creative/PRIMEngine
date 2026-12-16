@@ -16,7 +16,9 @@ void App::UiArtLoad() {   // the project's ui pictures (again when the project c
         auto load = [&](const char* name, UiTex& t) {   // (the grey copy, name_gray.png, first: the look is grayscale since 2026-12-16)
             t = UiTex{}; int w = 0, h = 0; std::vector<uint8_t> px; std::string n = name, gray = n.substr(0, n.size() - 4) + "_gray.png";
             if (projectDir.empty()) return;
-            if (!readImage(projectDir + "/ui/" + gray, w, h, px) && !readImage(projectDir + "/ui/" + n, w, h, px)) return;
+            bool got = false;   // (the ui folder; also where unzipping on Windows puts it: a folder named after the zip around it)
+            for (const char* dir : { "/ui/", "/teneram_ui/ui/", "/teneram_ui/" }) if (!got) got = readImage(projectDir + dir + gray, w, h, px) || readImage(projectDir + dir + n, w, h, px);
+            if (!got) return;
             if (w <= 0 || h <= 0) return;
             D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 0; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
             d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; d.Usage = D3D11_USAGE_DEFAULT; d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;   // (mipmapped: the crest is drawn far smaller than its picture)
@@ -25,6 +27,7 @@ void App::UiArtLoad() {   // the project's ui pictures (again when the project c
             ctx->UpdateSubresource(tx.Get(), 0, nullptr, px.data(), (UINT)w * 4, 0); ctx->GenerateMips(t.srv.Get()); t.w = w; t.h = h;
         };
         load("frame.png", uiFrame); load("frame_sel.png", uiFrameSel); load("panel.png", uiPanel); load("plate.png", uiPlate); load("crest.png", uiCrest); load("hero.png", uiHero);
+        if (!projectDir.empty() && (!uiCrest.srv || !uiFrame.srv)) Toast("The game's pictures (crest.png, frame_gray.png ...) aren't in " + projectDir + "\\ui");
     }
 
 void App::UiVGrad(ImDrawList* dl, ImVec2 a, ImVec2 b, uint32_t top, uint32_t mid, uint32_t bottom, float alpha) {   // a vertical gradient through three colours

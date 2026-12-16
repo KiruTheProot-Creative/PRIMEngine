@@ -263,7 +263,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         UiPlate(dl, m.P(102, 194), "EQUIPMENT", s);
         UiArtLoad();
         if (uiHero.srv) { float k = std::min(216.f / uiHero.w, 316.f / uiHero.h); float w = uiHero.w * k, h = uiHero.h * k; dl->AddImage((ImTextureID)(intptr_t)uiHero.srv.Get(), m.P(102 + 320 - w * 0.5f, 224 + 292 - h * 0.5f), m.P(102 + 320 + w * 0.5f, 224 + 292 + h * 0.5f)); }
-        else { UiGlow(dl, m.P(422, 516), 150 * s, pal::glow, 0.18f); UiCrest(dl, m.P(422, 500), 190 * s, col(pal::crest, 0.16f)); }
+        else { UiGlow(dl, m.P(422, 516), 150 * s, pal::glow, 0.18f); UiCrest(dl, m.P(422, 516), 190 * s, col(pal::crest, 0.16f)); }
         for (int i = 0; i < (int)EquipSlot::Count; i++) MenuSlot(dl, m, (EquipSlot)i, mouse, click);
         auto nameOf = [&](EquipSlot sl) { const ItemDef* d = items.find(bag.eq[sl]); return d ? d->name : std::string(); };
         auto label = [&](float x, float y, const char* t, float align) { SpacedText(dl, 13 * s, m.P(x, y), col(pal::textMuted), t, 0.2f, align); };
@@ -461,7 +461,12 @@ void App::UpdatePlayRules() {
 // ---------------------------------------------------------------- the items, in the project (items.txt); the Items window
 void App::LoadItems() {
         items = ItemLibrary{};
-        if (projectDir.empty() || !items.load(projectDir + "/items.txt") || items.defs.empty()) items = ItemLibrary::examples();   // (a new project: Lorey's examples to start from)
+        std::string f = projectDir + "/items.txt", d;
+        if (!projectDir.empty() && vfsRead(f, d) && d.rfind("items ", 0) == 0) {   // (the Metroid engine's items file: kept as items.metroid.txt, the examples instead)
+            std::error_code ec; std::filesystem::rename(f, projectDir + "/items.metroid.txt", ec);
+            Toast("The old Metroid items.txt is kept as items.metroid.txt");
+        }
+        if (projectDir.empty() || !items.load(f) || items.defs.empty()) items = ItemLibrary::examples();   // (a new project: Lorey's examples to start from)
     }
 void App::SaveItems() { if (!projectDir.empty() && !items.save(projectDir + "/items.txt")) Toast("Couldn't save items.txt"); }
 
