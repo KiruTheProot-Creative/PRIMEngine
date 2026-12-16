@@ -5,18 +5,19 @@
 
 namespace mc {
 
-float heroRollDone(float t, float length) {
-    static const float px[20] = { 0, 0.09f, 0.7f, 2.27f, 5.09f, 9.27f, 14.7f, 21.09f, 28.0f, 34.91f, 41.3f, 46.73f, 50.91f, 53.73f, 55.3f, 55.91f, 56, 56, 56, 56 };
-    if (length <= 0) return 1;
-    float f = std::clamp(t / length, 0.f, 1.f) * 19; int i = std::min(18, (int)f); float k = f - i;
-    return (px[i] + (px[i + 1] - px[i]) * k) / 56.f;
+static float byFrame(const float* px, int n, float t, float total) {   // a distance table by frame (24 fps); past its end: all of it
+    float f = std::max(0.f, t) * 24; int i = (int)f; if (i >= n - 1) return 1; float k = f - i;
+    return (px[i] + (px[i + 1] - px[i]) * k) / total;
 }
-
-float heroBackstepDone(float t, float length) {
-    static const float px[15] = { 0, 0, 0, 0, 3.22f, 7.38f, 12.0f, 16.62f, 20.78f, 24, 24, 24, 24, 24, 24 };
+float heroRollDone(float t, float length) {   // (Lorey's v27 table, frames 0 to 16; an older, longer roll clip is stretched onto it)
+    static const float px[17] = { 0, 0.09f, 0.7f, 2.27f, 5.09f, 9.27f, 14.7f, 21.09f, 28.0f, 34.91f, 41.3f, 46.73f, 50.91f, 53.73f, 55.91f, 56, 56 };
     if (length <= 0) return 1;
-    float f = std::clamp(t / length, 0.f, 1.f) * 14; int i = std::min(13, (int)f); float k = f - i;
-    return (px[i] + (px[i + 1] - px[i]) * k) / 24.f;
+    return byFrame(px, 17, t / length * (16 / 24.f), 56);
+}
+float heroBackstepDone(float t, float length) {   // (v27: frames 0 to 12)
+    static const float px[13] = { 0, 0, 0, 0, 3.22f, 7.38f, 12.0f, 16.62f, 20.78f, 24, 24, 24, 24 };
+    if (length <= 0) return 1;
+    return byFrame(px, 13, t, 24);
 }
 
 static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
@@ -33,7 +34,8 @@ static std::vector<double> at(const MeshModel& m, int c, float t, bool loop) {
 
 bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s) {
     if (s.shot == HeroShot::Roll || s.shot == HeroShot::JumpStart || s.air > 0.1f) return false;
-    int cj = m.findClip(c.jumpStart);
+    s.runJump = s.speedPx > c.runPx * 0.75f && m.findClip(c.runJumpStart) >= 0;   // (taken at a jog or faster: the running jump)
+    int cj = m.findClip(s.runJump ? c.runJumpStart : c.jumpStart);
     if (cj < 0 || c.pushOff <= 0) { s.pushOffNow = true; s.pushed = true; if (cj < 0) return true; }   // (no wind-up: up at once)
     else s.pushed = false;
     s.shot = HeroShot::JumpStart; s.shotClip = cj; s.shotT = 0;
@@ -51,18 +53,71 @@ bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
 
 bool heroCanLedge(const MeshModel& m, const HeroClips& c) { return m.findClip(c.ledgeHang) >= 0 && m.findClip(c.ledgeClimb) >= 0; }
 
+int heroRootPart(const MeshModel& m) { for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].parentPart < 0) return i; return m.parts.empty() ? -1 : 0; }
+float heroClipTurn(const MeshModel& m, const std::string& clip) {
+    int c = m.findClip(clip), r = heroRootPart(m); if (c < 0 || r < 0) return 0;
+    std::vector<double> a = m.pose(c, 0), b = m.pose(c, m.clips[c].length);
+    double sum = 0, prev = a[(size_t)r * 9 + 4];   // (the short way round each step: a turn past 180 adds up)
+    for (int k = 1; k <= 24; k++) { double v = m.pose(c, m.clips[c].length * k / 24)[(size_t)r * 9 + 4]; sum += std::remainder(v - prev, 360.0); prev = v; }
+    (void)b; return (float)sum;
+}
+static bool startShot(const MeshModel& m, HeroState& s, HeroShot k, const std::string& clip, float speed = 1) {
+    int c = m.findClip(clip); if (c < 0) return false;
+    s.shot = k; s.shotClip = c; s.shotT = 0; s.shotSpeed = speed; return true;
+}
+static bool busyShot(const HeroState& s) { return s.shot == HeroShot::Roll || s.shot == HeroShot::Stagger || s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying || s.shot == HeroShot::GetUp || s.shot == HeroShot::RestEnter || s.shot == HeroShot::Rest || s.shot == HeroShot::RestExit; }
+bool heroTurn(const MeshModel& m, const HeroClips& c, HeroState& s, const std::string& clip) {
+    if (busyShot(s) || s.shot == HeroShot::Turn || s.air > 0.1f || s.ledgeMode) return false;
+    return startShot(m, s, HeroShot::Turn, clip, c.turnSpeed);
+}
+bool heroRunStop(const MeshModel& m, const HeroClips& c, HeroState& s) {
+    if (busyShot(s) || s.shot == HeroShot::Turn || s.shot == HeroShot::RunStop || s.air > 0.1f || s.ledgeMode) return false;
+    return startShot(m, s, HeroShot::RunStop, c.runStop);
+}
+bool heroHit(const MeshModel& m, const HeroClips& c, HeroState& s, int kind) {
+    if (s.ledgeMode || s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying) return false;
+    if (kind >= 4) {
+        if (kind == 5 && startShot(m, s, HeroShot::Knockdown, c.knockdown)) { s.over = -1; s.restWant = false; return true; }
+        if (startShot(m, s, HeroShot::Stagger, c.stagger)) { s.over = -1; s.restWant = false; return true; }
+        kind = 0;   // (no such clip: a light hit)
+    }
+    const std::string& n = kind == 1 ? c.hitBack : kind == 2 ? c.hitLeft : kind == 3 ? c.hitRight : c.hitFront;
+    int ci = m.findClip(n); if (ci < 0) return false;
+    if (s.overDrink) return false;   // (drinking: the sip isn't spoiled by a scratch)
+    s.over = ci; s.overT = 0; s.overDrink = false; return true;
+}
+bool heroDrink(const MeshModel& m, const HeroClips& c, HeroState& s) {
+    if (busyShot(s) || s.ledgeMode || s.over >= 0) return false;
+    int ci = m.findClip(c.drink); if (ci < 0) return false;
+    s.over = ci; s.overT = 0; s.overDrink = true; return true;
+}
+bool heroRest(const MeshModel& m, const HeroClips& c, HeroState& s, bool on) {
+    if (on) { if (busyShot(s) || s.air > 0.1f || s.ledgeMode || m.findClip(c.restLoop) < 0) return false; s.restWant = true; if (!startShot(m, s, HeroShot::RestEnter, c.restEnter)) startShot(m, s, HeroShot::Rest, c.restLoop); return true; }
+    s.restWant = false; return true;
+}
+bool heroLedgeDrop(const MeshModel& m, const HeroClips& c, HeroState& s) { return startShot(m, s, HeroShot::LedgeDrop, c.ledgeDrop); }
+
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
     const float dt = std::max(0.f, in.dt);
     const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cs = m.findClip(c.sprint), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
     const int cci = m.findClip(c.crouchIdle), ccw = m.findClip(c.crouchWalk), cjr = m.findClip(c.jumpRise), cjf = m.findClip(c.jumpFall), cjl = m.findClip(c.jumpLand);
-    s.rolling = false; s.invulnerable = false; s.rollMove = 0; s.climbDone = 0;
+    s.rolling = false; s.invulnerable = false; s.rollMove = 0; s.climbDone = 0; s.rootX = s.rootZ = s.rootYaw = 0; s.locked = false; s.drinkNow = false;
     const double px = std::max(1e-6, in.pxBlocks);
     const float sp = (float)(std::hypot(in.fwd, in.side) / px);   // speed in model pixels a second (as the clips count it)
+    s.speedPx = sp;
 
     // in the air: rise while going up, fall after the top; coming down after a real fall plays the landing
     if (!in.onGround) s.air += dt;
     else {
-        if (s.air > 0.25f && cjl >= 0 && s.shot != HeroShot::Roll) { s.shot = HeroShot::Land; s.shotClip = cjl; s.shotT = 0; }
+        if (s.air > 0.25f && s.shot != HeroShot::Roll && !busyShot(s)) {   // landing: hard after a long fall; still jogging after a running jump; else jump_land
+            if (in.fallBlocks >= c.hardFall && startShot(m, s, HeroShot::LandHard, c.landHard)) {}
+            else if (s.runJump && sp > c.walkPx && startShot(m, s, HeroShot::LandRun, c.landRun)) {
+                const int crr = m.findClip(c.run); float runLen = crr >= 0 ? lenOf(m, crr) : 0.75f;   // (the jog goes on from land_run's last pose: its frame 15)
+                s.phase = std::fmod(c.landRunFrame - lenOf(m, s.shotClip) / runLen + 1.f, 1.f);
+            }
+            else if (cjl >= 0) { s.shot = HeroShot::Land; s.shotClip = cjl; s.shotT = 0; s.shotSpeed = 1; }
+        }
+        if (s.air > 0.1f) s.runJump = false;
         s.air = 0;
     }
     bool inAir = s.air > 0.1f || (s.shot == HeroShot::JumpStart && s.pushed && !in.onGround);
@@ -119,6 +174,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     if (s.wAir > 0 && (cjr >= 0 || cjf >= 0)) {
         std::vector<double> ap = cjr >= 0 ? at(m, cjr, s.air, true) : at(m, cjf, s.air, true);
         if (cjf >= 0 && cjr >= 0) mix(ap, at(m, cjf, s.air, true), s.wFall);
+        const int cra = m.findClip(c.runJumpAir);
+        if (s.runJump && cra >= 0) ap = at(m, cra, s.air, true);   // (a running jump: its own hang in the air, legs split)
         mix(p, ap, s.wAir);
     }
 
@@ -131,29 +188,89 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         s.crouchPrev = in.crouch;
     }
 
-    // a one-off clip over everything: the jump's wind-up, the landing, a roll, crouching down or standing up
+    // a one-off clip over everything: the jump's wind-up, a landing, a roll, crouching, a turn, stopping, a stagger, lying and getting up, resting
     if (s.shot != HeroShot::None) {
-        float L = lenOf(m, s.shotClip);
-        s.shotT += dt;
-        bool ending = false;
-        if (s.shot == HeroShot::JumpStart) {
+        if (s.shot == HeroShot::Lying) {   // knocked down: he lies in knockdown's last pose until a key (or a moment) gets him up
+            s.locked = true; s.shotT += dt;
+            if ((in.anyInput && s.shotT > 0.2f) || s.shotT >= c.getUpAfter) { if (!startShot(m, s, HeroShot::GetUp, c.getUp)) { s.shot = HeroShot::None; s.shotClip = -1; } }
+        }
+        if (s.shot == HeroShot::Rest && !s.restWant) { if (!startShot(m, s, HeroShot::RestExit, c.restExit)) { s.shot = HeroShot::None; s.shotClip = -1; } }
+    }
+    if (s.shot != HeroShot::None) {
+        float L = lenOf(m, s.shotClip), t0 = s.shotT;
+        if (s.shot != HeroShot::Lying) s.shotT += dt * s.shotSpeed;
+        bool ending = false, rootMotion = false, cutAtEnd = false; float exitAt = 1e9f;
+        switch (s.shot) {
+        case HeroShot::JumpStart:
             if (!s.pushed && s.shotT >= c.pushOff) { s.pushed = true; s.pushOffNow = true; }
-            ending = s.shotT >= L || (s.pushed && s.wAir > 0.5f);
-        } else if (s.shot == HeroShot::Land) {
-            ending = s.shotT >= L - 0.12f || sp > c.walkPx * 0.8f || !in.onGround;   // (walking on cuts the landing short)
-        } else if (s.shot == HeroShot::CrouchEnter || s.shot == HeroShot::CrouchExit) {
-            ending = s.shotT >= L - 0.08f || sp > c.crouchPx * 0.6f || (s.shot == HeroShot::CrouchEnter) != in.crouch;   // (walking off, or changing his mind: the blend takes over)
-        } else if (s.shot == HeroShot::Roll) {
+            ending = s.shotT >= L || (s.pushed && s.wAir > 0.5f); break;
+        case HeroShot::Land: ending = s.shotT >= L - 0.12f || (in.moveInput && s.shotT >= c.exitLand) || sp > c.walkPx * 0.8f || !in.onGround; break;   // (walking on cuts the landing short)
+        case HeroShot::LandRun: ending = s.shotT >= L - 0.04f || !in.onGround || !in.moveInput; break;
+        case HeroShot::LandHard: s.locked = s.shotT < c.exitHard; exitAt = c.exitHard; ending = s.shotT >= L - 0.08f || !in.onGround; break;
+        case HeroShot::CrouchEnter: case HeroShot::CrouchExit:
+            ending = s.shotT >= L - 0.08f || sp > c.crouchPx * 0.6f || (s.shot == HeroShot::CrouchEnter) != in.crouch; break;   // (walking off, or changing his mind: the blend takes over)
+        case HeroShot::Roll: {
             bool back = s.rollDir == 2;
-            float before = back ? heroBackstepDone(s.shotT - dt, L) : heroRollDone(s.shotT - dt, L), now = back ? heroBackstepDone(s.shotT, L) : heroRollDone(s.shotT, L);
+            float before = back ? heroBackstepDone(t0, L) : heroRollDone(t0, L), now = back ? heroBackstepDone(s.shotT, L) : heroRollDone(s.shotT, L);
             s.rolling = s.shotT < L; s.rollMove = (now - before) * (back ? c.stepPx : c.rollPx) * px;
             s.invulnerable = back ? s.shotT >= c.stepIFrom && s.shotT <= c.stepITo : s.shotT >= c.iFrom && s.shotT <= c.iTo;
-            ending = s.shotT >= L - 0.1f;
+            exitAt = back ? c.exitStep : c.exitRoll * L / (16 / 24.f);
+            ending = s.shotT >= L - 0.1f; break; }
+        case HeroShot::Turn: {   // turning on the spot: the clip turns his root; the game turns him by it (the root stays put in the pose)
+            rootMotion = true; cutAtEnd = true; bool around = s.shotClip == m.findClip(c.turnAround);
+            exitAt = around ? c.exitTurn180 : c.exitTurn; s.locked = s.shotT < exitAt; ending = s.shotT >= L; break; }
+        case HeroShot::RunStop: rootMotion = true; cutAtEnd = true; ending = s.shotT >= L || in.moveInput; break;   // (braking: the clip carries him on 7 px)
+        case HeroShot::Stagger: rootMotion = true; cutAtEnd = true; s.locked = true; ending = s.shotT >= L; break;
+        case HeroShot::Knockdown: rootMotion = true; s.locked = true; s.invulnerable = s.shotT > L * 0.4f; break;   // (then lying: below, after its last root motion)
+        case HeroShot::Lying: s.locked = true; s.invulnerable = true; break;
+        case HeroShot::GetUp: rootMotion = true; cutAtEnd = true; exitAt = c.exitGetUp; s.locked = s.shotT < exitAt; s.invulnerable = s.shotT < exitAt * 0.6f; ending = s.shotT >= L; break;
+        case HeroShot::RestEnter: s.locked = true; if (s.shotT >= L) { if (!startShot(m, s, HeroShot::Rest, c.restLoop)) s.shot = HeroShot::None; } break;
+        case HeroShot::Rest: s.locked = true; break;
+        case HeroShot::RestExit: exitAt = c.exitRest; s.locked = s.shotT < exitAt; ending = s.shotT >= L - 0.05f; break;
+        case HeroShot::LedgeDrop: ending = s.shotT >= L; break;
+        default: ending = true; break;
         }
-        s.shotW = approach(s.shotW, ending ? 0.f : 1.f, ending ? 9.f : 16.f, dt);
-        mix(p, at(m, s.shotClip, s.shotT, false), s.shotW);
-        if (ending && s.shotW <= 0) { s.shot = HeroShot::None; s.shotClip = -1; }
+        if (in.moveInput && s.shotT >= exitAt) ending = true;
+        if (s.shot != HeroShot::None) {
+            L = lenOf(m, s.shotClip);
+            bool loop = s.shot == HeroShot::Rest;
+            float tt = s.shot == HeroShot::Lying ? L : s.shotT;
+            std::vector<double> sp2 = at(m, s.shotClip, tt, loop);
+            int r = heroRootPart(m);
+            if (rootMotion && r >= 0 && (size_t)r * 9 + 5 < sp2.size()) {   // the root's move and turn this frame go to the game; the pose keeps the root where the clip starts
+                std::vector<double> a = at(m, s.shotClip, std::min(t0, L), false), z = at(m, s.shotClip, 0, false); size_t q = (size_t)r * 9;
+                std::vector<double> b = at(m, s.shotClip, std::min(s.shotT, L), false);
+                s.rootX = b[q] - a[q]; s.rootZ = b[q + 2] - a[q + 2]; s.rootYaw = std::remainder(b[q + 4] - a[q + 4], 360.0);
+                sp2[q] = z[q]; sp2[q + 2] = z[q + 2]; sp2[q + 4] = z[q + 4];
+            }
+            if (s.shot == HeroShot::Knockdown && s.shotT >= L) { s.shot = HeroShot::Lying; s.shotT = 0; mix(p, sp2, 1); }   // (down: he lies in its last pose)
+            else if (cutAtEnd && ending && s.shotT >= L) { s.shot = HeroShot::None; s.shotClip = -1; s.shotW = 0; }   // (ends on idle: no fade, the root's offset is already his)
+            else {
+                s.shotW = approach(s.shotW, ending ? 0.f : 1.f, ending ? 9.f : 16.f, dt);
+                if (s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying || s.shot == HeroShot::GetUp || s.shot == HeroShot::Stagger) s.shotW = std::max(s.shotW, ending ? s.shotW : 1.f);
+                mix(p, sp2, s.shotW);
+                if (ending && s.shotW <= 0) { s.shot = HeroShot::None; s.shotClip = -1; }
+            }
+        }
     } else s.shotW = 0;
+
+    // a clip over his upper body (all of him standing still): a light hit, drinking
+    if (s.over >= 0) {
+        float L = lenOf(m, s.over), was = s.overT; s.overT += dt;
+        if (s.overDrink && was < c.drinkAt && s.overT >= c.drinkAt) s.drinkNow = true;
+        bool ending = s.overT >= L - 0.08f;
+        s.overW = approach(s.overW, ending ? 0.f : 1.f, ending ? 10.f : 18.f, dt);
+        std::vector<double> op = at(m, s.over, s.overT, false);
+        int torso = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "torso") { torso = i; break; }
+        double lower = s.overW * (1 - std::clamp(s.wMove * 1.5f, 0.f, 1.f));
+        for (size_t i = 0; i < p.size() && i < op.size(); i++) {
+            int part = (int)(i / 9); bool up = false;
+            for (int q = part, g = 0; q >= 0 && g < 64; q = m.parts[q].parentPart, g++) if (q == torso) { up = true; break; }
+            double w = up || torso < 0 ? s.overW : lower; if (w <= 0) continue;
+            double d = op[i] - p[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); p[i] += d * w;
+        }
+        if (ending && s.overW <= 0) { s.over = -1; s.overDrink = false; }
+    }
 
     // on a ledge: its clips alone (they are posed from the edge, so nothing else mixes in); after a climb, its last pose fades into the normal ones
     if (in.ledge) {
@@ -164,6 +281,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         if (in.ledge == 1) {
             float gl = cg >= 0 ? lenOf(m, cg) : 0.f;
             lp = cg >= 0 && s.ledgeT < gl ? at(m, cg, s.ledgeT, false) : ch >= 0 ? at(m, ch, s.ledgeT - gl, true) : p;
+            int cm = in.shimmy < 0 ? m.findClip(c.shimmyLeft) : in.shimmy > 0 ? m.findClip(c.shimmyRight) : -1;   // (moving along the ledge: its own loop)
+            if (cm >= 0 && s.ledgeT >= gl) lp = at(m, cm, s.ledgeT, true);
         } else {
             float L = cc >= 0 ? lenOf(m, cc) : 1.f;
             s.climbDone = std::min(1.f, s.ledgeT / L);

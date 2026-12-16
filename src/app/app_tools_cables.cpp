@@ -111,6 +111,32 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         V3 cf{ std::sin(player.yaw), 0, std::cos(player.yaw) }, cr{ cf.z, 0, -cf.x };   // where the keys point (the camera's way)
         V3 keys = c.stick ? cf * (double)c.stickY + cr * (double)c.stickX : cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));   // (a controller's stick: its way)
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
+        heroMoveHeld = act && (keys.x != 0 || keys.z != 0);
+        heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack) || ActDown(Act::Use)));
+        HeroRestStep(dt);
+        if (heroSt.locked || heroResting) {   // (staggered, lying, getting up, a hard landing, resting, the start of a turn: the keys can't move him)
+            c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; dodgeDown = false; crouchPress = false;
+            heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false;
+        }
+        if (heroSt.over >= 0 && heroSt.overDrink) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; dodgeDown = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (drinking: a slow walk, as in the Souls games)
+        if (m && act && player.onGround && !heroLedge && !lockedOn && !heroCrouch && !heroCombat.busy && !heroBow.busy() && heroFin.which < 0 && !heroSt.locked && !player.flying) {
+            double sp = std::hypot(player.vel.x, player.vel.z);
+            // turning on the spot: standing still, the keys ask for a turn past 60 degrees (past 135: turn_180)
+            if (heroMoveHeld && !heroKeysPrev && sp < 0.3 && heroSt.wMove < 0.25f && heroSt.shot == HeroShot::None) {
+                double want = std::atan2(keys.x, keys.z), d = std::remainder(want - heroYaw, 2 * 3.14159265358979), ad = std::fabs(d) * 180 / 3.14159265358979;
+                std::string clip;
+                if (ad > 135 && m->findClip(heroClipsNow.turnAround) >= 0) clip = heroClipsNow.turnAround;
+                else if (ad > 60) {   // (which clip turns him that way in the world: measured on the clips themselves)
+                    float tl = heroClipTurn(*m, heroClipsNow.turnLeft) * heroYawSign, tr = heroClipTurn(*m, heroClipsNow.turnRight) * heroYawSign;
+                    if (tl != 0 && (tl > 0) == (d > 0)) clip = heroClipsNow.turnLeft; else if (tr != 0 && (tr > 0) == (d > 0)) clip = heroClipsNow.turnRight;
+                }
+                if (!clip.empty() && heroTurn(*m, heroClipsNow, heroSt, clip)) { c.forward = c.back = c.left = c.right = false; c.stick = false; player.vel.x = player.vel.z = 0; }
+            }
+            // stopping from a jog: the keys let go at a jog or faster - run_stop carries him on and brakes
+            if (!heroMoveHeld && heroKeysPrev && heroSt.speedPx > heroClipsNow.runPx * 0.7f && heroSt.shot == HeroShot::None && heroRunStop(*m, heroClipsNow, heroSt)) { player.vel.x = player.vel.z = 0; }
+        }
+        if (heroSt.shot == HeroShot::RunStop && !heroMoveHeld) { player.vel.x = player.vel.z = 0; }   // (braking: the clip moves him, not what is left of his speed)
+        heroKeysPrev = heroMoveHeld;
         {   // Finisher (F) by a stunned training dummy: the paired clips; while one plays, the keys do nothing
             bool finKey = act && ActDown(Act::Finisher);
             if (finKey && !heroFinKeyPrev && heroFin.which < 0) StartFinisher();
@@ -147,11 +173,27 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             LedgeSpot sp = findLedge(*world, player.feet, keys, player.halfW, player.height, lr);
             if (sp.found) { heroLedge = 1; heroLedgeAt = sp; player.feet = sp.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true; heroCrouchOn = false; }
         }
+        heroShimmy = 0;
         if (heroLedge == 1) {
             double toward = -(keys.x * heroLedgeAt.normal.x + keys.z * heroLedgeAt.normal.z);
+            V3 along{ -heroLedgeAt.normal.z, 0, heroLedgeAt.normal.x };   // (along the wall: his right, facing it)
+            double side = keys.x * along.x + keys.z * along.z;
             if (jumpEdge || toward > 0.5) heroLedge = 2;   // up
-            else if (toward < -0.5 || crouchPress) {   // let go: drops, a moment before he can grab again
+            else if (toward < -0.5 || crouchPress) {   // let go: ledge_drop (the hands open into the fall), a moment before he can grab again
                 heroLedge = 0; heroLedgeCool = 0.5; player.feet = heroLedgeAt.hangFeet + heroLedgeAt.normal * 0.05; player.vel = heroLedgeAt.normal * 1.0;
+                if (m) heroLedgeDrop(*m, heroClipsNow, heroSt);
+            }
+            else if (std::fabs(side) > 0.5 && m && m->findClip(side > 0 ? heroClipsNow.shimmyRight : heroClipsNow.shimmyLeft) >= 0) {   // moving along the ledge (8 px/s), where it goes on
+                const MeshModel& bm = *m; double k = game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, bm.sy);
+                double stepB = heroClipsNow.shimmyPx * k / 16.0 * dt; V3 mv = along * (side > 0 ? stepB : -stepB);
+                LedgeReach lr; lr.standBack = 6 * k / 16.0;
+                V3 from = heroLedgeAt.hangFeet + mv + heroLedgeAt.normal * 0.3; V3 into = heroLedgeAt.normal * -1.0;
+                LedgeSpot sp = findLedge(*world, from, into, player.halfW, player.height, lr);
+                if (sp.found && std::fabs(sp.edge.y - heroLedgeAt.edge.y) < 0.3) {
+                    V3 fl = (sp.edge - heroLedgeAt.edge); fl.y = 0; double along2 = fl.x * along.x + fl.z * along.z;   // (only the step along: no drifting off the wall)
+                    heroLedgeAt.edge = heroLedgeAt.edge + along * along2; heroLedgeAt.hangFeet = heroLedgeAt.hangFeet + along * along2; heroLedgeAt.topFeet = heroLedgeAt.topFeet + along * along2;
+                    player.feet = heroLedgeAt.hangFeet; heroShimmy = side > 0 ? 1 : -1;
+                }
             }
         }
         if (heroLedge == 2) {   // climbing: up first, then back over the edge (the camera follows his head, never through the wall)

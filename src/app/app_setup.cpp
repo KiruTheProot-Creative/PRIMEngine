@@ -956,6 +956,7 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
         if (!paused) {
             if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
+            else if (pressed(Act::Use) && !menuOn && HeroNearCheckpoint()) HeroStartRest();   // a shrine: kneel and rest (healed, saved)
         }
         std::memcpy(actPrev, now, sizeof now);
     }
@@ -1008,6 +1009,7 @@ void App::OnKey(WPARAM k, bool repeat) {
         if (k == VK_F3) { showF3 = !showF3; return; }
         if (k == VK_F1) { hideHud = !hideHud; return; }
         if (playMode && !typing && !repeat && !paused && settings.keys.uses(Act::Use, (int)k)) return;   // (a play key: not a building key too)
+        if (playMode && !typing && !repeat && !paused && !menuOn && k >= '1' && k <= '4') { UseQuickItem((int)(k - '1')); return; }   // the quick items, in play
         if (typing || playMode || gameOnly) return;       // playing: no building tools
         if (Down(VK_CONTROL) && k == 'Z') { if (history.undo(*world)) Toast("Undo"); return; }
         if (Down(VK_CONTROL) && k == 'Y') { if (history.redo(*world)) Toast("Redo"); return; }

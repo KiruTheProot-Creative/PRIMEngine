@@ -2235,6 +2235,37 @@ int main() {
         CHECK(drawing && aimed && pitched && full && back && quickShot && chained && noArrows && twist && clamp && away && arrow && stays,
               "bow: draw, aim while held, pitch blends the aim clips (upper body only), loosed at full power, a quick shot, a chained quick draw, no arrows: no draw, the twist (clamped), arrows drop and stick");
     }
+    {   // v27 (Lorey's audit): the new roll table, turning on the spot (its root's turn goes to the game), stopping, a stagger, knocked down and up again,
+        // drinking (the sip), a hard landing, the running jump and its landing, early exits
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        auto clip = [&](const char* n, float len, int prop, int axis, float a, float b) { AnimClip c; c.name = n; c.length = len; AnimTrack t; t.part = 0; t.prop = prop; t.axis = axis; t.time = { 0, len }; t.value = { a, b }; c.tracks.push_back(t); m.clips.push_back(c); };
+        clip("idle", 3, 1, 0, 0, 0); clip("walk", 1, 1, 0, 10, 10); clip("run", 0.75f, 1, 0, 20, 20); clip("jump_start", 0.167f, 1, 0, 70, 70); clip("jump_rise", 0.5f, 1, 0, 80, 80); clip("jump_fall", 0.667f, 1, 0, 90, 90); clip("jump_land", 0.375f, 1, 0, 100, 100);
+        clip("turn_left", 0.5f, 1, 1, 0, 90); clip("run_stop", 0.5f, 0, 2, 0, -7); clip("stagger", 0.875f, 0, 2, 0, 9); clip("knockdown", 1, 0, 2, 0, 11); clip("get_up", 1.083f, 0, 2, 11, 11);
+        clip("use_drink", 1.25f, 1, 0, 5, 5); clip("land_hard", 0.833f, 1, 0, 140, 140); clip("run_jump_start", 0.167f, 1, 0, 145, 145); clip("run_jump_air", 0.5f, 1, 0, 150, 150); clip("land_run", 0.25f, 1, 0, 160, 160);
+        clip("roll_forward", 16 / 24.f, 1, 0, 0, 0);
+        HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 120.f;
+        double yaw = 0, z = 0; bool lockedSeen = false, lockedAfter = false; std::vector<double> p;
+        auto run = [&](float secs) { for (int i = 0; i < (int)std::lround(secs * 120); i++) { p = heroPose(m, hc, s, in); yaw += s.rootYaw; z += s.rootZ; lockedSeen |= s.locked; } };
+        bool table = std::fabs(heroRollDone(8 / 24.f, 16 / 24.f) - 28 / 56.f) < 1e-5f && heroRollDone(16 / 24.f, 16 / 24.f) == 1 && std::fabs(heroBackstepDone(6 / 24.f, 0.5f) - 0.5f) < 1e-5f;
+        run(0.5f);
+        bool turnClip = std::fabs(heroClipTurn(m, "turn_left") - 90) < 0.5f;
+        heroTurn(m, hc, s, "turn_left"); run(0.05f); bool turnLock = s.locked; run(0.6f);
+        bool turned = std::fabs(yaw - 90) < 1 && std::fabs(p[4]) < 1e-6 && s.shot == HeroShot::None && turnLock;   // (all 90 degrees to the game; the pose's root never turned)
+        z = 0; heroRunStop(m, hc, s); run(0.6f); bool stopped = std::fabs(z + 7) < 0.05 && std::fabs(p[2]) < 1e-6;
+        z = 0; lockedSeen = false; heroHit(m, hc, s, 4); run(1); bool stag = std::fabs(z - 9) < 0.05 && lockedSeen && s.shot == HeroShot::None;
+        z = 0; heroHit(m, hc, s, 5); run(1.05f); bool lying = s.shot == HeroShot::Lying && s.locked && std::fabs(z - 11) < 0.05;
+        in.anyInput = true; run(0.3f); in.anyInput = false; bool gettingUp = s.shot == HeroShot::GetUp; run(1.2f); bool up = s.shot == HeroShot::None && std::fabs(z - 11) < 0.05;
+        int sips = 0; heroDrink(m, hc, s); for (int i = 0; i < 180; i++) { heroPose(m, hc, s, in); sips += s.drinkNow; } bool drank = sips == 1 && s.over < 0;
+        in.onGround = false; run(1.5f); in.onGround = true; in.fallBlocks = 5; lockedSeen = false; run(0.2f); bool hard = s.shot == HeroShot::LandHard && s.locked;
+        in.moveInput = true; run(0.4f); lockedAfter = s.locked; in.moveInput = false; in.fallBlocks = 0; run(1); bool hardExit = !lockedAfter && s.shot == HeroShot::None;
+        in.fwd = 45.3 / 16; run(0.5f); heroJump(m, hc, s); bool runJump = s.runJump && s.shotClip == m.findClip("run_jump_start");
+        in.onGround = false; run(0.6f); bool air = std::fabs(p[3] - 150) < 1;
+        in.onGround = true; in.moveInput = true; run(1 / 60.f); bool landRun = s.shot == HeroShot::LandRun; run(0.4f); bool jogOn = s.shot == HeroShot::None && !s.runJump;
+        in.fwd = 0; in.moveInput = false; run(0.5f);
+        heroRoll(m, hc, s, 0); run(10 / 24.f); in.moveInput = true; run(0.02f); bool notYet = s.shot == HeroShot::Roll; run(4 / 24.f); bool exited = s.shot != HeroShot::Roll || s.shotW < 1;
+        CHECK(table && turnClip && turned && stopped && stag && lying && gettingUp && up && drank && hard && hardExit && runJump && air && landRun && jogOn && notYet && exited,
+              "v27: roll table, a turn (90 to the game, the root still), run_stop 7 px on, a stagger 9 back, knocked down and up on a key, one sip, a hard landing held then left, the running jump, its air and land_run, early exits");
+    }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -435,6 +435,10 @@ struct App {
     void HeroSkinStep(); const std::string& HeroSword() const; const std::string& HeroShield() const;
     void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
     // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
+    // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
+    float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;
+    double heroRestT = 0; ItemStats heroDrinkGives; std::string heroDrinkName; V3 heroRestAt{ 0, 0, 0 };
+    bool HeroNearCheckpoint(V3* at = nullptr) const; void HeroStartRest(); void HeroRestStep(double dt); void HeroHitReact(float dmg, V3 from, bool hasFrom);
     BowClips bowClips; BowState heroBow; std::vector<Arrow> arrows; V3 bowGripNow{ 0, 0, 0 }; bool bowHas = false; float aimZoom = 0, bowTwistSign = 1; std::string bowTwistFor;
     bool HeroBowWeapon() const; std::string HeroAmmo() const; void ShootArrow(float power); void UpdateArrows(double dt); void DrawArrows(ImDrawList* dl); void BowCrosshair(ImDrawList* dl);
     // quests (app_quests.cpp): the book (Game > Quests, quests.txt), the journey's log; `quest` is what the HUD shows (the tracked one)
@@ -1363,7 +1367,7 @@ struct App {
     uint32_t heroLockId = 0; bool hudFinisherNow = false; int heroSwingSeen = -1; Move heroMoveSeen = Move::None;
     MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
     void GameHud(ImDrawList* dl); void HudVitals(ImDrawList* dl); void HudMinimap(ImDrawList* dl); void HudQuest(ImDrawList* dl); void HudCombat(ImDrawList* dl);
-    void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key);
+    void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label = "FINISHER");
     void HudMinimapStep(); uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
     void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
     void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);

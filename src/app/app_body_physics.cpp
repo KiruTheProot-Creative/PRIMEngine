@@ -32,11 +32,48 @@ void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
+        if (play.health > 0) HeroHitReact(dmg * playRules.damageTaken, from, true);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
         if (play.health <= 0) { play.health = 0; static std::string why; why = "defeated by " + by; play.cause = why.c_str(); }
     }
 
 
+
+void App::HeroHitReact(float dmg, V3 from, bool hasFrom) {   // a hit he felt: a light one jolts his upper body from its side; a heavy one staggers him; a very heavy one knocks him down (Lorey's v27)
+        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || heroLedge) return;
+        float frac = dmg / std::max(1.f, playRules.maxHealth);
+        int kind = 0;
+        if (frac >= 0.35f) kind = 5; else if (frac >= 0.18f) kind = 4;
+        else if (hasFrom) {
+            V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z);
+            if (l > 1e-3) { V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x }; double f = (to.x * fw.x + to.z * fw.z) / l, s = (to.x * rt.x + to.z * rt.z) / l;
+                kind = std::fabs(f) >= std::fabs(s) ? (f >= 0 ? 0 : 1) : (s > 0 ? 3 : 2); }
+        }
+        if (heroHit(mi->second, heroClipsNow, heroSt, kind) && kind >= 4) { combatCancel(heroCombat); bowCancel(heroBow); heroResting = false; player.vel.x *= 0.15; player.vel.z *= 0.15; player.vel.y = std::min(player.vel.y, 1.5); }   // (the clip carries him back, not the knock)
+    }
+bool App::HeroNearCheckpoint(V3* at) const {   // a checkpoint (shrine) within reach (2 blocks, about his height)
+        for (const WorldObject& o : objects) if (o.kind == ObjKind::Checkpoint) { V3 d = o.pos - player.feet; if (d.x * d.x + d.z * d.z < 4 && std::fabs(d.y) < 2.5) { if (at) *at = o.pos; return true; } }
+        return false;
+    }
+void App::HeroStartRest() {   // kneeling at the shrine: rest_enter, rest_loop (healed, saved), any key: rest_exit
+        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || !player.onGround || heroLedge || heroResting) return;
+        V3 cp; if (!HeroNearCheckpoint(&cp)) return;
+        if (!heroRest(mi->second, heroClipsNow, heroSt, true)) { return; }
+        heroResting = true; heroRestHealed = false; heroRestT = 0; heroRestAt = cp; combatCancel(heroCombat); bowCancel(heroBow);
+        V3 d = cp - player.feet; if (d.x * d.x + d.z * d.z > 1e-4) heroYaw = std::atan2(d.x, d.z);   // (facing the shrine)
+        player.vel = { 0, 0, 0 }; if (heroDraw.stage != WeaponDraw::Away) heroDraw.putAway();
+    }
+void App::HeroRestStep(double dt) {
+        if (!heroResting) return;
+        heroRestT += dt;
+        if (!heroRestHealed && (heroSt.shot == HeroShot::Rest || heroRestT > 0.7)) {   // (kneeling: all back, the journey saved, he comes back here)
+            heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
+            playSpawn = player.feet; playYaw = player.yaw;
+            if (journeySlot >= 0) SaveJourney("Rested - saved"); else Toast("Rested");
+        }
+        if (heroRestT > 1.0 && heroAnyHeld) { const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi != meshModels.end()) heroRest(mi->second, heroClipsNow, heroSt, false); heroResting = false; }
+        if (heroSt.shot != HeroShot::RestEnter && heroSt.shot != HeroShot::Rest && heroSt.shot != HeroShot::RestExit && heroRestT > 0.2) heroResting = false;
+    }
 
 void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero animator (heroanim.h), whole (third person)
         bodyReady = false; heroAnimOn = false;
@@ -60,6 +97,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x };
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
         HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint; hi.ledge = heroLedge;
+        hi.moveInput = heroMoveHeld; hi.anyInput = heroAnyHeld; hi.shimmy = heroShimmy;
+        if (player.onGround || heroLedge) { hi.fallBlocks = std::max(0.0, heroFallTop - player.feet.y); heroFallTop = player.feet.y; }   // (how far he came down: a long fall lands hard)
+        else { heroFallTop = std::max(heroFallTop, player.feet.y); hi.fallBlocks = heroFallTop - player.feet.y; }
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
         // the clips for what he has drawn (Lorey's v26): sword and shield ss_, the sword alone sw_, else the base ones; a change crossfades
         std::string set = HeroArmed(WeaponKind::Sword) ? (HeroArmed(WeaponKind::Shield) ? "ss_" : "sw_") : "";
@@ -152,15 +192,31 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         bladeHas = swordOut; shieldHas = shieldOut; bowHas = bowOut;
-        if (bowOut && bowTwistFor != r.bodyModel) {   // (which way his torso turns in the world for a + turn of its bone: measured once on his own model)
-            bowTwistFor = r.bodyModel; int tp = bowTorso(m);
-            if (tp >= 0) {
+        auto bp = [&](V3 q) { return objectPoint(at, m.frame(), V3{ (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
+        if (bowTwistFor != r.bodyModel) {   // (which way his torso and his root turn in the world for a + turn of their bones: measured once on his own model)
+            bowTwistFor = r.bodyModel;
+            auto sign = [&](int tp) -> float {
+                if (tp < 0) return 1.f;
                 std::vector<double> p0 = m.pose(-1, 0), p1 = p0; p1[(size_t)tp * 9 + 4] += 20;
-                V3 j = m.jointRest(tp), f = j + V3{ 0, 0, -8 };   // (a point in front of his chest: the model's forward is -z)
-                auto world = [&](const std::vector<double>& pp) { std::vector<V3> c2 = m.partCarry(pp, tp, { j, f }); auto bp = [&](V3 q) { return objectPoint(at, m.frame(), V3{ (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
-                    V3 d = bp(c2[1]) - bp(c2[0]); return std::atan2(d.x, d.z); };
-                double dy = std::remainder(world(p1) - world(p0), 2 * 3.14159265358979); bowTwistSign = dy >= 0 ? 1.f : -1.f;
+                V3 j = m.jointRest(tp), f = j + V3{ 0, 0, -8 };   // (a point in front of it: the model's forward is -z)
+                auto world = [&](const std::vector<double>& pp) { std::vector<V3> c2 = m.partCarry(pp, tp, { j, f }); V3 d = bp(c2[1]) - bp(c2[0]); return std::atan2(d.x, d.z); };
+                return std::remainder(world(p1) - world(p0), 2 * 3.14159265358979) >= 0 ? 1.f : -1.f;
+            };
+            bowTwistSign = sign(bowTorso(m)); heroYawSign = sign(heroRootPart(m));
+        }
+        if (!heroLedge && (heroSt.rootX != 0 || heroSt.rootZ != 0 || heroSt.rootYaw != 0) && dt > 1e-6) {   // root motion (a turn, run_stop, a stagger, knocked down, getting up): the clip moves and turns him
+            int rp = heroRootPart(m);
+            if (rp >= 0) {
+                V3 j = m.jointRest(rp); V3 d = bp(j + V3{ heroSt.rootX, 0, heroSt.rootZ }) - bp(j); d.y = 0;
+                if (d.x * d.x + d.z * d.z > 1e-12) { V3 v = d * (1 / dt); bool og = player.onGround; player.feet = world->moveBox(player.feet, v, player.halfW, player.height, dt, og, 0.5, 0.6); }
             }
+            heroYaw += heroSt.rootYaw * heroYawSign * 3.14159265358979 / 180;
+        }
+        if (heroSt.drinkNow) {   // the sip: the flask works
+            if (heroDrinkGives.health > 0) play.health = std::min(playRules.maxHealth, play.health + heroDrinkGives.health);
+            if (heroDrinkGives.stamina > 0) stam.value = std::min(stam.max, stam.value + heroDrinkGives.stamina);
+            if (heroDrinkGives.mana > 0) mana = std::min(playRules.maxMana, mana + heroDrinkGives.mana);
+            heroDrinkGives = ItemStats{};
         }
         if (heroBow.loosed && playMode) ShootArrow(heroBow.power);
         if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {

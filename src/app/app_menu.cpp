@@ -177,6 +177,16 @@ bool App::UseItem(const std::string& id) {   // potions, food, bandages: what th
 void App::UseQuickItem(int q) {
         if (q < 0 || q >= 4 || bag.quick[q].empty()) return;
         if (bag.pack.countOf(bag.quick[q]) <= 0) { const ItemDef* d = items.find(bag.quick[q]); Toast("No " + (d ? d->name : bag.quick[q]) + " left"); return; }
+        const ItemDef* d = items.find(bag.quick[q]);
+        if (d && d->kind == ItemKind::Potion && playMode && !menuOn && !paused) {   // in play: he drinks it (use_drink; it works on the sip, frame 16)
+            auto mi = meshModels.find(game.player.bodyModel);
+            if (mi != meshModels.end() && mi->second.findClip(heroClipsNow.drink) >= 0) {
+                if (d->st.health > 0 && d->st.stamina <= 0 && d->st.mana <= 0 && play.health >= playRules.maxHealth) { Toast("Your health is full"); return; }
+                if (heroSt.over >= 0 && heroSt.overDrink) return;   // (one at a time)
+                ItemStats g; if (!heroDrink(mi->second, heroClipsNow, heroSt) || !bag.use(items, d->id, g)) return;
+                heroDrinkGives = g; heroDrinkName = d->name; return;
+            }
+        }
         UseItem(bag.quick[q]);
     }
 

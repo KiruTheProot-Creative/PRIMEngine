@@ -226,6 +226,10 @@ void App::HudCombat(ImDrawList* dl) {
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Finisher)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Finisher][0]);
             HudFinisherPrompt(dl, key.c_str());
+        } else if (playMode && !heroResting && player.onGround && !heroLedge && HeroNearCheckpoint()) {   // by a shrine: Use to kneel and rest
+            hudPromptNow = true;
+            std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
+            HudFinisherPrompt(dl, key.c_str(), "REST");
         }
         hudFinisherNow = false;
     }
@@ -261,9 +265,9 @@ void App::HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunn
         }
     }
 // the finisher prompt: its key in an ember diamond with a glow, FINISHER, on a dark band with bronze lines above and below
-void App::HudFinisherPrompt(ImDrawList* dl, const char* key) {
+void App::HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label) {
         HUD_FRAME
-        float tw = SpacedWidth(20 * s, "FINISHER", 0.32f), w = 22 * s + 46 * s + 18 * s + tw + 40 * s, h = 70 * s;
+        float tw = SpacedWidth(20 * s, label, 0.32f), w = 22 * s + 46 * s + 18 * s + tw + 40 * s, h = 70 * s;
         float x0 = std::round(vx + (W - w) * 0.5f), y0 = Y(870), e = w * 0.18f;
         ImU32 dk = IM_COL32(16, 16, 16, 230), z = IM_COL32(10, 10, 10, 0);
         dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + e, y0 + h), z, dk, dk, z); dl->AddRectFilled(ImVec2(x0 + e, y0), ImVec2(x0 + w - e, y0 + h), dk); dl->AddRectFilledMultiColor(ImVec2(x0 + w - e, y0), ImVec2(x0 + w, y0 + h), dk, z, z, dk);
@@ -275,8 +279,8 @@ void App::HudFinisherPrompt(ImDrawList* dl, const char* key) {
         dl->AddPolyline(dm, 4, hudCol(pal::edgeBright, 1), ImDrawFlags_Closed, 2 * s);
         SpacedText(dl, 19 * s, kc, hudCol(pal::pale, 1), key, 0, 0.5f);
         ImVec2 tp2(kc.x + 23 * s + 18 * s, y0 + h * 0.5f);
-        for (int i = 0; i < 3; i++) SpacedText(dl, 20 * s, ImVec2(tp2.x + (i - 1) * 1.5f * s, tp2.y), hudCol(pal::glow, 0.12f), "FINISHER", 0.32f, 0);
-        SpacedText(dl, 20 * s, tp2, hudCol(pal::textBright, 1), "FINISHER", 0.32f, 0);
+        for (int i = 0; i < 3; i++) SpacedText(dl, 20 * s, ImVec2(tp2.x + (i - 1) * 1.5f * s, tp2.y), hudCol(pal::glow, 0.12f), label, 0.32f, 0);
+        SpacedText(dl, 20 * s, tp2, hudCol(pal::textBright, 1), label, 0.32f, 0);
     }
 
 bool App::QuestMarkerPos(V3& at) const {   // the quest marker's object, where it is now
