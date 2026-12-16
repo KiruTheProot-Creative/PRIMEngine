@@ -56,6 +56,8 @@ std::string ItemLibrary::text() const {
         if (!d.line.empty()) f << " line " << d.line << "\n";
         if (!d.flavour.empty()) f << " flavour " << d.flavour << "\n";
         if (!d.picture.empty()) f << " picture " << d.picture << "\n";
+        if (!d.skin.empty()) f << " skin " << d.skin << "\n";
+        if (!d.weapon.empty()) f << " weapon " << d.weapon << "\n";
         const ItemStats& s = d.st;
         f << " stats " << s.damage << " " << s.stagger << " " << s.swingStamina << " " << s.armor << " " << s.block << " " << s.weight << " " << s.health << " " << s.stamina << " " << s.mana << "\n";
         f << " attrs"; for (int a : s.attrs) f << " " << a; f << "\n needs"; for (int a : d.needs) f << " " << a; f << "\nend\n";
@@ -87,6 +89,7 @@ bool ItemLibrary::parse(const std::string& text) {
         }
         else if (!d) { std::string skip; std::getline(f, skip); }
         else if (k == "name") d->name = rest(); else if (k == "line") d->line = rest(); else if (k == "flavour") d->flavour = rest(); else if (k == "picture") d->picture = rest();
+        else if (k == "skin") d->skin = rest(); else if (k == "weapon") d->weapon = rest();
         else if (k == "kind") { std::string v; f >> v; for (int i = 0; i < (int)ItemKind::Count; i++) if (v == kKinds[i]) d->kind = (ItemKind)i; }
         else if (k == "size") { f >> d->w >> d->h; d->w = std::clamp(d->w, 1, 6); d->h = std::clamp(d->h, 1, 6); }
         else if (k == "stack") { f >> d->stack; d->stack = std::max(1, d->stack); }

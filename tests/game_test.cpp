@@ -1,6 +1,7 @@
 // Game logic tests: creative player, undo/redo, world info and settings files.
 #include "../src/game/items.h"
 #include "../src/game/savegame.h"
+#include "../src/game/armor.h"
 #include "../src/game/game.h"
 #include "../src/game/project.h"
 #include "../src/game/brush.h"
@@ -2101,6 +2102,22 @@ int main() {
                      && keeperNameTyped(std::string(16, 'a'), 'b', 16).size() == 16;
         bool bright = std::fabs(brightnessFromSlider(50) - 1) < 1e-6 && sliderFromBrightness(1.f) == 50 && sliderFromBrightness(brightnessFromSlider(83)) == 83;
         CHECK(archer && tal && old && wrote && same && empty && del && texts && names && bright, "talents and saves: an archer starts with bow, 40 arrows, knife, DEX 12; a journey saved and read back whole; 'Saved today, 21:14'; names; brightness 50 = 1.0");
+    }
+    {   // armor as texture: each worn piece takes its slot's part of its set through the slot's mask (made-up 4 x 4 masks here)
+        auto pic = [](int w, int h, uint32_t c) { ArmorPicture p; p.w = w; p.h = h; p.rgba.resize(w * h * 4); for (int i = 0; i < w * h; i++) { p.rgba[i * 4] = c >> 16; p.rgba[i * 4 + 1] = (c >> 8) & 255; p.rgba[i * 4 + 2] = c & 255; p.rgba[i * 4 + 3] = 255; } return p; };
+        ArmorPicture body = pic(8, 8, 0x806040), set = pic(4, 4, 0x2040A0), boots = pic(8, 8, 0x302010);
+        std::array<ArmorPicture, ArmorParts> masks; for (auto& m : masks) m = pic(4, 4, 0);
+        for (int x = 0; x < 4; x++) { uint8_t* p = &masks[ArmorHelmet].rgba[x * 4]; p[0] = p[1] = p[2] = 255; }   // the top row: the helmet's
+        for (int x = 0; x < 4; x++) { uint8_t* p = &masks[ArmorFeet].rgba[(12 + x) * 4]; p[0] = p[1] = p[2] = 255; }   // the bottom row: the feet's
+        boots.rgba[(7 * 8 + 0) * 4 + 3] = 0;   // (a see-through pixel: the body shows there)
+        std::array<const ArmorPicture*, ArmorParts> sets{}; sets[ArmorHelmet] = &set; sets[ArmorFeet] = &boots; sets[ArmorChest] = &set;   // (the chest has no white: nothing)
+        ArmorPicture out; int n = composeArmor(body, masks, sets, out);
+        auto px = [&](int x, int y) { const uint8_t* p = &out.rgba[(y * 8 + x) * 4]; return (uint32_t)(p[0] << 16 | p[1] << 8 | p[2]); };
+        bool ok = n == 3 && out.w == 8 && px(3, 0) == 0x2040A0 && px(7, 1) == 0x2040A0 && px(3, 3) == 0x806040 && px(5, 7) == 0x302010 && px(0, 7) == 0x806040;
+        std::array<const ArmorPicture*, ArmorParts> none{}; ArmorPicture bare; bool bareOk = composeArmor(body, masks, none, bare) == 0 && bare.rgba == body.rgba;
+        ItemLibrary L = ItemLibrary::examples(); L.find("leather_cap")->skin = "leather.png"; L.find("iron_sword")->weapon = "Iron sword"; ItemLibrary L2; L2.parse(L.text());
+        bool saved = L2.find("leather_cap")->skin == "leather.png" && L2.find("iron_sword")->weapon == "Iron sword";
+        CHECK(ok && bareOk && saved, "armor as texture: helmet and boots put on through their masks (scaled to the body), see-through pixels keep the body, nothing worn = bare; saved with the item");
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

@@ -86,7 +86,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         heroDraw.update((float)dt);
         struct Carried { const WeaponDef* w; const MeshModel* m; };   // what he carries, and his arms reaching back for them (drawing, putting away)
         std::vector<Carried> carried; std::vector<MeshReach> reach;
-        for (const std::string* nm : { &game.equipSword, &game.equipShield }) {
+        for (const std::string* nm : { &HeroSword(), &HeroShield() }) {   // (the worn items' weapons, else the Player window's)
             if (nm->empty()) continue;
             auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == *nm; }); if (wd == game.weapons.end()) continue;
             auto wm = meshModels.find(wd->model); if (wm == meshModels.end()) continue;
@@ -97,7 +97,8 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = heroYaw * 180 / 3.14159265358979 + r.bodyTurn;
         at.pos = player.feet; at.scale = k;
         if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
-        UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = GpuModel(r.bodyModel).tex;
+        HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
+        UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
         bool swordOut = false, shieldOut = false;
@@ -271,8 +272,8 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         if (!finishersLoaded) LoadFinisherData();
         auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end() || heroCombat.busy || !player.onGround) return false;
         // (when it can't start, say why: a silent F looks broken)
-        auto sw = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == game.equipSword && w.kind == WeaponKind::Sword; });
-        if (game.equipSword.empty() || sw == game.weapons.end()) { Toast("A finisher needs a sword: Player > Weapons, tick \"He carries this weapon\""); return false; }
+        auto sw = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == HeroSword() && w.kind == WeaponKind::Sword; });
+        if (HeroSword().empty() || sw == game.weapons.end()) { Toast("A finisher needs a sword: Player > Weapons, tick \"He carries this weapon\""); return false; }
         if (!HeroArmed(WeaponKind::Sword)) { heroDraw.draw(); heroDrawIdle = 0; Toast("Drawing the sword - press " + KeyLabel(settings.keys.key[(int)Act::Finisher][0]) + " again"); return false; }
         const WorldObject* best = nullptr; double bestD = 1e9;
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
@@ -329,7 +330,7 @@ void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each d
     }
 
 bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, and it is in his hand
-        const std::string& nm = k == WeaponKind::Shield ? game.equipShield : game.equipSword; if (nm.empty() || heroDraw.stage != WeaponDraw::Out) return false;
+        const std::string& nm = k == WeaponKind::Shield ? HeroShield() : HeroSword(); if (nm.empty() || heroDraw.stage != WeaponDraw::Out) return false;
         auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == nm; });
         return wd != game.weapons.end() && wd->kind == k;
     }

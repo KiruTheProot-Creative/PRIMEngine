@@ -96,9 +96,9 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroLocked = lockedOn;
         if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
         {   // his weapons: Attack, the target button or a shield key draws them (his hand reaches back for the grip); with nothing to fight he puts them away
-            bool carries = !game.equipSword.empty() || !game.equipShield.empty();
-            heroKeyAttack = act && ActDown(Act::Attack) && !game.equipSword.empty(); heroKeyBlock = act && ActDown(Act::Block) && !game.equipShield.empty();
-            heroKeyParry = act && ActDown(Act::Parry) && !game.equipShield.empty(); heroKeyBash = act && ActDown(Act::Bash) && !game.equipShield.empty();
+            bool carries = !HeroSword().empty() || !HeroShield().empty();
+            heroKeyAttack = act && ActDown(Act::Attack) && !HeroSword().empty(); heroKeyBlock = act && ActDown(Act::Block) && !HeroShield().empty();
+            heroKeyParry = act && ActDown(Act::Parry) && !HeroShield().empty(); heroKeyBash = act && ActDown(Act::Bash) && !HeroShield().empty();
             bool fighting = heroKeyAttack || heroKeyBlock || heroKeyParry || heroKeyBash || heroCombat.busy || heroCombat.blocking;
             if (!carries || heroLedge || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
             else if ((fighting || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }

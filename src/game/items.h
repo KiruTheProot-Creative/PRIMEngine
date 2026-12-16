@@ -41,6 +41,8 @@ struct ItemDef {
     std::string flavour;
     ItemIcon icon = ItemIcon::Bag; uint32_t tint = 0; // the drawn icon and its main colour (0xRRGGBB, 0: the icon's own)
     std::string picture;                              // the project's picture for it instead (a path in the project), if any
+    std::string skin;                                 // armor: its set's full-body picture (the project's armor folder); worn, his texture takes this slot's part of it
+    std::string weapon;                               // weapons and supports: the weapon (Player > Weapons) drawn in his hand while it is worn
     int value = 0;                                    // gold
 };
 

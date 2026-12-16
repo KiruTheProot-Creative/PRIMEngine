@@ -4,6 +4,7 @@
 #include "app.h"
 #include "uikit.h"
 #include <sstream>
+#include <filesystem>
 using namespace uik;
 
 static const char* kTabs[6] = { "INVENTORY", "SKILLS", "MAP", "QUESTS", "CRAFTING", "SYSTEM" };
@@ -415,6 +416,42 @@ void App::MenuTooltip(ImDrawList* dl, const MenuSpace& m, const ItemDef& d, cons
         }
     }
 
+// ---------------------------------------------------------------- what he wears shows: his texture, his weapons
+const std::string& App::HeroSword() const {   // the worn Weapon item's weapon (Player > Weapons); else the one the Player window gives him
+        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon])) if (!d->weapon.empty()) return d->weapon;
+        return game.equipSword;
+    }
+const std::string& App::HeroShield() const {
+        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Support])) if (!d->weapon.empty()) return d->weapon;
+        return game.equipShield;
+    }
+static ArmorPicture armorPictureFrom(const std::string& path) { ArmorPicture p; if (!readImage(path, p.w, p.h, p.rgba)) p = ArmorPicture{}; return p; }
+static int64_t fileStamp(const std::string& path) { std::error_code ec; auto t = std::filesystem::last_write_time(path, ec); return ec ? 0 : (int64_t)t.time_since_epoch().count(); }
+void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made again when what he wears, or one of its pictures, changes
+        if (!playMode || game.player.bodyModel.empty()) { if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); } heroSkinKey.clear(); return; }
+        if (uiClock - heroSkinCheckAt < 0.5) return;   // (twice a second: a picture saved in a paint program shows up in play)
+        heroSkinCheckAt = uiClock;
+        static const EquipSlot slotOf[ArmorParts] = { EquipSlot::Helmet, EquipSlot::Chest, EquipSlot::Hands, EquipSlot::Legs, EquipSlot::Feet };
+        std::string key = game.player.bodyModel; bool any = false;
+        for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); std::string f = d && !d->skin.empty() ? ArmorDir() + "/" + d->skin : ""; key += "|" + f; if (!f.empty()) { key += ":" + std::to_string(fileStamp(f)); any = true; } }
+        for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
+        if (key == heroSkinKey) return;
+        heroSkinKey = key;
+        if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); }   // (this frame may still draw with it)
+        if (!any) return;   // (nothing with a set picture worn: his own texture)
+        auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end()) return;
+        const MeshModel& m = mi->second;
+        ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex; if (!body.ok()) return;
+        armorMasksFound = 0; for (int p = 0; p < ArmorParts; p++) { armorMasks[p] = armorPictureFrom(ArmorDir() + "/" + armorMaskFile(p)); armorMasksFound += armorMasks[p].ok(); }
+        if (armorMasksFound < ArmorParts && !armorMasksTold) { armorMasksTold = true; Toast("Armor: put mask_helmet.png ... mask_feet.png in the project's armor folder"); }
+        std::array<ArmorPicture, ArmorParts> sets; std::array<const ArmorPicture*, ArmorParts> use{};
+        for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); if (d && !d->skin.empty()) { sets[p] = armorPictureFrom(ArmorDir() + "/" + d->skin); if (sets[p].ok()) use[p] = &sets[p]; } }
+        ArmorPicture out; if (composeArmor(body, armorMasks, use, out) == 0) return;
+        D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)out.w; d.Height = (UINT)out.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // (like the model's own)
+        D3D11_SUBRESOURCE_DATA sd{ out.rgba.data(), (UINT)out.w * 4, 0 };
+        ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &heroSkinSRV);
+    }
+
 void App::UpdatePlayRules() {
         playRules = game.player;
         if (!playMode) return;
@@ -473,6 +510,39 @@ void App::ItemsWindow() {
             float tc[3] = { ((d.tint >> 16) & 255) / 255.f, ((d.tint >> 8) & 255) / 255.f, (d.tint & 255) / 255.f };
             prop("Its colour"); if (ImGui::ColorEdit3("##itint", tc)) { d.tint = ((uint32_t)(tc[0] * 255 + 0.5f) << 16) | ((uint32_t)(tc[1] * 255 + 0.5f) << 8) | (uint32_t)(tc[2] * 255 + 0.5f); ch = true; }
             prop("Or a picture"); if (ImGui::InputTextWithHint("##ipic", "a file in the pictures folder (instead of the icon)", &d.picture)) ch = true;
+            if (d.kind >= ItemKind::Helmet && d.kind <= ItemKind::Feet) {   // armor is texture: its set's full-body picture
+                prop("Its set's picture");
+                std::vector<std::string> files; { std::error_code ec; for (auto& e : std::filesystem::directory_iterator(ArmorDir(), ec)) { std::string n = e.path().filename().string(); if (e.is_regular_file() && Lower(n).size() > 4 && Lower(n).substr(Lower(n).size() - 4) == ".png" && Lower(n).rfind("mask_", 0) != 0) files.push_back(n); } }
+                std::sort(files.begin(), files.end());
+                if (ImGui::BeginCombo("##iskin", d.skin.empty() ? "(none: he wears no picture for it)" : d.skin.c_str())) {
+                    if (ImGui::Selectable("(none)", d.skin.empty())) { d.skin.clear(); ch = true; }
+                    for (const std::string& f : files) if (ImGui::Selectable(f.c_str(), f == d.skin)) { d.skin = f; ch = true; }
+                    ImGui::EndCombo();
+                }
+                ImGui::SetCursorPosX(150 * ui);
+                if (ImGui::SmallButton("Start one from his own texture")) {   // (his bare texture, to paint the set over in a paint program)
+                    auto mi = meshModels.find(game.player.bodyModel);
+                    if (mi == meshModels.end() || mi->second.tex.size() != (size_t)mi->second.tw * mi->second.th * 4) Toast("Pick his body model first (Player > Body and movement)");
+                    else {
+                        std::error_code ec; std::filesystem::create_directories(ArmorDir(), ec);
+                        std::string base = d.id + "_set"; std::string f = base + ".png"; for (int n = 2; std::filesystem::exists(ArmorDir() + "/" + f, ec); n++) f = base + "_" + std::to_string(n) + ".png";
+                        if (writePng(ArmorDir() + "/" + f, mi->second.tw, mi->second.th, mi->second.tex)) { d.skin = f; ch = true; Toast("Made armor/" + f + ": paint the set over his body in it"); } else Toast("Couldn't write the picture");
+                    }
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves his bare texture into the armor folder as a new picture to paint the set over.\nOnly this slot's part of it is used (the slot's mask): one picture can hold a whole set.");
+                int found = 0; for (int p2 = 0; p2 < ArmorParts; p2++) { std::error_code ec; found += std::filesystem::exists(ArmorDir() + "/" + armorMaskFile(p2), ec); }
+                if (found < ArmorParts) ImGui::TextColored(ImVec4(1, 0.7f, 0.4f, 1), "The armor folder needs the masks (mask_helmet.png ... mask_feet.png): %d of 5 there.", found);
+                else ImGui::TextDisabled("Worn in play, his texture takes the %s mask's part of this picture.", Lower(itemKindLabel(d.kind)).c_str());
+            }
+            if (d.kind == ItemKind::Weapon || d.kind == ItemKind::Support) {   // weapons and shields stay models
+                prop("The weapon he holds");
+                if (ImGui::BeginCombo("##iweap", d.weapon.empty() ? "(the Player window's)" : d.weapon.c_str())) {
+                    if (ImGui::Selectable("(the Player window's)", d.weapon.empty())) { d.weapon.clear(); ch = true; }
+                    for (const WeaponDef& w : game.weapons) if ((d.kind == ItemKind::Support) == (w.kind == WeaponKind::Shield) && ImGui::Selectable(w.name.c_str(), w.name == d.weapon)) { d.weapon = w.name; ch = true; }
+                    ImGui::EndCombo();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Worn in play, he draws and fights with this one (its model, its moves). Made in Player > Weapons.");
+            }
             prop("Value (gold)"); if (ImGui::InputInt("##ival", &d.value)) { d.value = std::max(0, d.value); ch = true; }
             prop("Flavour text"); if (ImGui::InputTextMultiline("##iflav", &d.flavour, ImVec2(-1, ImGui::GetTextLineHeight() * 3))) ch = true;
             ImGui::SeparatorText("Numbers");
