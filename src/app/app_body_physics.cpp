@@ -139,7 +139,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSwim || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge && !heroSwim; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
-            if (!heroLedge && heroFin.which < 0) combatUpdate(m, combatClips, heroCombat, ci, pose);
+            CombatClips cc = combatClips;   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
+            if (weaponMoves && !set.empty() && m.findClip(set + "guard") >= 0) cc.guard = set + "guard";
+            if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
                 bool newSwing = heroCombat.swing != heroSwingSeen; const PlayerRules& pr = playRules;
                 float light = pr.costLight, heavy = pr.costHeavy;   // (the worn weapon's stamina per swing, if it has one: heavy swings take 1.8 times it)
