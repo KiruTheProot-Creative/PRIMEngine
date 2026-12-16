@@ -386,6 +386,24 @@ struct App {
     OptionsMenu optMenu; bool optOn = false; float optFade = 0, optScroll = 0; std::string optTip;
     ImFont* fontGame = nullptr; bool gameFontTried = false;   // the game's font (the project's fonts folder) for the menus' changing text
     void GameFontStep(); float SpacedWidth(float size, const char* s, float track); void SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align = 0.5f);
+    // the game's dark fantasy look (app_uikit.cpp): pictures from the project's ui folder, drawn plainly without them
+    struct UiTex { ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
+    UiTex uiFrame, uiFrameSel, uiPanel, uiPlate, uiCrest; std::string uiArtFor = "\x01";
+    void UiArtLoad();
+    void UiVGrad(ImDrawList* dl, ImVec2 a, ImVec2 b, uint32_t top, uint32_t mid, uint32_t bottom, float alpha = 1);
+    void UiRadial(ImDrawList* dl, ImVec2 c, float r, uint32_t inner, uint32_t outer, float alpha = 1);
+    void UiGlow(ImDrawList* dl, ImVec2 c, float r, uint32_t rgb, float alpha);
+    void UiDiamond(ImDrawList* dl, ImVec2 c, float r, ImU32 fill, ImU32 stroke = 0, float th = 1);
+    void UiPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, bool selected = false);
+    void UiFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, bool selected = false);
+    float UiPlate(ImDrawList* dl, ImVec2 at, const char* text, float s, float align = 0);
+    void UiCrest(ImDrawList* dl, ImVec2 c, float h, ImU32 tint);
+    void UiIcon(ImDrawList* dl, int icon, ImVec2 c, float size, ImU32 cl, float th);
+    void UiMedallion(ImDrawList* dl, ImVec2 c, bool open, int icon, float s);
+    float UiKeyCap(ImDrawList* dl, ImVec2 at, const char* key, float s, float fontPx = 15);
+    static uint32_t UiBronzeAt(float t); void UiRing(ImDrawList* dl, ImVec2 c, float rIn, float rOut, float alpha = 1); void UiInnerShadow(ImDrawList* dl, ImVec2 c, float r, float blur, float strength);
+    void UiBarTip(ImDrawList* dl, float x, float cy, float dir, float s);
+    void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
@@ -1272,7 +1290,9 @@ struct App {
     struct QuestNow { bool on = false; std::string name, objective, marker; } quest;   // the current quest (event actions set it)
     uint32_t heroLockId = 0; bool hudFinisherNow = false; int heroSwingSeen = -1; Move heroMoveSeen = Move::None;
     MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
-    void GameHud(ImDrawList* dl); void HudMinimapStep(); uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
+    void GameHud(ImDrawList* dl); void HudVitals(ImDrawList* dl); void HudMinimap(ImDrawList* dl); void HudQuest(ImDrawList* dl); void HudCombat(ImDrawList* dl);
+    void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key);
+    void HudMinimapStep(); uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
     void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
     void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);
