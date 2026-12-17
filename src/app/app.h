@@ -453,6 +453,10 @@ struct App {
     std::string viewerSkinModel; int viewerLook = -1;   // the 3D viewer: whose texture viewerSkinSRV is; which hair style shows (-1: the file's own)
     void LoadNpcs(); void NpcsSave(); void NpcsWindow(); ComPtr<ID3D11ShaderResourceView> NpcSkin(const NpcDef& n);
     int NpcLook(const NpcDef& n, const MeshModel& m) const; std::string NpcProblem(const NpcDef& n) const; void NpcShowInViewer(const NpcDef& n, bool fearPose);
+    // play: each NPC where their day puts them (npcPlaceAt), posed with the hero's animator (idle; in bed: lying), drawn like a dummy
+    struct NpcRt { std::string id; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };
+    std::vector<NpcRt> npcRt; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
+    void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam);
     bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
     void DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col);   // a stick figure in the world (a bed's sleeper, a spot's NPC)
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1

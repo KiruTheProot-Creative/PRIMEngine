@@ -125,9 +125,10 @@ void App::RunAction(const EventDo& d) {
 
 void App::UpdateHelpers(double dt) {
         animTime += dt;
-        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } return; }
+        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
+        { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); }
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }

@@ -521,6 +521,21 @@ int main() {
         bool report = r.beds == 2 && r.residents == 4 && r.homeless.size() == 2 && r.homeless[0] == "c" && r.homeless[1] == "e";
         CHECK(beds && report, "npcs: everyone gets their own bed (shared: the first keeps it; outside the home: moved; none free: homeless)");
     }
+    {   // npcs: where an NPC is at an hour (bed, spot, an area's middle, home; nothing usable)
+        MapNotes N; MapArea h; h.id = 3; h.kind = AreaKind::House; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; N.areas.push_back(h);
+        MapArea pl; pl.id = 8; pl.kind = AreaKind::Plaza; pl.pts = { { 20, 0 }, { 30, 0 }, { 30, 6 }, { 20, 6 } }; N.areas.push_back(pl);
+        std::vector<WorldObject> objs; { WorldObject b; b.id = 11; b.kind = ObjKind::Bed; b.pos = { 2, 64, 2 }; b.bed.lie = { 0, 0.5, 0 }; b.bed.lieYaw = 30; objs.push_back(b); }
+        { WorldObject sp; sp.id = 12; sp.kind = ObjKind::Spot; sp.pos = { 15, 64, 4 }; sp.yaw = 10; sp.spot.act = 2; sp.spot.faceYaw = 80; objs.push_back(sp); }
+        NpcDef n; n.homeArea = 3; n.bedId = 11; n.routine = { { 22 * 60, {}, NpcActivity::Sleep }, { 7 * 60, { 0, 12 }, NpcActivity::Work }, { 12 * 60, { 8, 0 }, NpcActivity::Stand } };
+        NpcSpot night = npcPlaceAt(n, 23 * 60, N, objs), work = npcPlaceAt(n, 8 * 60, N, objs), noon = npcPlaceAt(n, 13 * 60, N, objs);
+        bool a1 = night.ok && night.lying && std::fabs(night.pos.y - 64.5) < 1e-9 && std::fabs(night.yawDeg - 30) < 1e-9 && night.act == NpcActivity::Sleep;
+        bool a2 = work.ok && !work.lying && std::fabs(work.pos.x - 15) < 1e-9 && std::fabs(work.yawDeg - 90) < 1e-9 && work.act == NpcActivity::Work;
+        bool a3 = noon.ok && std::fabs(noon.pos.x - 25) < 1e-9 && std::fabs(noon.pos.z - 3) < 1e-9 && std::isnan(noon.pos.y);
+        std::vector<WorldObject> noBed(objs.begin() + 1, objs.end()); NpcSpot homeless = npcPlaceAt(n, 23 * 60, N, noBed);
+        bool a4 = homeless.ok && !homeless.lying && std::fabs(homeless.pos.x - 5) < 1e-9 && std::isnan(homeless.pos.y);
+        NpcDef lost; bool a5 = !npcPlaceAt(lost, 600, N, objs).ok;
+        CHECK(a1 && a2 && a3 && a4 && a5, "npcs: where an NPC is at an hour (in bed, at a spot, an area's middle, home's middle without a bed, nowhere)");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

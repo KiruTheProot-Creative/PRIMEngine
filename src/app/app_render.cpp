@@ -645,7 +645,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
             if (sunMarks && shadowPart != 1) GpuMark("shadows: sun - body, cables, debris");
-            if (shadowPart != 1) { DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); DrawCables(pass, camPos); }
+            if (shadowPart != 1) { DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); DrawNpcs(pass, camPos); DrawCables(pass, camPos); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         auto drawChunkList = [&](const XMMATRIX& m, int pass, const std::vector<I3>& list) {   // only these chunks (the sun's kept maps: what came since they were drawn)

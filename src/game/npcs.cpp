@@ -3,6 +3,7 @@
 #include "game.h"
 #include "../core/vfs.h"
 #include <algorithm>
+#include <limits>
 #include <cctype>
 #include <fstream>
 #include <sstream>
@@ -93,6 +94,24 @@ BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<Wor
         if (n.bedId) taken.push_back(n.bedId); else r.homeless.push_back(n.id);
     }
     return r;
+}
+
+NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects) {
+    NpcSpot s; const NpcRoutineEntry* e = routineAt(n, minute);
+    s.act = e ? e->act : NpcActivity::Stand;
+    auto areaMid = [&](int id) {
+        for (const MapArea& a : notes.areas) if (a.id == id && !a.pts.empty()) {
+            double x = 0, z = 0; for (const MapPt& p : a.pts) { x += p.x; z += p.z; }
+            s.ok = true; s.pos = { x / a.pts.size(), std::numeric_limits<double>::quiet_NaN(), z / a.pts.size() }; return true;
+        }
+        return false;
+    };
+    auto obj = [&](uint32_t id, ObjKind k) -> const WorldObject* { for (const WorldObject& o : objects) if (o.id == id && o.kind == k) return &o; return nullptr; };
+    if (e && e->place.spotId) { if (const WorldObject* sp = obj(e->place.spotId, ObjKind::Spot)) { s.ok = true; s.pos = sp->pos; s.yawDeg = sp->yaw + sp->spot.faceYaw; return s; } }
+    if (e && e->place.areaId) { if (areaMid(e->place.areaId)) return s; }
+    if (s.act == NpcActivity::Sleep && n.bedId) if (const WorldObject* b = obj(n.bedId, ObjKind::Bed)) { s.ok = true; s.pos = bedLieWorld(*b); s.yawDeg = bedLieYawDeg(*b); s.lying = true; return s; }
+    if (n.homeArea) areaMid(n.homeArea);
+    return s;
 }
 
 const NpcRoutineEntry* routineAt(const NpcDef& n, int m) {

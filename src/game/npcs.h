@@ -41,6 +41,11 @@ const NpcRoutineEntry* routineAt(const NpcDef& n, int minuteOfDay);
 // their home and nobody before them (in the book's order) has it, else the first free one there; none free: no bed, named homeless
 std::vector<uint32_t> bedsInArea(const MapArea& a, const std::vector<WorldObject>& objects);
 struct BedReport { int beds = 0, residents = 0; std::vector<std::string> homeless; };
-BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects);   // the entry in effect (the last one at or before it; before the first: the day's last)
+BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects);
+
+// where an NPC is at a minute of the day, by their routine: asleep at home - in their bed (lying); a Spot - on it, facing its way; an area -
+// its middle (pos.y NaN: the caller finds the ground); home with no bed - its middle; ok false: nowhere to be
+struct NpcSpot { bool ok = false; V3 pos{ 0, 0, 0 }; double yawDeg = 0; NpcActivity act = NpcActivity::Stand; bool lying = false; };
+NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects);   // the entry in effect (the last one at or before it; before the first: the day's last)
 
 }
