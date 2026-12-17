@@ -4,6 +4,7 @@
 #include "../src/game/armor.h"
 #include "../src/game/quests.h"
 #include "../src/game/worldmap.h"
+#include "../src/game/mapnotes.h"
 #include "../src/game/crafting.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
@@ -436,6 +437,25 @@ int main() {
         auto pick = [&](int bx, int bz) { for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) { int X = bx * 4 + dx, Y = bz * 4 + dy; if ((X + Y) % 7 == 3) return lum(px(X, Y)); } return 0.f; };
         bool deep = pick(24, 42) < pick(24, 36) - 4;   // (6+ blocks from the shore against 2)
         CHECK(toned && lit > shade * 1.1f && deep, "map terrain: the ground's colour toned into the parchment, hills lit from the north-west, deep water darker");
+    }
+    {   // map notes: areas, paths and labels saved per world; half-drawn ones dropped
+        MapNotes N; MapArea a; a.name = "Old Mill"; a.kind = AreaKind::Shop; a.pts = { { 0, 0 }, { 10, 0 }, { 10, 6 }, { 0, 6 } }; a.onMap = false; a.id = N.nextId++; N.areas.push_back(a);
+        MapArea half; half.name = "half"; half.pts = { { 1, 1 }, { 2, 2 } }; half.id = N.nextId++; N.areas.push_back(half);
+        MapPath pa; pa.name = "Mill road"; pa.pts = { { 0, 3 }, { 20, 3 }, { 30, 12.5 } }; pa.width = 3; pa.id = N.nextId++; N.paths.push_back(pa);
+        MapPath stub; stub.pts = { { 5, 5 } }; stub.id = N.nextId++; N.paths.push_back(stub);
+        MapLabel l; l.text = "Twin \"Bridges\" \xE2\x80\x94 S\xC3\xBCd"; l.at = { -40.5, 77 }; l.size = LabelSize::Region; l.id = N.nextId++; N.labels.push_back(l);
+        std::string fn = (std::filesystem::temp_directory_path() / "mapnotes_test.txt").string();
+        MapNotes L; bool ok = N.save(fn) && L.load(fn);
+        bool areas = L.areas.size() == 1 && L.areas[0].name == "Old Mill" && L.areas[0].kind == AreaKind::Shop && !L.areas[0].onMap && L.areas[0].pts.size() == 4 && L.areas[0].pts[2].x == 10 && L.areas[0].pts[2].z == 6;
+        bool paths = L.paths.size() == 1 && L.paths[0].name == "Mill road" && L.paths[0].width == 3 && L.paths[0].pts.size() == 3 && L.paths[0].pts[2].z == 12.5;
+        bool labels = L.labels.size() == 1 && L.labels[0].text == l.text && L.labels[0].at.x == -40.5 && L.labels[0].size == LabelSize::Region;
+        MapNotes E; bool missing = E.load(fn + ".none") && E.areas.empty();
+        CHECK(ok && areas && paths && labels && missing && L.nextId >= N.nextId, "map notes: saved and loaded (names with quotes and accents; half-drawn ones dropped; no file: empty)");
+    }
+    {   // map notes: inside an area (an L shape)
+        MapArea a; a.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
+        CHECK(!areaContains(a, 7, 7) && areaContains(a, 7, 2) && areaContains(a, 2, 8) && !areaContains(a, 11, 2) && std::string(areaKindName(AreaKind::Inn)) == "Inn",
+              "map notes: inside an area (an L shape: the notch is outside)");
     }
     {   // doors: Use opens the one you face; it closes once its opener has gone through
         WorldObject d; d.yaw = 0; V3 n = doorNormal(d);
