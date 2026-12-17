@@ -1162,8 +1162,12 @@ RainOut particle(uint id, float kind, float amount, uint salt)
         bool known; float g = groundBelow(float3(xz.x, 0, xz.y), known); if (!known) g = -2.5;
         float life = frac(t * speed / span + h.y), y = g + life * span;
         float3 rel = float3(xz.x, y, xz.y);
-        float2 k = q8[c]; float dist = length(rel), size = 0.07 + h.z * 0.07 + dist * 0.0015;
-        o.pos = mul(float4(rel + (gCamR.xyz * (k.x - 0.5) + gCamU.xyz * (k.y - 0.5)) * size, 1), gViewProj);
+        // Twilight Princess's twilight squares: flat tiles tumbling slowly in 3D (seen tilted, sometimes edge-on), different sizes
+        float2 k = q8[c]; float dist = length(rel), size = 0.08 + h.z * h.z * 0.22 + dist * 0.0012;
+        float ph = t * (0.4 + h.x * 0.5) + h.y * 40, th = t * (0.3 + h.z * 0.4) + h.x * 30;
+        float3 n = float3(cos(th) * sin(ph), sin(th), cos(th) * cos(ph));
+        float3 u = normalize(cross(n, abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), v = cross(n, u);
+        o.pos = mul(float4(rel + (u * (k.x - 0.5) + v * (k.y - 0.5)) * size, 1), gViewProj);
         o.uv = k; o.rel = rel; o.kind = 8 + frac(h.z * 7.13) * 0.4;
         o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.5) * saturate((18 - max(abs(xz.x), abs(xz.y))) / 4);
         return o;
@@ -1323,8 +1327,19 @@ float4 PS_Rain(RainOut i) : SV_Target
     float boost = 1;
     if (kind < 1.5 || kind > 4.5) { float3 ex = rainLit(i.rel); lc += ex; boost = 1 + saturate(dot(ex, float3(0.3, 0.5, 0.2))) * 2.5 + gWeather2.y * 1.5; }   // drops glitter in the light (lamps, the sun behind them, lightning)
     float2 d = i.uv * 2 - 1; float rd = saturate(1 - dot(d, d));
-    if (kind > 7.5)   // the squares: solid pixel squares, mostly black, about one in four a glowing violet
-        return rnd < 0.25 ? float4(float3(0.5, 0.16, 1.0) * (1.2 + 0.6 * rnd), 0.9 * i.fade) : float4(gEnvPartColor.rgb, 0.92 * i.fade);
+    if (kind > 7.5)   // the twilight squares: black tiles with a glowing violet border and lines across them; they break into bits as they fade
+    {
+        float2 u = i.uv; float e = min(min(u.x, 1 - u.x), min(u.y, 1 - u.y));
+        float2 cell = floor(u * 4); if (frac(sin(dot(cell, float2(12.9898, 78.233)) + rnd * 91.7) * 43758.5453) > i.fade * 1.35) discard;   // (fading: bit by bit)
+        float3 glow = float3(0.55, 0.2, 1.0) * (1.6 + 0.8 * sin(gVolume.z * 2.3 + rnd * 50));
+        if (rnd > 0.82) return float4(glow * 1.2, 0.95);                                                     // a few glow all over
+        float lines = e < 0.09 ? 1 : 0;                                                                     // the border
+        float p = rnd * 3; float2 d = u - 0.5;
+        lines = max(lines, p < 1 ? (abs(d.x) < 0.05 || abs(d.y) < 0.05 ? 1 : 0)                            // a cross
+                         : p < 2 ? (abs(abs(d.x) + abs(d.y) - 0.28) < 0.045 ? 1 : 0)                        // a diamond
+                         : (abs(d.x - d.y) < 0.06 && max(abs(d.x), abs(d.y)) < 0.32 ? 1 : 0));              // a slash
+        return lines > 0.5 ? float4(glow, 0.95) : float4(gEnvPartColor.rgb, 0.9);
+    }
     if (kind > 6.5) return float4(lc * 1.4, saturate(rd * rd * 0.85 * boost) * i.fade);              // a drip: a bead of water
     if (kind > 5.5) { float2 a = i.uv * 2 - 1; float dots = 0;                                       // the crown: a few droplets
         dots += saturate(1 - length(a - float2(-0.45, -0.1)) / 0.22); dots += saturate(1 - length(a - float2(0.1, 0.35)) / 0.2); dots += saturate(1 - length(a - float2(0.5, -0.2)) / 0.18);
