@@ -1100,7 +1100,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         if (E.particleKind > 0.5f && E.particleAmount > 0.01f) {   // dust, embers, spores or ice sparkles floating in the air
             ctx->OMSetBlendState(bsAlpha.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
             ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsDust.Get(), nullptr, 0); ctx->PSSetShader(psRain.Get(), nullptr, 0);
+            if (skyMap) ctx->VSSetShaderResources(4, 1, skyMapSRV.GetAddressOf());   // (the dark zones' squares start on the ground: where it is)
             ctx->Draw(6 * 14000, 0);
+            { ID3D11ShaderResourceView* n1[1] = {}; ctx->VSSetShaderResources(4, 1, n1); }
             ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());
         }
         ctx->OMSetRenderTargets(0, nullptr, nullptr); ctx->PSSetShaderResources(0, 5, none);
