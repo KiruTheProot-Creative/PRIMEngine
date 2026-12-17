@@ -88,29 +88,37 @@ void App::MapEditorScanStep() {   // a few chunk columns a frame (6 ms at most):
         }
         mapEdPicDirty = true;
     }
-void App::MapEditorPicture() {   // the parchment of what is read so far (at most 2048 pixels across)
-        int x0, z0, x1, z1; if (!mapEdTerrain.bounds(x0, z0, x1, z1)) return;
-        int big = std::max(x1 - x0, z1 - z0), ppb = std::clamp(2048 / std::max(1, big), 1, 4);
-        drawParchment(mapEdTerrain, x0, z0, x1, z1, ppb, mapEdPic, 7);
+void App::MapEditorPicture() {   // the parchment of what is read so far (at most 2048 pixels across): started on a worker thread; shown when it is done
+        if (!mapEdJob.busy() && mapEdPicDirty) {
+            int x0, z0, x1, z1; if (!mapEdTerrain.bounds(x0, z0, x1, z1)) return;
+            int big = std::max(x1 - x0, z1 - z0), ppb = std::clamp(2048 / std::max(1, big), 1, 4);
+            if (mapEdJob.start(mapEdTerrain, x0, z0, x1, z1, ppb, 7)) { mapEdPicDirty = false; mapEdPicDone = mapEdQueued - mapEdQueue.size(); }
+            return;
+        }
+        if (!mapEdJob.ready() || !mapEdJob.take(mapEdPic)) return;
         if (mapEdTex.srv) { titleOld.push_back(mapEdTex.srv); mapEdTex = UiTex{}; }
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)mapEdPic.w; d.Height = (UINT)mapEdPic.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
         d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.Usage = D3D11_USAGE_DEFAULT;
         D3D11_SUBRESOURCE_DATA sd{}; sd.pSysMem = mapEdPic.rgba.data(); sd.SysMemPitch = (UINT)mapEdPic.w * 4;
         ComPtr<ID3D11Texture2D> tx;
         if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &tx)) && SUCCEEDED(dev->CreateShaderResourceView(tx.Get(), nullptr, &mapEdTex.srv))) { mapEdTex.w = mapEdPic.w; mapEdTex.h = mapEdPic.h; }
-        mapEdPicDirty = false; mapEdPicAt = ImGui::GetTime(); mapEdPicDone = mapEdQueued - mapEdQueue.size();
     }
 void App::MapNotesSave() { if (!worldDir.empty()) mapNotes.save(worldDir + "/mapnotes.txt"); }
 
 // ---------------------------------------------------------------- the window
 void App::MapEditorWindow() {
-        if (!mapEdWin) return;
+        if (!mapEdWin) { if (world && world->trackColumns) { world->trackColumns = false; world->columnsChanged.clear(); } return; }
+        if (world && !world->trackColumns) { world->trackColumns = true; world->columnsChanged.clear(); }
+        if (world && !world->columnsChanged.empty() && mapEdQueued > 0) {   // (built on while it is open: those chunk columns are read again first)
+            for (auto& c : world->columnsChanged) { mapEdQueue.push_back(c); mapEdQueued++; }
+            world->columnsChanged.clear();
+        }
         ImGui::SetNextWindowSize(ImVec2(1100 * settings.uiScale, 760 * settings.uiScale), ImGuiCond_FirstUseEver);
         if (!ImGui::Begin("Map editor", &mapEdWin)) { ImGui::End(); return; }
         if (mapEdQueued == 0 && mapEdQueue.empty()) MapEditorStart();
         MapEditorScanStep();
         size_t done = mapEdQueued - mapEdQueue.size();
-        if (mapEdPicDirty && (mapEdQueue.empty() || mapEdTex.w == 0 || done - mapEdPicDone >= std::max<size_t>(1, mapEdQueued / 8))) MapEditorPicture();
+        if (mapEdJob.ready() || (mapEdPicDirty && !mapEdJob.busy() && (mapEdQueue.empty() || mapEdTex.w == 0 || done - mapEdPicDone >= std::max<size_t>(1, mapEdQueued / 8)))) MapEditorPicture();
         const float ui = settings.uiScale; ImGuiIO& io = ImGui::GetIO();
         // ---- the tools
         const char* tools[4] = { "Select", "Area", "Path", "Text" };

@@ -1,6 +1,7 @@
 // world.h : an unlimited world of chunks. Chunks are loaded around the player, generated if new,
 // and saved to region files when changed. Coordinates are plain ints (about +-2 billion blocks).
 #pragma once
+#include <set>
 #include "chunk.h"
 #include "storage.h"
 #include "terrain.h"
@@ -63,6 +64,8 @@ public:
 
     // chunks whose mesh must be rebuilt (filled by set / load)
     std::unordered_set<I3, I3Hash> dirty;
+    // the chunk columns (x, z) edited since the map editor last read them (only while trackColumns: the map editor is open)
+    bool trackColumns = false; std::set<std::pair<int, int>> columnsChanged;
 
     // queries
     bool raycast(V3 origin, V3 dir, double maxT, Hit& hit) const;

@@ -25,7 +25,7 @@ void App::MapExploreStep() {   // each frame in play: one unrecorded chunk near 
         int pcx = (int)std::floor(player.feet.x) >> 4, pcz = (int)std::floor(player.feet.z) >> 4;
         for (int r = 0; r <= 3; r++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
             if (std::max(std::abs(dx), std::abs(dz)) != r) continue;
-            int cx = pcx + dx, cz = pcz + dz; if (M.explored(cx, cz)) continue;
+            int cx = pcx + dx, cz = pcz + dz; if (M.explored(cx, cz) && !M.needsColour(cx, cz)) continue;   // (explored before the ground's colour: read again)
             std::array<MapColumn, 256> cols; int got = 0;
             for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) got += MapColumnAt(cx * 16 + x, cz * 16 + z, cols[z * 16 + x]);
             if (got < 200) continue;   // (not loaded yet: later)

@@ -553,7 +553,7 @@ int App::HeroDoorInReach() const {   // the closed door in front of him (within 
             auto rt = doorRt.find(o.id); if (rt != doorRt.end() && rt->second.state != DoorRuntime::Closed) continue;
             FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f); if (player.feet.y > b.hi.y || player.feet.y < b.lo.y - 1) continue;
-            V3 c = (b.lo + b.hi) * 0.5; double s = doorReachScore(player.feet - c, fwd);
+            V3 c = (b.lo + b.hi) * 0.5; double s = doorReachSpan(player.feet - c, doorNormal(o), o.door.w * 0.5, fwd);   // (anywhere along a wide gate)
             if (s > bs) { bs = s; best = o.id; }
         }
         return best;

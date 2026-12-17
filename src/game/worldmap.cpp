@@ -18,6 +18,12 @@ MapKind mapKindOfBlock(const std::string& name, bool liquid) {
     if (has("stone") || has("rock") || has("granite") || has("slate") || has("basalt") || has("cliff")) return MapKind::Rock;
     return MapKind::Land;
 }
+bool WorldMapData::needsColour(int cx, int cz) const {
+    auto it = chunks.find({ cx, cz }); if (it == chunks.end()) return false;
+    bool land = false;
+    for (const MapColumn& c : it->second) { if (c.kind == MapKind::Water || c.kind == MapKind::Unknown) continue; if (c.rgb) return false; land = true; }
+    return land;
+}
 MapColumn WorldMapData::at(int x, int z) const {
     auto it = chunks.find({ x >> 4, z >> 4 }); if (it == chunks.end()) return {};
     return it->second[(size_t)((z & 15) * 16 + (x & 15))];
@@ -149,6 +155,19 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
         else if (bilin(treesS, W, H, jx, jz) > 0.4f) { ring(px, py - 3 * sz, 2.6f * sz, 1.1f * sz, 0.85f); line(px, py, px, py + 4 * sz, 1.1f * sz, 0.85f); }
     }
     for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) if (road[(size_t)z * W + x] > 0 && ((x + z) & 1) == 0) disc((x + 0.5f) * ppb, (z + 0.5f) * ppb, 0.9f * sz, 0.75f);
+}
+
+ParchmentJob::~ParchmentJob() { if (th.joinable()) th.join(); }
+bool ParchmentJob::start(const WorldMapData& map, int x0, int z0, int x1, int z1, int ppb, uint32_t seed) {
+    if (th.joinable()) return false;
+    copy = map; done = false;
+    th = std::thread([this, x0, z0, x1, z1, ppb, seed]() { drawParchment(copy, x0, z0, x1, z1, ppb, result, seed); done = true; });
+    return true;
+}
+bool ParchmentJob::take(Parchment& out) {
+    if (!th.joinable() || !done.load()) return false;
+    th.join(); out = std::move(result); result = Parchment{}; done = false;
+    return true;
 }
 
 }

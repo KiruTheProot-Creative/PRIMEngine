@@ -69,6 +69,7 @@ static bool glowsIn(const BlockRegistry& reg, BlockId v) {   // a glowing block,
 }
 void World::set(int x, int y, int z, BlockId id) {
     I3 cp = chunkOf(x, y, z); Chunk& c = loadChunk(cp);
+    if (trackColumns) columnsChanged.insert({ cp.x, cp.z });
     int lx = floorMod(x, CS), ly = floorMod(y, CS), lz = floorMod(z, CS);
     if (!keepWet) {   // water and blocks that are not full cubes: placed into water they stand in it, taken out of it the water stays
         BlockId was = c.get(lx, ly, lz); int wasLiq = was != AIR ? reg.get(was).liquid : 0, wasSoak = soakOf(was);

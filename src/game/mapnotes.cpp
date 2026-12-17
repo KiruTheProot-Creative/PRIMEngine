@@ -1,6 +1,7 @@
 // mapnotes.cpp : see mapnotes.h
 #include "mapnotes.h"
 #include "game.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -44,7 +45,7 @@ bool MapNotes::save(const std::string& path) const {
 
 bool MapNotes::load(const std::string& path) {
     areas.clear(); paths.clear(); labels.clear(); nextId = 1;
-    std::ifstream f(path); if (!f) return true;
+    VIn f(path); if (!f) return true;   // (through the VFS: a built game reads its worlds from the pak)
     std::string line; int top = 0;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

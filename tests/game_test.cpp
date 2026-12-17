@@ -1,3 +1,5 @@
+#include <chrono>
+#include <thread>
 // Game logic tests: creative player, undo/redo, world info and settings files.
 #include "../src/game/items.h"
 #include "../src/game/savegame.h"
@@ -452,6 +454,21 @@ int main() {
         MapNotes E; bool missing = E.load(fn + ".none") && E.areas.empty();
         CHECK(ok && areas && paths && labels && missing && L.nextId >= N.nextId, "map notes: saved and loaded (names with quotes and accents; half-drawn ones dropped; no file: empty)");
     }
+    {   // maps explored before the ground's colour: those chunks are recorded again (no patchwork of old and new)
+        WorldMapData M; std::array<MapColumn, 256> old{}, now{}, lake{};
+        for (int i = 0; i < 256; i++) { old[i].kind = MapKind::Land; now[i] = old[i]; now[i].rgb = 0x3A9A4A; lake[i].kind = MapKind::Water; }
+        M.put(0, 0, old); M.put(1, 0, now); M.put(2, 0, lake);
+        CHECK(M.needsColour(0, 0) && !M.needsColour(1, 0) && !M.needsColour(2, 0) && !M.needsColour(5, 5), "map: chunks explored before the ground's colour are read again");
+    }
+    {   // the parchment drawn on a worker thread (the map editor never freezes): the same picture as drawn at once
+        WorldMapData M; std::array<MapColumn, 256> cols{}; for (int i = 0; i < 256; i++) { cols[i].kind = i % 7 ? MapKind::Land : MapKind::Water; cols[i].h = (int16_t)(10 + i % 5); cols[i].rgb = i % 7 ? 0x3A9A4A : 0; }
+        for (int c = 0; c < 4; c++) M.put(c, c % 2, cols);
+        Parchment now; drawParchment(M, 0, 0, 64, 32, 3, now, 7);
+        ParchmentJob job; bool started = job.start(M, 0, 0, 64, 32, 3, 7), busy = !job.start(M, 0, 0, 8, 8, 1, 7);
+        for (int i = 0; i < 500 && !job.ready(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        Parchment got; bool done = job.ready() && job.take(got);
+        CHECK(started && busy && done && got.rgba == now.rgba && got.w == now.w && !job.ready(), "map: the parchment drawn on a worker thread is the same picture (one at a time)");
+    }
     {   // map notes: inside an area (an L shape)
         MapArea a; a.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
         CHECK(!areaContains(a, 7, 7) && areaContains(a, 7, 2) && areaContains(a, 2, 8) && !areaContains(a, 11, 2) && std::string(areaKindName(AreaKind::Inn)) == "Inn",
@@ -465,6 +482,8 @@ int main() {
         bool reach = doorReachScore({ 0, 0, -1.5 }, { 0, 0, 1 }) > 0.9 && doorReachScore({ 0, 0, -1.5 }, { 0, 0, -1 }) < 0 && doorReachScore({ 0, 0, -2.5 }, { 0, 0, 1 }) < 0;
         WorldObject t; t.yaw = 90; V3 m = doorNormal(t); bool turned = std::fabs(m.x - 1) < 1e-9 && std::fabs(m.z) < 1e-9 && m.y == 0;
         CHECK(side && way && past && reach && turned, "doors: which side, the doorway, passed through, in reach and faced");
+        bool gate = doorReachSpan({ 2.4, 0, -1.2 }, n, 2.0, { 0, 0, 1 }) > 0.5 && doorReachSpan({ 2.4, 0, -1.2 }, n, 0.5, { 0, 0, 1 }) < 0 && doorReachScore({ 2.4, 0, -1.2 }, { 0, 0, 1 }) < 0 && doorReachSpan({ 0, 0, -1.5 }, n, 2.0, { 0, 0, -1 }) < 0;
+        CHECK(gate, "doors: a wide gate is reached anywhere along it, not only by its middle");
     }
     {
         std::string err; MeshModel door;
@@ -810,7 +829,7 @@ int main() {
             CHECK(!pb.read("project/worlds/area 1/cables.txt", bad), "a damaged file is noticed, not handed over broken");
         }
         {   // the door: mounted, the project's folder reads from the pak - other folders from the disk, as always
-            PakWriter w; w.add("project/game.txt", "name Leviathan\r\nstart Area 1\r\n"); w.add("project/worlds/Area 1/world.txt", "seed 5\n"); w.add("project/worlds/Area 2/world.txt", "seed 6\n");
+            PakWriter w; w.add("project/game.txt", "name Leviathan\r\nstart Area 1\r\n"); w.add("project/worlds/Area 1/world.txt", "seed 5\n"); w.add("project/worlds/Area 2/world.txt", "seed 6\n"); w.add("project/worlds/Area 1/mapnotes.txt", "mapnotes 1\r\nnext 3\r\nlabel 2 1 4 5 The%20Mill\r\n");
             w.add("project/sounds/a.wav", "RIFF"); w.add("project/sounds/music/theme.wav", "RIFF2");
             auto pr = std::make_shared<PakReader>(); std::string err; pr->openMemory(w.bytes(true), err);
             vfsMount(pr, "C:\\Games\\Leviathan\\data", "project");
@@ -824,6 +843,8 @@ int main() {
                   "... folders and files are found (not case-sensitive, like Windows)");
             std::ofstream("/tmp/prim_vfs_disk.txt") << "on disk\r\n"; VIn d("/tmp/prim_vfs_disk.txt"); std::string dl; std::getline(d, dl);
             CHECK(dl == "on disk" && !vfsInPak("/tmp/prim_vfs_disk.txt"), "... and anything else is read from the disk as always");
+            { MapNotes mn; bool ok = mn.load("C:/Games/Leviathan/data/worlds/Area 1/mapnotes.txt") && mn.labels.size() == 1 && mn.labels[0].text == "The Mill";
+              CHECK(ok, "mounted: the map editor's notes come from the pak too"); }
             vfsUnmountAll(); CHECK(!vfsRead("C:/Games/Leviathan/data/game.txt", g), "unmounted: the pak is gone again");
             CHECK(vfsNorm("a\\b//c/./d/../e") == "a/b/c/e" && vfsNorm("C:\\x\\..\\y") == "C:/y" && vfsNorm("/r/./s") == "/r/s", "paths are tidied before they are compared");
         }

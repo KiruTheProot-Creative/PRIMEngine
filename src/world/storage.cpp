@@ -123,12 +123,13 @@ std::vector<I3> RegionStore::savedChunks() {
     }
     for (auto& kv : regions) if (std::find(rs.begin(), rs.end(), kv.first) == rs.end()) rs.push_back(kv.first);
     std::vector<I3> out;
+    auto add = [&](I3 rp, int i) { int x = i % RS, z = (i / RS) % RS, y = i / (RS * RS); out.push_back({ rp.x * RS + x, rp.y * RS + y, rp.z * RS + z }); };   // (slot: (y * RS + z) * RS + x)
     for (I3 rp : rs) {
-        Region& r = region(rp);
-        for (int i = 0; i < RS * RS * RS; i++) if (!r.blobs[i].empty()) {
-            int x = i % RS, z = (i / RS) % RS, y = i / (RS * RS);   // (slot: (y * RS + z) * RS + x)
-            out.push_back({ rp.x * RS + x, rp.y * RS + y, rp.z * RS + z });
-        }
+        auto it = regions.find(rp);
+        if (it != regions.end()) { for (int i = 0; i < RS * RS * RS; i++) if (!it->second.blobs[i].empty()) add(rp, i); continue; }   // (in memory: as it is now)
+        VIn f(path(rp), std::ios::binary); std::vector<char> h(8 + RS * RS * RS * 4);   // (on disk: only the header's sizes, not the chunks, and not kept)
+        if (!f.read(h.data(), (std::streamsize)h.size()) || h[0] != 'M' || h[1] != 'C' || h[2] != 'R' || h[3] != 'G') continue;
+        for (int i = 0; i < RS * RS * RS; i++) if (get32((const uint8_t*)&h[8 + i * 4]) > 0) add(rp, i);
     }
     return out;
 }

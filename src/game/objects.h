@@ -188,6 +188,7 @@ int doorSide(V3 rel, V3 n);
 bool doorInDoorway(V3 rel, V3 n, double halfWidth);
 bool doorPassedThrough(int openerSide, V3 rel, V3 n, double past = 1.5);
 double doorReachScore(V3 rel, V3 heroForward, double reach = 2.0);
+double doorReachSpan(V3 rel, V3 n, double halfWidth, V3 heroForward, double reach = 2.0);   // the same, to the nearest point along the door (a wide gate)
 
 // the forcefield's place: a thin box filling the opening (opening: in model space)
 Box3 fieldBox(const WorldObject& o, const ModelFrame& m, const Box3& opening);

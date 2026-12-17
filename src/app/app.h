@@ -440,8 +440,8 @@ struct App {
     float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
     double heroRestT = 0; ItemStats heroDrinkGives; std::string heroDrinkName; V3 heroRestAt{ 0, 0, 0 };
     // the map editor (app_mapeditor.cpp): the whole world from above; areas, paths and text drawn by hand (mapnotes.h), saved with the world
-    bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex;
-    std::vector<std::pair<int, int>> mapEdQueue; size_t mapEdQueued = 0, mapEdPicDone = 0; int mapEdCyTop = 0, mapEdCyBottom = 0; bool mapEdPicDirty = false; double mapEdPicAt = -1;
+    bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex; ParchmentJob mapEdJob;   // (the picture: drawn on a worker thread)
+    std::vector<std::pair<int, int>> mapEdQueue; size_t mapEdQueued = 0, mapEdPicDone = 0; int mapEdCyTop = 0, mapEdCyBottom = 0; bool mapEdPicDirty = false;
     double mapEdCX = 0, mapEdCZ = 0; float mapEdZoom = 4, mapEdPathWidth = 2; int mapEdTool = 0, mapEdSel = -1, mapEdSelKind = 0;   // (sel kind: 1 area, 2 path, 3 text)
     std::vector<MapPt> mapEdDraft; MapPt mapEdDragFrom, mapEdRectFrom; ImVec2 mapEdPress{ 0, 0 }; int mapEdDragCorner = -1, mapEdDragWhat = 0; bool mapEdRectOn = false, mapEdMoved = false, mapEdFocusText = false;
     void MapEditorWindow(); void MapEditorStart(); void MapEditorScanStep(); void MapEditorPicture(); void MapNotesSave();

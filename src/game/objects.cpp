@@ -198,6 +198,10 @@ double doorReachScore(V3 rel, V3 f, double reach) {
     double s = (-rel.x * f.x - rel.z * f.z) / (d * fl);
     return s < 0.5 ? -1 : s;
 }
+double doorReachSpan(V3 rel, V3 n, double halfWidth, V3 f, double reach) {
+    V3 s{ n.z, 0, -n.x }; double along = rel.x * s.x + rel.z * s.z, k = std::clamp(along, -halfWidth, halfWidth);
+    return doorReachScore({ rel.x - s.x * k, 0, rel.z - s.z * k }, f, reach);
+}
 static double fieldZ(const WorldObject& o, const ModelFrame& m, const Box3& op, int side) {   // just outside the door, on its front or back
     double k = std::max(objectStretch(o, m).z, 1e-6), gap = std::max(0.01f, o.door.fieldGap) / k;   // never right on the door: that would flicker (two surfaces at the same depth)
     return side == 0 ? op.lo.z - gap : op.hi.z + gap;

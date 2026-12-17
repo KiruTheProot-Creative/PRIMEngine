@@ -50,6 +50,14 @@ int main() {
         RegionStore st2(dir); std::vector<I3> got = st2.savedChunks();
         bool all = got.size() == 3; for (I3 p : at) all = all && std::find(got.begin(), got.end(), p) != got.end();
         CHECK(all, "storage: lists its saved chunks (%zu)", got.size());
+        CHECK(st2.cachedRegions() == 0, "storage: listing reads only the files' headers (%zu regions loaded)", st2.cachedRegions());
+    }
+    {   // the map editor's picture follows edits: the world notes which chunk columns were changed
+        World w(reg); flat(w, reg); w.stream({ 0, 0, 0 }, 3, 2, 1000);
+        BlockId stone = reg.find("stone"); w.set(5, 2, 7, stone);
+        bool off = w.columnsChanged.empty();
+        w.trackColumns = true; w.set(37, 1, -20, stone); w.set(38, 1, -20, stone);
+        CHECK(off && w.columnsChanged.size() == 1 && w.columnsChanged.count({ 2, -2 }) == 1, "edits note their chunk column for the map editor (only when asked)");
     }
     // ---- saving: changed chunks survive unloading and restarting; untouched ones are not written
     {
