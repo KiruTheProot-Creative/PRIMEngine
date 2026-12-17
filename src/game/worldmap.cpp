@@ -29,20 +29,21 @@ bool WorldMapData::bounds(int& x0, int& z0, int& x1, int& z1) const {
     return true;
 }
 std::vector<uint8_t> WorldMapData::bytes() const {
-    std::vector<uint8_t> b = { 'P', 'M', 'A', 'P', 1 };
+    std::vector<uint8_t> b = { 'P', 'M', 'A', 'P', 2 };   // (2: with the ground's colour)
     auto i32 = [&](int v) { for (int k = 0; k < 4; k++) b.push_back((uint8_t)((uint32_t)v >> (k * 8))); };
     i32((int)chunks.size());
-    for (auto& c : chunks) { i32(c.first.first); i32(c.first.second); for (const MapColumn& m : c.second) { b.push_back((uint8_t)m.kind); b.push_back((uint8_t)(m.h & 255)); b.push_back((uint8_t)((uint16_t)m.h >> 8)); } }
+    for (auto& c : chunks) { i32(c.first.first); i32(c.first.second); for (const MapColumn& m : c.second) { b.push_back((uint8_t)m.kind); b.push_back((uint8_t)(m.h & 255)); b.push_back((uint8_t)((uint16_t)m.h >> 8)); for (int k = 0; k < 3; k++) b.push_back((uint8_t)(m.rgb >> (k * 8))); } }
     return b;
 }
 bool WorldMapData::fromBytes(const std::vector<uint8_t>& b) {
-    chunks.clear(); if (b.size() < 9 || std::memcmp(b.data(), "PMAP", 4) != 0 || b[4] != 1) return false;
+    chunks.clear(); if (b.size() < 9 || std::memcmp(b.data(), "PMAP", 4) != 0 || (b[4] != 1 && b[4] != 2)) return false;
+    const int per = b[4] == 2 ? 6 : 3;   // (bytes a column)
     size_t p = 5; auto i32 = [&]() { uint32_t v = 0; for (int k = 0; k < 4; k++) v |= (uint32_t)b[p++] << (k * 8); return (int)v; };
     int n = i32();
     for (int i = 0; i < n; i++) {
-        if (p + 8 + 256 * 3 > b.size()) return false;
+        if (p + 8 + 256 * (size_t)per > b.size()) return false;
         int cx = i32(), cz = i32(); std::array<MapColumn, 256> cols;
-        for (MapColumn& m : cols) { m.kind = (MapKind)std::min<int>(b[p], (int)MapKind::Snow); m.h = (int16_t)(b[p + 1] | (b[p + 2] << 8)); p += 3; }
+        for (MapColumn& m : cols) { m.kind = (MapKind)std::min<int>(b[p], (int)MapKind::Snow); m.h = (int16_t)(b[p + 1] | (b[p + 2] << 8)); m.rgb = per == 6 ? (uint32_t)b[p + 3] | ((uint32_t)b[p + 4] << 8) | ((uint32_t)b[p + 5] << 16) : 0; p += per; }
         chunks[{ cx, cz }] = cols;
     }
     return true;
@@ -84,7 +85,8 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
       for (size_t i = 0; i < waterS.size(); i++) waterS[i] = kw[i] > 0.05f ? waterS[i] / kw[i] : 0; }   // (of explored ground only: no coast along the unexplored edge)
     { std::vector<float> wsp = waterS; for (int pass = 0; pass < 4; pass++) for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) { size_t i = (size_t)z * W + x; if (known[i]) continue; float sum = 0; int n = 0;
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) { int a2 = x + dx, b2 = z + dz; if (a2 < 0 || b2 < 0 || a2 >= W || b2 >= H) continue; size_t j = (size_t)b2 * W + a2; if (known[j] || wsp[j] >= 0) { sum += wsp[j]; n++; } }
-        if (n) wsp[i] = sum / n; } waterS = wsp; }   // (and spread a little into the unexplored edge, where the paper is burnt away) boxBlur(treesS, W, H, 2); boxBlur(hillS, W, H, 2); boxBlur(sandS, W, H, 1);
+        if (n) wsp[i] = sum / n; } waterS = wsp; }   // (and spread a little into the unexplored edge, where the paper is burnt away)
+    boxBlur(treesS, W, H, 2); boxBlur(hillS, W, H, 2); boxBlur(sandS, W, H, 1);
     std::vector<float> shore(W * H, 99.f);   // water: blocks to the nearest land (for the hatching), a few steps out
     for (int pass = 0; pass < 6; pass++) for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) {
         size_t i = (size_t)z * W + x; if (!water[i] && known[i]) { shore[i] = 0; continue; }   // (unexplored isn't shore)
@@ -103,10 +105,20 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
         if (e < 0.42f) continue;   // (not explored: see-through)
         float m = 0.84f + 0.2f * fbm(bx * 0.05f, bz * 0.05f, seed) + 0.06f * vnoise(bx * 0.9f, bz * 0.9f, seed + 3);   // the paper's mottling
         float c[3]; for (int k = 0; k < 3; k++) c[k] = paper[k] * m;
-        float sd = bilin(sandS, W, H, bx, bz); if (sd > 0.3f) for (int k = 0; k < 3; k++) c[k] = c[k] * (1 - 0.08f * sd) + 236 * 0.08f * sd;
+        int cx = std::clamp((int)bx, 0, W - 1), cz = std::clamp((int)bz, 0, H - 1); MapColumn col = map.at(x0 + cx, z0 + cz);
+        if (col.rgb && col.kind != MapKind::Water) {   // the ground's own colour, painted on the paper: mostly paper, in a few flat tones, lit from the north-west
+            float g[3] = { (float)(col.rgb & 255), (float)((col.rgb >> 8) & 255), (float)((col.rgb >> 16) & 255) };
+            int nx = std::max(0, cx - 1), nz = std::max(0, cz - 1);
+            float shade = std::clamp(1 + (height[(size_t)cz * W + cx] - height[(size_t)nz * W + nx]) * 0.06f, 0.8f, 1.15f);
+            float v[3]; for (int k = 0; k < 3; k++) v[k] = g[k] * 0.45f + paper[k] * m * 0.55f;
+            float L = 0.3f * v[0] + 0.59f * v[1] + 0.11f * v[2], Lq = std::max(1.f, std::round(L * shade / 28.f) * 28.f);   // (flat washes: the brightness in a few steps, the colour kept)
+            for (int k = 0; k < 3; k++) c[k] = v[k] * (Lq / std::max(1.f, L)) * 0.6f + paper[k] * m * 0.4f * shade;
+        }
+        float sd = bilin(sandS, W, H, bx, bz); if (sd > 0.3f && !col.rgb) for (int k = 0; k < 3; k++) c[k] = c[k] * (1 - 0.08f * sd) + 236 * 0.08f * sd;
         float w = bilin(waterS, W, H, bx, bz);
         if (w > 0.5f) {
-            for (int k = 0; k < 3; k++) c[k] = wet[k] * m;
+            float deep = 1 - 0.3f * std::clamp(bilin(shore, W, H, bx, bz) / 6.f, 0.f, 1.f);   // (farther from the shore: darker, as if deeper)
+            for (int k = 0; k < 3; k++) c[k] = wet[k] * m * deep;
             float d = bilin(shore, W, H, bx, bz);
             if (d < 5.5f && ((px + py) % std::max(5, ppb + 3)) < std::max(1, ppb / 3)) for (int k = 0; k < 3; k++) c[k] += (ink[k] - c[k]) * 0.6f * (1 - d / 5.5f);   // (hatched along the shore)
         }

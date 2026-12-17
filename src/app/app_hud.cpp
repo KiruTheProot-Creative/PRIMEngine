@@ -13,6 +13,17 @@ static void hudDiamond(ImDrawList* dl, ImVec2 c, float r, ImU32 fill, ImU32 stro
 }
 
 // ---------------------------------------------------------------- the minimap's picture (a few rows a frame)
+uint32_t App::TexAverage(int layer) {   // a texture's average colour (0xAABBGGRR; 0 see-through all over), worked out once
+        if (layer < 0 || layer >= (int)reg.textureCount()) return 0;
+        if ((int)hudTexAvg.size() != (int)reg.textureCount()) hudTexAvg.assign(reg.textureCount(), 0xFFFFFFFFu);
+        uint32_t& c = hudTexAvg[layer];
+        if (c == 0xFFFFFFFFu) {
+            const TexImage& im = reg.image(layer); double r = 0, g = 0, b = 0, n = 0;
+            for (size_t i = 0; i + 3 < im.rgba.size(); i += 4) if (im.rgba[i + 3] > 128) { r += im.rgba[i]; g += im.rgba[i + 1]; b += im.rgba[i + 2]; n++; }
+            c = n > 0 ? (uint32_t)(r / n) | ((uint32_t)(g / n) << 8) | ((uint32_t)(b / n) << 16) | 0xFF000000u : 0;
+        }
+        return c;
+    }
 uint32_t App::HudColumn(int x, int z, int& h) {
         if (!world) return 0;
         int y0 = (int)std::floor(player.feet.y) + 24, y1 = y0 - 56;
@@ -20,13 +31,7 @@ uint32_t App::HudColumn(int x, int z, int& h) {
             BlockId v = world->get(x, y, z); if (typeOf(v) == AIR || !reg.has(v)) continue;
             const BlockDef& d = reg.get(v); int layer = d.tex[F_PY];
             if (layer < 0 || layer >= (int)reg.textureCount()) continue;
-            if ((int)hudTexAvg.size() != (int)reg.textureCount()) hudTexAvg.assign(reg.textureCount(), 0xFFFFFFFFu);
-            uint32_t& c = hudTexAvg[layer];
-            if (c == 0xFFFFFFFFu) {   // (a texture's average colour, worked out once)
-                const TexImage& im = reg.image(layer); double r = 0, g = 0, b = 0, n = 0;
-                for (size_t i = 0; i + 3 < im.rgba.size(); i += 4) if (im.rgba[i + 3] > 128) { r += im.rgba[i]; g += im.rgba[i + 1]; b += im.rgba[i + 2]; n++; }
-                c = n > 0 ? (uint32_t)(r / n) | ((uint32_t)(g / n) << 8) | ((uint32_t)(b / n) << 16) | 0xFF000000u : 0;
-            }
+            uint32_t c = TexAverage(layer);
             if (!c) continue;   // (see-through all over: look further down)
             h = y; return c;
         }

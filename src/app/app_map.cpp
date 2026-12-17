@@ -15,7 +15,7 @@ bool App::MapColumnAt(int x, int z, MapColumn& c) {
         for (int y = y0; y > y1; y--) {
             BlockId v = world->get(x, y, z); if (typeOf(v) == AIR || !reg.has(v)) continue;
             const BlockDef& d = reg.get(v); if (!d.solid && !d.liquid) continue;
-            c.kind = mapKindOfBlock(d.name, d.liquid); c.h = (int16_t)y; return true;
+            c.kind = mapKindOfBlock(d.name, d.liquid); c.h = (int16_t)y; c.rgb = d.liquid ? 0 : TexAverage(d.tex[F_PY]) & 0xFFFFFF; return true;   // (the ground's own colour, for the parchment)
         }
         c.kind = MapKind::Land; c.h = (int16_t)y1; return true;   // (loaded, nothing there in reach: a deep pit, a cliff far below)
     }

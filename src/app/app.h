@@ -1380,7 +1380,8 @@ struct App {
     MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
     void GameHud(ImDrawList* dl); void HudVitals(ImDrawList* dl); void HudMinimap(ImDrawList* dl); void HudQuest(ImDrawList* dl); void HudCombat(ImDrawList* dl);
     void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label = "FINISHER");
-    void HudMinimapStep(); uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
+    void HudMinimapStep(); uint32_t TexAverage(int layer);   // a texture's average colour (0xAABBGGRR; 0 see-through all over), worked out once
+    uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
     void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
     void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);

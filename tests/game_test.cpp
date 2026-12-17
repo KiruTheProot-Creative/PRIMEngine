@@ -407,6 +407,36 @@ int main() {
     }
 
     // FBX: the door from Blockbench (text FBX with two sliding parts), and a tiny binary FBX
+    {   // the map's ground colour: saved with the map; maps saved before it (format 1) still read
+        WorldMapData M; std::array<MapColumn, 256> cols{}; for (MapColumn& c : cols) { c.kind = MapKind::Land; c.h = 12; } cols[0].rgb = 0x2E8B3A; M.put(3, -2, cols);
+        WorldMapData L; bool ok = L.fromBytes(M.bytes()) && L.at(48, -32).rgb == 0x2E8B3A && L.at(48, -32).h == 12;
+        std::vector<uint8_t> old = { 'P', 'M', 'A', 'P', 1, 1, 0, 0, 0, 3, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF };
+        for (int i = 0; i < 256; i++) { old.push_back((uint8_t)MapKind::Land); old.push_back(9); old.push_back(0); }
+        WorldMapData O; bool oldOk = O.fromBytes(old) && O.at(48, -32).kind == MapKind::Land && O.at(48, -32).h == 9 && O.at(48, -32).rgb == 0;
+        CHECK(ok && oldOk, "world map: the ground colour survives saving; old maps still read");
+    }
+    {   // the map's terrain: the ground's own colour toned toward the paper; lit from the north-west; water darker away from the shore
+        WorldMapData M;
+        for (int cz = 0; cz < 3; cz++) for (int cx = 0; cx < 3; cx++) {
+            std::array<MapColumn, 256> cols{};
+            for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                MapColumn& c = cols[z * 16 + x]; int wz = cz * 16 + z, wx = cx * 16 + x;
+                c.kind = MapKind::Land; c.h = 10; c.rgb = 0x00C000;
+                if (wz == 20) c.h = 14;                                        // a ridge along one row
+                if (wz >= 34 && wx >= 4 && wx < 44) { c.kind = MapKind::Water; c.h = 8; c.rgb = 0; }   // a lake in the south
+            }
+            M.put(cx, cz, cols);
+        }
+        Parchment P; drawParchment(M, 0, 0, 48, 48, 4, P, 7);
+        auto px = [&](int x, int y) { const uint8_t* o = &P.rgba[((size_t)y * P.w + x) * 4]; return std::array<float, 3>{ (float)o[0], (float)o[1], (float)o[2] }; };
+        auto lum = [&](std::array<float, 3> c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; };
+        auto c = px(10 * 4 + 1, 8 * 4 + 1); float mx = std::max({ c[0], c[1], c[2] }), mn = std::min({ c[0], c[1], c[2] });
+        bool toned = (mx - mn) / std::max(1.f, mx) < 0.55f && c[0] >= 0.4f * c[1] && c[1] > c[2];
+        float lit = 0, shade = 0; for (int x = 6; x < 42; x++) { lit += lum(px(x * 4 + 2, 20 * 4 + 2)); shade += lum(px(x * 4 + 2, 21 * 4 + 2)); }
+        auto pick = [&](int bx, int bz) { for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) { int X = bx * 4 + dx, Y = bz * 4 + dy; if ((X + Y) % 7 == 3) return lum(px(X, Y)); } return 0.f; };
+        bool deep = pick(24, 42) < pick(24, 36) - 4;   // (6+ blocks from the shore against 2)
+        CHECK(toned && lit > shade * 1.1f && deep, "map terrain: the ground's colour toned into the parchment, hills lit from the north-west, deep water darker");
+    }
     {   // doors: Use opens the one you face; it closes once its opener has gone through
         WorldObject d; d.yaw = 0; V3 n = doorNormal(d);
         bool side = doorSide({ 0, 0, 2 }, n) == 1 && doorSide({ 0, 0, -2 }, n) == -1 && doorSide({ 0.5, 0, 0.01 }, n) == 0;

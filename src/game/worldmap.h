@@ -12,7 +12,7 @@
 namespace mc {
 
 enum class MapKind : uint8_t { Unknown, Land, Water, Trees, Rock, Sand, Road, Snow };
-struct MapColumn { MapKind kind = MapKind::Unknown; int16_t h = 0; };
+struct MapColumn { MapKind kind = MapKind::Unknown; int16_t h = 0; uint32_t rgb = 0; };   // rgb: the top block's colour (0xBBGGRR; 0 unknown)
 MapKind mapKindOfBlock(const std::string& blockName, bool liquid);   // "Oak Leaves" -> Trees, water -> Water, "Gravel path" -> Road ...
 
 struct WorldMapData {
