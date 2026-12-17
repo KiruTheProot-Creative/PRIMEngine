@@ -1169,7 +1169,7 @@ RainOut particle(uint id, float kind, float amount, uint salt)
         float3 u = normalize(cross(n, abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), v = cross(n, u);
         o.pos = mul(float4(rel + (u * (k.x - 0.5) + v * (k.y - 0.5)) * size, 1), gViewProj);
         o.uv = k; o.rel = rel; o.kind = 8 + frac(h.z * 7.13) * 0.4;
-        o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.8) * saturate((16 - dist) / 6);   // (near you: far off they'd be snow)
+        o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.8) * saturate((22 - dist) / 8);   // (near you: far off they'd be snow)
         return o;
     }
     float3 box = float3(36, 30, 36);
