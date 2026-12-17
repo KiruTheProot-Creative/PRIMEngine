@@ -1163,13 +1163,13 @@ RainOut particle(uint id, float kind, float amount, uint salt)
         float life = frac(t * speed / span + h.y), y = g + life * span;
         float3 rel = float3(xz.x, y, xz.y);
         // Twilight Princess's twilight squares: flat tiles tumbling slowly in 3D (seen tilted, sometimes edge-on), different sizes
-        float2 k = q8[c]; float dist = length(rel), size = 0.08 + h.z * h.z * 0.22 + dist * 0.0012;
+        float2 k = q8[c]; float dist = length(rel), size = 0.06 + h.z * h.z * 0.16 + dist * 0.0008;
         float ph = t * (0.4 + h.x * 0.5) + h.y * 40, th = t * (0.3 + h.z * 0.4) + h.x * 30;
         float3 n = float3(cos(th) * sin(ph), sin(th), cos(th) * cos(ph));
         float3 u = normalize(cross(n, abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), v = cross(n, u);
         o.pos = mul(float4(rel + (u * (k.x - 0.5) + v * (k.y - 0.5)) * size, 1), gViewProj);
         o.uv = k; o.rel = rel; o.kind = 8 + frac(h.z * 7.13) * 0.4;
-        o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.5) * saturate((18 - max(abs(xz.x), abs(xz.y))) / 4);
+        o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.8) * saturate((16 - dist) / 6);   // (near you: far off they'd be snow)
         return o;
     }
     float3 box = float3(36, 30, 36);
@@ -1331,8 +1331,8 @@ float4 PS_Rain(RainOut i) : SV_Target
     {
         float2 u = i.uv; float e = min(min(u.x, 1 - u.x), min(u.y, 1 - u.y));
         float2 cell = floor(u * 4); if (frac(sin(dot(cell, float2(12.9898, 78.233)) + rnd * 91.7) * 43758.5453) > i.fade * 1.35) discard;   // (fading: bit by bit)
-        float3 glow = float3(0.55, 0.2, 1.0) * (1.6 + 0.8 * sin(gVolume.z * 2.3 + rnd * 50));
-        if (rnd > 0.82) return float4(glow * 1.2, 0.95);                                                     // a few glow all over
+        float3 glow = float3(0.3, 0.08, 0.7) * (0.75 + 0.3 * sin(gVolume.z * 2.3 + rnd * 50));   // (not so bright that the picture turns it white)
+        if (rnd > 0.88) return float4(glow, 0.9);                                                     // a few glow all over
         float lines = e < 0.09 ? 1 : 0;                                                                     // the border
         float p = rnd * 3; float2 d = u - 0.5;
         lines = max(lines, p < 1 ? (abs(d.x) < 0.05 || abs(d.y) < 0.05 ? 1 : 0)                            // a cross
@@ -2684,7 +2684,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     {
         float l = dot(c, W), sat = lerp(lerp(0.10, 0.05, pd), 0.6, inner);   // nearly grey (the lantern remembers some colour)
         { float mx = max(c.r, max(c.g, c.b)), chroma = (mx - min(c.r, min(c.g, c.b))) / max(mx, 1e-4);   // (violet keeps its colour: the squares, the flames)
-          if (c.b >= mx && c.r > c.g) sat = max(sat, saturate((chroma - 0.55) * 4)); }
+          if (c.b >= mx && c.r > c.g) sat = max(sat, saturate((chroma - 0.35) * 4)); }
         float3 g = lerp(l.xxx, c, sat);
         float sh = 1 - smoothstep(0.0, 0.08, l);                               // the dark parts: toward violet-black (#120819)
         g = lerp(g, dkLin(float3(0.071, 0.031, 0.098)) + l * float3(0.8, 0.65, 1.1), sh * 0.75);
