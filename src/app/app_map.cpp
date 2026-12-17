@@ -109,6 +109,7 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
         }
         const WorldMapData& M = worldMaps[CurrentWorld()];
         auto seen = [&](double x, double z) { return M.explored((int)std::floor(x) >> 4, (int)std::floor(z) >> 4); };
+        DrawMapNotes(dl, [&](double x, double z) { return toScreen(x, z); }, (float)(mapZoom * s), s, &M);   // (the map editor's areas, paths and names: where he has been)
         auto label = [&](ImVec2 at, const std::string& t, uint32_t c, float size = 18) { SpacedText(dl, size * s, ImVec2(at.x + 1, at.y + 1), col(0xE8D6AE, 0.45f), t.c_str(), 0.02f, 0); SpacedText(dl, size * s, at, col(c), t.c_str(), 0.02f, 0); };
         // the places he has found (zones he walked into), the shrines (checkpoints) where explored
         for (const WorldObject& o : objects) {

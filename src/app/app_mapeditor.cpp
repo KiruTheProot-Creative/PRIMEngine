@@ -37,7 +37,7 @@ void App::DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double
         }
         for (const MapLabel& l : mapNotes.labels) {
             if (l.text.empty() || !seen(l.at.x, l.at.z)) continue;
-            float size = (l.size == LabelSize::Region ? 30.f : l.size == LabelSize::Place ? 19.f : 13.f) * uiScale * std::clamp(pxPerBlock / 4.f, 0.6f, 1.6f);
+            float size = (l.size == LabelSize::Region ? 34.f : l.size == LabelSize::Place ? 21.f : 14.f) * uiScale * std::clamp(pxPerBlock / (4.f * std::max(0.1f, uiScale)), 0.85f, 1.5f);
             float track = l.size == LabelSize::Region ? 0.22f : 0.1f;
             ImVec2 at = toScreen(l.at.x, l.at.z); at.y -= size * 0.5f;
             SpacedText(dl, size, ImVec2(at.x + 1, at.y + 1), col(0xE8D6AE, 0.5f), l.text.c_str(), track, 0.5f);
