@@ -1356,6 +1356,7 @@ struct App {
     void DarkZoneStep(double dt);
     bool DarkLantern(V3& at) const;
     void DarkZoneCB(LookCB& lc) const;
+    std::vector<EnvZone> DarkZonesNow() const;   // the world's dark zones; the world's own air "dark": all of it one (its edge, far-seeing)
     template <class... A> IXAudio2SourceVoice* PlaySoundIn(int cat, A&&... a) { int k = soundCat; soundCat = cat; IXAudio2SourceVoice* v = PlaySound(std::forward<A>(a)...); soundCat = k; return v; }
     // the editor for a set: each sound with its own settings; add one, or import several at once
     bool SoundSetEdit(const char* id, SoundSet& set);

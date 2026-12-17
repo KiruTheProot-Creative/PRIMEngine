@@ -1317,9 +1317,17 @@ void App::Line3D(ImDrawList* dl, V3 a, V3 b, ImU32 col) {
     }
 
 // ---------------------------------------------------------------- the dark zones (Lorey's concept: the swallowed lands)
+std::vector<EnvZone> App::DarkZonesNow() const {
+        std::vector<EnvZone> v; for (const EnvZone& z : info.zones) if (z.dark) v.push_back(z);
+        if (info.environment == "dark") {   // the world's own air: one zone around everything (its middle never reached: the edge's far-seeing fog)
+            EnvZone w; w.name = "(the world)"; w.env = "dark"; w.dark = true; w.deep = 1e7f; I3 c{ ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z) };
+            w.lo = { c.x - 50000, c.y - 50000, c.z - 50000 }; w.hi = { c.x + 50000, c.y + 50000, c.z + 50000 }; v.push_back(w);
+        }
+        return v;
+    }
 void App::DarkZoneStep(double dt) {   // how far he is in one, and how deep (the camera in the editor)
         V3 at = playMode ? player.feet + V3{ 0, 0.9, 0 } : camPos; float in = 0, deep = 0;
-        for (const EnvZone& z : info.zones) if (z.dark) { float d = z.depthAt(at); if (d >= 0) { in = 1; deep = std::max(deep, d); } }
+        for (const EnvZone& z : DarkZonesNow()) { float d = z.depthAt(at); if (d >= 0) { in = 1; deep = std::max(deep, d); } }
         float k = (float)std::min(1.0, std::max(0.0, dt) * 8);
         heroDarkIn += (in - heroDarkIn) * k; heroDarkDeep += (deep - heroDarkDeep) * (float)std::min(1.0, std::max(0.0, dt) * 2);
         if (in <= 0 && heroDarkIn < 0.01f) heroDarkIn = 0;
@@ -1331,8 +1339,8 @@ bool App::DarkLantern(V3& at) const {   // Wren carries it in the dark zones: at
         return true;
     }
 void App::DarkZoneCB(LookCB& lc) const {   // the four dark zones nearest the camera, camera-relative, for the final picture
-        std::vector<std::pair<double, const EnvZone*>> zs;
-        for (const EnvZone& z : info.zones) if (z.dark) {
+        std::vector<std::pair<double, const EnvZone*>> zs; std::vector<EnvZone> all = DarkZonesNow();
+        for (const EnvZone& z : all) {
             double dx = std::max({ (double)z.lo.x - camPos.x, 0.0, camPos.x - (z.hi.x + 1.0) }), dy = std::max({ (double)z.lo.y - camPos.y, 0.0, camPos.y - (z.hi.y + 1.0) }), dz = std::max({ (double)z.lo.z - camPos.z, 0.0, camPos.z - (z.hi.z + 1.0) });
             zs.push_back({ dx * dx + dy * dy + dz * dz, &z });
         }
