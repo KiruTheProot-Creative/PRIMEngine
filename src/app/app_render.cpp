@@ -442,7 +442,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.volume[0] = settings.cloudCover <= 0 ? 0.f : std::min(1.f, W.cover * settings.cloudCover / 0.5f);
         fc.volume[1] = settings.groundFog * ((0.002f + 0.009f * morning + 0.003f * evening) * W.fog + 0.004f * (W.rain + W.snow)) * E.atmosphere;
         fc.env[0] = E.atmosphere; fc.env[1] = E.shimmer; fc.env[2] = E.planet; fc.env[3] = E.haze * std::max(0.f, settings.groundFog);
-        fc.envPart[0] = E.particleKind; fc.envPart[1] = E.particleAmount; fc.envPart[2] = (float)world->liquidAt(camPos);   // under water / in lava for (int i = 0; i < 3; i++) fc.envPartColor[i] = E.particleColor[i];
+        fc.envPart[0] = E.particleKind; fc.envPart[1] = E.particleAmount; fc.envPart[2] = (float)world->liquidAt(camPos);   // under water / in lava
+        for (int i = 0; i < 3; i++) fc.envPartColor[i] = E.particleColor[i];
         fc.volume[2] = (float)std::fmod(cloudTime, 4800.0); fc.volume[3] = settings.cloudShadows ? 1.f : 0.f;
         {   // the camera's speed, smoothed (rain slants toward you when you run); a jump (teleport, a new world) counts as standing still
             double dtc = precipTime - rainCamT; V3 mv = camPos - rainCamLast;
@@ -1181,6 +1182,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     float m = std::max({ fc.sunColor[0], fc.sunColor[1], fc.sunColor[2], 1e-3f }); for (int k = 0; k < 3; k++) lc.flareCol[k] = fc.sunColor[k] / m;
                 }
             }
+            DarkZoneStep(ImGui::GetIO().DeltaTime); DarkZoneCB(lc);   // (the dark zones: in the final picture)
             ctx->UpdateSubresource(cbLook.Get(), 0, nullptr, &lc, 0, 0); ctx->PSSetConstantBuffers(10, 1, cbLook.GetAddressOf());
         }
         if (adaptOn) {
@@ -1211,12 +1213,13 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             ctx->UpdateSubresource(cbVisor.Get(), 0, nullptr, &vc, 0, 0); ctx->PSSetConstantBuffers(6, 1, cbVisor.GetAddressOf());
         }
         { ID3D11ShaderResourceView* pv[3] = { volSRV.Get(), bloom ? bloomLv[0].srv.Get() : nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, pv); }
+        { ID3D11ShaderResourceView* s5 = surfSRV.Get(); ctx->PSSetShaderResources(5, 1, &s5); }   // (the dark zones' outlines: the surfaces' directions)
         { ID3D11ShaderResourceView* ms = nullptr; ctx->PSSetShaderResources(11, 1, &ms); }
         { ID3D11ShaderResourceView* ex = adaptOn ? adaptSRV[adaptCur].Get() : nullptr; ctx->PSSetShaderResources(16, 1, &ex); }
         { ID3D11ShaderResourceView* face = nullptr; ctx->PSSetShaderResources(54, 1, &face); ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf()); }
         ctx->Draw(3, 0);
         { ID3D11ShaderResourceView* nx = nullptr; ctx->PSSetShaderResources(16, 1, &nx); ctx->PSSetShaderResources(54, 1, &nx); }
-        ctx->PSSetShaderResources(0, 4, none); { ID3D11ShaderResourceView* nm = nullptr; ctx->PSSetShaderResources(11, 1, &nm); }
+        ctx->PSSetShaderResources(0, 4, none); { ID3D11ShaderResourceView* nm = nullptr; ctx->PSSetShaderResources(11, 1, &nm); ctx->PSSetShaderResources(5, 1, &nm); }
         if (aaOn) {   // smooth the jagged edges
             ctx->OMSetRenderTargets(1, &finalTgt, nullptr); ctx->PSSetShader(psAA.Get(), nullptr, 0); ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf());
             ctx->PSSetShaderResources(35, 1, aaSrc.srv.GetAddressOf()); ctx->PSSetShaderResources(2, 1, depthSRV.GetAddressOf()); ctx->Draw(3, 0);
@@ -1311,4 +1314,38 @@ void App::Line3D(ImDrawList* dl, V3 a, V3 b, ImU32 col) {
         if (za < n) va = XMVectorLerp(va, vb, (n - za) / (zb - za)); else if (zb < n) vb = XMVectorLerp(vb, va, (n - zb) / (za - zb));
         auto scr = [&](XMVECTOR v) { XMVECTOR c = XMVector4Transform(XMVectorSetW(v, 1), proj); float w = XMVectorGetW(c); return ImVec2(vx + (XMVectorGetX(c) / w * 0.5f + 0.5f) * rw, vy + (0.5f - XMVectorGetY(c) / w * 0.5f) * rh); };
         dl->AddLine(scr(va), scr(vb), col, 2.f);
+    }
+
+// ---------------------------------------------------------------- the dark zones (Lorey's concept: the swallowed lands)
+void App::DarkZoneStep(double dt) {   // how far he is in one, and how deep (the camera in the editor)
+        V3 at = playMode ? player.feet + V3{ 0, 0.9, 0 } : camPos; float in = 0, deep = 0;
+        for (const EnvZone& z : info.zones) if (z.dark) { float d = z.depthAt(at); if (d >= 0) { in = 1; deep = std::max(deep, d); } }
+        float k = (float)std::min(1.0, std::max(0.0, dt) * 8);
+        heroDarkIn += (in - heroDarkIn) * k; heroDarkDeep += (deep - heroDarkDeep) * (float)std::min(1.0, std::max(0.0, dt) * 2);
+        if (in <= 0 && heroDarkIn < 0.01f) heroDarkIn = 0;
+    }
+bool App::DarkLantern(V3& at) const {   // Wren carries it in the dark zones: at his right hip, a little ahead
+        if (!playMode || heroDarkIn <= 0.01f) return false;
+        V3 f{ std::sin(heroYaw), 0, std::cos(heroYaw) }, r{ f.z, 0, -f.x };
+        at = player.feet + V3{ 0, std::max(0.3f, playRules.height) * 0.55, 0 } + f * 0.25 + r * 0.3;
+        return true;
+    }
+void App::DarkZoneCB(LookCB& lc) const {   // the four dark zones nearest the camera, camera-relative, for the final picture
+        std::vector<std::pair<double, const EnvZone*>> zs;
+        for (const EnvZone& z : info.zones) if (z.dark) {
+            double dx = std::max({ (double)z.lo.x - camPos.x, 0.0, camPos.x - (z.hi.x + 1.0) }), dy = std::max({ (double)z.lo.y - camPos.y, 0.0, camPos.y - (z.hi.y + 1.0) }), dz = std::max({ (double)z.lo.z - camPos.z, 0.0, camPos.z - (z.hi.z + 1.0) });
+            zs.push_back({ dx * dx + dy * dy + dz * dz, &z });
+        }
+        std::sort(zs.begin(), zs.end(), [](auto& a, auto& b) { return a.first < b.first; });
+        int n = (int)std::min<size_t>(4, zs.size());
+        lc.dk0[0] = (float)n; lc.dk0[1] = (float)info.darkOutline; lc.dk0[2] = 2; lc.dk0[3] = (float)std::fmod(animTime, 3600.0);
+        for (int i = 0; i < n; i++) {
+            const EnvZone& z = *zs[i].second;
+            lc.dkLo[i][0] = (float)(z.lo.x - camPos.x); lc.dkLo[i][1] = (float)(z.lo.y - camPos.y); lc.dkLo[i][2] = (float)(z.lo.z - camPos.z); lc.dkLo[i][3] = std::max(1.f, z.deep);
+            lc.dkHi[i][0] = (float)(z.hi.x + 1 - camPos.x); lc.dkHi[i][1] = (float)(z.hi.y + 1 - camPos.y); lc.dkHi[i][2] = (float)(z.hi.z + 1 - camPos.z); lc.dkHi[i][3] = 0;
+        }
+        V3 la; bool lit = DarkLantern(la);
+        if (!lit) la = playMode ? player.feet + V3{ 0, 1, 0 } : camPos;
+        lc.dkLant[0] = (float)(la.x - camPos.x); lc.dkLant[1] = (float)(la.y - camPos.y); lc.dkLant[2] = (float)(la.z - camPos.z); lc.dkLant[3] = lit ? heroDarkIn : 0;
+        lc.dkCam[0] = heroDarkDeep; lc.dkCam[1] = std::clamp(1 - heroDarkDeep * 1.6f, 0.f, 1.f);   // (deep inside, even the smudge is gone)
     }

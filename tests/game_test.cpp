@@ -101,6 +101,16 @@ int main() {
     WorldInfo b; b.load(dir);
     CHECK(b.name == "My big build" && b.genKind == Generator::Void && b.player.feet.x == 123456.25 && b.player.feet.z == -98765.75 && b.hotbar[4] == "bricks" && b.hotbar[1].empty() && b.hotSel == 4,
           "world info (name, generator, exact player position, hotbar) survives saving");
+    {   // dark zones (Lorey's): saved with how deep they go and the outline colour; depth counts in from the sides only
+        WorldInfo d; EnvZone z; z.name = "Ellen's Rest"; z.env = "dark"; z.lo = { 0, 0, 0 }; z.hi = { 99, 30, 39 }; z.look = "Dark zone"; z.dark = true; z.deep = 20; d.zones.push_back(z);
+        EnvZone plain; plain.name = "Cave"; plain.env = "temperate"; plain.lo = { 200, 0, 0 }; plain.hi = { 210, 10, 10 }; d.zones.push_back(plain); d.darkOutline = 1;
+        std::string dd = dir + "/darkw"; std::filesystem::create_directories(dd); d.save(dd); WorldInfo e; e.load(dd);
+        bool saved = e.zones.size() == 2 && e.zones[0].dark && std::fabs(e.zones[0].deep - 20) < 1e-4f && e.zones[0].look == "Dark zone" && !e.zones[1].dark && e.darkOutline == 1;
+        const EnvZone& q = e.zones[0];
+        bool depth = q.depthAt({ -1, 5, 5 }) < 0 && std::fabs(q.depthAt({ 5, 0.5, 20 }) - 0.25f) < 1e-4f && q.depthAt({ 50, 15, 20 }) == 1 && std::fabs(q.depthAt({ 50, 0.2, 2 }) - 0.1f) < 1e-4f;
+        CHECK(saved && depth && findEnv("dark") >= 0 && LookSet{}.find("Dark zone") && LookSet{}.find("Ashen") && findEnv("ashen") >= 0,
+              "dark zones: saved with their depth and the outline colour; depth from the sides (not the ground); the dark and ashen airs and looks exist");
+    }
     Settings s; s.renderDistance = 24; s.fov = 90; s.save(dir + "/s.txt"); Settings s2; s2.load(dir + "/s.txt");
     CHECK(s2.renderDistance == 24 && s2.fov == 90, "settings survive saving");
     { Settings a; a.shadowDistance = 300; a.bumps = 0.5f; a.coat = 0; a.materials = false; a.hudGlow = false; a.guessMaterials = false; a.shadowQuality = 1; a.save(dir + "/s2.txt"); Settings b; b.load(dir + "/s2.txt");

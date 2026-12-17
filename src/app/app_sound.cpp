@@ -176,6 +176,7 @@ IXAudio2SourceVoice* App::PlaySound(SoundSet& set, float vol, const V3* at, int 
 float App::CatVolume(int cat) const {
         float g = cat == SND_WEAPONS ? settings.volWeapons : cat == SND_MOVEMENT ? settings.volMovement : cat == SND_ENEMIES ? settings.volEnemies
                 : cat == SND_MENUS ? settings.volMenus : cat == SND_MUSIC ? settings.volMusic : settings.volWorld;
+        if (cat == SND_MOVEMENT) g *= 1 - 0.55f * heroDarkIn;   // (a dark zone: footsteps muffled - the Hush)
         return std::clamp(settings.soundVolume, 0.f, 2.f) * std::clamp(g, 0.f, 2.f);
     }
 

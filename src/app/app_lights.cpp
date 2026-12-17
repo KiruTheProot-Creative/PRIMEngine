@@ -538,6 +538,7 @@ void App::CollectLights() {
             double f = std::min(1.0, lightLeft / 2.0); V3 lc{ ((lightTint >> 16) & 255) / 255.0, ((lightTint >> 8) & 255) / 255.0, (lightTint & 255) / 255.0 };
             simple(player.feet + V3{ 0, playRules.height * 0.85, 0 }, 10, lc * (2.6 * f));
         }
+        { V3 la; if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
         {   // real lamp blocks, fading out toward their distance (no popping as you walk away)
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);

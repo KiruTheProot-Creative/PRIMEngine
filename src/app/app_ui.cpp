@@ -520,10 +520,17 @@ void App::EnvCombo(const char* label, std::string& key) {
 
 bool App::ZoneFields(EnvZone& z) {   // returns true when "Delete" was clicked
         float ui = settings.uiScale; I3 here = Here(); bool del = false;
-        (void)ui;
         Prop("Name"); ImGui::InputText("##name", &z.name);
         Prop("Air"); EnvCombo("##air", z.env);
         Prop("Look"); LookCombo("##look", z.look, true);
+        Prop("Dark zone"); if (ImGui::Checkbox("##dark", &z.dark) && z.dark) { z.env = "dark"; z.look = "Dark zone"; }   // (Lorey's swallowed lands: its air and look to start from)
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's dark zones: the colour drains out, fog thickens toward its middle, a wall of fog\nwhere it starts, outlines and a violet rim on everything, Wren's lantern pushing it back.");
+        if (z.dark) {
+            Prop("Deepest after"); ImGui::SliderFloat("##deep", &z.deep, 4, 200, "%.0f blocks from its side");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The edge is like the Twilight Realm (you see far, everything grey); the fog\nthickens into Silent Hill fog this far in from its sides.");
+            Prop("Outlines"); { const char* oc[2] = { "Purple", "Black" }; ImGui::SetNextItemWidth(160 * ui); ImGui::Combo("##dkol", &info.darkOutline, oc, 2); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every dark zone's outline colour (Lorey's two pictures).");
+        }
         Prop("From"); ImGui::InputInt3("##from", &z.lo.x);
         Prop("To"); ImGui::InputInt3("##to", &z.hi.x);
         if (ImGui::SmallButton("From = here")) z.lo = here;

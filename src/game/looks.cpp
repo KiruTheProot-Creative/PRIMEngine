@@ -56,6 +56,9 @@ const std::vector<ColorLook>& lookPresets() {   // (Natural, Classic, Neon night
         ash.shadows = 0x24303A; ash.shadowsAmount = 0.35f; ash.highlights = 0xF0D29A; ash.highlightsAmount = 0.22f; ash.bloom = 1.1f; ash.bloomSize = 1.25f;
         ash.grain = 0.12f; ash.vignette = 0.4f; ash.fog = 0.012f; ash.fogHeight = 40; ash.fogThin = 30; ash.fogColor = 0x8C8A80; ash.fogGlow = 0.02f;
         ash.lightFog = 0.9f; ash.bounce = 0.8f; ash.flare = 0.1f; p.push_back(ash);
+        // Dark zone (Lorey's swallowed lands): the drain, fog and outlines come from the zone itself; this keeps the dark dark, the lantern glowing
+        ColorLook dz; dz.name = "Dark zone"; dz.adapt = 0.15f; dz.contrast = 1.05f; dz.bloom = 1.3f; dz.bloomSize = 1.2f; dz.grain = 0.15f; dz.vignette = 0.45f;
+        dz.lightFog = 0.6f; dz.flare = 0; p.push_back(dz);
         ColorLook noir; noir.name = "Noir"; noir.saturation = 0.1f; noir.contrast = 1.3f; noir.grain = 0.4f; noir.vignette = 0.45f; noir.bloom = 0.8f; p.push_back(noir);
         return p;
     }();

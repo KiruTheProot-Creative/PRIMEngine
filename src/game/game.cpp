@@ -373,10 +373,11 @@ bool WorldInfo::save(const std::string& dir) const {
     f << "\nweather " << weather << " " << (autoWeather ? 1 : 0) << "\nenvironment " << environment << "\ntrue_dark " << (trueDark ? 1 : 0) << "\nnight_dark " << nightDark << "\n";
     if (lightStyle != LightStyle::Classic) f << "light_style " << (int)lightStyle << "\n";
     if (!smoothFaceted) f << "smooth_look rounded\n";
+    f << "dark_outline " << darkOutline << "\n";
     f << "min_light " << minLight << " " << minLightColor << "\nstart_hour " << startHour << " " << (keepClock ? 1 : 0) << "\n";
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
-    for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; }
+    for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; if (z.dark) f << "zonedark " << z.deep << "\n"; }
     return (bool)f;
 }
 bool WorldInfo::load(const std::string& dir) {
@@ -396,9 +397,11 @@ bool WorldInfo::load(const std::string& dir) {
         else if (k == "smooth_look") { std::string v; f >> v; smoothFaceted = v != "rounded"; }
         else if (k == "light_style") { int v = 0; f >> v; lightStyle = v > 0 && v < (int)LightStyle::COUNT ? (LightStyle)v : LightStyle::Classic; }
         else if (k == "night_dark") { f >> nightDark; nightDark = std::clamp(nightDark, 0.f, 1.f); }
+        else if (k == "dark_outline") { f >> darkOutline; darkOutline = std::clamp(darkOutline, 0, 1); }
         else if (k == "min_light") { f >> minLight >> minLightColor; minLight = std::clamp(minLight, 0.f, 1.f); }
         else if (k == "start_hour") { int kc = 0; f >> startHour >> kc; keepClock = kc != 0; startHour = std::clamp(startHour, 0.f, 23.99f); }
         else if (k == "look") { std::string l; f >> l; look = unescLook(l); }
+        else if (k == "zonedark") { float d = 24; f >> d; if (!zones.empty()) { zones.back().dark = true; zones.back().deep = std::clamp(d, 1.f, 1000.f); } }
         else if (k == "zonelook") { std::string l; f >> l; if (!zones.empty()) zones.back().look = unescLook(l); }
         else if (k == "spawn") { f >> spawn.x >> spawn.y >> spawn.z >> spawnYaw; hasSpawn = true; }
         else if (k == "zone") { EnvZone z; f >> z.env >> z.lo.x >> z.lo.y >> z.lo.z >> z.hi.x >> z.hi.y >> z.hi.z >> std::ws; std::getline(f, z.name); zones.push_back(z); }

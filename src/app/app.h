@@ -234,7 +234,7 @@ struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
-struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
+struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
 struct App;
 inline App* g_app = nullptr;
@@ -1350,6 +1350,12 @@ struct App {
     enum { SND_WORLD, SND_WEAPONS, SND_MOVEMENT, SND_ENEMIES, SND_MENUS, SND_MUSIC };
     int soundCat = SND_WORLD;
     float CatVolume(int cat) const;
+    // the dark zones (Lorey's): how far he is in one (0 out .. 1 in, quick to change at the wall), how deep (0 its side .. 1 its deepest);
+    // Wren's lantern there (true: lit, at); the zones for the final picture
+    float heroDarkIn = 0, heroDarkDeep = 0;
+    void DarkZoneStep(double dt);
+    bool DarkLantern(V3& at) const;
+    void DarkZoneCB(LookCB& lc) const;
     template <class... A> IXAudio2SourceVoice* PlaySoundIn(int cat, A&&... a) { int k = soundCat; soundCat = cat; IXAudio2SourceVoice* v = PlaySound(std::forward<A>(a)...); soundCat = k; return v; }
     // the editor for a set: each sound with its own settings; add one, or import several at once
     bool SoundSetEdit(const char* id, SoundSet& set);

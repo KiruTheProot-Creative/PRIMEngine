@@ -31,6 +31,10 @@ const std::vector<EnvType>& envTypes() {
                                          1, 0.0016f, 0.15f, 0.3f, 0, 0,   2, 0.3f, 0.85f, 0.55f, 0.35f }) },
         // ashen (Dark Souls): a pale grey overcast sky that turns amber low (Firelink's dusk), a dimmer, paler sun, dark cool light from
         // the sky, haze, heavy clouds, ash drifting in the air
+        // dark (Lorey's dark zones): no sun, a flat violet-black ceiling, grey-violet light, no clouds, black flakes drifting up
+        { "dark", "Dark zone (swallowed)", mk({ 0.06f, 0.035f, 0.09f,  0.12f, 0.08f, 0.16f,  0.12f, 0.08f, 0.16f,   0.30f, 0.27f, 0.34f,  0.30f, 0.27f, 0.34f,
+                                         0.35f, 0.32f, 0.40f,  0.30f, 0.26f, 0.36f,   0.17f, 0.15f, 0.21f,  0.15f, 0.13f, 0.19f,
+                                         1, 0.0f, 0.0f, 0, 0, 0,   8, 0.45f, 0.05f, 0.03f, 0.07f }) },
         { "ashen", "Ashen (dark fantasy)", mk({ 0.30f, 0.33f, 0.36f,  0.62f, 0.60f, 0.55f,  0.85f, 0.55f, 0.28f,   0.7f, 0.65f, 0.5f,  1.3f, 0.65f, 0.25f,
                                          2.3f, 2.1f, 1.75f,  1.9f, 1.0f, 0.45f,   0.26f, 0.29f, 0.33f,  0.28f, 0.24f, 0.24f,
                                          1, 0.0022f, 1.25f, 0, 0, 0,   2, 0.18f, 0.55f, 0.53f, 0.50f }) },
@@ -49,6 +53,11 @@ EnvLook lerp(const EnvLook& a, const EnvLook& b, float t) {
 
 bool EnvZone::contains(V3 p) const {
     return p.x >= lo.x && p.x < hi.x + 1 && p.y >= lo.y && p.y < hi.y + 1 && p.z >= lo.z && p.z < hi.z + 1;
+}
+float EnvZone::depthAt(V3 p) const {   // how far in from its nearest side (not the ground or the top: a valley floor is no edge)
+    if (!contains(p)) return -1;
+    double m = std::min({ p.x - lo.x, hi.x + 1 - p.x, p.z - lo.z, hi.z + 1 - p.z });
+    return (float)std::clamp(m / std::max(1.0, (double)deep), 0.0, 1.0);
 }
 
 void EnvState::update(double dt, V3 pos, const std::string& worldEnv, const std::vector<EnvZone>& zones, bool instant) {

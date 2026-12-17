@@ -1161,6 +1161,7 @@ RainOut particle(uint id, float kind, float amount, uint salt)
     else if (kind < 1.5) vel = float3(wind.x * 2.5, -(1.6 + h.x * 0.8), wind.y * 2.5);
     else if (kind < 2.5) vel = float3(wind.x * 3.0 + 0.6, -(0.15 + h.x * 0.2), wind.y * 3.0 + 0.2);
     else if (kind < 3.5) vel = float3(wind.x * 0.8, 0.5 + h.x * 0.7, wind.y * 0.8);
+    else if (kind > 7.5) vel = float3(0, 0.3 + h.x * 0.35, 0);   // black flakes: up, slowly, no wind (the dark zones are still)
     else vel = float3(wind.x * 0.6, -(0.1 + h.x * 0.15), wind.y * 0.6);
     float3 p = h * box * 7 + (vel - float3(wind.x, 0, wind.y) * (kind < 2.5 ? 3.0 : kind < 3.5 ? 0.8 : 0.6)) * t
              + float3(gPrecip.y, 0, gPrecip.z) * (kind < 2.5 ? 3.0 : kind < 3.5 ? 0.8 : 0.6);   // (the wind's part: added up as it went)
@@ -1169,7 +1170,7 @@ RainOut particle(uint id, float kind, float amount, uint salt)
     static const float2 q[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
     float2 k = q[c];
     float dist = length(rel);
-    float size = kind < 1.5 ? 0.07 : kind < 2.5 ? 0.035 : kind < 3.5 ? 0.05 : 0.03;
+    float size = kind < 1.5 ? 0.07 : kind < 2.5 ? 0.035 : kind < 3.5 ? 0.05 : kind > 7.5 ? 0.05 : 0.03;
     float3 offs;
     if (kind < 0.5) { float3 ax = normalize(vel), side = normalize(cross(ax, rel)); offs = side * (k.x - 0.5) * 2 * (0.01 + dist * 0.0012) + ax * (k.y - 0.5) * 0.6; }
     else offs = (gCamR.xyz * (k.x - 0.5) + gCamU.xyz * (k.y - 0.5)) * (size + dist * 0.002);
@@ -1307,6 +1308,12 @@ float4 PS_Rain(RainOut i) : SV_Target
     float boost = 1;
     if (kind < 1.5 || kind > 4.5) { float3 ex = rainLit(i.rel); lc += ex; boost = 1 + saturate(dot(ex, float3(0.3, 0.5, 0.2))) * 2.5 + gWeather2.y * 1.5; }   // drops glitter in the light (lamps, the sun behind them, lightning)
     float2 d = i.uv * 2 - 1; float rd = saturate(1 - dot(d, d));
+    if (kind > 7.5) {   // black flakes (a few violet), turning as they rise: a small square seen at an angle
+        float2 a = i.uv * 2 - 1; float sp = gVolume.z * (0.8 + rnd) + rnd * 30; float2 r = float2(a.x * cos(sp) - a.y * sin(sp), a.x * sin(sp) + a.y * cos(sp));
+        float sq = saturate((0.75 - max(abs(r.x), abs(r.y) * (1.6 + 0.6 * sin(sp * 1.7)))) * 6);
+        float3 fc = rnd < 0.18 ? float3(0.16, 0.05, 0.32) : gEnvPartColor.rgb;
+        return float4(fc, sq * 0.85 * i.fade);
+    }
     if (kind > 6.5) return float4(lc * 1.4, saturate(rd * rd * 0.85 * boost) * i.fade);              // a drip: a bead of water
     if (kind > 5.5) { float2 a = i.uv * 2 - 1; float dots = 0;                                       // the crown: a few droplets
         dots += saturate(1 - length(a - float2(-0.45, -0.1)) / 0.22); dots += saturate(1 - length(a - float2(0.1, 0.35)) / 0.2); dots += saturate(1 - length(a - float2(0.5, -0.2)) / 0.18);
@@ -2393,6 +2400,11 @@ cbuffer LookCB : register(b10)
     float4 gFlareCol;  // its colour
     float4 gBoot;      // the boot-up: x the helmet (0..1), y how far the outlines have swept (blocks), z the colour (0..1), w on
     float4 gBootCam;   // xyz: where the camera is inside its block (the outlines line up with the blocks)
+    float4 gDk0;       // the dark zones (Lorey's): x how many (0..4), y the outline's colour (0 purple, 1 black), z its width (pixels), w the clock (s)
+    float4 gDkLant;    // Wren's lantern: xyz where (camera-relative), w how lit (0..1)
+    float4 gDkCam;     // x how deep he is in his zone (0 its side .. 1 its deepest), y the pale smudge where the sun should be (0..1)
+    float4 gDkLo[4];   // each zone's box (camera-relative): its low corner, w blocks from its side to its deepest
+    float4 gDkHi[4];   // its high corner
 };
 Texture2D gExposure : register(t16);   // 1x1: the eye's adaptation (stops), see PS_Adapt
 Texture2D gLumTex : register(t17);     // log brightness of the picture, with mips (PS_LumLog)
@@ -2601,6 +2613,94 @@ float glassSplat(float2 uv, out float2 grad)   // a splat: a blob where it hit, 
     }
     return m * saturate(gVisFx.z);
 }
+// ---------------------------------------------------------------- the dark zones (Lorey's concept): the colour drained, fog that thickens
+// toward the middle, a violet-black ceiling for a sky, outlines and a violet rim on everything inside, a wall of fog where they start,
+// and Wren's lantern pushing it all back a little (colour comes back in its glow)
+float3 dkLin(float3 s) { return pow(max(s, 0), 2.2); }   // (a colour as written, #rrggbb / 255, into light)
+bool dkRay(float3 d, int k, out float t0, out float t1)   // where the view ray enters and leaves zone k
+{
+    float3 inv = 1 / (abs(d) > 1e-6 ? d : 1e-6);
+    float3 ta = gDkLo[k].xyz * inv, tb = gDkHi[k].xyz * inv, mn = min(ta, tb), mx = max(ta, tb);
+    t0 = max(max(mn.x, mn.y), mn.z); t1 = min(min(mx.x, mx.y), mx.z);
+    return t1 > max(t0, 0);
+}
+float dkDepth(float3 p, int k)   // -1 outside zone k; 0 at its side .. 1 its deepest (the ground and the top are no edge)
+{
+    float3 a = p - gDkLo[k].xyz, b = gDkHi[k].xyz - p;
+    if (any(a < 0) || any(b < 0)) return -1;
+    return saturate(min(min(a.x, a.z), min(b.x, b.z)) / max(gDkLo[k].w, 1));
+}
+float dkFar(int2 q, float lz)   // the distance at another pixel (the sky: far)
+{
+    q = clamp(q, int2(0, 0), int2(gDepth.zw) - 1); float z = gSceneDepth.Load(int3(q, 0));
+    return z >= 0.99999 ? 1e5 : linDepth(z);
+}
+float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
+{
+    if (gDk0.x < 0.5) return c;
+    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (ndc.x * gProj.x * gProj.y) + gCamU.xyz * (ndc.y * gProj.x));
+    bool sky = zb >= 0.99999;
+    float lz = sky ? 1e5 : linDepth(zb), dist = sky ? 1e5 : lz / max(dot(dir, gCamF.xyz), 1e-3);
+    float3 P = dir * dist;
+    int zk = -1; float a = 1e9, b = 0;   // the nearest zone along this pixel's ray
+    [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float t0, t1; if (dkRay(dir, k, t0, t1) && max(t0, 0) < a) { a = max(t0, 0); b = t1; zk = k; } }
+    if (zk < 0 || a >= dist) return c;   // (no zone, or what this pixel shows is in front of it)
+    const float3 W = float3(0.2126, 0.7152, 0.0722);
+    bool camIn = a <= 0;
+    float deep = camIn ? gDkCam.x : 0, pd = sky ? (camIn ? deep : -1) : dkDepth(P, zk);
+    float inside = pd >= 0 ? 1 : 0;
+    float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
+    float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
+    if (sky && camIn)   // no sun: a flat violet-black ceiling
+        c = lerp(dkLin(float3(0.165, 0.125, 0.204)), dkLin(float3(0.055, 0.031, 0.071)), saturate(dir.y * 1.6));
+    if (inside > 0.5)
+    {
+        float l = dot(c, W), sat = lerp(lerp(0.10, 0.05, pd), 0.6, inner);   // nearly grey (the lantern remembers some colour)
+        float3 g = lerp(l.xxx, c, sat);
+        float sh = 1 - smoothstep(0.0, 0.08, l);                               // the dark parts: toward violet-black (#120819)
+        g = lerp(g, dkLin(float3(0.071, 0.031, 0.098)) + l * float3(0.8, 0.65, 1.1), sh * 0.75);
+        c = g;
+        if (!sky)   // outlines on every edge, a violet rim just inside every silhouette
+        {
+            float sc = max(1, gDepth.w / 720); int w = max(1, (int)round(gDk0.z * sc * 0.5));
+            float3 n = gSurface.Load(int3(px, 0)).xyz * 2 - 1;
+            const int2 d4[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+            float edge = 0, rim = 0;
+            [unroll] for (int q = 0; q < 4; q++)
+            {
+                float l2 = dkFar(px + d4[q] * w, lz);
+                if (l2 > lz * 1.04) edge = 1;                                              // a silhouette: what is next to it is farther
+                else if (abs(l2 - lz) < lz * 0.04 && dot(n, gSurface.Load(int3(clamp(px + d4[q] * w, int2(0, 0), int2(gDepth.zw) - 1), 0)).xyz * 2 - 1) < 0.707) edge = 1;   // a block's edge
+                [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.04) rim = max(rim, 1 - (s - 1) / 4.0);
+            }
+            c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), 0.3 * rim);
+            c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edge);
+        }
+    }
+    {   // the fog: only the part of the view inside the zone counts; Wren's lantern keeps a bubble of it thin
+        float seg = max(min(b, dist) - a, 0);
+        float br = lerp(4.8, 3.3, deep), tc = dot(lant, dir), h2 = br * br - (dot(lant, lant) - tc * tc);   // (85 / 58 px)
+        if (h2 > 0 && gDkLant.w > 0.01) { float s0 = tc - sqrt(h2), s1 = tc + sqrt(h2); seg -= max(min(s1, min(b, dist)) - max(s0, a), 0) * 0.88 * gDkLant.w; }
+        float start = lerp(0, 4.0, deep), fall = lerp(24, 5.9, deep), fmax = lerp(0.92, 0.985, deep);   // (edge: 430 px; deep: from 70 px, 105 px, up to 98.5 %)
+        float f = fmax * (1 - exp(-pow(max(seg - start, 0) / fall, 1.2)));
+        float feet = lant.y - 1.0, py = sky ? 1e5 : P.y;
+        f = 1 - (1 - f) * (1 - fmax * 0.45 * (1 - saturate((py - feet) / 2.5)) * saturate(seg / 6));   // thicker on the ground
+        float hk = sky ? saturate(dir.y * 2) : saturate((py - feet) / 14);
+        float3 lo = lerp(dkLin(float3(0.227, 0.2, 0.278)), dkLin(float3(0.114, 0.094, 0.145)), deep), hi = lerp(dkLin(float3(0.149, 0.122, 0.2)), dkLin(float3(0.071, 0.055, 0.094)), deep);
+        c = lerp(c, lerp(lo, hi, hk), saturate(f));
+        if (sky && camIn) { float sd = dot(dir, normalize(gSunDir.xyz)); c += dkLin(float3(0.55, 0.52, 0.58)) * exp(-(1 - sd) * 90) * 0.35 * gDkCam.y; }   // a pale smudge where the sun should be
+    }
+    if (!camIn)   // seen from outside: the wall of fog where it starts (billowing, thicker low, a soft top, lit from outside)
+    {
+        float3 wp = dir * a + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y), top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w;
+        float2 q = float2(wp.x + wp.z, wp.y);
+        float nz = rnoise(q * 0.35 + float2(t * 0.05, -t * 0.22)) * 0.6 + rnoise(q * 1.1 + float2(-t * 0.08, -t * 0.4)) * 0.4;
+        float op = (0.4 + 0.3 * saturate(1 - wy / 3)) * (0.7 + 0.6 * nz) * saturate((top - wy - nz * 3) / 2.5);
+        c = lerp(c, lerp(dkLin(float3(0.36, 0.33, 0.41)), dkLin(float3(0.23, 0.2, 0.28)), saturate(wy / max(top, 1))), saturate(op));
+    }
+    return c;
+}
+
 float4 PS_Post(SkyOut i) : SV_Target
 {
     float tvBoost = 1;
@@ -2670,6 +2770,7 @@ float4 PS_Post(SkyOut i) : SV_Target
             c.r = postBase(px + o, uv + ou, expo).r; c.b = postBase(px - o, uv - ou, expo).b;
         }
     }
+    c = darkZones(c, px, i.ndc, dz);
     c = lookGrade(c);
     if (gFlare.z > 0.001)   // lens flare: a glow and a streak around the sun, rings along the line through the middle - only if nothing is in front of the sun
     {
