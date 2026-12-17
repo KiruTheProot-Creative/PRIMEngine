@@ -536,6 +536,35 @@ int main() {
         NpcDef lost; bool a5 = !npcPlaceAt(lost, 600, N, objs).ok;
         CHECK(a1 && a2 && a3 && a4 && a5, "npcs: where an NPC is at an hour (in bed, at a spot, an area's middle, home's middle without a bed, nowhere)");
     }
+    {   // npcs: an area's place is inside its outline (an L shape's middle is in its notch), and each NPC there gets their own
+        MapArea L; L.id = 4; L.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
+        bool ok = true; std::vector<MapPt> got;
+        for (int k = 0; k < 4; k++) { MapPt p = areaPointFor(L, k); ok = ok && areaContains(L, p.x, p.z); for (const MapPt& q : got) ok = ok && std::hypot(p.x - q.x, p.z - q.z) > 0.5; got.push_back(p); }
+        MapArea sq; sq.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; MapPt c = areaPointFor(sq, 0);
+        CHECK(ok && std::fabs(c.x - 5) < 1e-9 && std::fabs(c.z - 5) < 1e-9, "npcs: an area's place is inside its outline, one apart for each NPC there");
+    }
+    {   // npcs: the floor nearest a height, with room to stand - inside a house, not on its roof
+        auto solid = [](int x, int y, int z) { (void)x; (void)z; return y <= 63 || y == 70; };   // (ground up to 63, a roof at 70)
+        double y1 = 0, y2 = 0; bool f1 = npcFloorNear(5, 5, 64.5, solid, 40, y1), f2 = npcFloorNear(5, 5, 90, solid, 40, y2);
+        auto none = [](int, int, int) { return true; }; double y3 = 0; bool f3 = npcFloorNear(5, 5, 64, none, 40, y3);
+        CHECK(f1 && y1 == 64 && f2 && y2 == 71 && !f3, "npcs: the floor nearest a height (inside, not the roof; none in solid rock)");
+    }
+    {   // npcs: NPCs living in another world keep their bed and get none of this world's
+        MapNotes N; MapArea h; h.id = 3; h.kind = AreaKind::House; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; N.areas.push_back(h);
+        std::vector<WorldObject> objs; { WorldObject b; b.id = 11; b.kind = ObjKind::Bed; b.pos = { 2, 64, 2 }; objs.push_back(b); }
+        NpcBook B; NpcDef far_; far_.id = "far"; far_.world = "Benivalis"; far_.homeArea = 3; far_.bedId = 77; B.npcs.push_back(far_);
+        NpcDef here; here.id = "here"; here.world = "Lumos"; here.homeArea = 3; B.npcs.push_back(here);
+        assignBeds(B, N, objs, "Lumos");
+        CHECK(B.npcs[0].bedId == 77 && B.npcs[1].bedId == 11, "npcs: NPCs of another world keep their bed, this world's get theirs");
+    }
+    {   // npcs: the home world survives saving; sleeping in their own home picked from the areas list uses the bed
+        NpcBook B; NpcDef n; n.id = "a"; n.world = "Ellen world"; B.npcs.push_back(n); std::string f = "/tmp/prim_npcw.txt"; B.save(f); NpcBook C; C.load(f);
+        MapNotes N; MapArea h; h.id = 3; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; N.areas.push_back(h);
+        std::vector<WorldObject> objs; { WorldObject b; b.id = 11; b.kind = ObjKind::Bed; b.pos = { 2, 64, 2 }; objs.push_back(b); }
+        NpcDef s; s.homeArea = 3; s.bedId = 11; s.routine = { { 0, { 3, 0 }, NpcActivity::Sleep } };
+        NpcSpot at = npcPlaceAt(s, 100, N, objs);
+        CHECK(C.npcs.size() == 1 && C.npcs[0].world == "Ellen world" && at.ok && at.lying, "npcs: the home world is saved; sleeping in their own home area is in their bed");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

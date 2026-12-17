@@ -28,7 +28,7 @@ bool NpcBook::save(const std::string& path) const {
     f << "npcs 1\n";
     for (const NpcDef& n : npcs) {
         f << "npc " << tok(n.id) << "\n name " << tok(n.name) << "\n body " << tok(n.bodyModel) << "\n hair " << tok(n.hairStyle) << "\n outfit " << tok(n.outfit)
-          << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << "\n";
+          << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << "\n world " << tok(n.world) << "\n";
         std::vector<NpcRoutineEntry> r = n.routine; sortDay(r);
         for (const NpcRoutineEntry& e : r) f << " at " << e.minute << " " << (int)e.act << " " << e.place.areaId << " " << e.place.spotId << "\n";
         for (const NpcLine& l : n.lines) f << " line " << l.fromMinute << " " << l.toMinute << " " << tok(l.quest) << " " << l.questStep << " " << (l.firstMeeting ? 1 : 0) << " " << tok(l.text) << "\n";
@@ -53,6 +53,7 @@ bool NpcBook::load(const std::string& path) {
         else if (k == "outfit") { l >> a; n->outfit = untok(a); }
         else if (k == "hairhidden") { int v = 0; l >> v; n->hairHidden = v != 0; }
         else if (k == "home") l >> n->homeArea >> n->bedId;
+        else if (k == "world") { std::string v; l >> v; n->world = untok(v); }
         else if (k == "at") { NpcRoutineEntry e; int act = 1; if (l >> e.minute >> act >> e.place.areaId >> e.place.spotId) { e.minute = std::clamp(e.minute, 0, 1439); e.act = (NpcActivity)std::clamp(act, 0, (int)NpcActivity::COUNT - 1); n->routine.push_back(e); } }
         else if (k == "line") { NpcLine t; int first = 0; std::string q, tx; if (l >> t.fromMinute >> t.toMinute >> q >> t.questStep >> first >> tx) { t.quest = untok(q); t.firstMeeting = first != 0; t.text = untok(tx); n->lines.push_back(t); } }
         else if (k == "fear") { int fk = 0; std::string c; if (l >> fk >> c >> n->fearAt) { n->fear = (NpcFear)std::clamp(fk, 0, (int)NpcFear::COUNT - 1); n->fearClip = untok(c); } }
@@ -78,11 +79,12 @@ std::vector<uint32_t> bedsInArea(const MapArea& a, const std::vector<WorldObject
     return v;
 }
 
-BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects) {
+BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects, const std::string& world) {
     BedReport r; std::vector<uint32_t> taken;
     auto home = [&](int id) -> const MapArea* { for (const MapArea& a : notes.areas) if (a.id == id) return &a; return nullptr; };
     std::vector<int> counted;
     for (NpcDef& n : book.npcs) {
+        if (!world.empty() && !n.world.empty() && n.world != world) continue;   // (they live in another world: its areas and beds aren't these)
         const MapArea* h = n.homeArea ? home(n.homeArea) : nullptr;
         if (!h) { n.bedId = 0; continue; }
         r.residents++;
@@ -96,20 +98,52 @@ BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<Wor
     return r;
 }
 
-NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects) {
+MapPt areaPointFor(const MapArea& a, int slot) {
+    if (a.pts.empty()) return {};
+    double cx = 0, cz = 0, x0 = 1e300, z0 = 1e300, x1 = -1e300, z1 = -1e300;
+    for (const MapPt& p : a.pts) { cx += p.x; cz += p.z; x0 = std::min(x0, p.x); z0 = std::min(z0, p.z); x1 = std::max(x1, p.x); z1 = std::max(z1, p.z); }
+    MapPt c{ cx / a.pts.size(), cz / a.pts.size() };
+    if (!areaContains(a, c.x, c.z)) {   // (an L shape: its middle is outside - the inside point nearest it, on a half-block grid)
+        double best = 1e300; MapPt b = c;
+        for (double x = x0 + 0.25; x < x1; x += 0.5) for (double z = z0 + 0.25; z < z1; z += 0.5)
+            if (areaContains(a, x, z)) { double d = (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z); if (d < best) { best = d; b = { x, z }; } }
+        c = b;
+    }
+    if (slot <= 0) return c;
+    int found = 0;   // (the slot-th inside point of a spiral around it, a block apart)
+    for (int j = 1; j < 400; j++) {
+        double r = 1.0 * std::sqrt((double)j), t = j * 2.39996322972865;
+        MapPt p{ c.x + r * std::cos(t), c.z + r * std::sin(t) };
+        if (areaContains(a, p.x, p.z) && ++found == slot) return p;
+    }
+    return c;
+}
+
+bool npcFloorNear(int x, int z, double refY, const std::function<bool(int, int, int)>& solid, int span, double& y) {
+    int y0 = (int)std::floor(refY);
+    for (int d = 0; d <= span; d++)
+        for (int sgn : { -1, 1 }) {
+            if (d == 0 && sgn > 0) continue;
+            int t = y0 + d * sgn;
+            if (solid(x, t - 1, z) && !solid(x, t, z) && !solid(x, t + 1, z)) { y = t; return true; }
+        }
+    return false;
+}
+
+NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects, int slot) {
     NpcSpot s; const NpcRoutineEntry* e = routineAt(n, minute);
     s.act = e ? e->act : NpcActivity::Stand;
     auto areaMid = [&](int id) {
         for (const MapArea& a : notes.areas) if (a.id == id && !a.pts.empty()) {
-            double x = 0, z = 0; for (const MapPt& p : a.pts) { x += p.x; z += p.z; }
-            s.ok = true; s.pos = { x / a.pts.size(), std::numeric_limits<double>::quiet_NaN(), z / a.pts.size() }; return true;
+            MapPt p = areaPointFor(a, slot); s.ok = true; s.pos = { p.x, std::numeric_limits<double>::quiet_NaN(), p.z }; return true;
         }
         return false;
     };
     auto obj = [&](uint32_t id, ObjKind k) -> const WorldObject* { for (const WorldObject& o : objects) if (o.id == id && o.kind == k) return &o; return nullptr; };
+    bool atHome = !e || (!e->place.spotId && (!e->place.areaId || e->place.areaId == n.homeArea));   // (home: "Home", or their house picked from the areas)
+    if (s.act == NpcActivity::Sleep && n.bedId && atHome) if (const WorldObject* b = obj(n.bedId, ObjKind::Bed)) { s.ok = true; s.pos = bedLieWorld(*b); s.yawDeg = bedLieYawDeg(*b); s.lying = true; return s; }
     if (e && e->place.spotId) { if (const WorldObject* sp = obj(e->place.spotId, ObjKind::Spot)) { s.ok = true; s.pos = sp->pos; s.yawDeg = sp->yaw + sp->spot.faceYaw; return s; } }
     if (e && e->place.areaId) { if (areaMid(e->place.areaId)) return s; }
-    if (s.act == NpcActivity::Sleep && n.bedId) if (const WorldObject* b = obj(n.bedId, ObjKind::Bed)) { s.ok = true; s.pos = bedLieWorld(*b); s.yawDeg = bedLieYawDeg(*b); s.lying = true; return s; }
     if (n.homeArea) areaMid(n.homeArea);
     return s;
 }

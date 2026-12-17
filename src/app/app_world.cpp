@@ -740,10 +740,10 @@ std::string App::UniqueObjectName(const std::string& base) const {
 bool App::PlacePose(WorldObject& o) {
         FrameRef m = ModelNamed(placing); if (!m || !toolValid) return false;
         o.model = placing; o.yaw = placeYaw;
-        if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }
         if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
         if (IsBuiltin(placing) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
+        if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }   // (after the preset: the spot's marker is the zone model, whose preset makes a trigger zone)
         if (movingObj >= 0 && movingObj < (int)objects.size()) { o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
         if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
         if (Down(VK_MENU)) { o.pos = { toolHit.px, toolHit.py, toolHit.pz }; return true; }
@@ -964,7 +964,7 @@ void App::ObjectInspector() {
         ImGui::Spacing();
         if (ImGui::Button("Move (G)")) PickUpObject(selIndex);
         if (FlowButton("Copy (Ctrl+D)")) DuplicateObject(selIndex);
-        if (FlowButton("3D viewer")) { viewerModel = o.model; viewerOpen = true; viewerFit = true; viewerClip = -1; }
+        if (FlowButton("3D viewer")) { viewerModel = o.model; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerClip = -1; }
         if (FlowButton("Go there")) { player.feet = { o.pos.x, o.pos.y + (m ? m->sy * o.scale : 1) + 1, o.pos.z - 4 }; player.flying = true; player.yaw = 0; player.pitch = -0.4; }
         if (FlowButton("Delete (Del)")) { DeleteObject(selIndex); return; }
     }
@@ -1009,7 +1009,7 @@ void App::ModelInspector() {
         if (m) Hint("Block model: %d x %d x %d blocks, %d blocks in it. Used %d times in this world.", m->sx, m->sy, m->sz, m->blockCount(), used);
         else Hint("Imported from %s: %d triangles, %.2f x %.2f x %.2f blocks. Used %d times in this world.", mm->second.source.c_str(), (int)mm->second.triangles(), f->sx, f->sy, f->sz, used);
         if (ImGui::Button("Place it")) StartPlacing(selModel);
-        if (FlowButton("3D viewer")) { viewerModel = selModel; viewerOpen = true; viewerFit = true; viewerClip = -1; }
+        if (FlowButton("3D viewer")) { viewerModel = selModel; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerClip = -1; }
         if (m && FlowButton("Unpack as blocks")) { if (toolValid) { BlockModel c = *m; I3 at{ toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz }; ApplyEdits(pasteEdits(*world, c, at), "Unpacked"); } else Toast("Look at where the blocks should go"); }
         if (m && ImGui::IsItemHovered()) ImGui::SetTooltip("Puts its blocks where you look, so you can change them\nand make a new object from them.");
         ImGui::BeginDisabled(used > 0 || IsBuiltin(selModel));

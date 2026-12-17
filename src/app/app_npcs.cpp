@@ -41,6 +41,7 @@ int App::NpcLook(const NpcDef& n, const MeshModel& m) const {   // which hair st
 std::string App::NpcProblem(const NpcDef& n) const {   // what is missing (shown as a red dot), or ""
         if (n.bodyModel.empty() || !meshModels.count(n.bodyModel)) return "no body model";
         if (!n.outfit.empty() && !std::filesystem::exists(std::filesystem::u8path(ArmorDir() + "/" + n.outfit))) return "the outfit picture is missing";
+        if (!n.world.empty() && n.world != CurrentWorld()) return "";   // (their places are in another world: checked there)
         auto area = [&](int id) { for (const MapArea& a : mapNotes.areas) if (a.id == id) return true; return false; };
         auto obj = [&](uint32_t id, ObjKind k) { for (const WorldObject& o : objects) if (o.id == id && o.kind == k) return true; return false; };
         if (n.homeArea && !area(n.homeArea)) return "their home is gone (Map editor)";
@@ -130,11 +131,13 @@ void App::NpcsWindow() {
             if (ImGui::Button("Show in the viewer")) NpcShowInViewer(n, false);
             // home
             ImGui::SeparatorText("Home");
-            const MapArea* home = nullptr; for (const MapArea& a : mapNotes.areas) if (a.id == n.homeArea) home = &a;
+            bool away = !n.world.empty() && n.world != CurrentWorld();   // (their home is in another world: its areas and beds aren't this one's)
+            const MapArea* home = nullptr; if (!away) for (const MapArea& a : mapNotes.areas) if (a.id == n.homeArea) home = &a;
+            if (away) Hint("They live in the world \"%s\": open it to change their home, bed and places (or pick a home here to move them).", n.world.c_str());
             Prop("Lives in");
-            if (ImGui::BeginCombo("##nhome", home ? home->name.c_str() : "(nowhere)")) {
-                if (ImGui::Selectable("(nowhere)", !home)) { n.homeArea = 0; n.bedId = 0; save = true; }
-                for (const MapArea& a : mapNotes.areas) if ((a.kind == AreaKind::House || a.kind == AreaKind::Shop || a.kind == AreaKind::Inn) && ImGui::Selectable((a.name + "##" + std::to_string(a.id)).c_str(), a.id == n.homeArea)) { n.homeArea = a.id; n.bedId = 0; assignBeds(npcs, mapNotes, objects); save = true; }
+            if (ImGui::BeginCombo("##nhome", away ? ("in " + n.world).c_str() : home ? home->name.c_str() : "(nowhere)")) {
+                if (ImGui::Selectable("(nowhere)", !home)) { n.homeArea = 0; n.bedId = 0; n.world.clear(); save = true; }
+                for (const MapArea& a : mapNotes.areas) if ((a.kind == AreaKind::House || a.kind == AreaKind::Shop || a.kind == AreaKind::Inn) && ImGui::Selectable((a.name + "##" + std::to_string(a.id)).c_str(), a.id == n.homeArea)) { n.homeArea = a.id; n.bedId = 0; n.world = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true; }
                 ImGui::EndCombo();
             }
             if (mapNotes.areas.empty()) ImGui::TextDisabled("Mark houses in the Map editor first (Area, kind House, Shop or Inn).");
@@ -151,15 +154,15 @@ void App::NpcsWindow() {
                     }
                     ImGui::EndCombo();
                 }
-                if (pick == 0) { n.bedId = 0; assignBeds(npcs, mapNotes, objects); save = true; }
+                if (pick == 0) { n.bedId = 0; assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true; }
                 else if (pick > 0) {
                     for (NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == (uint32_t)pick) o.bedId = 0;   // (taken from whoever had it: they get the next free one)
                     n.bedId = (uint32_t)pick; std::rotate(npcs.npcs.begin(), npcs.npcs.begin() + npcSel, npcs.npcs.begin() + npcSel + 1);   // (they keep it: first in the book)
-                    npcSel = 0; assignBeds(npcs, mapNotes, objects); save = true;
+                    npcSel = 0; assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true;
                 }
                 if (npcSel >= (int)npcs.npcs.size()) npcSel = 0;
                 int living = 0; for (const NpcDef& o : npcs.npcs) if (o.homeArea == home->id) living++;
-                BedReport r = assignBeds(npcs, mapNotes, objects); std::string homeless;
+                BedReport r = assignBeds(npcs, mapNotes, objects, CurrentWorld()); std::string homeless;
                 for (const std::string& id : r.homeless) for (const NpcDef& o : npcs.npcs) if (o.id == id && o.homeArea == home->id) homeless += (homeless.empty() ? "" : ", ") + o.name;
                 ImGui::TextDisabled("%d beds, %d living here%s%s", (int)beds.size(), living, homeless.empty() ? "" : ". No free bed: ", homeless.c_str());
             }
@@ -243,30 +246,35 @@ void App::NpcsStep(double dt) {
         if (!playMode) { npcRt.clear(); return; }
         bool same = npcRtWorld == CurrentWorld() && npcRt.size() == npcs.npcs.size();
         for (size_t i = 0; same && i < npcRt.size(); i++) same = npcRt[i].id == npcs.npcs[i].id;
-        if (!same) { npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects); }   // (one sleeper a bed, as the window shows it)
+        if (!same) { npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); }   // (one sleeper a bed, as the window shows it)
         int minute = (int)std::floor(std::fmod(std::fmod((double)settings.timeOfDay, 24.0) + 24.0, 24.0) * 60);
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
         const PlayerRules& pr = game.player;
+        std::map<int, int> inArea;   // (how many NPCs this hour sends to each area so far: each gets their own place there)
         for (size_t i = 0; i < npcRt.size(); i++) {
             const NpcDef& n = npcs.npcs[i]; NpcRt& r = npcRt[i];
+            if (!n.world.empty() && n.world != CurrentWorld()) { r.placed = false; continue; }   // (they live in another world)
             auto mi = meshModels.find(n.bodyModel); if (mi == meshModels.end()) { r.placed = false; continue; }
             const MeshModel& m = mi->second;
             const NpcRoutineEntry* e = routineAt(n, minute);
+            int area = e && e->place.areaId && !e->place.spotId ? e->place.areaId : (!e || (!e->place.areaId && !e->place.spotId)) ? n.homeArea : 0;
+            int slot = area ? inArea[area]++ : 0;
             if (!r.placed || e != r.entry) {   // (their day moved on, or not placed yet: to the new place)
-                r.entry = e; r.at = npcPlaceAt(n, minute, mapNotes, objects); r.placed = false;
+                r.entry = e; r.at = npcPlaceAt(n, minute, mapNotes, objects, slot); r.placed = false;
+                r.skin = NpcSkin(n); r.sleepClip = r.at.lying ? m.findClip("sleep_loop") : -1;   // (looked up here, not every frame: the files' times)
                 if (!r.at.ok) continue;
                 r.scale = pr.bodyScale > 0 ? pr.bodyScale : std::max(0.3f, pr.height) / std::max(0.05, m.sy);
                 V3 p = r.at.pos;
-                if (std::isnan(p.y)) {   // an area: the ground under its middle (not loaded yet: tried again next frame)
-                    int x = (int)std::floor(p.x), z = (int)std::floor(p.z), top = (int)std::floor(player.feet.y) + 48; bool found = false;
-                    for (int y = top; y > top - 160 && !found; y--) {
-                        if (!world->loaded(x, y, z) || !world->loaded(x, y - 1, z)) continue;
-                        if (!SolidAt(x, y, z) && SolidAt(x, y - 1, z)) { p.y = y; found = true; }
-                    }
-                    if (!found) continue;
+                if (std::isnan(p.y)) {   // an area: the floor there nearest its beds' height (a house's floor, not its roof), else the hero's (not loaded yet: tried again next frame)
+                    double ref = player.feet.y;
+                    for (const MapArea& a : mapNotes.areas) if (a.id == area) { std::vector<uint32_t> bs = bedsInArea(a, objects); for (const WorldObject& o : objects) if (!bs.empty() && o.id == bs[0]) ref = o.pos.y + 0.5; }
+                    double fy = 0;
+                    if (!npcFloorNear((int)std::floor(p.x), (int)std::floor(p.z), ref, [&](int x, int y, int z) { return SolidAt(x, y, z); }, 48, fy)) continue;
+                    p.y = fy;
                 }
                 double bt = pr.bodyTurn; r.pitch = r.roll = 0;
-                if (r.at.lying) {   // on their back, the head toward the bed's facing: hips on the lie point (as the bed's ghost figure shows)
+                if (r.at.lying && r.sleepClip >= 0) r.yaw = r.at.yawDeg + bt;   // (Lorey's sleep clip lies down itself: its root on the lie point)
+                else if (r.at.lying) {   // on their back, the head toward the bed's facing: hips on the lie point (as the bed's ghost figure shows)
                     double a = r.at.yawDeg * 3.14159265358979 / 180, h = m.sy * r.scale; V3 f{ std::sin(a), 0, std::cos(a) };
                     r.yaw = r.at.yawDeg + 180 + bt;
                     double c = std::cos(bt * 3.14159265358979 / 180), s = std::sin(bt * 3.14159265358979 / 180);
@@ -278,12 +286,12 @@ void App::NpcsStep(double dt) {
             if (!r.placed) continue;
             V3 d = r.pos - player.feet; if (r.posed && d.x * d.x + d.z * d.z > reach * reach) continue;
             // the pose: idle from the hero's animator; asleep: the model's sleep_loop when it has one, else the idle pose (laid down by the drawing)
-            std::vector<double> pose; int sc = r.at.lying ? m.findClip("sleep_loop") : -1;
+            std::vector<double> pose; int sc = r.sleepClip;
             if (sc >= 0) { float L = std::max(0.01f, m.clips[sc].length); pose = m.pose(sc, std::fmod((float)animTime + (float)i * 0.37f, L)); }
             else { HeroInput hi; hi.onGround = true; hi.dt = (float)dt; hi.pxBlocks = r.scale / 16.0; pose = heroPose(m, heroClips, r.anim, hi); }
             if (pose.empty()) pose = m.pose(-1, 0);
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose), NpcLook(n, m)); r.gpu.mesh = true;
-            ComPtr<ID3D11ShaderResourceView> skin = NpcSkin(n); r.gpu.tex = skin ? skin : GpuModel(n.bodyModel).tex;
+            r.gpu.tex = r.skin ? r.skin : GpuModel(n.bodyModel).tex;
             r.posed = true;
         }
     }

@@ -161,7 +161,7 @@ void App::AssetOpen(const AssetEntry& e) {   // a double-click
         switch (e.id.type) {
         case AssetType::Block: { BlockId id = (BlockId)std::atoi(k.c_str()); if (reg.has(id)) { hotbar[hotSel] = id; Select(Sel::Block, id); Toast("Building with " + reg.get(id).name); } break; }
         case AssetType::Texture: AssetSelect(e); break;
-        case AssetType::Model: viewerModel = k; viewerOpen = true; viewerFit = true; viewerClip = -1; break;
+        case AssetType::Model: viewerModel = k; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerClip = -1; break;
         case AssetType::Sound: { SoundUse u; u.file = k; u.pitchVar = 0; PlaySound(u); break; }
         case AssetType::World: if (!playMode && k != CurrentWorld()) { std::string w = k; pending = [this, w] { SaveWorld(); OpenWorld(w); }; } break;
         case AssetType::Prefab: StartPlacingPrefab(k); break;

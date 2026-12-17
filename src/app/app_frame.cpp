@@ -564,7 +564,7 @@ void App::RunScreenshots() {
                 auto place = [&](const std::string& name, V3 pos, double yaw, double scale) { WorldObject o; o.id = nextObjId++; o.name = UniqueObjectName(name); o.model = name; o.pos = pos; o.yaw = yaw; o.scale = scale; objects.push_back(o); };
                 place("Lamp post", { 33.5, (double)gy, 21.5 }, 0, 1.6); place("rock", { 41.5, (double)gy, 21.5 }, 20, 1); place("crystal", { 38.5, (double)gy, 20.5 }, 0, 1); place("crystal", { 39.6, (double)gy, 21.4 }, 30, 0.6);
                 RebuildSolids();
-                viewerModel = "Lamp post"; viewerOpen = true; viewerFit = true; viewerClip = -1; viewerYaw = 0.6f; viewerPitch = 0.3f; sel = Sel::Model; selModel = "Lamp post"; assetKind = 3; assetCat.clear(); placing.clear(); toastT = 0;
+                viewerModel = "Lamp post"; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerClip = -1; viewerYaw = 0.6f; viewerPitch = 0.3f; sel = Sel::Model; selModel = "Lamp post"; assetKind = 3; assetCat.clear(); placing.clear(); toastT = 0;
                 frames(6, "model_viewer");
                 viewerOpen = false; sel = Sel::Object; selIndex = (int)objects.size() - 3;
                 // the door from Blockbench (FBX): in the viewer half open, and two of them in the world
@@ -599,7 +599,7 @@ void App::RunScreenshots() {
                 }
                 // your second door (parts inside moving parts): in the viewer mid-way, then in the world with the field on its parts and as sheets in front
                 if (ImportModelFile(ExeDir() + "assets/examples/DOOR_02.fbx")) {
-                    viewerModel = "DOOR_02"; viewerOpen = true; viewerFit = true; viewerYaw = -0.6f; viewerPitch = 0.25f; viewerClip = meshModels["DOOR_02"].findClip("open"); viewerLoop = false;
+                    viewerModel = "DOOR_02"; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerYaw = -0.6f; viewerPitch = 0.25f; viewerClip = meshModels["DOOR_02"].findClip("open"); viewerLoop = false;
                     viewerTime = 0.62f; frames(1, "door2_viewer_turning");
                     viewerTime = 0.9f; frames(1, "door2_viewer_sliding_apart");
                     {   // back to rest, blended: caught part way (a slow crossfade, so the picture shows it), then the default

@@ -454,7 +454,7 @@ struct App {
     void LoadNpcs(); void NpcsSave(); void NpcsWindow(); ComPtr<ID3D11ShaderResourceView> NpcSkin(const NpcDef& n);
     int NpcLook(const NpcDef& n, const MeshModel& m) const; std::string NpcProblem(const NpcDef& n) const; void NpcShowInViewer(const NpcDef& n, bool fearPose);
     // play: each NPC where their day puts them (npcPlaceAt), posed with the hero's animator (idle; in bed: lying), drawn like a dummy
-    struct NpcRt { std::string id; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };
+    struct NpcRt { std::string id; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };
     std::vector<NpcRt> npcRt; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
     void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam);
     bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
