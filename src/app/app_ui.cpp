@@ -1043,6 +1043,8 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
             ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
+            ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
             ImGui::SameLine(); if (ImGui::Button("Crafting")) craftWin = !craftWin;
             ImGui::SameLine(); if (ImGui::Button("Spells")) spellsWin = !spellsWin;

@@ -707,6 +707,7 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
 
 void App::LoadWorldObjects() {
         objects.clear(); loadObjects(worldDir + "/objects.txt", objects); debris.clear();
+        mapNotes.load(worldDir + "/mapnotes.txt"); mapEdSel = -1; mapEdSelKind = 0; mapEdDraft.clear(); mapEdQueued = 0; mapEdQueue.clear();   // (the map editor's notes: with the world)
         loadEvents(worldDir + "/events.txt", events); loadBreakables(worldDir + "/breakable.txt", breakables); loadFlickers(worldDir + "/flicker.txt", flickers); loadCables(worldDir + "/cables.txt", cables); cableSim.clear(); cableGpu.clear(); cableDirty.clear(); cableDraft.clear(); cableSel = 0;
         nextObjId = 1; for (auto& o : objects) nextObjId = std::max(nextObjId, o.id + 1);
         movingObj = -1; placing.clear(); RebuildSolids();

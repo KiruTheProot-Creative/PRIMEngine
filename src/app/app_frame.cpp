@@ -883,7 +883,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow(); SkillTreesWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());

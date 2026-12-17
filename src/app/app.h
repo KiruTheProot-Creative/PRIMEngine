@@ -16,6 +16,7 @@
 #include "../game/armor.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
+#include "../game/mapnotes.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
@@ -438,6 +439,14 @@ struct App {
     // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
     float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
     double heroRestT = 0; ItemStats heroDrinkGives; std::string heroDrinkName; V3 heroRestAt{ 0, 0, 0 };
+    // the map editor (app_mapeditor.cpp): the whole world from above; areas, paths and text drawn by hand (mapnotes.h), saved with the world
+    bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex;
+    std::vector<std::pair<int, int>> mapEdQueue; size_t mapEdQueued = 0, mapEdPicDone = 0; int mapEdCyTop = 0, mapEdCyBottom = 0; bool mapEdPicDirty = false; double mapEdPicAt = -1;
+    double mapEdCX = 0, mapEdCZ = 0; float mapEdZoom = 4, mapEdPathWidth = 2; int mapEdTool = 0, mapEdSel = -1, mapEdSelKind = 0;   // (sel kind: 1 area, 2 path, 3 text)
+    std::vector<MapPt> mapEdDraft; MapPt mapEdDragFrom, mapEdRectFrom; ImVec2 mapEdPress{ 0, 0 }; int mapEdDragCorner = -1, mapEdDragWhat = 0; bool mapEdRectOn = false, mapEdMoved = false, mapEdFocusText = false;
+    void MapEditorWindow(); void MapEditorStart(); void MapEditorScanStep(); void MapEditorPicture(); void MapNotesSave();
+    bool MapColumnOfBlock(BlockId v, int y, MapColumn& c);
+    void DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double)>& toScreen, float pxPerBlock, float uiScale, const WorldMapData* explored, int selKind = 0, int selId = -1);   // explored: only what he has seen (the in-game map)
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
     std::map<int, int> doorOpenerSide;   // (it closes once he has gone through to the other side)
