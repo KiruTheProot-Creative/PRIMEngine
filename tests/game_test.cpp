@@ -443,7 +443,7 @@ int main() {
         MapArea half; half.name = "half"; half.pts = { { 1, 1 }, { 2, 2 } }; half.id = N.nextId++; N.areas.push_back(half);
         MapPath pa; pa.name = "Mill road"; pa.pts = { { 0, 3 }, { 20, 3 }, { 30, 12.5 } }; pa.width = 3; pa.id = N.nextId++; N.paths.push_back(pa);
         MapPath stub; stub.pts = { { 5, 5 } }; stub.id = N.nextId++; N.paths.push_back(stub);
-        MapLabel l; l.text = "Twin \"Bridges\" \xE2\x80\x94 S\xC3\xBCd"; l.at = { -40.5, 77 }; l.size = LabelSize::Region; l.id = N.nextId++; N.labels.push_back(l);
+        MapLabel l; l.text = "Twin \"Bridges\" \xE2\x80\x94 S\xC3\xBC" "d"; l.at = { -40.5, 77 }; l.size = LabelSize::Region; l.id = N.nextId++; N.labels.push_back(l);
         std::string fn = (std::filesystem::temp_directory_path() / "mapnotes_test.txt").string();
         MapNotes L; bool ok = N.save(fn) && L.load(fn);
         bool areas = L.areas.size() == 1 && L.areas[0].name == "Old Mill" && L.areas[0].kind == AreaKind::Shop && !L.areas[0].onMap && L.areas[0].pts.size() == 4 && L.areas[0].pts[2].x == 10 && L.areas[0].pts[2].z == 6;
