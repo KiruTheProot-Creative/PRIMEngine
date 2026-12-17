@@ -23,7 +23,7 @@ static ItemKind filterKind(int f) { const ItemKind k[] = { ItemKind::Misc, ItemK
 
 // the 3D viewer: him wearing an armor set (this picture through the masks of every slot that an item with it covers)
 void App::ViewerWearSet(const std::string& skin) {
-        if (viewerSkinSRV) { titleOld.push_back(viewerSkinSRV); viewerSkinSRV.Reset(); } viewerSkinFor.clear();
+        if (viewerSkinSRV) { titleOld.push_back(viewerSkinSRV); viewerSkinSRV.Reset(); } viewerSkinFor.clear(); viewerSkinModel.clear(); viewerLook = -1;
         if (skin.empty()) return;
         auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end()) { Toast("Pick his body model first (Player > Body and movement)"); return; }
         const MeshModel& m = mi->second; ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex; if (!body.ok()) { Toast("His model has no texture to put the set on"); return; }

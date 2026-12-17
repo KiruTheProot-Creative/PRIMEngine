@@ -372,7 +372,8 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
         ctx->OMSetRenderTargets(1, viewerRTV.GetAddressOf(), viewerDSV.Get()); ctx->ClearRenderTargetView(viewerRTV.Get(), bg); ctx->ClearDepthStencilView(viewerDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
         D3D11_VIEWPORT v{ 0, 0, (float)w, (float)h, 0, 1 }; ctx->RSSetViewports(1, &v);
         ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());
-        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, viewerVP);   // row_major in the shader, like the world pc.light[0] = -0.45f; pc.light[1] = 0.8f; pc.light[2] = -0.4f;
+        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, viewerVP);   // row_major in the shader, like the world
+        pc.light[0] = -0.45f; pc.light[1] = 0.8f; pc.light[2] = -0.4f;
         ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
         ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf());
         ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
@@ -393,10 +394,10 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
                 if (viewerDraw.stage == WeaponDraw::Away) viewerDrawDemo = false;
                 MeshReach rr; if (viewerDraw.reachWeight() > 0 && weaponReach(it->second, p, game.weapons[weaponSel], viewerDraw.reachWeight(), rr)) viewerReach.push_back(rr);
             } else viewerDrawDemo = false;
-            bool skin = viewerSkinSRV && viewerModel == game.player.bodyModel;   // (the Item maker: him in an armor set)
-            if (viewerClip >= 0 || viewerBlend.busy() || !viewerReach.empty() || skin) {
+            bool skin = viewerSkinSRV && (viewerModel == game.player.bodyModel || viewerModel == viewerSkinModel);   // (the Item maker: him in an armor set; the NPCs window: an NPC in their outfit)
+            if (viewerClip >= 0 || viewerBlend.busy() || !viewerReach.empty() || skin || viewerLook >= 0) {
                 const ModelGpu& base = GpuModel(viewerModel);
-                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p, nullptr, &viewerReach)); viewerAnim.mesh = true; viewerAnim.tex = skin ? viewerSkinSRV : base.tex; use = &viewerAnim;
+                UploadMeshVerts(viewerAnim, it->second, it->second.posedFrom(p, nullptr, &viewerReach), viewerLook); viewerAnim.mesh = true; viewerAnim.tex = skin ? viewerSkinSRV : base.tex; use = &viewerAnim;
             }
         }
         DrawObject(vo, 0, viewerEye, use); DrawObject(vo, 1, viewerEye, use);

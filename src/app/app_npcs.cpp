@@ -1,0 +1,237 @@
+// app_npcs.cpp : part of App (app.h) - the project's NPCs (npcs.h): the NPCs window (look, home and bed, the day, lines, the swallowed
+// pose), their outfit textures, and in play: each NPC where their day puts them, posed with the hero's animator and drawn like a dummy.
+#include "app.h"
+#include "uikit.h"
+#include <filesystem>
+
+void App::LoadNpcs() { npcs = NpcBook{}; if (!projectDir.empty()) npcs.load(projectDir + "/npcs.txt"); npcSel = npcs.npcs.empty() ? -1 : 0; }
+void App::NpcsSave() { if (!projectDir.empty()) npcs.save(projectDir + "/npcs.txt"); }
+
+// ---------------------------------------------------------------- an NPC's outfit, through the masks (the one picture on all five parts)
+ComPtr<ID3D11ShaderResourceView> App::NpcSkin(const NpcDef& n) {
+        if (n.outfit.empty() || n.bodyModel.empty()) return nullptr;
+        std::string file = ArmorDir() + "/" + n.outfit;
+        std::string key = n.bodyModel + "|" + n.outfit + "|" + std::to_string(fileStamp(file));
+        for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
+        auto c = npcSkins.find(key); if (c != npcSkins.end()) return c->second;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        auto mi = meshModels.find(n.bodyModel);
+        if (mi != meshModels.end()) {
+            const MeshModel& m = mi->second; ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex;
+            std::array<ArmorPicture, ArmorParts> masks; for (int p = 0; p < ArmorParts; p++) masks[p] = armorPictureFrom(ArmorDir() + "/" + armorMaskFile(p));
+            ArmorPicture set = armorPictureFrom(file); std::array<const ArmorPicture*, ArmorParts> use{};
+            if (body.ok() && set.ok()) for (int p = 0; p < ArmorParts; p++) use[p] = &set;
+            ArmorPicture out;
+            if (body.ok() && set.ok() && composeArmor(body, masks, use, out) > 0) {
+                D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)out.w; d.Height = (UINT)out.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                D3D11_SUBRESOURCE_DATA sd{ out.rgba.data(), (UINT)out.w * 4, 0 };
+                ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &srv);
+            }
+        }
+        npcSkins[key] = srv;   // (a failed one is remembered too: not tried again every frame)
+        return srv;
+    }
+int App::NpcLook(const NpcDef& n, const MeshModel& m) const {   // which hair style shows (none under a hood or helmet)
+        if (n.hairHidden || n.hairStyle == "none") return 0;
+        int k = n.hairStyle.empty() ? 0 : m.findLook(n.hairStyle);
+        return k ? k : m.lookOn;
+    }
+std::string App::NpcProblem(const NpcDef& n) const {   // what is missing (shown as a red dot), or ""
+        if (n.bodyModel.empty() || !meshModels.count(n.bodyModel)) return "no body model";
+        if (!n.outfit.empty() && !std::filesystem::exists(std::filesystem::u8path(ArmorDir() + "/" + n.outfit))) return "the outfit picture is missing";
+        auto area = [&](int id) { for (const MapArea& a : mapNotes.areas) if (a.id == id) return true; return false; };
+        auto obj = [&](uint32_t id, ObjKind k) { for (const WorldObject& o : objects) if (o.id == id && o.kind == k) return true; return false; };
+        if (n.homeArea && !area(n.homeArea)) return "their home is gone (Map editor)";
+        if (n.bedId && !obj(n.bedId, ObjKind::Bed)) return "their bed is gone";
+        for (const NpcRoutineEntry& e : n.routine) {
+            if (e.place.areaId && !area(e.place.areaId)) return "a place in their day is gone (Map editor)";
+            if (e.place.spotId && !obj(e.place.spotId, ObjKind::Spot)) return "a spot in their day is gone";
+        }
+        return "";
+    }
+void App::NpcShowInViewer(const NpcDef& n, bool fearPose) {
+        if (!meshModels.count(n.bodyModel)) { Toast("Pick a body model first"); return; }
+        viewerModel = n.bodyModel; viewerOpen = true; viewerFit = true; viewerWeaponOn = false;
+        viewerSkinSRV = NpcSkin(n); viewerSkinModel = viewerSkinSRV ? n.bodyModel : ""; viewerSkinFor = n.outfit;
+        viewerLook = NpcLook(n, meshModels.at(n.bodyModel));
+        viewerClip = -1; viewerPause = false;
+        if (fearPose) { int c = meshModels.at(n.bodyModel).findClip(n.fearClip); if (c >= 0) { viewerClip = c; viewerTime = n.fearAt; viewerPause = true; viewerLoop = false; } }
+    }
+
+// ---------------------------------------------------------------- the window
+void App::NpcsWindow() {
+        if (!npcWin) return;
+        const float ui = settings.uiScale;
+        ImGui::SetNextWindowSize(ImVec2(940 * ui, 680 * ui), ImGuiCond_FirstUseEver);
+        if (!ImGui::Begin("NPCs", &npcWin)) { ImGui::End(); return; }
+        bool save = false;
+        auto done = [&]() { if (ImGui::IsItemDeactivatedAfterEdit()) save = true; };   // (text and sliders: saved once the edit is finished)
+        // ---- the list
+        ImGui::BeginChild("##npclist", ImVec2(230 * ui, 0), ImGuiChildFlags_Borders);
+        if (ImGui::Button("New")) { NpcDef n; n.name = "New villager"; n.id = npcs.newId(n.name); n.bodyModel = game.player.bodyModel; n.routine = { { 22 * 60, {}, NpcActivity::Sleep }, { 7 * 60, {}, NpcActivity::Stand } }; npcs.npcs.push_back(n); npcSel = (int)npcs.npcs.size() - 1; save = true; }
+        ImGui::SameLine(); if (ImGui::Button("Duplicate") && npcSel >= 0 && npcSel < (int)npcs.npcs.size()) { NpcDef n = npcs.npcs[npcSel]; n.name += " (copy)"; n.id = npcs.newId(n.name); n.bedId = 0; npcs.npcs.push_back(n); npcSel = (int)npcs.npcs.size() - 1; save = true; }
+        ImGui::SameLine(); if (ImGui::Button("Delete") && npcSel >= 0) ImGui::OpenPopup("##npcdel");
+        if (ImGui::BeginPopup("##npcdel")) {
+            ImGui::Text("Delete %s?", npcSel >= 0 && npcSel < (int)npcs.npcs.size() ? npcs.npcs[npcSel].name.c_str() : "");
+            if (ImGui::Button("Delete")) { npcs.npcs.erase(npcs.npcs.begin() + npcSel); npcSel = std::min(npcSel, (int)npcs.npcs.size() - 1); save = true; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine(); if (ImGui::Button("Keep")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        std::vector<int> order(npcs.npcs.size()); for (size_t i = 0; i < order.size(); i++) order[i] = (int)i;
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return Lower(npcs.npcs[a].name) < Lower(npcs.npcs[b].name); });
+        for (int i : order) {
+            const NpcDef& n = npcs.npcs[i]; std::string why = NpcProblem(n);
+            ImGui::PushID(i);
+            if (!why.empty()) { ImGui::TextColored(ImVec4(1, 0.35f, 0.3f, 1), "*"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", why.c_str()); ImGui::SameLine(); }
+            if (ImGui::Selectable(n.name.c_str(), npcSel == i)) npcSel = i;
+            ImGui::PopID();
+        }
+        if (npcs.npcs.empty()) ImGui::TextDisabled("No NPCs yet: New makes one.");
+        ImGui::EndChild();
+        ImGui::SameLine();
+        // ---- the picked one
+        ImGui::BeginChild("##npcone", ImVec2(0, 0));
+        if (npcSel >= 0 && npcSel < (int)npcs.npcs.size()) {
+            NpcDef& n = npcs.npcs[npcSel];
+            Prop("Name"); ImGui::InputText("##nname", &n.name); done();
+            ImGui::TextDisabled("id: %s", n.id.c_str());
+            { std::string why = NpcProblem(n); if (!why.empty()) ImGui::TextColored(ImVec4(1, 0.45f, 0.35f, 1), "Missing: %s", why.c_str()); }
+            // look
+            ImGui::SeparatorText("Look");
+            Prop("Body model");
+            if (ImGui::BeginCombo("##nbody", n.bodyModel.empty() ? "(none)" : n.bodyModel.c_str())) {
+                for (auto& kv : meshModels) if (!kv.second.parts.empty() && !IsBuiltin(kv.first) && ImGui::Selectable(kv.first.c_str(), kv.first == n.bodyModel)) { n.bodyModel = kv.first; save = true; }
+                ImGui::EndCombo();
+            }
+            auto bm = meshModels.find(n.bodyModel);
+            Prop("Hair");
+            {   std::string own = bm != meshModels.end() && bm->second.lookOn ? bm->second.looks[bm->second.lookOn - 1] : "none";
+                std::string shown = n.hairStyle.empty() ? "as the model shows it (" + own + ")" : n.hairStyle;
+                if (ImGui::BeginCombo("##nhair", shown.c_str())) {
+                    if (ImGui::Selectable(("as the model shows it (" + own + ")").c_str(), n.hairStyle.empty())) { n.hairStyle.clear(); save = true; }
+                    if (ImGui::Selectable("none", n.hairStyle == "none")) { n.hairStyle = "none"; save = true; }
+                    if (bm != meshModels.end()) for (const std::string& s : bm->second.looks) if (ImGui::Selectable(s.c_str(), s == n.hairStyle)) { n.hairStyle = s; save = true; }
+                    ImGui::EndCombo();
+                } }
+            ImGui::SameLine(); if (ImGui::Checkbox("hidden (a hood or helmet)", &n.hairHidden)) save = true;
+            Prop("Outfit");
+            if (ImGui::BeginCombo("##nout", n.outfit.empty() ? "(none: the bare body)" : n.outfit.c_str())) {
+                if (ImGui::Selectable("(none: the bare body)", n.outfit.empty())) { n.outfit.clear(); save = true; }
+                std::error_code ec;
+                for (auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(ArmorDir()), ec)) {
+                    std::string f = e.path().filename().u8string(), lo = Lower(f);
+                    if (e.is_regular_file() && lo.size() > 4 && lo.substr(lo.size() - 4) == ".png" && lo.rfind("mask_", 0) != 0 && ImGui::Selectable(f.c_str(), f == n.outfit)) { n.outfit = f; save = true; }
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A 64 x 64 set picture from the armor folder (as painted for the hero's sets), put on through the masks.");
+            if (ImGui::Button("Show in the viewer")) NpcShowInViewer(n, false);
+            // home
+            ImGui::SeparatorText("Home");
+            const MapArea* home = nullptr; for (const MapArea& a : mapNotes.areas) if (a.id == n.homeArea) home = &a;
+            Prop("Lives in");
+            if (ImGui::BeginCombo("##nhome", home ? home->name.c_str() : "(nowhere)")) {
+                if (ImGui::Selectable("(nowhere)", !home)) { n.homeArea = 0; n.bedId = 0; save = true; }
+                for (const MapArea& a : mapNotes.areas) if ((a.kind == AreaKind::House || a.kind == AreaKind::Shop || a.kind == AreaKind::Inn) && ImGui::Selectable((a.name + "##" + std::to_string(a.id)).c_str(), a.id == n.homeArea)) { n.homeArea = a.id; n.bedId = 0; assignBeds(npcs, mapNotes, objects); save = true; }
+                ImGui::EndCombo();
+            }
+            if (mapNotes.areas.empty()) ImGui::TextDisabled("Mark houses in the Map editor first (Area, kind House, Shop or Inn).");
+            if (home) {
+                std::vector<uint32_t> beds = bedsInArea(*home, objects);
+                Prop("Bed");
+                std::string cur = n.bedId ? "Bed " + std::to_string(n.bedId) : "(the first free one)";
+                long pick = -1;   // (a bed picked: applied after the list, which moves them in the book)
+                if (ImGui::BeginCombo("##nbed", cur.c_str())) {
+                    if (ImGui::Selectable("(the first free one)", !n.bedId)) pick = 0;
+                    for (uint32_t b : beds) {
+                        std::string who; for (const NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == b) who = o.name;
+                        if (ImGui::Selectable(("Bed " + std::to_string(b) + (who.empty() ? "" : " (" + who + ")")).c_str(), n.bedId == b)) pick = (long)b;
+                    }
+                    ImGui::EndCombo();
+                }
+                if (pick == 0) { n.bedId = 0; assignBeds(npcs, mapNotes, objects); save = true; }
+                else if (pick > 0) {
+                    for (NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == (uint32_t)pick) o.bedId = 0;   // (taken from whoever had it: they get the next free one)
+                    n.bedId = (uint32_t)pick; std::rotate(npcs.npcs.begin(), npcs.npcs.begin() + npcSel, npcs.npcs.begin() + npcSel + 1);   // (they keep it: first in the book)
+                    npcSel = 0; assignBeds(npcs, mapNotes, objects); save = true;
+                }
+                if (npcSel >= (int)npcs.npcs.size()) npcSel = 0;
+                int living = 0; for (const NpcDef& o : npcs.npcs) if (o.homeArea == home->id) living++;
+                BedReport r = assignBeds(npcs, mapNotes, objects); std::string homeless;
+                for (const std::string& id : r.homeless) for (const NpcDef& o : npcs.npcs) if (o.id == id && o.homeArea == home->id) homeless += (homeless.empty() ? "" : ", ") + o.name;
+                ImGui::TextDisabled("%d beds, %d living here%s%s", (int)beds.size(), living, homeless.empty() ? "" : ". No free bed: ", homeless.c_str());
+            }
+            NpcDef& m = npcs.npcs[npcSel];   // (the bed choice may have moved it in the book)
+            // the day
+            ImGui::SeparatorText("Their day");
+            auto placeName = [&](const NpcPlace& p) -> std::string {
+                if (p.spotId) { for (const WorldObject& o : objects) if (o.id == p.spotId) return "Spot: " + (o.name.empty() ? std::to_string(o.id) : o.name); return "(a spot that is gone)"; }
+                if (p.areaId) { for (const MapArea& a : mapNotes.areas) if (a.id == p.areaId) return a.name; return "(a place that is gone)"; }
+                return "Home";
+            };
+            int del = -1; bool resort = false;
+            for (size_t i = 0; i < m.routine.size(); i++) {
+                NpcRoutineEntry& e = m.routine[i]; ImGui::PushID((int)i);
+                int hm[2] = { e.minute / 60, e.minute % 60 }; ImGui::SetNextItemWidth(90 * ui);
+                if (ImGui::DragInt2("##t", hm, 0.2f, 0, 59, "%02d")) { hm[0] = std::clamp(hm[0], 0, 23); hm[1] = std::clamp(hm[1], 0, 59); e.minute = hm[0] * 60 + hm[1]; }
+                if (ImGui::IsItemDeactivatedAfterEdit()) { save = true; resort = true; }
+                ImGui::SameLine(); ImGui::SetNextItemWidth(200 * ui);
+                if (ImGui::BeginCombo("##p", placeName(e.place).c_str())) {
+                    if (ImGui::Selectable("Home", !e.place.areaId && !e.place.spotId)) { e.place = {}; save = true; }
+                    for (const MapArea& a : mapNotes.areas) if (ImGui::Selectable((a.name + " (" + areaKindName(a.kind) + ")##a" + std::to_string(a.id)).c_str(), e.place.areaId == a.id)) { e.place = { a.id, 0 }; save = true; }
+                    for (const WorldObject& o : objects) if (o.kind == ObjKind::Spot && ImGui::Selectable(("Spot: " + (o.name.empty() ? std::to_string(o.id) : o.name) + "##s" + std::to_string(o.id)).c_str(), e.place.spotId == o.id)) { e.place = { 0, o.id }; e.act = (NpcActivity)std::clamp(o.spot.act, 0, (int)NpcActivity::COUNT - 1); save = true; }
+                    ImGui::EndCombo();
+                }
+                ImGui::SameLine(); ImGui::SetNextItemWidth(110 * ui);
+                int a = (int)e.act; const char* acts[(int)NpcActivity::COUNT]; for (int k = 0; k < (int)NpcActivity::COUNT; k++) acts[k] = npcActivityName((NpcActivity)k);
+                if (ImGui::Combo("##a", &a, acts, (int)NpcActivity::COUNT)) { e.act = (NpcActivity)a; save = true; }
+                ImGui::SameLine(); if (ImGui::SmallButton("x")) del = (int)i;
+                ImGui::PopID();
+            }
+            if (del >= 0) { m.routine.erase(m.routine.begin() + del); save = true; }
+            if (ImGui::Button("+ Add a time")) { NpcRoutineEntry e; e.minute = m.routine.empty() ? 8 * 60 : (m.routine.back().minute + 60) % 1440; m.routine.push_back(e); resort = true; save = true; }
+            if (resort) std::stable_sort(m.routine.begin(), m.routine.end(), [](const NpcRoutineEntry& a, const NpcRoutineEntry& b) { return a.minute < b.minute; });
+            ImGui::TextDisabled("Each lasts until the next time (past midnight too). Sleep at home: in their bed.");
+            // lines
+            ImGui::SeparatorText("What they say");
+            del = -1;
+            for (size_t i = 0; i < m.lines.size(); i++) {
+                NpcLine& l = m.lines[i]; ImGui::PushID(1000 + (int)i);
+                ImGui::InputTextMultiline("##lt", &l.text, ImVec2(-40 * ui, 46 * ui)); done();
+                ImGui::SameLine(); if (ImGui::SmallButton("x")) del = (int)i;
+                int fr[2] = { l.fromMinute / 60, l.toMinute / 60 }; ImGui::SetNextItemWidth(130 * ui);
+                if (ImGui::DragInt2("##when", fr, 0.1f, 0, 24, "%d:00")) { l.fromMinute = std::clamp(fr[0], 0, 24) * 60; l.toMinute = std::clamp(fr[1], 0, 24) * 60; } done();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("From and until which hour they say it (0:00 - 24:00: any time).");
+                ImGui::SameLine(); ImGui::SetNextItemWidth(160 * ui);
+                if (ImGui::BeginCombo("##q", l.quest.empty() ? "(any quest)" : l.quest.c_str())) {
+                    if (ImGui::Selectable("(any quest)", l.quest.empty())) { l.quest.clear(); l.questStep = -1; save = true; }
+                    for (const QuestDef& q : questBook.defs) if (ImGui::Selectable(q.name.c_str(), q.id == l.quest)) { l.quest = q.id; save = true; }
+                    ImGui::EndCombo();
+                }
+                if (!l.quest.empty()) { ImGui::SameLine(); ImGui::SetNextItemWidth(70 * ui); ImGui::InputInt("##qs", &l.questStep); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("At this step of the quest (-1: any step)."); }
+                ImGui::SameLine(); if (ImGui::Checkbox("first meeting", &l.firstMeeting)) save = true;
+                ImGui::PopID();
+            }
+            if (del >= 0) { m.lines.erase(m.lines.begin() + del); save = true; }
+            if (ImGui::Button("+ Add a line")) { m.lines.push_back(NpcLine{}); save = true; }
+            ImGui::TextDisabled("Talking comes with the next NPC step; the lines are kept until then.");
+            // swallowed
+            ImGui::SeparatorText("Swallowed");
+            int f = (int)m.fear; const char* fears[(int)NpcFear::COUNT]; for (int k = 0; k < (int)NpcFear::COUNT; k++) fears[k] = npcFearName((NpcFear)k);
+            Prop("Caught"); if (ImGui::Combo("##fear", &f, fears, (int)NpcFear::COUNT)) { m.fear = (NpcFear)f; save = true; }
+            if (bm != meshModels.end() && m.fear != NpcFear::Own) {
+                Prop("Held from");
+                if (ImGui::BeginCombo("##fclip", m.fearClip.empty() ? "(the default for it)" : m.fearClip.c_str())) {
+                    if (ImGui::Selectable("(the default for it)", m.fearClip.empty())) { m.fearClip.clear(); save = true; }
+                    for (const AnimClip& c : bm->second.clips) if (ImGui::Selectable(c.name.c_str(), c.name == m.fearClip)) { m.fearClip = c.name; m.fearAt = std::min(m.fearAt, c.length); save = true; }
+                    ImGui::EndCombo();
+                }
+                int ci = bm->second.findClip(m.fearClip);
+                if (ci >= 0) { Prop("At"); ImGui::SliderFloat("##fat", &m.fearAt, 0, bm->second.clips[ci].length, "%.2f s"); done(); ImGui::SameLine(); if (ImGui::SmallButton("Show the pose")) NpcShowInViewer(m, true); }
+            }
+            ImGui::TextDisabled("When the dark takes their place they freeze like this. Twitching, moving while\nunseen and the flames come with the swallowed step.");
+        } else ImGui::TextDisabled("Pick an NPC on the left, or make one with New.");
+        ImGui::EndChild();
+        ImGui::End();
+        if (save) NpcsSave();
+    }

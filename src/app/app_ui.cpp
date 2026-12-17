@@ -289,7 +289,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests(); LoadRecipes(); LoadSpells(); LoadSkillTrees();
+        LoadItems(); LoadQuests(); LoadRecipes(); LoadSpells(); LoadSkillTrees(); LoadNpcs();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -1043,6 +1043,8 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
             ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
+            ImGui::SameLine(); if (ImGui::Button("NPCs")) npcWin = !npcWin;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The NPCs: their look, home and bed, their day and what they say");
             ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;

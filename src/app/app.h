@@ -449,6 +449,10 @@ struct App {
     bool MapColumnOfBlock(BlockId v, int y, MapColumn& c);
     void DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double)>& toScreen, float pxPerBlock, float uiScale, const WorldMapData* explored, int selKind = 0, int selId = -1);   // explored: only what he has seen (the in-game map)
     NpcBook npcs;               // the project's NPCs (npcs.txt; the NPCs window)
+    bool npcWin = false; int npcSel = -1; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> npcSkins;   // (outfit textures, by model, picture and its time stamp)
+    std::string viewerSkinModel; int viewerLook = -1;   // the 3D viewer: whose texture viewerSkinSRV is; which hair style shows (-1: the file's own)
+    void LoadNpcs(); void NpcsSave(); void NpcsWindow(); ComPtr<ID3D11ShaderResourceView> NpcSkin(const NpcDef& n);
+    int NpcLook(const NpcDef& n, const MeshModel& m) const; std::string NpcProblem(const NpcDef& n) const; void NpcShowInViewer(const NpcDef& n, bool fearPose);
     bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
     void DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col);   // a stick figure in the world (a bed's sleeper, a spot's NPC)
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
