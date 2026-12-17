@@ -545,18 +545,47 @@ void App::MakeDoor(WorldObject& o) {
         if (o.door.w <= 0) o.door.w = 2; if (o.door.h <= 0) o.door.h = 3;
     }
 
+int App::HeroDoorInReach() const {   // the closed door in front of him (within 2 blocks, faced), the one he faces most
+        if (!playMode || heroLedge || heroSwim) return -1;
+        V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bs = -1;
+        for (const WorldObject& o : objects) {
+            if (o.kind != ObjKind::Door) continue;
+            auto rt = doorRt.find(o.id); if (rt != doorRt.end() && rt->second.state != DoorRuntime::Closed) continue;
+            FrameRef f = ModelOf(o); if (!f) continue;
+            Box3 b = objectBounds(o, *f); if (player.feet.y > b.hi.y || player.feet.y < b.lo.y - 1) continue;
+            V3 c = (b.lo + b.hi) * 0.5; double s = doorReachScore(player.feet - c, fwd);
+            if (s > bs) { bs = s; best = o.id; }
+        }
+        return best;
+    }
+bool App::HeroOpenDoor(int id) {
+        for (const WorldObject& o : objects) if (o.id == id && o.kind == ObjKind::Door) {
+            if (evLocked.count(id)) { Toast("Locked"); return false; }
+            if (!o.door.key.empty() && !inv.keys.count(o.door.key)) { Toast("Locked"); return false; }
+            FrameRef f = ModelOf(o); if (!f) return false;
+            Box3 b = objectBounds(o, *f); V3 c = (b.lo + b.hi) * 0.5;
+            int s = doorSide(player.feet - c, doorNormal(o)); doorOpenerSide[id] = s ? s : 1;
+            doorRt[id].open(); return true;
+        }
+        return false;
+    }
 void App::UpdateDoors(double dt) {
-        if (!playMode) { doorRt.clear(); doorGpu.clear(); doorBlend.clear(); return; }
+        if (!playMode) { doorRt.clear(); doorGpu.clear(); doorBlend.clear(); doorOpenerSide.clear(); return; }
         bool changed = false;
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Door) continue;
             FrameRef f = ModelOf(o); if (!f) continue;
             DoorRuntime& r = doorRt[o.id]; bool before = r.blocks();
             Box3 b = objectBounds(o, *f); V3 c = (b.lo + b.hi) * 0.5, d = player.feet - c;
-            bool nearby = std::sqrt(d.x * d.x + d.z * d.z) < std::max(o.door.w, o.door.h) * 0.5 + 1.2 && player.feet.y < b.hi.y && player.feet.y > b.lo.y - 1;
-            if (nearby && r.state == DoorRuntime::Closed && !evLocked.count(o.id) && (o.door.key.empty() || inv.keys.count(o.door.key))) r.open();   // a door opens when you walk up (a locked one: with its key)
+            // Use opens a door (HeroOpenDoor); it stays open while he is in the doorway or hasn't gone through yet (and is near),
+            // and shuts soon after he has gone through to the other side
+            V3 n = doorNormal(o); bool level = player.feet.y < b.hi.y && player.feet.y > b.lo.y - 1;
+            auto os = doorOpenerSide.find(o.id); int opener = os != doorOpenerSide.end() ? os->second : 0;
+            bool inWay = level && doorInDoorway(d, n, o.door.w * 0.5), through = opener != 0 && doorPassedThrough(opener, d, n);
+            bool hold = inWay || (opener != 0 && !through && level && std::sqrt(d.x * d.x + d.z * d.z) < std::max(o.door.w, o.door.h) * 0.5 + 2.5);
             DoorRuntime::State was = r.state;
-            r.tick((float)dt, nearby || evHeld.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), o.door.stayOpen);
+            r.tick((float)dt, hold || evHeld.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), through && !inWay ? 0.25f : o.door.stayOpen);
+            if (r.state == DoorRuntime::Closing && was != DoorRuntime::Closing) doorOpenerSide.erase(o.id);
             if (r.state != was) {   // its sounds, from where the door is: opening, closing
                 if (r.state == DoorRuntime::Opening) { if (!o.door.openSound.empty()) PlaySoundIn(SND_WORLD, o.door.openSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorOpen, 1, &c); }
                 if (r.state == DoorRuntime::Closing) { if (!o.door.closeSound.empty()) PlaySoundIn(SND_WORLD, o.door.closeSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorClose, 1, &c); }
