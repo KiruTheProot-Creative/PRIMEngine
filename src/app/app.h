@@ -17,6 +17,7 @@
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
+#include "../game/npcs.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
@@ -447,6 +448,9 @@ struct App {
     void MapEditorWindow(); void MapEditorStart(); void MapEditorScanStep(); void MapEditorPicture(); void MapNotesSave();
     bool MapColumnOfBlock(BlockId v, int y, MapColumn& c);
     void DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double)>& toScreen, float pxPerBlock, float uiScale, const WorldMapData* explored, int selKind = 0, int selId = -1);   // explored: only what he has seen (the in-game map)
+    NpcBook npcs;               // the project's NPCs (npcs.txt; the NPCs window)
+    bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
+    void DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col);   // a stick figure in the world (a bed's sleeper, a spot's NPC)
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
     std::map<int, int> doorOpenerSide;   // (it closes once he has gone through to the other side)

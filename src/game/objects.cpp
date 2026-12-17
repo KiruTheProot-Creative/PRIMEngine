@@ -91,7 +91,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -202,6 +202,11 @@ double doorReachSpan(V3 rel, V3 n, double halfWidth, V3 f, double reach) {
     V3 s{ n.z, 0, -n.x }; double along = rel.x * s.x + rel.z * s.z, k = std::clamp(along, -halfWidth, halfWidth);
     return doorReachScore({ rel.x - s.x * k, 0, rel.z - s.z * k }, f, reach);
 }
+V3 bedLieWorld(const WorldObject& b) {   // (the offset turned by the bed's yaw: +z toward +x at 90, as doorNormal)
+    double a = b.yaw * 3.14159265358979323846 / 180, c = std::cos(a), s = std::sin(a);
+    return { b.pos.x + b.bed.lie.x * c + b.bed.lie.z * s, b.pos.y + b.bed.lie.y, b.pos.z - b.bed.lie.x * s + b.bed.lie.z * c };
+}
+double bedLieYawDeg(const WorldObject& b) { return b.yaw + b.bed.lieYaw; }
 static double fieldZ(const WorldObject& o, const ModelFrame& m, const Box3& op, int side) {   // just outside the door, on its front or back
     double k = std::max(objectStretch(o, m).z, 1e-6), gap = std::max(0.01f, o.door.fieldGap) / k;   // never right on the door: that would flicker (two surfaces at the same depth)
     return side == 0 ? op.lo.z - gap : op.hi.z + gap;
@@ -311,6 +316,8 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
               f << " pfx2 " << P2.wobble << " " << P2.fogsVisor << " " << P2.stayIn << " " << (P2.arc ? 1 : 0) << " " << P2.arcTo.x << " " << P2.arcTo.y << " " << P2.arcTo.z << " " << P2.arcBolts << " " << P2.arcJag; }
         if (L.anim.on() || L.matchGlow) f << " lanim " << glowAnimText(L.anim) << " " << (L.matchGlow ? 1 : 0);   // a light's animation (newer files)
         if (o.ownGlow) f << " glow " << glowAnimText(o.glowAnim);   // its own glow animation (else its model's)
+        if (o.kind == ObjKind::Bed) f << " bed " << o.bed.lie.x << " " << o.bed.lie.y << " " << o.bed.lie.z << " " << o.bed.lieYaw;
+        if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
         f << "\n";
     }
     return (bool)f;
@@ -376,6 +383,8 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                   P2.arcBolts = std::clamp(P2.arcBolts, 1, 6); P2.arcJag = std::clamp(P2.arcJag, 0.f, 1.f); } }
           else if (t == "grp") { float a, b, c; l >> a >> b >> c; }   // (no longer used)
           else if (t == "ambg") { int g = 0; if (l >> g) o.ambient.throughGlass = g != 0; }
+          else if (t == "bed") l >> o.bed.lie.x >> o.bed.lie.y >> o.bed.lie.z >> o.bed.lieYaw;
+          else if (t == "spot") { if (l >> o.spot.act >> o.spot.faceYaw) o.spot.act = std::clamp(o.spot.act, 0, 4); }
           else if (t == "ambp") { std::string n; if (l >> n) o.ambient.preset = unescText(n); }
           else if (t == "amb") {   // an ambient light's settings (newer files)
             AmbientSettings& A = o.ambient; std::string lk;

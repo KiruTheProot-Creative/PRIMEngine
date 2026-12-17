@@ -26,6 +26,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
+        case ObjKind::Spot: return "NPC spot";
         default: return o.model;
         }
     }
@@ -282,6 +283,24 @@ void App::HelperInspector(WorldObject& o) {
             break; }
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
+        case ObjKind::Bed: {
+            ImGui::SeparatorText("Bed");
+            Hint("Where its sleeper lies: the stick figure in the world. A house (Map editor) holds as many NPCs as it has beds.");
+            Prop("Lies at"); ch_ |= ImGui::DragScalarN("##lie", ImGuiDataType_Double, &o.bed.lie.x, 3, 0.01f, nullptr, nullptr, "%.2f");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Right, up and forward from the bed's pivot (blocks), turned with the bed.");
+            Prop("Head points"); ch_ |= ImGui::SliderFloat("##lieyaw", &o.bed.lieYaw, -180, 180, "%.0f deg");
+            std::string who; for (const NpcDef& n : npcs.npcs) if (n.bedId == o.id) who += (who.empty() ? "" : ", ") + n.name;
+            Prop("Sleeps here"); ImGui::TextDisabled("%s", who.empty() ? "nobody yet (NPCs window)" : who.c_str());
+            break; }
+        case ObjKind::Spot: {
+            ImGui::SeparatorText("NPC spot");
+            Hint("\"Stand here and do this\": an NPC's day can send them here (NPCs window > Day). Only seen in the editor.");
+            int a = o.spot.act; const char* acts[(int)NpcActivity::COUNT]; for (int i = 0; i < (int)NpcActivity::COUNT; i++) acts[i] = npcActivityName((NpcActivity)i);
+            Prop("What they do"); if (ImGui::Combo("##spact", &a, acts, (int)NpcActivity::COUNT)) { o.spot.act = a; ch_ = true; }
+            Prop("Facing"); ch_ |= ImGui::SliderFloat("##spface", &o.spot.faceYaw, -180, 180, "%.0f deg");
+            std::string who; for (const NpcDef& n : npcs.npcs) for (const NpcRoutineEntry& e : n.routine) if (e.place.spotId == o.id) { who += (who.empty() ? "" : ", ") + n.name; break; }
+            Prop("Used by"); ImGui::TextDisabled("%s", who.empty() ? "nobody yet" : who.c_str());
+            break; }
         case ObjKind::Teleporter: {
             ImGui::SeparatorText("Teleporter");
             Prop("Goes to world");
@@ -720,6 +739,7 @@ std::string App::UniqueObjectName(const std::string& base) const {
 bool App::PlacePose(WorldObject& o) {
         FrameRef m = ModelNamed(placing); if (!m || !toolValid) return false;
         o.model = placing; o.yaw = placeYaw;
+        if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }
         if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
         if (IsBuiltin(placing) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
@@ -735,7 +755,11 @@ bool App::PlacePose(WorldObject& o) {
     }
 
 void App::StartPlacing(const std::string& model) {
-        placingPrefab.clear(); placingDummy = false;
+        placingPrefab.clear(); placingDummy = false; placingSpot = false;
+        if (model == "@spot") {   // an NPC spot ("stand here and work"): the zone's little marker, only seen in the editor
+            placing = "@zone"; placingSpot = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
+            Toast("Placing an NPC spot: click to put it down, R turns it, right click stops"); return;
+        }
         if (model == "@dummy") {   // a training dummy: the hero's own body model, so his finishers play on it
             if (game.player.bodyModel.empty() || !meshModels.count(game.player.bodyModel)) { Toast("A training dummy uses the hero's body model: pick it first (Player > Body and movement)."); return; }
             placing = game.player.bodyModel; placingDummy = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
@@ -849,6 +873,16 @@ void App::DrawBox3(ImDrawList* dl, V3 lo, V3 hi, ImU32 col) {
         for (auto& k : e) Line3D(dl, q[k[0]], q[k[1]], col);
     }
 
+void App::DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col) {   // (lying: base is the hips, the head toward yaw; standing: base is the feet, facing yaw)
+        double a = yawDeg * 3.14159265358979 / 180; V3 f{ std::sin(a), 0, std::cos(a) }, r{ f.z, 0, -f.x }, up{ 0, 1, 0 };
+        double h = std::max(0.5f, game.player.height);
+        V3 feet = lying ? base - f * (h * 0.5) : base, head = lying ? base + f * (h * 0.42) : base + up * (h * 0.82), hip = lying ? base : base + up * (h * 0.5);
+        V3 along = lying ? f : up, sh = hip + along * (h * 0.32);
+        auto line = [&](V3 p, V3 q) { ImVec2 sp, sq; if (Project(p, sp) && Project(q, sq)) dl->AddLine(sp, sq, col, 2.5f); };
+        line(feet + r * 0.15, hip); line(feet - r * 0.15, hip); line(hip, sh); line(sh + r * 0.35 - along * 0.3, sh); line(sh - r * 0.35 - along * 0.3, sh); line(sh, head - along * 0.12);
+        ImVec2 hs; if (Project(head, hs)) dl->AddCircle(hs, 6, col, 12, 2.5f);
+        if (!lying) { V3 tip = base + f * 0.9 + up * 0.05; line(base + up * 0.05, tip); line(tip, tip - f * 0.25 + r * 0.15); line(tip, tip - f * 0.25 - r * 0.15); }   // (which way they face)
+    }
 void App::DrawObjectGuides(ImDrawList* dl) {   // selection box, object outlines (editor only)
         if (playMode) return;
         if (toolMode && toolSel == 1 && (selStage == 1 || selStage == 2)) {
@@ -867,6 +901,10 @@ void App::DrawObjectGuides(ImDrawList* dl) {   // selection box, object outlines
         if (toolMode && toolSel == 2 && placing.empty()) {
             int h = ObjectUnderCrosshair(toolValid ? toolHit.t + 0.01 : 160);
             if (h >= 0 && !(sel == Sel::Object && selIndex == h)) if (FrameRef m = ModelOf(objects[h])) { Box3 b = objectBounds(objects[h], *m); DrawBox3(dl, b.lo, b.hi, IM_COL32(255, 255, 255, 140)); }
+        }
+        for (const WorldObject& o : objects) {   // beds: where their sleeper lies; NPC spots: who stands there, and which way
+            if (o.kind == ObjKind::Bed) DrawFigure(dl, bedLieWorld(o), bedLieYawDeg(o), true, IM_COL32(200, 170, 255, 220));
+            if (o.kind == ObjKind::Spot) DrawFigure(dl, o.pos, o.yaw + o.spot.faceYaw, false, IM_COL32(255, 200, 120, 220));
         }
         if (toolMode && toolSel == 2 && !placing.empty()) {
             WorldObject o; o.scale = placeScale;
@@ -895,11 +933,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy };
-          const char* kn[] = { "Prop (it just stands there)", "Door (opens when you walk up)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)" };
-          int k = 0; for (int i = 0; i < 11; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)" };
+          int k = 0; for (int i = 0; i < 13; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 11)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 13)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

@@ -492,6 +492,17 @@ int main() {
         NpcDef one; one.routine = { { 9 * 60, {}, NpcActivity::Sit } }; NpcDef none;
         CHECK(day && routineAt(one, 2 * 60) && routineAt(one, 2 * 60)->act == NpcActivity::Sit && !routineAt(none, 100), "npcs: the routine entry in effect (out of order, wrapping past midnight, one entry, none)");
     }
+    {   // objects: beds (where the sleeper lies) and spots are saved
+        WorldObject b; b.id = 5; b.kind = ObjKind::Bed; b.model = "Bed"; b.pos = { 10, 64, -3 }; b.yaw = 90; b.bed.lie = { 0.2, 0.5, -0.4 }; b.bed.lieYaw = 15;
+        WorldObject sp; sp.id = 6; sp.kind = ObjKind::Spot; sp.model = "@spot"; sp.pos = { 1, 2, 3 }; sp.spot.act = 4; sp.spot.faceYaw = 200;
+        std::string fn = (std::filesystem::temp_directory_path() / "objs_bed_test.txt").string();
+        std::vector<WorldObject> in{ b, sp }, out; bool ok = saveObjects(fn, in) && loadObjects(fn, out) && out.size() == 2;
+        bool bed = ok && out[0].kind == ObjKind::Bed && std::fabs(out[0].bed.lie.z + 0.4) < 1e-9 && std::fabs(out[0].bed.lieYaw - 15) < 1e-5;
+        bool spot = ok && out[1].kind == ObjKind::Spot && out[1].spot.act == 4 && std::fabs(out[1].spot.faceYaw - 200) < 1e-4;
+        V3 lw = ok ? bedLieWorld(out[0]) : V3{};
+        bool lie = ok && std::fabs(lw.x - 9.6) < 1e-9 && std::fabs(lw.y - 64.5) < 1e-9 && std::fabs(lw.z + 3.2) < 1e-9 && std::fabs(bedLieYawDeg(out[0]) - 105) < 1e-9;
+        CHECK(bed && spot && lie && objKindUsed(16) && objKindUsed(17), "objects: beds and spots are saved, with where the sleeper lies");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

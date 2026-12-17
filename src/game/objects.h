@@ -39,8 +39,12 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, COUNT = 16 };
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || k == 15; }
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, COUNT = 18 };
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 17); }
+// a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
+// do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
+struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
+struct SpotSettings { int act = 2; float faceYaw = 0; };
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
 // own base light - a colour from each direction - its own fog, and its own colour look while you are in it
 struct AmbientSettings {
@@ -145,7 +149,10 @@ struct WorldObject {
     AmbientSettings ambient;                          // ambient lights
     BreakSettings brk;                                // breakable: what breaks it, what is in it
     PhysSettings phys;                                // physics: static or dynamic
+    BedSettings bed; SpotSettings spot;               // beds and NPC spots
 };
+V3 bedLieWorld(const WorldObject& bed);               // where its sleeper lies, in the world
+double bedLieYawDeg(const WorldObject& bed);          // (and which way, degrees)
 V3 objectStretch(const WorldObject& o, const ModelFrame& m);
 // its own x (right), y (up), z (front) in the world, turned yaw, then tilted (pitch: the front up) and rolled (roll: the right side down); degrees
 void turnAxes(double yawDeg, double pitchDeg, double rollDeg, V3& ax, V3& ay, V3& az);   // how much it is sized along its own x, y, z
