@@ -41,11 +41,13 @@ int App::RunQuickLook() {
         };
         struct Pic { std::string name; std::vector<uint8_t> px; bool night; bool loose = false; };   // (loose: a menu screen - mostly dark on purpose; only checked for being there and not blown out)
         std::vector<Pic> pics; int n = 0; float shotPuddles = -1;   // (shotPuddles: how far puddles have spread for the next picture; -1: as a fresh rain)
+        std::vector<EnvZone> shotZones; std::string shotLook;   // (the next picture's zones and colour look: the dark zones, Ashen)
         auto take = [&](const DemoShot& sh, const std::string& name, LightStyle style, bool night) {
             SetLightStyle(style);
             V3 dl = sh.target - sh.eye; double hz = std::sqrt(dl.x * dl.x + dl.z * dl.z);
             player.feet = { sh.eye.x, sh.eye.y - player.eyeH, sh.eye.z }; player.yaw = std::atan2(dl.x, dl.z); player.pitch = std::atan2(dl.y, hz); player.vel = { 0, 0, 0 };
-            settings.timeOfDay = sh.hour; info.environment = sh.env; info.zones.clear(); envState.update(0, player.eye(), info.environment, info.zones, true);
+            settings.timeOfDay = sh.hour; info.environment = sh.env; info.zones = shotZones; envState.update(0, player.eye(), info.environment, info.zones, true);
+            { std::string keepLook = info.look; if (!shotLook.empty()) info.look = shotLook; UpdateLook(0, true); info.look = keepLook; DarkZoneStep(1.0); }
             int wi = findWeather(sh.weather); weather.set(wi < 0 ? 1 : wi, true); weather.autoChange = false;
             weather.wetness = weather.now.rain > 0.1f ? 1.f : 0.f; weather.puddles = shotPuddles >= 0 ? shotPuddles : weather.now.rain > 0.5f ? 0.6f : 0.f; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
             waitLoaded();
@@ -185,6 +187,23 @@ int App::RunQuickLook() {
             settleLod();
             take(farShot, "forest_far_real", LightStyle::Classic, false);
             settings.renderDistance = keepRD; settings.distantDetail = keepDD; lodSelForce = true;
+        }
+        {   // Ashen (the Dark Souls look and air), then Lorey's dark zones: at the edge, deep inside, and their wall of fog from outside
+            DemoShot ash = find("house_noon"); ash.env = "ashen"; ash.weather = "overcast"; ash.hour = 14.5f; shotLook = "Ashen";
+            take(ash, "ashen_day", LightStyle::Classic, false); pics.back().loose = true;
+            ash.hour = 18.4f; take(ash, "ashen_dusk", LightStyle::Classic, false); pics.back().loose = true;
+            V3 e = ash.eye, d = ash.target - ash.eye;
+            EnvZone z; z.name = "Ellen's Rest"; z.env = "dark"; z.look = "Dark zone"; z.dark = true;
+            z.lo = { ifloor(e.x) - 60, ifloor(e.y) - 24, ifloor(e.z) - 60 }; z.hi = { ifloor(e.x) + 60, ifloor(e.y) + 40, ifloor(e.z) + 60 };
+            z.deep = 240; shotZones = { z }; ash.hour = 14.5f;
+            take(ash, "dark_zone_edge", LightStyle::Classic, false); pics.back().loose = true;
+            shotZones[0].deep = 12; take(ash, "dark_zone_deep", LightStyle::Classic, false); pics.back().loose = true;
+            EnvZone w = z; w.deep = 40;   // (from outside: its near side 6 blocks ahead, across the view)
+            if (std::fabs(d.x) > std::fabs(d.z)) { int s = d.x > 0 ? 1 : -1; int nearX = ifloor(e.x) + 6 * s; w.lo.x = s > 0 ? nearX : nearX - 120; w.hi.x = s > 0 ? nearX + 120 : nearX; }
+            else { int s = d.z > 0 ? 1 : -1; int nearZ = ifloor(e.z) + 6 * s; w.lo.z = s > 0 ? nearZ : nearZ - 120; w.hi.z = s > 0 ? nearZ + 120 : nearZ; }
+            w.hi.y = ifloor(e.y) + 10; shotZones = { w };
+            take(ash, "dark_zone_wall", LightStyle::Classic, false); pics.back().loose = true;
+            shotZones.clear(); shotLook.clear(); UpdateLook(0, true);
         }
         std::string titleProblem;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
