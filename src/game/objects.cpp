@@ -181,6 +181,23 @@ void DoorRuntime::tick(float dt, bool near, float openLen, float closeLen, float
     case Restoring: field = std::min(1.f, t / restoreTime); clip = -1; if (t >= restoreTime) { state = Closed; t = 0; field = 1; } break;
     }
 }
+V3 doorNormal(const WorldObject& o) { double a = o.yaw * 3.14159265358979323846 / 180; return { std::sin(a), 0, std::cos(a) }; }
+int doorSide(V3 rel, V3 n) { double d = rel.x * n.x + rel.z * n.z; return d > 0.05 ? 1 : d < -0.05 ? -1 : 0; }
+bool doorInDoorway(V3 rel, V3 n, double halfWidth) {
+    double along = rel.x * n.x + rel.z * n.z, side = std::fabs(rel.x * n.z - rel.z * n.x);
+    return std::fabs(along) < 0.6 && side < halfWidth + 0.3;
+}
+bool doorPassedThrough(int openerSide, V3 rel, V3 n, double past) {
+    double along = rel.x * n.x + rel.z * n.z;
+    return openerSide != 0 && along * openerSide < 0 && std::fabs(along) >= past;
+}
+double doorReachScore(V3 rel, V3 f, double reach) {
+    double d = std::sqrt(rel.x * rel.x + rel.z * rel.z), fl = std::sqrt(f.x * f.x + f.z * f.z);
+    if (d > reach || fl < 1e-9) return -1;
+    if (d < 1e-9) return 1;
+    double s = (-rel.x * f.x - rel.z * f.z) / (d * fl);
+    return s < 0.5 ? -1 : s;
+}
 static double fieldZ(const WorldObject& o, const ModelFrame& m, const Box3& op, int side) {   // just outside the door, on its front or back
     double k = std::max(objectStretch(o, m).z, 1e-6), gap = std::max(0.01f, o.door.fieldGap) / k;   // never right on the door: that would flicker (two surfaces at the same depth)
     return side == 0 ? op.lo.z - gap : op.hi.z + gap;

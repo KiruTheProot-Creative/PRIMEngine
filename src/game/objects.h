@@ -180,6 +180,15 @@ struct DoorRuntime {
     int clip = -1; float clipTime = 0;                // which animation to show: 0 open, 1 close, -1 none (as imported = closed)
 };
 
+// doors you open with Use (E): which way a door faces (flat, from its yaw), which side of it a point is on (rel: the point minus the door's
+// middle; 0 right at it), whether it stands in the doorway, whether whoever opened it from openerSide has gone through (and `past` beyond),
+// how well the hero reaches and faces it (-1: too far or not in front; up to 1 facing it straight)
+V3 doorNormal(const WorldObject& o);
+int doorSide(V3 rel, V3 n);
+bool doorInDoorway(V3 rel, V3 n, double halfWidth);
+bool doorPassedThrough(int openerSide, V3 rel, V3 n, double past = 1.5);
+double doorReachScore(V3 rel, V3 heroForward, double reach = 2.0);
+
 // the forcefield's place: a thin box filling the opening (opening: in model space)
 Box3 fieldBox(const WorldObject& o, const ModelFrame& m, const Box3& opening);
 void fieldQuad(const WorldObject& o, const ModelFrame& m, const Box3& opening, V3& origin, V3& across, V3& up, int side = 0);   // side 0 front, 1 back

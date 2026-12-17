@@ -407,6 +407,15 @@ int main() {
     }
 
     // FBX: the door from Blockbench (text FBX with two sliding parts), and a tiny binary FBX
+    {   // doors: Use opens the one you face; it closes once its opener has gone through
+        WorldObject d; d.yaw = 0; V3 n = doorNormal(d);
+        bool side = doorSide({ 0, 0, 2 }, n) == 1 && doorSide({ 0, 0, -2 }, n) == -1 && doorSide({ 0.5, 0, 0.01 }, n) == 0;
+        bool way = doorInDoorway({ 0.4, 0, 0.3 }, n, 1) && !doorInDoorway({ 0, 0, 1.0 }, n, 1) && !doorInDoorway({ 1.6, 0, 0 }, n, 1);
+        bool past = doorPassedThrough(-1, { 0, 0, 1.6 }, n) && !doorPassedThrough(-1, { 0, 0, 1.2 }, n) && !doorPassedThrough(1, { 0, 0, 1.6 }, n);
+        bool reach = doorReachScore({ 0, 0, -1.5 }, { 0, 0, 1 }) > 0.9 && doorReachScore({ 0, 0, -1.5 }, { 0, 0, -1 }) < 0 && doorReachScore({ 0, 0, -2.5 }, { 0, 0, 1 }) < 0;
+        WorldObject t; t.yaw = 90; V3 m = doorNormal(t); bool turned = std::fabs(m.x - 1) < 1e-9 && std::fabs(m.z) < 1e-9 && m.y == 0;
+        CHECK(side && way && past && reach && turned, "doors: which side, the doorway, passed through, in reach and faced");
+    }
     {
         std::string err; MeshModel door;
         bool ok = importModel(std::string(SOURCE_DIR) + "/assets/examples/DOOR_01.fbx", door, err);
