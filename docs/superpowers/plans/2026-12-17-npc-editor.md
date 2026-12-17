@@ -41,15 +41,16 @@
   - `struct NpcPlace { int areaId = 0; uint32_t spotId = 0; };` (one of the two set; both 0 = home)
   - `struct NpcRoutineEntry { int minute = 0; NpcPlace place; NpcActivity act = NpcActivity::Stand; };` (minute of the day, 0–1439)
   - `struct NpcLine { std::string text; int fromMinute = 0, toMinute = 1440; std::string quest; int questStep = -1; bool firstMeeting = false; };`
-  - `struct NpcDef { std::string id, name, bodyModel, hairStyle, outfit; bool hairHidden = false; int homeArea = 0; uint32_t bedId = 0; std::vector<NpcRoutineEntry> routine; std::vector<NpcLine> lines; };`
+  - `enum class NpcFear { Fleeing, LookingBack, Flinching, Own, COUNT }; const char* npcFearName(NpcFear);` (the swallowed's frozen moment; Own: held in whatever they were doing)
+  - `struct NpcDef { std::string id, name, bodyModel, hairStyle, outfit; bool hairHidden = false; int homeArea = 0; uint32_t bedId = 0; std::vector<NpcRoutineEntry> routine; std::vector<NpcLine> lines; NpcFear fear = NpcFear::Fleeing; std::string fearClip; float fearAt = 0; };` (fearClip / fearAt: the clip and the moment in it that holds the pose; "" = a default per fear, chosen with the swallowed plan)
   - `struct NpcBook { std::vector<NpcDef> npcs; bool save(const std::string& path) const; bool load(const std::string& path); NpcDef* find(const std::string& id); std::string newId(const std::string& name) const; };` (load: missing file = empty, true; through `VIn`)
   - `const NpcRoutineEntry* routineAt(const NpcDef& n, int minuteOfDay);` (the entry in effect: the last one at or before the minute, else the last of the day; nullptr when the routine is empty)
 - [ ] **Step 1: Write the failing tests**
-  - `npcs: saved and loaded` — two NPCs, one named `Brother "Ald" Rüd` with outfit `Travelers Clothes.png`, hair `swept`, hairHidden, home 4, bed 77, three routine entries and two lines (one with quest `the_mill` step 2 and firstMeeting); round trip through a temp file keeps every field; `load` of a missing file gives an empty book.
+  - `npcs: saved and loaded` — two NPCs, one named `Brother "Ald" Rüd` with outfit `Travelers Clothes.png`, hair `swept`, hairHidden, home 4, bed 77, three routine entries, two lines (one with quest `the_mill` step 2 and firstMeeting) and fear LookingBack with fearClip `run` at 0.42; round trip through a temp file keeps every field; `load` of a missing file gives an empty book.
   - `npcs: the routine entry in effect` — entries at 22:00 sleep, 06:30 work, 12:00 stand, given out of order: 07:00 → work, 06:30 → work, 23:59 → sleep, 03:00 → sleep (wraps from the night before), 12:00 → stand; one entry: always that entry; empty: nullptr.
   - `npcs: new ids are unique` — `newId("Old Tom")` gives `old_tom`, and `old_tom_2` once `old_tom` exists.
 - [ ] **Step 2: Run** `cd /tmp/lb && cmake . && make -j2 game_test` — expect build errors.
-- [ ] **Step 3: Implement** the module. Text format, one item per line: `npc <id>` then indented `name`, `body`, `hair`, `outfit`, `hairhidden`, `home <area> <bed>`, `at <minute> <act> <area> <spot>`, `line <from> <to> <quest> <step> <first> <text>`, `end` (strings through `escText` / `unescText`; `-` for empty single tokens). Routines are kept sorted by minute on load and on save.
+- [ ] **Step 3: Implement** the module. Text format, one item per line: `npc <id>` then indented `name`, `body`, `hair`, `outfit`, `hairhidden`, `home <area> <bed>`, `at <minute> <act> <area> <spot>`, `line <from> <to> <quest> <step> <first> <text>`, `fear <kind> <clip> <at>`, `end` (strings through `escText` / `unescText`; `-` for empty single tokens). Routines are kept sorted by minute on load and on save.
 - [ ] **Step 4: Run** `./game_test` — the three checks pass; all passed.
 - [ ] **Step 5: Commit** `NPCs: the NPC book (look, home, routine, lines)`.
 
@@ -102,6 +103,7 @@
 - [ ] **Step 3: Home:** area (House, Shop and Inn areas of this world's map notes, by name), bed (its beds from `bedsInArea`, "first free" by default), and "N beds, M living here" with the homeless named. Changing home runs `assignBeds`.
 - [ ] **Step 4: Day:** the routine as rows (time as hour and minute, place: home / an area / a Spot by name, activity), add, remove; kept sorted by time.
 - [ ] **Step 5: Words:** lines as rows (text, from–to time, quest and step, first meeting only), add, remove.
+- [ ] **Step 5b: Swallowed:** the frozen moment (Fleeing / Looking back / Flinching / Their own), the clip and the moment in it (a combo of the body model's clips and a time slider), and "Show the pose in the viewer"; a line under it: "When the dark takes their place they freeze like this. Twitching, moving while unseen and the flames come with the swallowed plan."
 - [ ] **Step 6: Saving:** `npcs.txt` after each finished edit (`IsItemDeactivatedAfterEdit` for text and sliders; at once for combos and buttons), not on every keystroke.
 - [ ] **Step 7: Verify** — stub syntax check, hidden-code scan, all tests; commit `NPCs window: look, home and bed, the day, lines`; push; Windows build green.
 
