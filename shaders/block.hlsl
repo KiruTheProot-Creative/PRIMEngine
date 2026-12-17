@@ -2671,8 +2671,9 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
                 float l2 = dkFar(px + d4[q] * w, lz);
                 if (l2 > lz * 1.04) edge = 1;                                              // a silhouette: what is next to it is farther
                 else if (abs(l2 - lz) < lz * 0.04 && dot(n, gSurface.Load(int3(clamp(px + d4[q] * w, int2(0, 0), int2(gDepth.zw) - 1), 0)).xyz * 2 - 1) < 0.707) edge = 1;   // a block's edge
-                [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.04) rim = max(rim, 1 - (s - 1) / 4.0);
+                [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.08) rim = max(rim, 1 - (s - 1) / 4.0);
             }
+            rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
             c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), 0.3 * rim);
             c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edge);
         }
@@ -2695,8 +2696,8 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float3 wp = dir * a + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y), top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w;
         float2 q = float2(wp.x + wp.z, wp.y);
         float nz = rnoise(q * 0.35 + float2(t * 0.05, -t * 0.22)) * 0.6 + rnoise(q * 1.1 + float2(-t * 0.08, -t * 0.4)) * 0.4;
-        float op = (0.4 + 0.3 * saturate(1 - wy / 3)) * (0.7 + 0.6 * nz) * saturate((top - wy - nz * 3) / 2.5);
-        c = lerp(c, lerp(dkLin(float3(0.36, 0.33, 0.41)), dkLin(float3(0.23, 0.2, 0.28)), saturate(wy / max(top, 1))), saturate(op));
+        float op = (0.5 + 0.3 * saturate(1 - wy / 3)) * (0.75 + 0.5 * nz) * saturate((top - wy - nz * 3) / 2.5);
+        c = lerp(c, lerp(dkLin(float3(0.44, 0.41, 0.48)), dkLin(float3(0.29, 0.26, 0.34)), saturate(wy / max(top, 1))) * (0.85 + 0.3 * nz), saturate(op));
     }
     return c;
 }

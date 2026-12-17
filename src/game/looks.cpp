@@ -52,9 +52,9 @@ const std::vector<ColorLook>& lookPresets() {   // (Natural, Classic, Neon night
         fr.highlights = 0xDDF4FF; fr.highlightsAmount = 0.2f; fr.bloom = 1.1f; p.push_back(fr);
         // Ashen (Dark Souls): muted and heavy - colour mostly drained, a little warm; cold blue-grey shadows that stay dark (the eye barely adapts),
         // pale gold where fire and sun touch, fire glows wide in a low ashen haze, dark corners, a little grain
-        ColorLook ash; ash.name = "Ashen"; ash.exposure = -0.3f; ash.adapt = 0.3f; ash.adaptSpeed = 1.0f; ash.contrast = 1.12f; ash.saturation = 0.68f; ash.warmth = 0.08f;
-        ash.shadows = 0x24303A; ash.shadowsAmount = 0.35f; ash.highlights = 0xF0D29A; ash.highlightsAmount = 0.22f; ash.bloom = 1.1f; ash.bloomSize = 1.25f;
-        ash.grain = 0.12f; ash.vignette = 0.4f; ash.fog = 0.012f; ash.fogHeight = 40; ash.fogThin = 30; ash.fogColor = 0x8C8A80; ash.fogGlow = 0.02f;
+        ColorLook ash; ash.name = "Ashen"; ash.exposure = -0.3f; ash.adapt = 0.3f; ash.adaptSpeed = 1.0f; ash.contrast = 1.12f; ash.saturation = 0.72f; ash.warmth = 0.15f;
+        ash.shadows = 0x24303A; ash.shadowsAmount = 0.35f; ash.highlights = 0xF0CC8A; ash.highlightsAmount = 0.3f; ash.bloom = 1.1f; ash.bloomSize = 1.25f;
+        ash.grain = 0.12f; ash.vignette = 0.4f; ash.fog = 0.012f; ash.fogHeight = 40; ash.fogThin = 30; ash.fogColor = 0x948B78; ash.fogGlow = 0.02f;
         ash.lightFog = 0.9f; ash.bounce = 0.8f; ash.flare = 0.1f; p.push_back(ash);
         // Dark zone (Lorey's swallowed lands): the drain, fog and outlines come from the zone itself; this keeps the dark dark, the lantern glowing
         ColorLook dz; dz.name = "Dark zone"; dz.adapt = 0.15f; dz.contrast = 1.05f; dz.bloom = 1.3f; dz.bloomSize = 1.2f; dz.grain = 0.15f; dz.vignette = 0.45f;
