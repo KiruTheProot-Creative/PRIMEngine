@@ -7,6 +7,7 @@
 #include "../src/game/quests.h"
 #include "../src/game/worldmap.h"
 #include "../src/game/mapnotes.h"
+#include "../src/game/npcs.h"
 #include "../src/game/crafting.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
@@ -468,6 +469,32 @@ int main() {
         for (int i = 0; i < 500 && !job.ready(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         Parchment got; bool done = job.ready() && job.take(got);
         CHECK(started && busy && done && got.rgba == now.rgba && got.w == now.w && !job.ready(), "map: the parchment drawn on a worker thread is the same picture (one at a time)");
+    }
+    {   // npcs: the NPC book saved and loaded (every field; names with quotes and accents)
+        NpcBook B; NpcDef a; a.id = "ald"; a.name = "Brother \"Ald\" R\xC3\xBC" "d"; a.bodyModel = "body_animations_M_v29"; a.hairStyle = "swept"; a.outfit = "Travelers Clothes.png";
+        a.hairHidden = true; a.homeArea = 4; a.bedId = 77; a.fear = NpcFear::LookingBack; a.fearClip = "run"; a.fearAt = 0.42f;
+        a.routine = { { 22 * 60, { 0, 0 }, NpcActivity::Sleep }, { 6 * 60 + 30, { 0, 12 }, NpcActivity::Work }, { 12 * 60, { 9, 0 }, NpcActivity::Stand } };
+        NpcLine l1; l1.text = "The forge won't light itself, lad."; l1.fromMinute = 360; l1.toMinute = 1200; NpcLine l2; l2.text = "You're the cadet?"; l2.quest = "the_mill"; l2.questStep = 2; l2.firstMeeting = true;
+        a.lines = { l1, l2 }; B.npcs.push_back(a); NpcDef b; b.id = "mae"; b.name = "Mae"; B.npcs.push_back(b);
+        std::string fn = (std::filesystem::temp_directory_path() / "npcs_test.txt").string();
+        NpcBook L; bool ok = B.save(fn) && L.load(fn) && L.npcs.size() == 2; const NpcDef* r = ok ? &L.npcs[0] : nullptr;
+        bool same = r && r->id == "ald" && r->name == a.name && r->bodyModel == a.bodyModel && r->hairStyle == "swept" && r->outfit == a.outfit && r->hairHidden && r->homeArea == 4 && r->bedId == 77
+                 && r->fear == NpcFear::LookingBack && r->fearClip == "run" && std::fabs(r->fearAt - 0.42f) < 1e-5f && r->routine.size() == 3 && r->routine[0].minute == 6 * 60 + 30 && r->routine[0].place.spotId == 12
+                 && r->routine[1].place.areaId == 9 && r->routine[2].act == NpcActivity::Sleep && r->lines.size() == 2 && r->lines[0].text == l1.text && r->lines[0].fromMinute == 360 && r->lines[0].toMinute == 1200
+                 && r->lines[1].quest == "the_mill" && r->lines[1].questStep == 2 && r->lines[1].firstMeeting && L.npcs[1].name == "Mae" && L.npcs[1].outfit.empty();
+        NpcBook E; bool missing = E.load(fn + ".none") && E.npcs.empty();
+        CHECK(same && missing, "npcs: saved and loaded (look, home, routine sorted by time, lines, the swallowed pose; no file: empty)");
+    }
+    {   // npcs: the routine entry in effect at a minute of the day (wrapping past midnight)
+        NpcDef n; n.routine = { { 22 * 60, {}, NpcActivity::Sleep }, { 6 * 60 + 30, {}, NpcActivity::Work }, { 12 * 60, {}, NpcActivity::Stand } };
+        auto act = [&](int m) { const NpcRoutineEntry* e = routineAt(n, m); return e ? (int)e->act : -1; };
+        bool day = act(7 * 60) == (int)NpcActivity::Work && act(6 * 60 + 30) == (int)NpcActivity::Work && act(23 * 60 + 59) == (int)NpcActivity::Sleep && act(3 * 60) == (int)NpcActivity::Sleep && act(12 * 60) == (int)NpcActivity::Stand;
+        NpcDef one; one.routine = { { 9 * 60, {}, NpcActivity::Sit } }; NpcDef none;
+        CHECK(day && routineAt(one, 2 * 60) && routineAt(one, 2 * 60)->act == NpcActivity::Sit && !routineAt(none, 100), "npcs: the routine entry in effect (out of order, wrapping past midnight, one entry, none)");
+    }
+    {   // npcs: new ids are unique
+        NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
+        CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");
     }
     {   // map notes: inside an area (an L shape)
         MapArea a; a.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
