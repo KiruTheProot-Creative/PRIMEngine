@@ -20,13 +20,18 @@ namespace fs = std::filesystem;
 namespace mc {
 
 // ------------------------------------------------------------------ the model
+int MeshModel::findLook(const std::string& name) const {
+    for (size_t i = 0; i < looks.size(); i++) if (looks[i] == name) return (int)i + 1;
+    return 0;
+}
 void MeshModel::update() {
     lo = { 1e30, 1e30, 1e30 }; hi = { -1e30, -1e30, -1e30 };
-    for (const MeshVert& v : raw) {
+    for (size_t q = 0; q < raw.size(); q++) {
+        const MeshVert& v = raw[q]; if (q < vlook.size() && vlook[q] && vlook.size() == raw.size()) continue;   // (hair: not part of his size)
         lo = { std::min(lo.x, (double)v.p[0]), std::min(lo.y, (double)v.p[1]), std::min(lo.z, (double)v.p[2]) };
         hi = { std::max(hi.x, (double)v.p[0]), std::max(hi.y, (double)v.p[1]), std::max(hi.z, (double)v.p[2]) };
     }
-    if (raw.empty()) lo = hi = { 0, 0, 0 };
+    if (lo.x > hi.x) lo = hi = { 0, 0, 0 };
     sx = (hi.x - lo.x) * unitScale; sy = (hi.y - lo.y) * unitScale; sz = (hi.z - lo.z) * unitScale;
     pivot = { sx * 0.5, 0, sz * 0.5 };
     transparent = false;
@@ -40,7 +45,7 @@ static bool getStr(std::istream& f, std::string& s) { uint32_t n; if (!get(f, n)
 
 bool MeshModel::save(const std::string& path) const {
     std::ofstream f(fs::u8path(path), std::ios::binary); if (!f) return false;
-    f.write("PMSH", 4); put(f, (uint32_t)5); putStr(f, name); putStr(f, source); put(f, unitScale);
+    f.write("PMSH", 4); put(f, (uint32_t)6); putStr(f, name); putStr(f, source); put(f, unitScale);
     put(f, (uint32_t)raw.size()); f.write((const char*)raw.data(), raw.size() * sizeof(MeshVert));
     put(f, (uint32_t)idx.size()); f.write((const char*)idx.data(), idx.size() * 4);
     put(f, (int32_t)tw); put(f, (int32_t)th); f.write((const char*)tex.data(), tex.size());
@@ -53,12 +58,14 @@ bool MeshModel::save(const std::string& path) const {
     }
     for (const MeshPart& p : parts) { put(f, (int32_t)p.parentPart); put(f, (int32_t)p.order); }   // v3: parts inside moving parts
     put(f, (uint32_t)ik.size()); for (const MeshIK& k : ik) for (int v : { k.root, k.mid, k.end, k.target, k.pole }) put(f, (int32_t)v);   // v4: IK chains
+    put(f, (uint32_t)looks.size()); for (const std::string& s : looks) putStr(f, s); put(f, (int32_t)lookOn);   // v6: looks (hair styles)
+    put(f, (uint32_t)vlook.size()); f.write((const char*)vlook.data(), vlook.size());
     return (bool)f;
 }
 bool MeshModel::load(const std::string& path) {
     VIn f(path, std::ios::binary); if (!f) return false;
     char m[4]; uint32_t ver = 0, nv = 0, ni = 0; int32_t w = 0, h = 0;
-    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 5) return false;
+    if (!f.read(m, 4) || std::memcmp(m, "PMSH", 4) || !get(f, ver) || ver < 1 || ver > 6) return false;
     if (!getStr(f, name) || !getStr(f, source) || !get(f, unitScale) || !get(f, nv) || nv > (1u << 24)) return false;
     raw.resize(nv); if (!f.read((char*)raw.data(), nv * sizeof(MeshVert))) return false;
     if (!get(f, ni) || ni > (1u << 26)) return false;
@@ -66,7 +73,7 @@ bool MeshModel::load(const std::string& path) {
     if (!get(f, w) || !get(f, h) || w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
     tw = w; th = h; tex.resize((size_t)w * h * 4); if (!f.read((char*)tex.data(), tex.size())) return false;
     for (uint32_t i : idx) if (i >= nv) return false;
-    parts.clear(); vpart.clear(); clips.clear(); ik.clear();
+    parts.clear(); vpart.clear(); clips.clear(); ik.clear(); looks.clear(); vlook.clear(); lookOn = 0;
     if (ver >= 2) {
         uint32_t np = 0; if (!get(f, np) || np > 65535) return false;
         parts.resize(np);
@@ -85,6 +92,11 @@ bool MeshModel::load(const std::string& path) {
         if (ver >= 4) { uint32_t nk = 0; if (!get(f, nk) || nk > 4096) return false; ik.resize(nk);
             for (MeshIK& k : ik) { int32_t v[5]; for (int32_t& q : v) if (!get(f, q)) return false;
                 k.root = v[0]; k.mid = v[1]; k.end = v[2]; k.target = v[3]; k.pole = v[4]; } }
+        if (ver >= 6) {
+            uint32_t nl = 0; int32_t on = 0; if (!get(f, nl) || nl > 250) return false; looks.resize(nl); for (std::string& s : looks) if (!getStr(f, s)) return false;
+            uint32_t nvl = 0; if (!get(f, on) || !get(f, nvl) || (nvl && nvl != nv)) return false; vlook.resize(nvl); if (nvl && !f.read((char*)vlook.data(), nvl)) return false;
+            lookOn = on >= 0 && on <= (int)nl ? on : 0; for (uint8_t& q : vlook) if (q > nl) q = 0;
+        }
     }
     if (ver < 5) mirrorX();   // (saved before v5: still the file's right-handed way, so drawn mirrored)
     update(); return true;
@@ -560,10 +572,23 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
     // ---- the shapes: cubes and meshes, each placed where its group has it at rest
     int shapes = 0;
     std::vector<uint16_t> vp;   // per corner: its part
+    std::vector<uint8_t> vl;    // per corner: its look (hair_<style>_...: 1-based), 0 always there
     for (size_t e = 0; e < j["elements"].size(); e++) {
         const Json& el = j["elements"][e]; std::string type = el.has("type") ? el["type"].str() : "cube";
         if (type != "cube" && type != "mesh") continue;
-        if (el.has("visibility") && el["visibility"].type == Json::Bool && !el["visibility"].b) continue;
+        int look = 0; bool shown = !(el.has("visibility") && el["visibility"].type == Json::Bool && !el["visibility"].b);
+        {   // hair_<style>_<part>: one of the switchable looks, kept even when hidden in the file (the game picks one)
+            std::string nm = el["name"].str();
+            if (nm.size() > 5 && nm.compare(0, 5, "hair_") == 0) {
+                std::string st = nm.substr(5); size_t u = st.find('_'); if (u != std::string::npos) st = st.substr(0, u);
+                if (!st.empty()) {
+                    auto it = std::find(m.looks.begin(), m.looks.end(), st);
+                    if (it == m.looks.end() && m.looks.size() < 250) { m.looks.push_back(st); it = m.looks.end() - 1; }
+                    if (it != m.looks.end()) { look = (int)(it - m.looks.begin()) + 1; if (shown && !m.lookOn) m.lookOn = look; }
+                }
+            }
+        }
+        if (!shown && !look) continue;   // (hidden in Blockbench: not in the game)
         if (el.has("export") && el["export"].type == Json::Bool && !el["export"].b) continue;
         auto ep = elemPart.find(el["uuid"].str()); int part = ep == elemPart.end() ? -1 : ep->second;
         fbx::M4 W = part >= 0 ? restW[part] : fbx::ident();
@@ -650,7 +675,7 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
                 if (ids.size() == 4) B.tri(vert(ids[0]), vert(ids[2]), vert(ids[3]), ti, ref);
             }
         }
-        vp.resize(B.v.size(), part >= 0 ? (uint16_t)part : (uint16_t)0xFFFF); (void)before;
+        vp.resize(B.v.size(), part >= 0 ? (uint16_t)part : (uint16_t)0xFFFF); vl.resize(B.v.size(), (uint8_t)look); (void)before;
         shapes++;
     }
     if (!shapes) { err = "This Blockbench file has no cubes or meshes in it."; return false; }
@@ -701,6 +726,7 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
         }
         m.clips.push_back(clip);
     }
+    m.vlook = vl; if (m.looks.empty()) m.vlook.clear();
     B.finish(m); m.vpart = vp; if (m.parts.empty()) m.vpart.clear();
     m.unitScale = 1.0 / 16; m.update();
     return true;

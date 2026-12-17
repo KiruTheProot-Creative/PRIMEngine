@@ -34,6 +34,10 @@ struct MeshModel {
     std::vector<MeshPart> parts; std::vector<uint16_t> vpart;   // vpart: per vertex, 0xFFFF = does not move
     std::vector<AnimClip> clips;                      // e.g. "open" and "close" of a door
     std::vector<MeshIK> ik;                           // IK chains: a clip that moves a chain's target bends that limb to it
+    // looks to switch between (Lorey's hair styles: Blockbench cubes named hair_<style>_<part>, hidden ones too): per vertex 0 = always
+    // there, k = looks[k - 1]'s; lookOn: the one the file shows (1-based, 0 none). They don't count toward its size
+    std::vector<std::string> looks; std::vector<uint8_t> vlook; int lookOn = 0;
+    int findLook(const std::string& name) const;   // 1-based; 0 if there is none
     // worked out by update()
     V3 lo{ 0, 0, 0 }, hi{ 0, 0, 0 }; double sx = 0, sy = 0, sz = 0; V3 pivot{ 0, 0, 0 }; bool transparent = false;
     void update();

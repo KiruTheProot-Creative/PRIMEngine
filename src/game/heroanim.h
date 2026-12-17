@@ -14,6 +14,8 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     std::string crouchIdle = "crouch_idle", crouchWalk = "crouch_walk", crouchEnter = "crouch_enter", crouchExit = "crouch_exit";
     std::string jumpStart = "jump_start", jumpRise = "jump_rise", jumpFall = "jump_fall", jumpLand = "jump_land";
     std::string rollForward = "roll_forward", rollLeft = "roll_left", rollRight = "roll_right";
+    std::string rollBonk = "roll_bonk";   // (v29) a roll into a wall: hits it head first, sits dazed, gets up; ends 8 px back
+    float bonkUntil = 5 / 24.f, exitBonk = 30 / 24.f;   // a roll bonks while its dive lasts (frames 0-5); a roll or block can leave the bonk from its frame 30
     std::string dodgeBack = "dodge_back";   // a quick backstep (Lorey's v23): Dodge + Back while targeting, or Dodge with no direction
     std::string ledgeGrab = "ledge_grab", ledgeHang = "ledge_hang", ledgeClimb = "ledge_climb";   // (posed from the ledge's edge, not his feet)
     // v27 (Lorey's audit): in-betweens, hits, drinking, resting, moving along a ledge
@@ -62,7 +64,7 @@ struct HeroInput {
     float dt = 0;
 };
 enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit, Turn, RunStop, LandRun, LandHard, Stagger, Knockdown, Lying, GetUp, RestEnter, Rest, RestExit, LedgeDrop,
-                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp };
+                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp, Bonk };
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
@@ -105,6 +107,8 @@ bool heroLedgeDrop(const MeshModel& m, const HeroClips& c, HeroState& s);
 // swimming (v27): a dive from the edge (pushOffNow at its frame 9; from a run it skips the crouch), into the water (0 head-first: dive_enter,
 // 1 feet-first: water_land), down from the surface, up to it; true: the clip plays. heroCanSwim: the model has the swim clips
 bool heroCanSwim(const MeshModel& m, const HeroClips& c);
+// a roll stopped by a wall during its dive: roll_bonk instead (true: it plays; the game faces him at the wall for a side roll)
+bool heroBonk(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroDive(const MeshModel& m, const HeroClips& c, HeroState& s, bool fromRun);
 bool heroIntoWater(const MeshModel& m, const HeroClips& c, HeroState& s, int how);
 bool heroSwimDown(const MeshModel& m, const HeroClips& c, HeroState& s);

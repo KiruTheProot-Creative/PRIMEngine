@@ -2292,6 +2292,37 @@ int main() {
         CHECK(can && tread && stroke && crawl && down && diving && hover && under && upClip && afloat && dived && pushed9 && fall && enter && runDive,
               "swimming: treading, the stroke, the crawl, the surface dive, under water, coming up, a dive pushing off on frame 9 (from a run sooner), head-first in the air, into the water");
     }
+    {   // hair styles (Lorey's v28): hair_<style>_<part> cubes, hidden ones kept as looks to pick; other hidden cubes stay out; hair is not his size
+        std::string bb = R"({"meta":{"format_version":"5.0"},"resolution":{"width":16,"height":16},"textures":[],
+          "elements":[
+            {"name":"body","type":"cube","from":[0,0,0],"to":[1,32,1],"origin":[0,0,0],"faces":{"north":{"uv":[0,0,1,1],"texture":0}},"uuid":"e1"},
+            {"name":"hair_short_top","type":"cube","from":[0,32,0],"to":[1,33,1],"origin":[0,0,0],"faces":{"north":{"uv":[0,0,1,1],"texture":0}},"uuid":"e2"},
+            {"name":"hair_long_back","type":"cube","from":[0,24,1],"to":[1,34,2],"origin":[0,0,0],"visibility":false,"faces":{"north":{"uv":[0,0,1,1],"texture":0}},"uuid":"e3"},
+            {"name":"hair_long_top","type":"cube","from":[0,32,0],"to":[1,34,1],"origin":[0,0,0],"visibility":false,"faces":{"north":{"uv":[0,0,1,1],"texture":0}},"uuid":"e4"},
+            {"name":"spare","type":"cube","from":[0,0,0],"to":[1,1,1],"origin":[0,0,0],"visibility":false,"faces":{"north":{"uv":[0,0,1,1],"texture":0}},"uuid":"e5"}],
+          "outliner":["e1","e2","e3","e4","e5"],"animations":[]})";
+        std::string fn = (std::filesystem::temp_directory_path() / "bb_hair_test.bbmodel").string(); { std::ofstream f(fn); f << bb; }
+        MeshModel m; std::string err; bool ok = importModel(fn, m, err);
+        int longV = 0, shortV = 0; for (uint8_t q : m.vlook) { longV += q == m.findLook("long"); shortV += q == m.findLook("short"); }
+        bool kept = ok && m.looks.size() == 2 && m.lookOn == m.findLook("short") && m.findLook("long") > 0 && m.triangles() == 4 * 2 && longV == 12 && shortV == 6;
+        bool size = std::fabs(m.sy - 2.0) < 1e-6;   // (32 px tall: the hair on top doesn't count)
+        m.save(fn + ".pmesh"); MeshModel l; bool lok = l.load(fn + ".pmesh") && l.looks == m.looks && l.vlook == m.vlook && l.lookOn == m.lookOn && std::fabs(l.sy - 2.0) < 1e-6;
+        CHECK(kept && size && lok, "hair styles: hair_<style>_ cubes become looks (the shown one is the file's pick, hidden ones kept), other hidden cubes stay out, hair isn't his size, saved and loaded (%s)", err.c_str());
+    }
+    {   // roll_bonk (Lorey's v29): a roll stopped in its dive bonks (not later, not the backstep); dazed until frame 30; it ends 8 px back
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        auto clip = [&](const char* n, float len, int prop, int axis, float a, float b) { AnimClip c; c.name = n; c.length = len; AnimTrack t; t.part = 0; t.prop = prop; t.axis = axis; t.time = { 0, len }; t.value = { a, b }; c.tracks.push_back(t); m.clips.push_back(c); };
+        clip("idle", 3, 1, 0, 0, 0); clip("walk", 1, 1, 0, 0, 0); clip("run", 0.75f, 1, 0, 0, 0); clip("roll_forward", 16 / 24.f, 1, 0, 0, 0); clip("dodge_back", 12 / 24.f, 1, 0, 0, 0);
+        clip("roll_bonk", 44 / 24.f, 0, 2, 0, 8);
+        HeroClips hc; HeroState s; HeroInput in; in.pxBlocks = 1 / 16.0; in.dt = 1 / 120.f; in.onGround = true;
+        double z = 0; bool lockedAt29 = false, lockedAt31 = true;
+        auto run = [&](float secs) { for (int i = 0; i < (int)std::lround(secs * 120); i++) { heroPose(m, hc, s, in); z += s.rootZ; if (s.shot == HeroShot::Bonk && std::fabs(s.shotT - 29 / 24.f) < 0.005f) lockedAt29 = s.locked; if (s.shot == HeroShot::Bonk && std::fabs(s.shotT - 31 / 24.f) < 0.005f) lockedAt31 = s.locked; } };
+        run(0.2f); heroRoll(m, hc, s, 0); run(3 / 24.f); bool early = heroBonk(m, hc, s) && s.shot == HeroShot::Bonk && !s.rolling;
+        run(2.0f); bool back = std::fabs(z - 8) < 0.05 && s.shot == HeroShot::None && lockedAt29 && !lockedAt31;
+        heroRoll(m, hc, s, 0); run(8 / 24.f); bool late = !heroBonk(m, hc, s) && s.shot == HeroShot::Roll; run(1);
+        heroRoll(m, hc, s, 2); run(1 / 24.f); bool step = !heroBonk(m, hc, s); run(1);
+        CHECK(early && back && late && step, "roll_bonk: bonks in the dive, dazed until frame 30, ends 8 px back; not later in the roll, not on the backstep");
+    }
     {   // casting (Lorey's v27): a bolt goes on cast_bolt_release's frame 2, a summon on frame 4, a hold when cast_tk_start ends; the left copies through a wand
         MeshModel m; m.unitScale = 1.0 / 16;
         for (int i = 0; i < 3; i++) { MeshPart pt{}; pt.name = i == 0 ? "root" : i == 1 ? "torso" : "r_upper_arm"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; m.parts.push_back(pt); }

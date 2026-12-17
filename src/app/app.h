@@ -665,7 +665,8 @@ struct App {
     std::vector<std::string> PickModels();
     void ImportModelsDialog() { for (auto& f : PickModels()) ImportModelFile(f); }
     void BuildMeshGpu(ModelGpu& g, const MeshModel& m);
-    void UploadMeshVerts(ModelGpu& g, const MeshModel& m, const std::vector<MeshVert>& verts);
+    void UploadMeshVerts(ModelGpu& g, const MeshModel& m, const std::vector<MeshVert>& verts, int look = -1);   // look: which hair style shows (1-based, 0 none; -1 the file's own)
+    int HeroLook(const MeshModel& m) const;   // his hair style: the one picked (Player window), none under a helmet
     // ---- the 3D viewer: the model on a floor grid next to the hero, to see how big it is
     void ViewerProject(const XMMATRIX& vp, V3 eye, ImVec2 o, ImVec2 sz, V3 p, ImVec2& out, bool& ok);
     void ModelViewer();

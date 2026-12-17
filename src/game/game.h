@@ -149,6 +149,7 @@ struct PlayerRules {
     bool staminaLimits = true;                        // with none left: no rolls, attacks, jumps, nor sprinting until a fifth is back (the Souls way)
     // the hero's body (an imported model with bones), posed by the hero animator (heroanim.h)
     std::string bodyModel;                            // "": none
+    std::string hairStyle;                            // the body model's hair style by name (hair_<style>_... in Blockbench); "": the one the file shows
     float bodyScale = 0;                              // 0: as tall as the hero
     float bodyTurn = 180;                             // added to where he faces (degrees): 180 for a model whose front is its own -z
     // set while playing (armour, gear - from the hero's things later); not saved with the rules

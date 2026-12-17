@@ -129,6 +129,15 @@ void App::BodyTab() {
             sl("Size", &r.bodyScale, 0, 3, r.bodyScale <= 0 ? "as tall as the hero" : "%.2f");
             sl("Faces", &r.bodyTurn, -180, 180, "%.0f degrees");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("180 for a model whose front is its own -z (as most imported characters).");
+            if (mi != meshModels.end() && !mi->second.looks.empty()) {   // Lorey's hair styles (hair_<style>_... cubes in the head)
+                const MeshModel& hm = mi->second; std::string own = hm.lookOn ? hm.looks[hm.lookOn - 1] : "none";
+                Prop("Hair"); if (ImGui::BeginCombo("##hair", r.hairStyle.empty() ? ("as the file shows it (" + own + ")").c_str() : r.hairStyle.c_str())) {
+                    if (ImGui::Selectable(("as the file shows it (" + own + ")").c_str(), r.hairStyle.empty())) { r.hairStyle.clear(); ch = true; }
+                    for (const std::string& s : hm.looks) if (ImGui::Selectable(s.c_str(), r.hairStyle == s)) { r.hairStyle = s; ch = true; }
+                    ImGui::EndCombo();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("His hair style: the model's hair_<style>_... cubes. A helmet hides it in the game.");
+            }
             if (mi != meshModels.end() && ImGui::TreeNode("The clips the hero animator looks for")) {   // which of them the model has
                 const HeroClips& hc = heroClips; const MeshModel& m = mi->second;
                 const std::pair<const char*, const std::string*> want[] = { { "Standing", &hc.idle }, { "Walking", &hc.walk }, { "Running", &hc.run }, { "Sprinting (Sprint held)", &hc.sprint }, { "Walking back (locked on)", &hc.walkBack },

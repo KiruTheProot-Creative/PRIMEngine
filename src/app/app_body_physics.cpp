@@ -224,7 +224,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
-        UploadMeshVerts(bodyFull, m, v); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
+        UploadMeshVerts(bodyFull, m, v, HeroLook(m)); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
         bool swordOut = false, shieldOut = false, bowOut = false;
@@ -488,6 +488,12 @@ void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each d
         }
     }
 
+int App::HeroLook(const MeshModel& m) const {
+        if (m.looks.empty()) return 0;
+        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Helmet])) { (void)d; return 0; }   // (a helmet on: no hair - its mask doesn't cover the hair)
+        int k = game.player.hairStyle.empty() ? 0 : m.findLook(game.player.hairStyle);
+        return k ? k : m.lookOn;
+    }
 bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, and it is in his hand
         const std::string& nm = k == WeaponKind::Shield ? HeroShield() : HeroSword(); if (nm.empty() || heroDraw.stage != WeaponDraw::Out) return false;
         auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == nm; });

@@ -220,10 +220,16 @@ void App::ItemsWindow() {
                     else {
                         std::error_code ec; std::filesystem::create_directories(ArmorDir(), ec);
                         std::string base = d.id + "_set"; std::string f = base + ".png"; for (int n = 2; std::filesystem::exists(ArmorDir() + "/" + f, ec); n++) f = base + "_" + std::to_string(n) + ".png";
-                        if (writePng(ArmorDir() + "/" + f, mi->second.tw, mi->second.th, mi->second.tex)) { d.skin = f; ch = true; Toast("Made armor/" + f + ": paint the set over his body in it"); } else Toast("Couldn't write the picture");
+                        int sw = mi->second.tw, sh = mi->second.th; std::vector<uint8_t> px = mi->second.tex;
+                        if (sw > 64 && sh > 64 && sw % 64 == 0 && sh % 64 == 0) {   // (sets stay 64 x 64 on a bigger body - Lorey's 128 bodies: his texture scaled down to the set's layout)
+                            const int fx = sw / 64, fy = sh / 64; std::vector<uint8_t> shrunk((size_t)64 * 64 * 4);
+                            for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) std::memcpy(&shrunk[((size_t)y * 64 + x) * 4], &px[((size_t)y * fy * sw + (size_t)x * fx) * 4], 4);
+                            px.swap(shrunk); sw = sh = 64;
+                        }
+                        if (writePng(ArmorDir() + "/" + f, sw, sh, px)) { d.skin = f; ch = true; Toast("Made armor/" + f + ": paint the set over his body in it"); } else Toast("Couldn't write the picture");
                     }
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves his bare texture into the armor folder as a new picture to paint the set over.\nOnly this slot's part of it is used (the slot's mask): one picture can hold a whole set.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Saves his bare texture into the armor folder as a new picture to paint the set over\n(64 x 64: a bigger body texture is scaled down to the sets' size).\nOnly this slot's part of it is used (the slot's mask): one picture can hold a whole set.");
                 if (!d.skin.empty()) {
                     ImGui::SameLine(); if (ImGui::SmallButton(viewerSkinFor == d.skin && viewerOpen ? "Showing him in it" : "See him wearing the set")) ViewerWearSet(d.skin);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("In the 3D viewer: his texture with this picture on every slot an item of the set covers.\nPress again after painting to see the new version.");

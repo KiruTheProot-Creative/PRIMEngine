@@ -333,6 +333,21 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
                 if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; bowCancel(heroBow); stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
             }
+            if (heroRollOn && heroSt.shot == HeroShot::Roll && heroSt.rollDir != 2 && heroSt.shotT <= heroClipsNow.bonkUntil && player.onGround) {   // (v29) rolling into a wall during the dive: he bonks
+                V3 d{ heroRollDir.x, 0, heroRollDir.z }; double dl = std::sqrt(d.x * d.x + d.z * d.z);
+                if (dl > 1e-6) {
+                    d = d * (1 / dl); V3 ahead = player.feet + d * 0.12;
+                    bool wall = !world->boxFree(ahead + V3{ 0, 0.02, 0 }, player.halfW, player.height - 0.04) && !world->boxFree(ahead + V3{ 0, player.stepH + 0.03, 0 }, player.halfW, player.height - 0.04);   // (blocked even a step up: a wall, not a step)
+                    if (wall && world->boxFree(player.feet + V3{ 0, 0.02, 0 }, player.halfW, player.height - 0.04)) {
+                        if (heroSt.rollDir != 0) { heroYaw = std::atan2(d.x, d.z); heroYawSet = true; }   // (a side roll: turned to face the wall)
+                        if (heroBonk(*m, heroClipsNow, heroSt)) {
+                            heroRollOn = false; player.vel.x = player.vel.z = 0;
+                            if (settings.screenShake > 0) camShake = std::max(camShake, 0.35f);
+                            GameSnd(&PlayerSounds::land, SND_MOVEMENT, 1.4f);   // (a thud; its own sound later)
+                        }
+                    }
+                }
+            }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
         }
         heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown; heroCrouchKeyPrev = crouchKey;

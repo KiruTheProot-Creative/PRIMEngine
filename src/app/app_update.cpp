@@ -188,12 +188,15 @@ void App::BuildMeshGpu(ModelGpu& g, const MeshModel& m) {
         ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &g.tex);
     }
 
-void App::UploadMeshVerts(ModelGpu& g, const MeshModel& m, const std::vector<MeshVert>& verts) {   // a posed mesh (the arm cannon animating): into the same buffers every frame
+void App::UploadMeshVerts(ModelGpu& g, const MeshModel& m, const std::vector<MeshVert>& verts, int look) {   // a posed mesh (the arm cannon animating): into the same buffers every frame
+        if (look < 0) look = m.lookOn;
+        const bool looks = m.vlook.size() == verts.size();   // (hair styles: the others fold to a point, so their triangles draw nothing)
         if (g.parts.size() != 1) { g.parts.clear(); g.parts.push_back({ { 0, 0, 0 }, GpuChunk{} }); }
         static thread_local std::vector<Vtx> vv; vv.clear(); vv.reserve(verts.size());
         int none[3] = { 0, 0, 0 };
-        for (const MeshVert& v : verts) {
-            V3 p = m.blockPos(v);
+        for (size_t q = 0; q < verts.size(); q++) {
+            const MeshVert& v = verts[q];
+            V3 p = looks && m.vlook[q] && m.vlook[q] != look ? V3{ 0, 0, 0 } : m.blockPos(v);
             vv.push_back({ (float)p.x, (float)p.y, (float)p.z, v.uv[0], v.uv[1], 16383.f, packLit(1, none, false), packNormal(v.n[0], v.n[1], v.n[2], 0) });
         }
         GpuChunk& gc = g.parts[0].second;
