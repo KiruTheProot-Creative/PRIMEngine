@@ -58,6 +58,8 @@ public:
     // loads missing chunks near `center` (nearest first, at most maxLoads per call) and unloads far ones
     void stream(I3 center, int radiusH, int radiusV, int maxLoads, double maxMs = 1e9);   // maxMs: stop loading after this long (a frame's share)
     void saveAll();                                   // every changed chunk + region files
+    std::vector<I3> savedChunks() { return store ? store->savedChunks() : std::vector<I3>{}; }   // (the map editor reads the whole saved world)
+    bool loadSaved(I3 cpos, Chunk& out) { return store && store->load(cpos, out); }
 
     // chunks whose mesh must be rebuilt (filled by set / load)
     std::unordered_set<I3, I3Hash> dirty;

@@ -1,3 +1,4 @@
+#include <algorithm>
 // World core tests: chunks at negative coordinates, far away blocks, streaming, saving, ray casts, collision.
 #include "../src/world/world.h"
 #include <chrono>
@@ -40,6 +41,15 @@ int main() {
         CHECK(w2.loadedCount() == 5 && w2.chunk({ 0, 0, 0 }), "load budget per frame is respected, nearest first");
         w.stream({ 100, 0, 0 }, 4, 2, 1000);
         CHECK(!w.chunk({ 0, 0, 0 }) && w.chunk({ 100, 0, 0 }) && w.loadedCount() == n, "moving far away unloads the old chunks (%zu loaded)", w.loadedCount());
+    }
+    // ---- the map editor's scan: a store lists the chunks saved in its folder
+    {
+        std::string dir = "/tmp/mc_store_list"; std::filesystem::remove_all(dir); std::filesystem::create_directories(dir);
+        const I3 at[3] = { { 0, 0, 0 }, { 9, 1, -3 }, { -17, 0, 5 } };
+        { RegionStore st(dir); for (I3 p : at) { Chunk c; c.pos = p; c.b[5] = 3; c.nonAir = 1; st.save(c); } st.flush(); }
+        RegionStore st2(dir); std::vector<I3> got = st2.savedChunks();
+        bool all = got.size() == 3; for (I3 p : at) all = all && std::find(got.begin(), got.end(), p) != got.end();
+        CHECK(all, "storage: lists its saved chunks (%zu)", got.size());
     }
     // ---- saving: changed chunks survive unloading and restarting; untouched ones are not written
     {

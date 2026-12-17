@@ -1,4 +1,5 @@
 #include "storage.h"
+#include <algorithm>
 #include "../core/vfs.h"
 #include "shapes.h"
 #include <cstdio>
@@ -112,6 +113,24 @@ bool RegionStore::has(I3 cpos) { Region& r = region(regionOf(cpos)); return !r.b
 void RegionStore::save(const Chunk& c) {
     Region& r = region(regionOf(c.pos));
     r.blobs[slot(c.pos)] = encode(c); r.dirty = true;
+}
+std::vector<I3> RegionStore::savedChunks() {
+    std::vector<I3> rs;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {   // r.X.Y.Z.mcr
+        std::string n = e.path().filename().string(); int x, y, z; char tail[8] = {};
+        if (sscanf(n.c_str(), "r.%d.%d.%d.%7s", &x, &y, &z, tail) == 4 && std::string(tail) == "mcr") rs.push_back({ x, y, z });
+    }
+    for (auto& kv : regions) if (std::find(rs.begin(), rs.end(), kv.first) == rs.end()) rs.push_back(kv.first);
+    std::vector<I3> out;
+    for (I3 rp : rs) {
+        Region& r = region(rp);
+        for (int i = 0; i < RS * RS * RS; i++) if (!r.blobs[i].empty()) {
+            int x = i % RS, z = (i / RS) % RS, y = i / (RS * RS);   // (slot: (y * RS + z) * RS + x)
+            out.push_back({ rp.x * RS + x, rp.y * RS + y, rp.z * RS + z });
+        }
+    }
+    return out;
 }
 void RegionStore::flush() {
     for (auto& kv : regions) if (kv.second.dirty) { writeRegion(kv.first, kv.second); kv.second.dirty = false; }
