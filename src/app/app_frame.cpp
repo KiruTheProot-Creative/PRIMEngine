@@ -193,6 +193,19 @@ int App::RunQuickLook() {
             take(ash, "ashen_day", LightStyle::Classic, false); pics.back().loose = true;
             ash.hour = 18.4f; take(ash, "ashen_dusk", LightStyle::Classic, false); pics.back().loose = true;
             V3 e = ash.eye, d = ash.target - ash.eye;
+            {   // a background to judge the fog by (Lorey's concept: far shapes stay readable): dead trees and a ruined tower behind the house
+                BlockId L = reg.find("log"), T = reg.find("cobblestone"); double hl = std::sqrt(d.x * d.x + d.z * d.z); V3 f{ d.x / hl, 0, d.z / hl }, r{ f.z, 0, -f.x };
+                auto ground = [&](int x, int z) { for (int y = 40; y > -40; y--) { BlockId v = world->get(x, y, z); if (v != AIR && !reg.get(v).liquid) return y + 1; } return 0; };
+                const double at[7][2] = { { 14, -9 }, { 19, 7 }, { 25, -4 }, { 31, 11 }, { 38, -13 }, { 46, 3 }, { 55, -7 } };
+                if (L) for (int i = 0; i < 7; i++) {
+                    V3 p = ash.target + f * at[i][0] + r * at[i][1]; int x = ifloor(p.x), z = ifloor(p.z), g = ground(x, z), h = 6 + (i * 5) % 4;
+                    for (int y = 0; y < h; y++) world->set(x, g + y, z, L);
+                    for (int k = 1; k <= 2; k++) { world->set(x + k, g + h - 2 + k / 2, z, L); world->set(x - 1, g + h - 1 - k / 2, z + k, L); }   // (two bare branches)
+                }
+                if (T) { V3 p = ash.target + f * 36 + r * -2; int x0 = ifloor(p.x), z0 = ifloor(p.z), g = ground(x0, z0);
+                    for (int y = 0; y < 13; y++) for (int dx = 0; dx < 3; dx++) for (int dz = 0; dz < 3; dz++) if ((dx != 1 || dz != 1) && !(y > 9 && (dx + dz + y) % 3 == 0)) world->set(x0 + dx, g + y, z0 + dz, T); }
+                waitLoaded();
+            }
             EnvZone z; z.name = "Ellen's Rest"; z.env = "dark"; z.look = "Dark zone"; z.dark = true;
             z.lo = { ifloor(e.x) - 60, ifloor(e.y) - 24, ifloor(e.z) - 60 }; z.hi = { ifloor(e.x) + 60, ifloor(e.y) + 40, ifloor(e.z) + 60 };
             z.deep = 240; shotZones = { z }; ash.hour = 14.5f;

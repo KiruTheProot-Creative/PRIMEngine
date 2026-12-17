@@ -494,7 +494,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             float rk = 1 - 0.5f * reflRain; fc.refl[1] = std::max(16.f, fc.refl[1] * rk); fc.refl[2] = std::min(fc.refl[2] * rk, fc.fogRange[1]); }
         fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey)
         // "what is above" map: only needed while it rains/snows or surfaces are wet/snowy
-        bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f;
+        bool skyMap = W.rain > 0.01f || W.snow > 0.01f || weather.wetness > 0.01f || weather.snowCover > 0.01f || (E.particleKind > 7.5f && E.particleAmount > 0.01f);   // (the dark zones' squares rise from the ground: they need it too)
         XMMATRIX skyvp = XMMatrixIdentity(); bool skyRender = false;
         if (skyMap) {   // (redrawn every 4 frames or after moving 8 blocks; in between the last one, shifted to the camera - what's above barely changes)
             V3 dm = camPos - skyCam; skyAge++;

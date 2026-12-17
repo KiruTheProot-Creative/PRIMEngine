@@ -1153,6 +1153,21 @@ RainOut particle(uint id, float kind, float amount, uint salt)
     uint drop = id / 6, c = id % 6;
     if (drop >= (uint)(amount * kMaxDrops)) { o.pos = float4(0, 0, -1, 1); return o; }
     float3 h = hash3u(drop * 3 + salt);
+    if (kind > 7.5)   // the dark zones' squares (Lorey's concept): each starts on the ground around you and rises a few blocks, fading in and out
+    {
+        static const float2 q8[6] = { float2(0, 0), float2(1, 0), float2(1, 1), float2(0, 0), float2(1, 1), float2(0, 1) };
+        float t = gPrecip.x, span = 3.5 + h.z * 4.5, speed = 0.3 + h.x * 0.35;
+        float2 xz = (frac((h.xy * 36 * 7 - gCamPos.xz) / 36) - 0.5) * 36;                     // (a 36-block square around you, staying put in the world)
+        xz += float2(sin(t * 0.7 + h.z * 40), cos(t * 0.6 + h.y * 40)) * 0.25;                // (a slight sway, no wind)
+        bool known; float g = groundBelow(float3(xz.x, 0, xz.y), known); if (!known) g = -2.5;
+        float life = frac(t * speed / span + h.y), y = g + life * span;
+        float3 rel = float3(xz.x, y, xz.y);
+        float2 k = q8[c]; float dist = length(rel), size = 0.07 + h.z * 0.07 + dist * 0.0015;
+        o.pos = mul(float4(rel + (gCamR.xyz * (k.x - 0.5) + gCamU.xyz * (k.y - 0.5)) * size, 1), gViewProj);
+        o.uv = k; o.rel = rel; o.kind = 8 + frac(h.z * 7.13) * 0.4;
+        o.fade = saturate(life / 0.12) * saturate((1 - life) / 0.4) * saturate(dist - 0.5) * saturate((18 - max(abs(xz.x), abs(xz.y))) / 4);
+        return o;
+    }
     float3 box = float3(36, 30, 36);
     float t = gPrecip.x;
     float2 wind = float2(1, 0.45) * gWeather2.z * gRainX.w;                        // (gusts: the wind comes in waves)
@@ -1308,12 +1323,8 @@ float4 PS_Rain(RainOut i) : SV_Target
     float boost = 1;
     if (kind < 1.5 || kind > 4.5) { float3 ex = rainLit(i.rel); lc += ex; boost = 1 + saturate(dot(ex, float3(0.3, 0.5, 0.2))) * 2.5 + gWeather2.y * 1.5; }   // drops glitter in the light (lamps, the sun behind them, lightning)
     float2 d = i.uv * 2 - 1; float rd = saturate(1 - dot(d, d));
-    if (kind > 7.5) {   // black flakes (a few violet), turning as they rise: a small square seen at an angle
-        float2 a = i.uv * 2 - 1; float sp = gVolume.z * (0.8 + rnd) + rnd * 30; float2 r = float2(a.x * cos(sp) - a.y * sin(sp), a.x * sin(sp) + a.y * cos(sp));
-        float sq = saturate((0.75 - max(abs(r.x), abs(r.y) * (1.6 + 0.6 * sin(sp * 1.7)))) * 6);
-        float3 fc = rnd < 0.18 ? float3(0.16, 0.05, 0.32) : gEnvPartColor.rgb;
-        return float4(fc, sq * 0.85 * i.fade);
-    }
+    if (kind > 7.5)   // the squares: solid pixel squares, mostly black, about one in four a glowing violet
+        return rnd < 0.25 ? float4(float3(0.5, 0.16, 1.0) * (1.2 + 0.6 * rnd), 0.9 * i.fade) : float4(gEnvPartColor.rgb, 0.92 * i.fade);
     if (kind > 6.5) return float4(lc * 1.4, saturate(rd * rd * 0.85 * boost) * i.fade);              // a drip: a bead of water
     if (kind > 5.5) { float2 a = i.uv * 2 - 1; float dots = 0;                                       // the crown: a few droplets
         dots += saturate(1 - length(a - float2(-0.45, -0.1)) / 0.22); dots += saturate(1 - length(a - float2(0.1, 0.35)) / 0.2); dots += saturate(1 - length(a - float2(0.5, -0.2)) / 0.18);
@@ -2657,6 +2668,8 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     if (inside > 0.5)
     {
         float l = dot(c, W), sat = lerp(lerp(0.10, 0.05, pd), 0.6, inner);   // nearly grey (the lantern remembers some colour)
+        { float mx = max(c.r, max(c.g, c.b)), chroma = (mx - min(c.r, min(c.g, c.b))) / max(mx, 1e-4);   // (violet keeps its colour: the squares, the flames)
+          if (c.b >= mx && c.r > c.g) sat = max(sat, saturate((chroma - 0.55) * 4)); }
         float3 g = lerp(l.xxx, c, sat);
         float sh = 1 - smoothstep(0.0, 0.08, l);                               // the dark parts: toward violet-black (#120819)
         g = lerp(g, dkLin(float3(0.071, 0.031, 0.098)) + l * float3(0.8, 0.65, 1.1), sh * 0.75);
