@@ -503,6 +503,24 @@ int main() {
         bool lie = ok && std::fabs(lw.x - 9.6) < 1e-9 && std::fabs(lw.y - 64.5) < 1e-9 && std::fabs(lw.z + 3.2) < 1e-9 && std::fabs(bedLieYawDeg(out[0]) - 105) < 1e-9;
         CHECK(bed && spot && lie && objKindUsed(16) && objKindUsed(17), "objects: beds and spots are saved, with where the sleeper lies");
     }
+    {   // npcs: beds inside a house (an L shape: the notch is outside)
+        MapArea h; h.id = 3; h.kind = AreaKind::House; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
+        auto bed = [](uint32_t id, double x, double z, ObjKind k = ObjKind::Bed) { WorldObject o; o.id = id; o.kind = k; o.pos = { x, 64, z }; return o; };
+        std::vector<WorldObject> objs = { bed(9, 2, 8), bed(4, 7, 2), bed(5, 7, 7), bed(6, 12, 2), bed(7, 1, 1, ObjKind::Prop) };
+        std::vector<uint32_t> in = bedsInArea(h, objs);
+        CHECK(in.size() == 2 && in[0] == 4 && in[1] == 9, "npcs: beds inside a house (only beds, inside the outline, by id)");
+    }
+    {   // npcs: everyone gets their own bed
+        MapNotes N; MapArea h; h.id = 3; h.kind = AreaKind::House; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; N.areas.push_back(h);
+        std::vector<WorldObject> objs; for (uint32_t id : { 11u, 12u }) { WorldObject o; o.id = id; o.kind = ObjKind::Bed; o.pos = { 2.0 + id - 11, 64, 2 }; objs.push_back(o); }
+        { WorldObject out; out.id = 13; out.kind = ObjKind::Bed; out.pos = { 30, 64, 30 }; objs.push_back(out); }
+        NpcBook B; NpcDef a, b, c, d, e; a.id = "a"; a.homeArea = 3; a.bedId = 12; b.id = "b"; b.homeArea = 3; b.bedId = 12; c.id = "c"; c.homeArea = 3; d.id = "d"; e.id = "e"; e.homeArea = 3; e.bedId = 13;
+        B.npcs = { a, b, c, d, e };
+        BedReport r = assignBeds(B, N, objs);
+        bool beds = B.npcs[0].bedId == 12 && B.npcs[1].bedId == 11 && B.npcs[2].bedId == 0 && B.npcs[3].bedId == 0 && B.npcs[4].bedId == 0;
+        bool report = r.beds == 2 && r.residents == 4 && r.homeless.size() == 2 && r.homeless[0] == "c" && r.homeless[1] == "e";
+        CHECK(beds && report, "npcs: everyone gets their own bed (shared: the first keeps it; outside the home: moved; none free: homeless)");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

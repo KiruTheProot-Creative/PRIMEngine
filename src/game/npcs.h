@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "mapnotes.h"
+#include "objects.h"
 
 namespace mc {
 
@@ -33,6 +35,12 @@ struct NpcBook {
     std::string newId(const std::string& name) const;   // lower case, spaces to _, made unique (old_tom, old_tom_2)
 };
 
-const NpcRoutineEntry* routineAt(const NpcDef& n, int minuteOfDay);   // the entry in effect (the last one at or before it; before the first: the day's last)
+const NpcRoutineEntry* routineAt(const NpcDef& n, int minuteOfDay);
+
+// homes: the Bed objects inside an area's outline (any height; by id), and a bed for everyone living somewhere - a bed kept if it is in
+// their home and nobody before them (in the book's order) has it, else the first free one there; none free: no bed, named homeless
+std::vector<uint32_t> bedsInArea(const MapArea& a, const std::vector<WorldObject>& objects);
+struct BedReport { int beds = 0, residents = 0; std::vector<std::string> homeless; };
+BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects);   // the entry in effect (the last one at or before it; before the first: the day's last)
 
 }

@@ -70,6 +70,31 @@ std::string NpcBook::newId(const std::string& name) const {
     for (int i = 2;; i++) { std::string t = b + "_" + std::to_string(i); if (!used(t)) return t; }
 }
 
+std::vector<uint32_t> bedsInArea(const MapArea& a, const std::vector<WorldObject>& objects) {
+    std::vector<uint32_t> v;
+    for (const WorldObject& o : objects) if (o.kind == ObjKind::Bed && areaContains(a, o.pos.x, o.pos.z)) v.push_back(o.id);
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<WorldObject>& objects) {
+    BedReport r; std::vector<uint32_t> taken;
+    auto home = [&](int id) -> const MapArea* { for (const MapArea& a : notes.areas) if (a.id == id) return &a; return nullptr; };
+    std::vector<int> counted;
+    for (NpcDef& n : book.npcs) {
+        const MapArea* h = n.homeArea ? home(n.homeArea) : nullptr;
+        if (!h) { n.bedId = 0; continue; }
+        r.residents++;
+        std::vector<uint32_t> beds = bedsInArea(*h, objects);
+        if (std::find(counted.begin(), counted.end(), h->id) == counted.end()) { counted.push_back(h->id); r.beds += (int)beds.size(); }
+        auto free = [&](uint32_t b) { return std::find(taken.begin(), taken.end(), b) == taken.end(); };
+        bool keep = n.bedId && std::find(beds.begin(), beds.end(), n.bedId) != beds.end() && free(n.bedId);
+        if (!keep) { n.bedId = 0; for (uint32_t b : beds) if (free(b)) { n.bedId = b; break; } }
+        if (n.bedId) taken.push_back(n.bedId); else r.homeless.push_back(n.id);
+    }
+    return r;
+}
+
 const NpcRoutineEntry* routineAt(const NpcDef& n, int m) {
     if (n.routine.empty()) return nullptr;
     const NpcRoutineEntry* best = nullptr;   // (the latest at or before m; none: the day's latest, from the night before)
