@@ -8,18 +8,20 @@ void App::LoadNpcs() { npcs = NpcBook{}; if (!projectDir.empty()) npcs.load(proj
 void App::NpcsSave() { if (!projectDir.empty()) npcs.save(projectDir + "/npcs.txt"); }
 
 // ---------------------------------------------------------------- an NPC's outfit, through the masks (the one picture on all five parts)
+static int64_t npcFileStamp(const std::string& path) { std::error_code ec; auto t = std::filesystem::last_write_time(std::filesystem::u8path(path), ec); return ec ? 0 : (int64_t)t.time_since_epoch().count(); }
+static ArmorPicture npcPicture(const std::string& path) { ArmorPicture p; if (!readImage(path, p.w, p.h, p.rgba)) p = ArmorPicture{}; return p; }
 ComPtr<ID3D11ShaderResourceView> App::NpcSkin(const NpcDef& n) {
-        if (n.outfit.empty() || n.bodyModel.empty()) return nullptr;
+        if (n.outfit.empty() || n.bodyModel.empty()) return {};
         std::string file = ArmorDir() + "/" + n.outfit;
-        std::string key = n.bodyModel + "|" + n.outfit + "|" + std::to_string(fileStamp(file));
-        for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
+        std::string key = n.bodyModel + "|" + n.outfit + "|" + std::to_string(npcFileStamp(file));
+        for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(npcFileStamp(ArmorDir() + "/" + armorMaskFile(p)));
         auto c = npcSkins.find(key); if (c != npcSkins.end()) return c->second;
         ComPtr<ID3D11ShaderResourceView> srv;
         auto mi = meshModels.find(n.bodyModel);
         if (mi != meshModels.end()) {
             const MeshModel& m = mi->second; ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex;
-            std::array<ArmorPicture, ArmorParts> masks; for (int p = 0; p < ArmorParts; p++) masks[p] = armorPictureFrom(ArmorDir() + "/" + armorMaskFile(p));
-            ArmorPicture set = armorPictureFrom(file); std::array<const ArmorPicture*, ArmorParts> use{};
+            std::array<ArmorPicture, ArmorParts> masks; for (int p = 0; p < ArmorParts; p++) masks[p] = npcPicture(ArmorDir() + "/" + armorMaskFile(p));
+            ArmorPicture set = npcPicture(file); std::array<const ArmorPicture*, ArmorParts> use{};
             if (body.ok() && set.ok()) for (int p = 0; p < ArmorParts; p++) use[p] = &set;
             ArmorPicture out;
             if (body.ok() && set.ok() && composeArmor(body, masks, use, out) > 0) {

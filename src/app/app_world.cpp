@@ -287,9 +287,9 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::Bed: {
             ImGui::SeparatorText("Bed");
             Hint("Where its sleeper lies: the stick figure in the world. A house (Map editor) holds as many NPCs as it has beds.");
-            Prop("Lies at"); ch_ |= ImGui::DragScalarN("##lie", ImGuiDataType_Double, &o.bed.lie.x, 3, 0.01f, nullptr, nullptr, "%.2f");
+            Prop("Lies at"); ImGui::DragScalarN("##lie", ImGuiDataType_Double, &o.bed.lie.x, 3, 0.01f, nullptr, nullptr, "%.2f");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Right, up and forward from the bed's pivot (blocks), turned with the bed.");
-            Prop("Head points"); ch_ |= ImGui::SliderFloat("##lieyaw", &o.bed.lieYaw, -180, 180, "%.0f deg");
+            Prop("Head points"); ImGui::SliderFloat("##lieyaw", &o.bed.lieYaw, -180, 180, "%.0f deg");
             std::string who; for (const NpcDef& n : npcs.npcs) if (n.bedId == o.id) who += (who.empty() ? "" : ", ") + n.name;
             Prop("Sleeps here"); ImGui::TextDisabled("%s", who.empty() ? "nobody yet (NPCs window)" : who.c_str());
             break; }
@@ -297,8 +297,8 @@ void App::HelperInspector(WorldObject& o) {
             ImGui::SeparatorText("NPC spot");
             Hint("\"Stand here and do this\": an NPC's day can send them here (NPCs window > Day). Only seen in the editor.");
             int a = o.spot.act; const char* acts[(int)NpcActivity::COUNT]; for (int i = 0; i < (int)NpcActivity::COUNT; i++) acts[i] = npcActivityName((NpcActivity)i);
-            Prop("What they do"); if (ImGui::Combo("##spact", &a, acts, (int)NpcActivity::COUNT)) { o.spot.act = a; ch_ = true; }
-            Prop("Facing"); ch_ |= ImGui::SliderFloat("##spface", &o.spot.faceYaw, -180, 180, "%.0f deg");
+            Prop("What they do"); if (ImGui::Combo("##spact", &a, acts, (int)NpcActivity::COUNT)) { o.spot.act = a; }
+            Prop("Facing"); ImGui::SliderFloat("##spface", &o.spot.faceYaw, -180, 180, "%.0f deg");
             std::string who; for (const NpcDef& n : npcs.npcs) for (const NpcRoutineEntry& e : n.routine) if (e.place.spotId == o.id) { who += (who.empty() ? "" : ", ") + n.name; break; }
             Prop("Used by"); ImGui::TextDisabled("%s", who.empty() ? "nobody yet" : who.c_str());
             break; }
