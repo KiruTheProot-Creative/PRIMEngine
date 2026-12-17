@@ -2651,8 +2651,9 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     float inside = pd >= 0 ? 1 : 0;
     float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
     float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
-    if (sky && camIn)   // no sun: a flat violet-black ceiling
-        c = lerp(dkLin(float3(0.165, 0.125, 0.204)), dkLin(float3(0.055, 0.031, 0.071)), saturate(dir.y * 1.6));
+    if (sky && camIn)   // no sun: a flat violet ceiling, lighter toward the horizon (the concept's background)
+        c = lerp(lerp(dkLin(float3(0.27, 0.23, 0.33)), dkLin(float3(0.11, 0.085, 0.135)), deep), lerp(dkLin(float3(0.17, 0.11, 0.25)), dkLin(float3(0.07, 0.05, 0.1)), deep), saturate(dir.y * 1.6));
+    float edgeOl = 0;   // (the outline: drawn after the fog, so far shapes still show through it)
     if (inside > 0.5)
     {
         float l = dot(c, W), sat = lerp(lerp(0.10, 0.05, pd), 0.6, inner);   // nearly grey (the lantern remembers some colour)
@@ -2675,7 +2676,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
             }
             rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
             c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), 0.3 * rim);
-            c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edge);
+            edgeOl = edge;
         }
     }
     {   // the fog: only the part of the view inside the zone counts; Wren's lantern keeps a bubble of it thin
@@ -2687,8 +2688,15 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float feet = lant.y - 1.0, py = sky ? 1e5 : P.y;
         f = 1 - (1 - f) * (1 - fmax * 0.45 * (1 - saturate((py - feet) / 2.5)) * saturate(seg / 6));   // thicker on the ground
         float hk = sky ? saturate(dir.y * 2) : saturate((py - feet) / 14);
-        float3 lo = lerp(dkLin(float3(0.227, 0.2, 0.278)), dkLin(float3(0.114, 0.094, 0.145)), deep), hi = lerp(dkLin(float3(0.149, 0.122, 0.2)), dkLin(float3(0.071, 0.055, 0.094)), deep);
-        c = lerp(c, lerp(lo, hi, hk), saturate(f));
+        float3 lo = lerp(dkLin(float3(0.26, 0.22, 0.34)), dkLin(float3(0.114, 0.094, 0.145)), deep), hi = lerp(dkLin(float3(0.17, 0.12, 0.24)), dkLin(float3(0.071, 0.055, 0.094)), deep);
+        float3 fogC = lerp(lo, hi, hk);
+        if (!sky)   // things in the fog: a deeper violet than the haze behind them, and never quite gone - far shapes stay readable as silhouettes
+        {
+            fogC = lerp(fogC, lerp(dkLin(float3(0.27, 0.18, 0.37)), dkLin(float3(0.094, 0.05, 0.15)), deep), 0.6);
+            f = min(f, lerp(0.86, 0.9, deep));
+        }
+        c = lerp(c, fogC, saturate(f));
+        c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edgeOl * lerp(1, 0.45, saturate(f)));
         if (sky && camIn) { float sd = dot(dir, normalize(gSunDir.xyz)); c += dkLin(float3(0.55, 0.52, 0.58)) * exp(-(1 - sd) * 90) * 0.35 * gDkCam.y; }   // a pale smudge where the sun should be
     }
     if (!camIn)   // seen from outside: the wall of fog where it starts (billowing, thicker low, a soft top, lit from outside)
