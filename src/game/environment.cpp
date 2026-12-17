@@ -29,6 +29,11 @@ const std::vector<EnvType>& envTypes() {
         { "martian", "Martian (dusty)", mk({ 0.45f, 0.30f, 0.20f,  0.85f, 0.62f, 0.42f,  0.45f, 0.55f, 0.85f,   0.9f, 0.75f, 0.6f,  0.5f, 0.75f, 1.4f,
                                          2.4f, 2.2f, 2.0f,  1.6f, 1.4f, 1.5f,   0.48f, 0.36f, 0.27f,  0.40f, 0.36f, 0.40f,
                                          1, 0.0016f, 0.15f, 0.3f, 0, 0,   2, 0.3f, 0.85f, 0.55f, 0.35f }) },
+        // ashen (Dark Souls): a pale grey overcast sky that turns amber low (Firelink's dusk), a dimmer, paler sun, dark cool light from
+        // the sky, haze, heavy clouds, ash drifting in the air
+        { "ashen", "Ashen (dark fantasy)", mk({ 0.30f, 0.33f, 0.36f,  0.62f, 0.60f, 0.55f,  0.85f, 0.55f, 0.28f,   0.7f, 0.65f, 0.5f,  1.3f, 0.65f, 0.25f,
+                                         2.3f, 2.1f, 1.75f,  1.9f, 1.0f, 0.45f,   0.26f, 0.29f, 0.33f,  0.28f, 0.24f, 0.24f,
+                                         1, 0.0022f, 1.25f, 0, 0, 0,   2, 0.18f, 0.55f, 0.53f, 0.50f }) },
     };
     return t;
 }

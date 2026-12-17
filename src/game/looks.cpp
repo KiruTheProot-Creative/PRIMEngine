@@ -31,7 +31,7 @@ ColorLook lerp(const ColorLook& a, const ColorLook& b, float t) {
     return o;
 }
 
-const std::vector<ColorLook>& lookPresets() {
+const std::vector<ColorLook>& lookPresets() {   // (Natural, Classic, Neon night, Toxic, Inferno, Chozo dusk, Frozen, Ashen, Noir)
     static const std::vector<ColorLook> v = [] {
         std::vector<ColorLook> p;
         ColorLook n; p.push_back(n);                                                                    // Natural
@@ -50,6 +50,12 @@ const std::vector<ColorLook>& lookPresets() {
         dusk.highlights = 0xFFD08A; dusk.highlightsAmount = 0.3f; dusk.bloom = 1.2f; dusk.bloomSize = 1.1f; dusk.vignette = 0.22f; p.push_back(dusk);
         ColorLook fr; fr.name = "Frozen"; fr.exposure = 0.1f; fr.warmth = -0.4f; fr.saturation = 0.85f; fr.contrast = 0.95f; fr.shadows = 0x2C4C7A; fr.shadowsAmount = 0.35f;
         fr.highlights = 0xDDF4FF; fr.highlightsAmount = 0.2f; fr.bloom = 1.1f; p.push_back(fr);
+        // Ashen (Dark Souls): muted and heavy - colour mostly drained, a little warm; cold blue-grey shadows that stay dark (the eye barely adapts),
+        // pale gold where fire and sun touch, fire glows wide in a low ashen haze, dark corners, a little grain
+        ColorLook ash; ash.name = "Ashen"; ash.exposure = -0.3f; ash.adapt = 0.3f; ash.adaptSpeed = 1.0f; ash.contrast = 1.12f; ash.saturation = 0.68f; ash.warmth = 0.08f;
+        ash.shadows = 0x24303A; ash.shadowsAmount = 0.35f; ash.highlights = 0xF0D29A; ash.highlightsAmount = 0.22f; ash.bloom = 1.1f; ash.bloomSize = 1.25f;
+        ash.grain = 0.12f; ash.vignette = 0.4f; ash.fog = 0.012f; ash.fogHeight = 40; ash.fogThin = 30; ash.fogColor = 0x8C8A80; ash.fogGlow = 0.02f;
+        ash.lightFog = 0.9f; ash.bounce = 0.8f; ash.flare = 0.1f; p.push_back(ash);
         ColorLook noir; noir.name = "Noir"; noir.saturation = 0.1f; noir.contrast = 1.3f; noir.grain = 0.4f; noir.vignette = 0.45f; noir.bloom = 0.8f; p.push_back(noir);
         return p;
     }();

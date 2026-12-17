@@ -34,7 +34,7 @@ struct ColorLook {
     float flare = 0.5f;                       // lens flare when looking toward the sun (0: none)                         // bounce light: lit and glowing surfaces light the ones near them (0: none)
 };
 ColorLook lerp(const ColorLook& a, const ColorLook& b, float t);
-const std::vector<ColorLook>& lookPresets();   // Natural, Classic, Neon night, Toxic, Inferno, Chozo dusk, Frozen, Noir
+const std::vector<ColorLook>& lookPresets();   // Natural, Classic, Neon night, Toxic, Inferno, Chozo dusk, Frozen, Ashen (Dark Souls), Noir
 
 struct LookSet {
     std::vector<ColorLook> looks;              // your own (and edited presets)
