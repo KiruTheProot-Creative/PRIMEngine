@@ -521,7 +521,7 @@ void App::EnvCombo(const char* label, std::string& key) {
 bool App::ZoneFields(EnvZone& z) {   // returns true when "Delete" was clicked
         float ui = settings.uiScale; I3 here = Here(); bool del = false;
         Prop("Name"); ImGui::InputText("##name", &z.name);
-        Prop("Air"); EnvCombo("##air", z.env);
+        Prop("Air"); { std::string was = z.env; EnvCombo("##air", z.env); if (z.env == "dark" && was != "dark" && !z.dark) { z.dark = true; if (z.look.empty()) z.look = "Dark zone"; } }   // (picking the dark air ticks Dark zone)
         Prop("Look"); LookCombo("##look", z.look, true);
         Prop("Dark zone"); if (ImGui::Checkbox("##dark", &z.dark) && z.dark) { z.env = "dark"; z.look = "Dark zone"; }   // (Lorey's swallowed lands: its air and look to start from)
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's dark zones: the colour drains out, fog thickens toward its middle, a wall of fog\nwhere it starts, outlines and a violet rim on everything, Wren's lantern pushing it back.");
@@ -573,7 +573,9 @@ void App::EnvBody() {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How blocks ticked Smooth (Blocks > edit a block) look in this world.");
-        Prop("Air"); EnvCombo("##air", info.environment);
+        Prop("Air"); { std::string was = info.environment; EnvCombo("##air", info.environment);
+            if (info.environment == "dark" && was != "dark") info.look = "Dark zone";   // (the whole world a dark zone: its look too, as a zone gets)
+            if (info.environment == "dark") ImGui::TextDisabled("The whole world is a dark zone (its edge: far-seeing). For fog that\nthickens deeper in, add a zone and tick Dark zone."); }
         Hint("The air of this whole world. Zones (in the Outliner) can have their own.");
         Hint("You are in: %s", envState.inZone ? ("the zone \"" + envState.zoneName + "\"").c_str() : "the world's own air");
         Prop("Nights"); ImGui::SliderFloat("##nd", &info.nightDark, 0, 1, info.nightDark < 0.2f ? "bright" : info.nightDark > 0.9f ? "pitch dark" : info.nightDark > 0.6f ? "dark %.2f" : "%.2f");
