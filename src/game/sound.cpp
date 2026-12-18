@@ -113,6 +113,8 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
         { "hurt", "Getting hurt", &PlayerSounds::hurt, "HUD", ScreenHud }, { "death", "Dying", &PlayerSounds::death, "HUD", ScreenHud },
         { "ui_hover", "Moving between buttons", &PlayerSounds::uiHover, "Menus", ScreenEveryMenu }, { "ui_click", "Choosing one", &PlayerSounds::uiClick, "Menus", ScreenEveryMenu },
         { "ui_back", "Going back", &PlayerSounds::uiBack, "Menus", ScreenEveryMenu },
+        { "talk_letter", "Every letter as it appears", &PlayerSounds::talkLetter, "Dialogue", ScreenDialogue }, { "talk_next", "Text confirm (next)", &PlayerSounds::talkNext, "Dialogue", ScreenDialogue },
+        { "talk_choose", "Choice confirm (an answer picked)", &PlayerSounds::talkChoose, "Dialogue", ScreenDialogue },
         { "door_open", "A door opens", &PlayerSounds::doorOpen, "Doors" }, { "door_close", "A door closes", &PlayerSounds::doorClose, "Doors" },
         { "door_locked", "It won't open (locked, no key)", &PlayerSounds::doorLocked, "Doors" },
         { "water_in", "Into the water", &PlayerSounds::waterIn, "Water" }, { "water_out", "Out of the water", &PlayerSounds::waterOut, "Water" },
@@ -121,7 +123,7 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
     return v;
 }
 const char* screenPageName(int page) {
-    static const char* n[SCREEN_PAGES] = { "Title screen", "Pause menu", "Options", "HUD", "Every menu" };
+    static const char* n[SCREEN_PAGES] = { "Title screen", "Pause menu", "Options", "HUD", "Every menu", "Dialogue" };
     return page >= 0 && page < SCREEN_PAGES ? n[page] : "";
 }
 const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every) {

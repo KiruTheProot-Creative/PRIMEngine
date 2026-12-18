@@ -626,6 +626,12 @@ int main() {
         CHECK(talkLetterSounds('a') && talkLetterSounds('Z') && talkLetterSounds('7') && talkLetterSounds(0xFC) && !talkLetterSounds(' ') && !talkLetterSounds(',') && !talkLetterSounds('!') && !talkLetterSounds('*'),
               "talk: which letters make a sound");
     }
+    {   // sounds: the Screens window's Dialogue page (every letter, text confirm, choice confirm), saved like the others
+        int found = 0; for (const GameSoundSlot& g : gameSoundSlots()) { std::string k = g.key; if ((k == "talk_letter" || k == "talk_next" || k == "talk_choose") && g.screen == ScreenDialogue) found++; }
+        PlayerSounds ps; SoundUse u; u.file = "sounds/tick.wav"; ps.talkLetter.sounds.push_back(u); savePlayerSounds("/tmp/prim_talk_sounds.txt", ps);
+        PlayerSounds back; loadPlayerSounds("/tmp/prim_talk_sounds.txt", back);
+        CHECK(found == 3 && std::string(screenPageName(ScreenDialogue)) == "Dialogue" && back.talkLetter.sounds.size() == 1 && back.talkLetter.sounds[0].file == "sounds/tick.wav", "sounds: the Dialogue page");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

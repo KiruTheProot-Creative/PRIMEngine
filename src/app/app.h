@@ -464,6 +464,7 @@ struct App {
     std::set<std::string> npcMet; std::map<std::string, int> npcLastSaid;   // (met: saved with the game; which line was said last: not)
     int NpcTalkInReach() const; void TalkStart(int npc); void TalkSay(const std::string& text); void TalkUse(); bool TalkKey(WPARAM k, bool repeat);
     void TalkStep(double dt); void TalkEnd(); void TalkPick(int shown); float TalkTextWidth(const std::string& s, bool key) const;
+    void TalkDraw(ImDrawList* dl); void HudFade(ImDrawList* dl, int fromVtx, float alpha);   // (HudFade: the vertices drawn since fromVtx, their alpha times alpha)
     void QuestStartBy(const std::string& id, const std::string& objective = ""); void QuestNextBy(const std::string& id);   // (the events' "set the quest" and "next objective")
     bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
     void DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col);   // a stick figure in the world (a bed's sleeper, a spot's NPC)

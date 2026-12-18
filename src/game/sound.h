@@ -63,10 +63,11 @@ struct PlayerSounds {
     SoundSet titleMove, titleConfirm, titleBack, titleBurn;                  // the title screen (titleBurn: New Game burning the screen away)
     SoundSet pauseMove, pauseConfirm, pauseBack;                             // the pause menu (it opening and closing: menuOpen / menuClose)
     SoundSet optionsOpen, optionsClose, optionsMove, optionsConfirm, optionsBack;   // Options (from the title or the pause menu)
+    SoundSet talkLetter, talkNext, talkChoose;                               // talking: a letter appearing, text confirm (next), choice confirm
     SoundSet hudPrompt, hudLowHealth;                                        // the HUD: a prompt appearing, health getting low (and pickHealth, message, hurt, death)
 };
 // the Screens window's pages
-enum ScreenPage { ScreenTitle, ScreenPause, ScreenOptions, ScreenHud, ScreenEveryMenu, SCREEN_PAGES };
+enum ScreenPage { ScreenTitle, ScreenPause, ScreenOptions, ScreenHud, ScreenEveryMenu, ScreenDialogue, SCREEN_PAGES };
 const char* screenPageName(int page);
 // the sound a screen plays: its own, else every menu's (`every` may be null: no fallback)
 const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every);

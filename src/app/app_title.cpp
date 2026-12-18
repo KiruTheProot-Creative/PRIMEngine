@@ -358,6 +358,7 @@ void App::ScreensEditor() {   // each screen's sounds (more of each screen comes
         case ScreenOptions: Hint("The Options menu, from the title screen or the pause menu."); break;
         case ScreenHud: Hint("While playing: health, stamina and mana, the minimap and quest, lock-on and the finisher prompt (stamina and mana: Player > Body and movement; the quest: the event actions \"set the quest\", \"point the quest marker at\", \"finish the quest\")."); break;
         case ScreenEveryMenu: Hint("Used by every screen that has none of its own for moving, choosing and going back."); break;
+        case ScreenDialogue: Hint("Talking to an NPC (Use in front of them, in play): a sound for every letter as it appears (spaces and punctuation have none; at most every second letter), pressing on to the next box, picking an answer. Moving between answers uses Every menu's."); break;
         }
         ImGui::Spacing();
         for (const GameSoundSlot& g : gameSoundSlots()) {
