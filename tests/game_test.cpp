@@ -603,6 +603,29 @@ int main() {
         SaveGame g; g.used = true; g.met = { "old_tom", "mira" }; writeSave("/tmp/prim_save_met.txt", g); SaveGame h; readSave("/tmp/prim_save_met.txt", h);
         CHECK(h.met == g.met, "save: the met list");
     }
+    {   // talk: the box's text (10 px a letter, key words 11): key words, rows and pages, long words, odd text, typing, letter sounds
+        auto W = [](const std::string& t, bool key) { float n = 0; for (unsigned char c : t) if ((c & 0xC0) != 0x80) n++; return n * (key ? 11.f : 10.f); };
+        auto join = [](const std::vector<TalkPage>& ps) { std::string o; for (const TalkPage& p : ps) for (const TalkRow& r : p) { if (!o.empty()) o += " "; for (const TalkRun& u : r) o += u.text; } return o; };
+        std::vector<TalkPage> m = talkLayout("Go to *the old mill* now", W, 1000);
+        bool k1 = m.size() == 1 && m[0].size() == 1 && m[0][0].size() == 3 && m[0][0][0].text == "Go to " && !m[0][0][0].key && m[0][0][1].text == "the old mill" && m[0][0][1].key && m[0][0][2].text == " now" && !m[0][0][2].key;
+        CHECK(k1, "talk: stars mark key words");
+        std::string twelve; for (int i = 0; i < 12; i++) { if (i) twelve += " "; twelve += std::string(5, (char)('a' + i)); }
+        std::vector<TalkPage> p = talkLayout(twelve, W, 120); bool k2 = p.size() == 2 && p[0].size() == 3 && p[1].size() == 3 && join(p) == twelve;
+        for (const TalkPage& pg : p) for (const TalkRow& r : pg) { float w = 0; for (const TalkRun& u : r) w += W(u.text, u.key); k2 = k2 && w <= 120; }
+        CHECK(k2, "talk: rows and pages");
+        std::vector<TalkPage> lw = talkLayout("abcdefghijklmnopqrstuvwxyz", W, 100);
+        bool k3 = lw.size() == 1 && lw[0].size() == 3 && lw[0][0][0].text == "abcdefghij" && lw[0][1][0].text == "klmnopqrst" && lw[0][2][0].text == "uvwxyz";
+        CHECK(k3, "talk: a word wider than a row");
+        std::vector<TalkPage> e = talkLayout("", W, 100), st = talkLayout("**", W, 100), un = talkLayout("a *b c", W, 100), br = talkLayout("*aaaa bbbb* cc", W, 50);
+        bool k4 = e.size() == 1 && talkLetters(e[0]) == 0 && st.size() == 1 && talkLetters(st[0]) == 0 && un.size() == 1 && un[0][0].size() == 2 && un[0][0][1].text == "b c" && un[0][0][1].key
+               && br.size() == 1 && br[0].size() == 3 && br[0][0][0].key && br[0][1][0].key && br[0][1][0].text == "bbbb";
+        CHECK(k4, "talk: odd text (empty, only stars, a star never closed, a key phrase over two rows)");
+        TalkPage half = talkTyped(m[0], 8); std::string ht; bool hk = false; for (const TalkRun& u : half[0]) { ht += u.text; if (u.text == "th") hk = u.key; }
+        std::vector<TalkPage> uu = talkLayout("\xC3\xBC", W, 100);
+        CHECK(talkLetters(m[0]) == 22 && ht == "Go to th" && hk && talkLetters(uu[0]) == 1, "talk: typing letter by letter");
+        CHECK(talkLetterSounds('a') && talkLetterSounds('Z') && talkLetterSounds('7') && talkLetterSounds(0xFC) && !talkLetterSounds(' ') && !talkLetterSounds(',') && !talkLetterSounds('!') && !talkLetterSounds('*'),
+              "talk: which letters make a sound");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");
