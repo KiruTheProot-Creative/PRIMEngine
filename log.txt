@@ -1,0 +1,121 @@
+sound: no sound device
+controllers: ready (SDL 3.4)
+PRIMEngine quick look, drawing with: graphics card, 640x360
+shadow cascades: 13 / 32 / 72 / 160 blocks, near pixel 0.012 blocks
+  average brightness 100.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/01_day_classic.png
+timing, standing: graphics card 326.807010 ms; sun shadow maps drawn 0.000000 a frame, meshes taken in 1.350000 a frame
+    177.599827 ms  clouds, fog
+    72.416449 ms  blocks and models
+    14.759610 ms  final picture, anti-aliasing
+    11.851683 ms  bounce light
+    11.349863 ms  ambient occlusion
+    11.189282 ms  mirror view
+    7.672436 ms  bloom
+    6.463202 ms  shadows: sun - copying kept maps
+    5.354780 ms  reflections
+    2.621961 ms  reflections: laid over
+    2.528010 ms  roofs map
+    2.105776 ms  sky
+    0.772374 ms  eye adaptation
+    0.067976 ms  water
+timing, moving: graphics card 288.978964 ms; sun shadow maps drawn 0.066667 a frame, meshes taken in 0.000000 a frame
+    165.406476 ms  clouds, fog
+    59.548702 ms  blocks and models
+    12.592135 ms  final picture, anti-aliasing
+    9.088405 ms  bounce light
+    8.732558 ms  ambient occlusion
+    6.609721 ms  bloom
+    6.594092 ms  mirror view
+    5.570927 ms  shadows: sun - copying kept maps
+    4.529402 ms  reflections
+    2.253600 ms  roofs map
+    2.208521 ms  reflections: laid over
+    1.783362 ms  sky
+    0.695628 ms  shadows: sun - blocks, near map
+    0.676947 ms  eye adaptation
+  average brightness 76.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/02_rain.png
+  average brightness 45.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/03_night_lamps.png
+  average brightness 41.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/04_colored_lamps.png
+  average brightness 132.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/05_reflections.png
+  average brightness 98.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/06_day_ue.png
+  average brightness 102.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/07_day_prime.png
+  average brightness 117.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/08_day_hunters.png
+  average brightness 114.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/09_smooth_faceted.png
+  average brightness 113.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/10_smooth_rounded.png
+smooth ground: faceted and rounded differ by 0.649170
+  average brightness 86.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/11_smooth_rain_puddles.png
+  average brightness 74.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/12_rain_rolling_ground.png
+  average brightness 136.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/13_connected_textures.png
+  average brightness 133.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/14_connected_textures_smooth.png
+forest tool: 482 blocks of Mixed woods, 1544 of Tallon jungle
+  average brightness 98.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/15_forest_tool.png
+  average brightness 119.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/16_forest_far_copies.png
+forest seen from afar: 19486 blocks painted; far groups drawn 86, chunks drawn 0
+far copies: level K 3, reach 32 chunks, up/down 6; summaries 44317, queue 44317/44317; L1: 896 built, 128 with triangles, 0 waiting, 84 chosen; L2: 540 built, 120 with triangles, 0 waiting, 59 chosen; L3: 222 built, 77 with triangles, 0 waiting, 49 chosen
+  average brightness 119.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/17_forest_far_real.png
+  average brightness 52.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/18_ashen_day.png
+  average brightness 44.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/19_ashen_dusk.png
+  average brightness 51.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/20_dark_zone_edge.png
+  average brightness 37.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/21_dark_zone_deep.png
+  average brightness 60.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/22_dark_zone_wall.png
+  average brightness 31.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/23_title_screen.png
+  average brightness 24.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/24_new_game_name.png
+title flow: brightness, name, talent - burning into the game as Calmar
+HUD: drawn, the minimap built
+journey: Calmar the Swordsman, saved in slot 1
+game menu: 6 of 6 tabs drawn, 30 items, 5 in the pack, picked up and put back
+magic wheel: opened, time at 32%, Flame Bolt cast for 15 mana
+skills: 14 skills in skills.txt, blade_training: a point added, taken back, added and confirmed
+title screen: New Game burned away and started the game
+day_classic      brightness   98.3   colour 0.332   black pixels   0.0%
+rain             brightness   77.2   colour 0.209   black pixels   0.0%
+night_lamps      brightness   47.9   colour 0.540   black pixels   0.0%
+colored_lamps    brightness   40.0   colour 0.475   black pixels   0.0%
+reflections      brightness  139.7   colour 0.258   black pixels   0.0%
+day_ue           brightness   96.1   colour 0.325   black pixels   0.0%
+day_prime        brightness  100.8   colour 0.319   black pixels   0.0%
+day_hunters      brightness  113.3   colour 0.369   black pixels   0.0%
+smooth_faceted   brightness  122.1   colour 0.313   black pixels   0.0%
+smooth_rounded   brightness  121.7   colour 0.314   black pixels   0.0%
+smooth_rain_puddles brightness   88.1   colour 0.108   black pixels   0.0%
+rain_rolling_ground brightness   76.9   colour 0.136   black pixels   0.0%
+connected_textures brightness  157.5   colour 0.367   black pixels   0.0%
+connected_textures_smooth brightness  154.1   colour 0.375   black pixels   0.0%
+forest_tool      brightness  108.7   colour 0.340   black pixels   0.0%
+forest_far_copies brightness  129.8   colour 0.326   black pixels   0.0%
+forest_far_real  brightness  129.2   colour 0.320   black pixels   0.0%
+ashen_day        brightness   51.1   colour 0.278   black pixels   0.2%
+ashen_dusk       brightness   42.0   colour 0.361   black pixels   0.5%
+dark_zone_edge   brightness   45.1   colour 0.335   black pixels   0.0%
+dark_zone_deep   brightness   33.2   colour 0.329   black pixels   1.2%
+dark_zone_wall   brightness   56.5   colour 0.303   black pixels   0.1%
+title_screen     brightness   31.3   colour 0.019   black pixels   0.3%
+new_game_name    brightness   23.9   colour 0.015   black pixels   0.8%
+day_ue           differs from CLASSIC by 2.64
+day_prime        differs from CLASSIC by 4.90
+day_hunters      differs from CLASSIC by 18.31
+ALL FINE in 73 s
