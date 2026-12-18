@@ -155,10 +155,17 @@ MapPt npcWanderTarget(const MapArea& a, uint32_t seed) {
     return areaPointFor(a, 0);
 }
 
-bool npcStepOk(const MapArea& a, double x, double z, int floorY, const std::function<bool(int, int, int)>& solid) {
+bool npcStepOk(const MapArea& a, double x, double z, int floorY, const std::function<bool(int, int, int)>& solid, double radius) {
     if (!areaContains(a, x, z)) return false;
     int bx = (int)std::floor(x), bz = (int)std::floor(z);
-    return solid(bx, floorY - 1, bz) && !solid(bx, floorY, bz) && !solid(bx, floorY + 1, bz);
+    if (!solid(bx, floorY - 1, bz)) return false;   // (a floor under their middle)
+    const double ox[5] = { 0, -radius, radius, -radius, radius }, oz[5] = { 0, -radius, -radius, radius, radius };
+    for (int k = 0; k < 5; k++) {   // (their middle and corners: inside the outline, two free blocks)
+        double px = x + ox[k], pz = z + oz[k]; if (k && !areaContains(a, px, pz)) return false;
+        int cx = (int)std::floor(px), cz = (int)std::floor(pz);
+        if (solid(cx, floorY, cz) || solid(cx, floorY + 1, cz)) return false;
+    }
+    return true;
 }
 
 NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects, int slot) {

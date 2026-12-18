@@ -31,7 +31,7 @@ float App::TalkTextWidth(const std::string& s, bool key) const {   // (1080p pix
     }
 
 int App::NpcTalkInReach() const {   // the NPC in front of him (2 blocks, within 60 degrees of where he faces) with something to say now
-        if (!playMode || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround) return -1;
+        if (!playMode || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bd = 1e9; int minute = NpcMinuteNow();
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {
             const NpcRt& r = npcRt[i]; if (!r.placed || r.at.lying) continue;   // (asleep in bed: not now)
@@ -72,6 +72,7 @@ void App::TalkStep(double dt) {
         if (!playMode || talk.npc < 0 || talk.npc >= (int)npcRt.size() || talk.npc >= (int)npcs.npcs.size() || !npcRt[talk.npc].placed || talk.pages.empty()) { TalkEnd(); return; }
         const NpcDef& n = npcs.npcs[talk.npc];
         if (talk.line < 0 || talk.line >= (int)n.lines.size()) { TalkEnd(); return; }
+        { V3 d = npcRt[talk.npc].pos - player.feet; if (play.dead() || d.x * d.x + d.z * d.z > 16) { TalkEnd(); return; } }   // (dead, or taken away by a teleporter or an event: it ends)
         talk.page = std::clamp(talk.page, 0, (int)talk.pages.size() - 1);
         int total = talkLetters(talk.pages[talk.page]);
         if (talk.typed < total) {   // typing: a sound for the letters that make one, at most every second letter
@@ -187,13 +188,13 @@ void App::TalkDraw(ImDrawList* dl) {
         }
         if (talk.choosing && talk.npc >= 0) {   // the answers, stacked on the right: the picked one white and glowing, with a diamond each side
             const NpcDef& n = npcs.npcs[talk.npc];
-            ImVec2 m = ImGui::GetIO().MousePos; bool moved = ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0;
+            ImVec2 m = ImGui::GetIO().MousePos; bool moved = ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0, mouseOk = !paused && !menuOn;   // (a menu over the box: its clicks are the menu's)
             for (int i = 0; i < (int)talk.answers.size(); i++) {
                 if (talk.line < 0 || talk.line >= (int)n.lines.size()) break;
                 int ai = talk.answers[i]; if (ai < 0 || ai >= (int)n.lines[talk.line].answers.size()) continue;
                 const std::string& txt = n.lines[talk.line].answers[ai].text;
                 ImVec2 p0(vx + W - 150 * s - 500 * s, vy + (330 + i * (70 + 18)) * s), p1(p0.x + 500 * s, p0.y + 70 * s);
-                bool over = m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y;
+                bool over = mouseOk && m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y;
                 if (over && moved && talk.choice != i) { talk.choice = i; UiSnd(&PlayerSounds::uiHover); }
                 bool pick = talk.choice == i;
                 dl->AddRectFilled(p0, p1, IM_COL32(9, 9, 11, 190), 6 * s);
@@ -206,7 +207,7 @@ void App::TalkDraw(ImDrawList* dl) {
                 if (pick) { dl->AddText(f, size, ImVec2(p0.x + 34 * s, ty), C(0xFFFFFF, 1), t0, t1); dl->AddText(f, size, ImVec2(p0.x + 34 * s + 1 * s, ty), C(0xFFFFFF, 1), t0, t1); }
                 else dl->AddText(f, size, ImVec2(p0.x + 34 * s, ty), C(0xA6A6A6, 1), t0, t1);
                 dl->PopClipRect();
-                if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && talk.on) { HudFade(dl, from, talk.fade); TalkPick(i); return; }
+                if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && talk.on) { HudFade(dl, from, talk.fade); talkClickHold = true; TalkPick(i); return; }
             }
         }
         HudFade(dl, from, talk.fade);

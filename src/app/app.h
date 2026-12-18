@@ -462,7 +462,7 @@ struct App {
     // talking to an NPC (app_talk.cpp; talk.h): TALK, the designer's dialogue box, answers that start or tick a quest
     struct TalkState { bool on = false; int npc = -1, line = -1; bool reply = false; std::vector<TalkPage> pages; int page = 0; float typed = 0; int sounded = -9;
                        bool choosing = false; std::vector<int> answers; int choice = 0; float fade = 0, pulse = 0; } talk;   // fade: 0..1 (the box in, the HUD out)
-    std::set<std::string> npcMet; std::map<std::string, int> npcLastSaid;   // (met: saved with the game; which line was said last: not)
+    std::set<std::string> npcMet; std::map<std::string, int> npcLastSaid; bool talkClickHold = false;   // (an answer clicked: Attack waits until the button is let go)   // (met: saved with the game; which line was said last: not)
     int NpcTalkInReach() const; void TalkStart(int npc); void TalkSay(const std::string& text); void TalkUse(); bool TalkKey(WPARAM k, bool repeat);
     void TalkStep(double dt); void TalkEnd(); void TalkPick(int shown); float TalkTextWidth(const std::string& s, bool key) const;
     void TalkDraw(ImDrawList* dl); void HudFade(ImDrawList* dl, int fromVtx, float alpha);   // (HudFade: the vertices drawn since fromVtx, their alpha times alpha)

@@ -249,6 +249,7 @@ void App::NpcsWindow() {
                     NpcAnswer& a = l.answers[k]; ImGui::PushID(2000 + (int)k);
                     ImGui::Indent(18 * ui);
                     ImGui::TextDisabled("Answer %d", (int)k + 1); ImGui::SameLine(); ImGui::SetNextItemWidth(-40 * ui); ImGui::InputText("##at", &a.text); done();
+                    if (TalkTextWidth(a.text, true) * 0.75f > 500.f - 2 * 34.f) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1, 0.55f, 0.4f, 1), "too long"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Longer than its plate in the game: the end is cut off."); }
                     ImGui::SameLine(); if (ImGui::SmallButton("x")) adel = (int)k;
                     ImGui::InputTextMultiline("##ar", &a.reply, ImVec2(-40 * ui, 34 * ui)); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Their reply (empty: the talk ends).");
                     static const char* acts[] = { "Nothing else", "Starts a quest", "Ticks off" };
@@ -361,8 +362,9 @@ void App::NpcsStep(double dt) {
                             r.yaw += std::clamp(dd, -stepDeg, stepDeg);
                             if (std::fabs(dd) < 60) {   // (facing about the right way: step along where they face)
                                 double f = (r.yaw - pr.bodyTurn) * 3.14159265358979 / 180, fx = std::sin(f), fz = std::cos(f), st = std::min(1.4 * dt, dist);
-                                if (!npcStepOk(*wa, r.pos.x + fx * 0.4, r.pos.z + fz * 0.4, r.floorY, solidW) || !npcStepOk(*wa, r.pos.x + fx * st, r.pos.z + fz * st, r.floorY, solidW)) rest();
-                                else { r.pos.x += fx * st; r.pos.z += fz * st; }
+                                double nx = r.pos.x + fx * st, nz = r.pos.z + fz * st, hh = std::max(1.0, m.sy * r.scale);   // (their body: the hero's half width, their height; furniture counts)
+                                if (!npcStepOk(*wa, r.pos.x + fx * 0.4, r.pos.z + fz * 0.4, r.floorY, solidW, 0.3) || !npcStepOk(*wa, nx, nz, r.floorY, solidW, 0.3) || !world->boxFree(V3{ nx, (double)r.floorY, nz }, 0.3, hh)) rest();
+                                else { r.pos.x = nx; r.pos.z = nz; }
                             }
                         }
                     }
@@ -374,7 +376,7 @@ void App::NpcsStep(double dt) {
             else { HeroInput hi; hi.onGround = true; hi.dt = (float)dt; hi.pxBlocks = r.scale / 16.0; if (r.walking && !talking) { hi.fwd = 1.4; hi.moveInput = true; } pose = heroPose(m, heroClips, r.anim, hi); }
             if (pose.empty()) pose = m.pose(-1, 0);
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose), NpcLook(n, m)); r.gpu.mesh = true;
-            r.gpu.tex = r.skin ? r.skin : GpuModel(n.bodyModel).tex;
+            r.gpu.tex = r.skin ? r.skin : GpuModel(r.model).tex;
             r.posed = true;
         }
     }

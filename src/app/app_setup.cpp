@@ -985,7 +985,7 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
 void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
         if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the pause menu)
-        if (screen == Screen::Game && playMode && talk.on && TalkKey(k, repeat)) return;   // (talking: the box has the keys, but for stopping play)
+        if (screen == Screen::Game && playMode && talk.on && !paused && !menuOn && TalkKey(k, repeat)) return;   // (talking: the box has the keys, but for stopping play)
         if (screen == Screen::Game && GameMenuKey(k, repeat)) return;   // (the game menu: Tab; the quick items 1 to 4)
         if (screen == Screen::Game && PauseKey(k, repeat)) return;   // (paused: the pause menu's buttons)
         if (screen != Screen::Game) {
@@ -1074,7 +1074,7 @@ void App::OnKey(WPARAM k, bool repeat) {
 void App::OnWheel(int delta) {
         if (titleOn) return;
         if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 1, (int32_t)delta, 0 });
-        if (Playing() && playMode) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
+        if (Playing() && playMode && !talk.on) { heroCamDist = std::clamp(heroCamDist * (delta > 0 ? 0.88f : 1.0f / 0.88f), 1.6f, 9.0f); return; }   // ZS-Engine: the wheel brings the camera closer or further
         if (Playing() && !playMode && toolMode) {
             int& rad = toolSel == 9 ? forest.radius : brush.radius;
             if (Down(VK_SHIFT)) rad = std::clamp(rad + (delta > 0 ? 1 : -1), 0, 32);

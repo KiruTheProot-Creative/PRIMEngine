@@ -100,6 +100,11 @@ void App::PadMenuStep(float dt) {   // the controller in the title screen, the p
         }
         if (!menus) {   // playing: Start pauses (the rest are the actions)
             if (playMode && press[(int)PadButton::Start]) OnKey(VK_ESCAPE, false);
+            if (playMode && !paused && talk.on) {   // talking: up and down (the d-pad, the stick) move between answers; the menu waits
+                PadNav ev[8]; int n = padNav.step(pad, dt, settings.padConfirm, ev);
+                for (int k = 0; k < n; k++) { if (ev[k] == PadNav::Up) { padLast = true; TalkKey(VK_UP, false); } else if (ev[k] == PadNav::Down) { padLast = true; TalkKey(VK_DOWN, false); } }
+                return;
+            }
             if (playMode && !paused) {   // the game menu's button, the map's (its tab); the quick items on the d-pad's left and right
                 int mb = settings.pad.of(Act::Menu), mp = settings.pad.of(Act::Map);
                 if (mb >= 0 && press[mb]) { padLast = true; OpenGameMenu(menuTab); }

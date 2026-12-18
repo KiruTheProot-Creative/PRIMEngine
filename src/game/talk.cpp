@@ -15,6 +15,7 @@ bool npcQuestFits(const std::string& quest, int step, const QuestLog& log) {
 
 bool npcLineFits(const NpcLine& l, int minute, const QuestLog& log, bool met) {
     if (l.firstMeeting && met) return false;
+    if (l.text.find_first_not_of(" *\t\r\n") == std::string::npos) return false;   // (no words: just added, or only stars)
     int m = ((minute % 1440) + 1440) % 1440;
     bool hour = l.fromMinute <= l.toMinute ? (m >= l.fromMinute && m < l.toMinute) : (m >= l.fromMinute || m < l.toMinute);
     return hour && npcQuestFits(l.quest, l.questStep, log);

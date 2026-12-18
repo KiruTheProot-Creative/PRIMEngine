@@ -657,6 +657,17 @@ int main() {
         for (size_t i = 1; i < v.routine.size(); i++) sorted = sorted && v.routine[i - 1].minute <= v.routine[i].minute;
         CHECK(sorted && v.name == "Old Tom", "npcs: a new villager's day is in order");
     }
+    {   // talk: a line with no words (just added in the window, or only stars) is never said
+        NpcDef n; NpcLine e; NpcLine st; st.text = " ** "; NpcLine ok; ok.text = "Hi"; n.lines = { e, st };
+        QuestLog L; bool none = npcPickLine(n, 600, L, true, -1) == -1 && !npcLineFits(e, 600, L, true);
+        n.lines.push_back(ok); CHECK(none && npcPickLine(n, 600, L, true, -1) == 2, "talk: a line with no words is never said");
+    }
+    {   // npcs: a wander step keeps the whole body (about the hero's width) off walls and inside the outline
+        MapArea sq; sq.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+        auto solid = [](int x, int y, int z) { (void)z; return y <= 63 || (x == 5 && (y == 64 || y == 65)); };
+        bool ok = !npcStepOk(sq, 4.8, 2.5, 64, solid, 0.3) && npcStepOk(sq, 4.6, 2.5, 64, solid, 0.3) && !npcStepOk(sq, 9.8, 2.5, 64, solid, 0.3) && npcStepOk(sq, 9.8, 2.5, 64, solid);
+        CHECK(ok, "npcs: a wander step keeps the body off walls and inside the outline");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");
