@@ -95,7 +95,7 @@ static bool waterTop(const World& w, V3 p, double& top) {   // the water's surfa
 
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn;   // (the magic wheel open: his hands are busy)
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on;   // (the magic wheel open: his hands are busy)
         {   // the target button (Zelda style): held, he faces where the camera looks and strafes, walks back and side-rolls; with enemies later it locks onto them
             bool lockKey = act && ActDown(Act::LockOn);
             if (settings.lockMode == 2) { if (lockKey && !heroLockKeyPrev) heroTargetOn = !heroTargetOn; } else heroTargetOn = lockKey;

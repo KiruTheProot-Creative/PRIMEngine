@@ -231,11 +231,15 @@ void App::HudCombat(ImDrawList* dl) {
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Finisher)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Finisher][0]);
             HudFinisherPrompt(dl, key.c_str());
-        } else if (playMode && !heroResting && player.onGround && HeroDoorInReach() >= 0) {   // a door in front of him: Use opens it
+        } else if (playMode && !talk.on && !heroResting && player.onGround && HeroDoorInReach() >= 0) {   // a door in front of him: Use opens it
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
             HudFinisherPrompt(dl, key.c_str(), "OPEN");
-        } else if (playMode && !heroResting && player.onGround && !heroLedge && HeroNearCheckpoint()) {   // by a shrine: Use to kneel and rest
+        } else if (playMode && !talk.on && NpcTalkInReach() >= 0) {   // someone to talk to in front of him: Use talks
+            hudPromptNow = true;
+            std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
+            HudFinisherPrompt(dl, key.c_str(), "TALK");
+        } else if (playMode && !talk.on && !heroResting && player.onGround && !heroLedge && HeroNearCheckpoint()) {   // by a shrine: Use to kneel and rest
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
             HudFinisherPrompt(dl, key.c_str(), "REST");

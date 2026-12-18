@@ -107,16 +107,13 @@ void App::RunAction(const EventDo& d) {
         case Do::StopCountdown: countdownT = -1; break;
         case Do::PlayMusic: { SoundUse u; u.file = d.text; PlayMusic(u, 1.f); break; }
         case Do::StopMusic: StopMusic(1.5f); break;
-        case Do::SetQuest: { if (questLog.set(questBook, d.target, d.text)) { const QuestDef* qd = questBook.find(d.target); Toast("New quest: " + (qd ? qd->name : d.target)); } QuestSync(); break; }
+        case Do::SetQuest: QuestStartBy(d.target, d.text); break;
         case Do::QuestMarker: if (QuestState* q = questLog.find(questLog.tracked)) q->marker = d.target; QuestSync(); break;
         case Do::QuestDone: {
             std::string id = d.target.empty() ? questLog.tracked : questIdOf(questBook, d.target);
             if (questLog.finish(id)) { const QuestDef* qd = questBook.find(id); const QuestState* q = questLog.find(id); Toast("Quest done: " + (q ? questLog.title(questBook, *q) : id)); if (qd) QuestReward(*qd); }
             QuestSync(); break; }
-        case Do::QuestNext: {
-            std::string id = d.target.empty() ? questLog.tracked : questIdOf(questBook, d.target); const QuestState* q = questLog.find(id);
-            if (q && !q->done) { bool fin = questLog.next(questBook, id); const QuestDef* qd = questBook.find(id); Toast((fin ? "Quest done: " : "Quest updated: ") + questLog.title(questBook, *questLog.find(id))); if (fin && qd) QuestReward(*qd); }
-            QuestSync(); break; }
+        case Do::QuestNext: QuestNextBy(d.target.empty() ? questLog.tracked : questIdOf(questBook, d.target)); break;
         case Do::GiveItem: if (const ItemDef* it = [&]() -> const ItemDef* { if (const ItemDef* x = items.find(nm)) return x; for (const ItemDef& x : items.defs) if (Lower(x.name) == Lower(nm)) return &x; return nullptr; }()) { int n = std::max(1, (int)std::lround(d.number)), left = bag.pack.add(items, it->id, n); Toast(left == n ? "No room in the pack for " + it->name : "You got " + (n - left > 1 ? std::to_string(n - left) + " x " : std::string()) + it->name); } else if (!nm.empty()) Toast("There is no item " + nm); break;
         case Do::GiveGold: { int g = (int)std::lround(d.number); bag.gold = std::max(0, bag.gold + g); if (g) Toast((g > 0 ? "+" : "") + std::to_string(g) + " gold"); break; }
         default: break;
@@ -128,7 +125,7 @@ void App::UpdateHelpers(double dt) {
         if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
-        { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); }
+        { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }

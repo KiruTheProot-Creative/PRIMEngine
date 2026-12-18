@@ -247,7 +247,7 @@ void App::NpcsStep(double dt) {
         bool same = npcRtWorld == CurrentWorld() && npcRt.size() == npcs.npcs.size();
         for (size_t i = 0; same && i < npcRt.size(); i++) same = npcRt[i].id == npcs.npcs[i].id;
         if (!same) { npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); }   // (one sleeper a bed, as the window shows it)
-        int minute = (int)std::floor(std::fmod(std::fmod((double)settings.timeOfDay, 24.0) + 24.0, 24.0) * 60);
+        int minute = NpcMinuteNow();
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
         const PlayerRules& pr = game.player;
         std::map<int, int> inArea;   // (how many NPCs this hour sends to each area so far: each gets their own place there)
@@ -259,7 +259,12 @@ void App::NpcsStep(double dt) {
             const NpcRoutineEntry* e = routineAt(n, minute);
             int area = e && e->place.areaId && !e->place.spotId ? e->place.areaId : (!e || (!e->place.areaId && !e->place.spotId)) ? n.homeArea : 0;
             int slot = area ? inArea[area]++ : 0;
-            if (!r.placed || e != r.entry) {   // (their day moved on, or not placed yet: to the new place)
+            bool talking = talk.on && talk.npc == (int)i;
+            if (talking && r.placed && !r.at.lying && (r.at.act == NpcActivity::Stand || r.at.act == NpcActivity::Wander)) {   // talking: they turn to face him (sitting and working ones stay at their spot)
+                double want = std::atan2(player.feet.x - r.pos.x, player.feet.z - r.pos.z) * 180 / 3.14159265358979 + pr.bodyTurn;
+                double d = std::fmod(want - r.yaw + 540.0, 360.0) - 180, stepDeg = 270 * dt; r.yaw += std::clamp(d, -stepDeg, stepDeg);
+            }
+            if ((!r.placed || e != r.entry) && !(talking && r.placed)) {   // (their day moved on, or not placed yet: to the new place; not while talking)
                 r.entry = e; r.at = npcPlaceAt(n, minute, mapNotes, objects, slot); r.placed = false;
                 r.skin = NpcSkin(n); r.sleepClip = r.at.lying ? m.findClip("sleep_loop") : -1;   // (looked up here, not every frame: the files' times)
                 if (!r.at.ok) continue;
@@ -295,6 +300,7 @@ void App::NpcsStep(double dt) {
             r.posed = true;
         }
     }
+int App::NpcMinuteNow() const { return (int)std::floor(std::fmod(std::fmod((double)settings.timeOfDay, 24.0) + 24.0, 24.0) * 60); }
 void App::DrawNpcs(int pass, V3 cam) {
         if (!playMode) return;
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {

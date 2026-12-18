@@ -54,7 +54,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     case WM_LBUTTONDOWN:   // playing: a click grabs the mouse again (the editor's viewport does this itself)
-        if (a && a->playMode && !a->captured && !a->paused && !(ImGui::GetIO().WantCaptureMouse)) a->Capture(true);
+        if (a && a->playMode && !a->captured && !a->paused && !a->talk.choosing && !(ImGui::GetIO().WantCaptureMouse)) a->Capture(true);   // (picking an answer: the mouse is free)
         return 0;
     case WM_DROPFILES: if (a) a->OnDrop((HDROP)w); return 0;
     case WM_MOUSEWHEEL: if (a) a->OnWheel(GET_WHEEL_DELTA_WPARAM(w)); return 0;

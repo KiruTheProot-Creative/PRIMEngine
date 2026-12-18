@@ -955,8 +955,10 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         bool quiet = !playMode || bindCapture >= 0 || GetTickCount64() < keysQuiet || ImGui::GetIO().WantTextInput || screen != Screen::Game;
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
         if (!paused) {
-            if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
+            if (talk.on) { if (pressed(Act::Use)) TalkUse(); }   // talking: Use goes on (or finishes the typing, or picks the answer)
+            else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
             else if (pressed(Act::Use) && !menuOn && HeroDoorInReach() >= 0) HeroOpenDoor(HeroDoorInReach());   // a door in front of him (before a shrine)
+            else if (pressed(Act::Use) && !menuOn && NpcTalkInReach() >= 0) TalkStart(NpcTalkInReach());   // someone in front of him: talk
             else if (pressed(Act::Use) && !menuOn && HeroNearCheckpoint()) HeroStartRest();   // a shrine: kneel and rest (healed, saved)
         }
         std::memcpy(actPrev, now, sizeof now);
@@ -983,6 +985,7 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
 void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
         if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the pause menu)
+        if (screen == Screen::Game && playMode && talk.on && TalkKey(k, repeat)) return;   // (talking: the box has the keys, but for stopping play)
         if (screen == Screen::Game && GameMenuKey(k, repeat)) return;   // (the game menu: Tab; the quick items 1 to 4)
         if (screen == Screen::Game && PauseKey(k, repeat)) return;   // (paused: the pause menu's buttons)
         if (screen != Screen::Game) {

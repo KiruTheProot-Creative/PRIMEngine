@@ -38,7 +38,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
-        g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
+        g.met = npcMet; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
         journeySavedAt = g.savedAt;
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
@@ -62,6 +62,7 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         if (!g.world.empty() && g.world != CurrentWorld()) TravelTo(g.world, "");
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
         questLog.parse(g.questLog);
+        npcMet = g.met; npcLastSaid.clear(); TalkEnd(); talk = TalkState{};   // (who he has met; a conversation in the way ends)
         {   std::string mp = saveSlotPath(projectDir, slot); mp = mp.substr(0, mp.size() - 4) + ".map";
             std::ifstream in(mp, std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); MapLoadBytes(b); }
         if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)

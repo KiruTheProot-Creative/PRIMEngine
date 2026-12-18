@@ -18,6 +18,7 @@
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
 #include "../game/npcs.h"
+#include "../game/talk.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
@@ -456,7 +457,14 @@ struct App {
     // play: each NPC where their day puts them (npcPlaceAt), posed with the hero's animator (idle; in bed: lying), drawn like a dummy
     struct NpcRt { std::string id; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };
     std::vector<NpcRt> npcRt; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
-    void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam);
+    void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam); int NpcMinuteNow() const;
+    // talking to an NPC (app_talk.cpp; talk.h): TALK, the designer's dialogue box, answers that start or tick a quest
+    struct TalkState { bool on = false; int npc = -1, line = -1; bool reply = false; std::vector<TalkPage> pages; int page = 0; float typed = 0; int sounded = -9;
+                       bool choosing = false; std::vector<int> answers; int choice = 0; float fade = 0, pulse = 0; } talk;   // fade: 0..1 (the box in, the HUD out)
+    std::set<std::string> npcMet; std::map<std::string, int> npcLastSaid;   // (met: saved with the game; which line was said last: not)
+    int NpcTalkInReach() const; void TalkStart(int npc); void TalkSay(const std::string& text); void TalkUse(); bool TalkKey(WPARAM k, bool repeat);
+    void TalkStep(double dt); void TalkEnd(); void TalkPick(int shown); float TalkTextWidth(const std::string& s, bool key) const;
+    void QuestStartBy(const std::string& id, const std::string& objective = ""); void QuestNextBy(const std::string& id);   // (the events' "set the quest" and "next objective")
     bool placingSpot = false;   // (placing an NPC spot: the zone's marker, made a Spot when put down)
     void DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 col);   // a stick figure in the world (a bed's sleeper, a spot's NPC)
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
