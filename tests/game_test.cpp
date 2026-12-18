@@ -632,6 +632,17 @@ int main() {
         PlayerSounds back; loadPlayerSounds("/tmp/prim_talk_sounds.txt", back);
         CHECK(found == 3 && std::string(screenPageName(ScreenDialogue)) == "Dialogue" && back.talkLetter.sounds.size() == 1 && back.talkLetter.sounds[0].file == "sounds/tick.wav", "sounds: the Dialogue page");
     }
+    {   // npcs: wandering - targets inside the outline; a step needs the outline, a floor and two free blocks, on the same floor
+        MapArea L; L.pts = { { 0, 0 }, { 10, 0 }, { 10, 4 }, { 4, 4 }, { 4, 10 }, { 0, 10 } };
+        bool in = true; std::set<std::pair<int, int>> diff;
+        for (uint32_t seed = 1; seed <= 50; seed++) { MapPt p = npcWanderTarget(L, seed); in = in && areaContains(L, p.x, p.z); diff.insert({ (int)std::floor(p.x * 4), (int)std::floor(p.z * 4) }); }
+        CHECK(in && diff.size() >= 2, "npcs: wander targets are inside");
+        MapArea sq; sq.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+        auto solid = [](int x, int y, int z) { (void)z; return y <= 63 || (x == 5 && (y == 64 || y == 65)); };
+        auto ceiling = [](int x, int y, int z) { return y <= 63 || (x == 2 && z == 2 && y == 65); };
+        bool ok = npcStepOk(sq, 2.5, 2.5, 64, solid) && !npcStepOk(sq, 5.5, 2.5, 64, solid) && !npcStepOk(sq, 12, 2, 64, solid) && !npcStepOk(sq, 2.5, 2.5, 66, solid) && !npcStepOk(sq, 2.5, 2.5, 64, ceiling);
+        CHECK(ok, "npcs: a wander step (a wall, outside, no floor, a low ceiling)");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");

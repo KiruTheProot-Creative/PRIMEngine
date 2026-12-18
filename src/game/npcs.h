@@ -55,6 +55,10 @@ BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<Wor
 MapPt areaPointFor(const MapArea& a, int slot);
 // the floor in column (x, z) nearest the height refY, within span blocks up or down: solid below, two free blocks to stand in
 bool npcFloorNear(int x, int z, double refY, const std::function<bool(int, int, int)>& solid, int span, double& y);
+// wandering: a point inside the outline, from the seed; can an NPC stand at (x, z) on the floor at floorY (inside the outline, the block
+// under it solid, floorY and floorY + 1 free) - they keep to the floor they are on
+MapPt npcWanderTarget(const MapArea& a, uint32_t seed);
+bool npcStepOk(const MapArea& a, double x, double z, int floorY, const std::function<bool(int, int, int)>& solid);
 
 // where an NPC is at a minute of the day, by their routine: asleep at home - in their bed (lying); a Spot - on it, facing its way; an area -
 // its middle (pos.y NaN: the caller finds the ground); home with no bed - its middle; ok false: nowhere to be

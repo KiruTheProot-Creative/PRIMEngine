@@ -295,7 +295,7 @@ void App::NpcsStep(double dt) {
         int minute = NpcMinuteNow();
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
         const PlayerRules& pr = game.player;
-        std::map<int, int> inArea;   // (how many NPCs this hour sends to each area so far: each gets their own place there)
+        std::map<int, int> inArea; bool doorsFound = false; std::vector<Box3> doorBoxes;   // (doors: found once a frame, when someone wanders)   // (how many NPCs this hour sends to each area so far: each gets their own place there)
         for (size_t i = 0; i < npcRt.size(); i++) {
             const NpcDef& n = npcs.npcs[i]; NpcRt& r = npcRt[i];
             if (!n.world.empty() && n.world != CurrentWorld()) { r.placed = false; continue; }   // (they live in another world)
@@ -332,13 +332,40 @@ void App::NpcsStep(double dt) {
                     p = p - f * (h * 0.5); p.y += 0.12;   // (the body's middle on the line, not its back)
                 } else r.yaw = r.at.yawDeg + bt;
                 r.pos = p; r.placed = true; r.anim = HeroState{};
+                r.walking = false; r.waitT = 1.0 + (double)(i % 4); r.seed = (uint32_t)(i * 7919 + 1); r.floorY = (int)std::floor(p.y + 0.01); r.wanderArea = r.at.lying ? 0 : area;
             }
             if (!r.placed) continue;
             V3 d = r.pos - player.feet; if (r.posed && d.x * d.x + d.z * d.z > reach * reach) continue;
+            if (r.at.act == NpcActivity::Wander && r.wanderArea && !talking) {   // wandering: straight strolls to spots inside their area, on their floor, waiting 2 - 6 s between
+                const MapArea* wa = nullptr; for (const MapArea& a : mapNotes.areas) if (a.id == r.wanderArea) wa = &a;
+                if (wa) {
+                    if (!doorsFound) { doorsFound = true; for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) if (FrameRef f = ModelOf(o)) doorBoxes.push_back(objectBounds(o, *f)); }
+                    auto solidW = [&](int x, int y, int z) {   // (blocks, and doors: they don't open them yet)
+                        if (SolidAt(x, y, z)) return true;
+                        for (const Box3& b : doorBoxes) if (x + 1 > b.lo.x && x < b.hi.x && y + 1 > b.lo.y && y < b.hi.y && z + 1 > b.lo.z && z < b.hi.z) return true;
+                        return false;
+                    };
+                    auto rest = [&]() { r.walking = false; uint32_t h = ++r.seed * 2654435761u; r.waitT = 2.0 + 4.0 * ((h >> 8) & 0xFFFF) / 65535.0; };
+                    if (!r.walking) { r.waitT -= dt; if (r.waitT <= 0) { r.target = npcWanderTarget(*wa, ++r.seed); r.walking = true; } }
+                    else {
+                        double dx = r.target.x - r.pos.x, dz = r.target.z - r.pos.z, dist = std::sqrt(dx * dx + dz * dz);
+                        if (dist < 0.3) rest();
+                        else {
+                            double want = std::atan2(dx, dz) * 180 / 3.14159265358979 + pr.bodyTurn, dd = std::fmod(want - r.yaw + 540.0, 360.0) - 180, stepDeg = 270 * dt;
+                            r.yaw += std::clamp(dd, -stepDeg, stepDeg);
+                            if (std::fabs(dd) < 60) {   // (facing about the right way: step along where they face)
+                                double f = (r.yaw - pr.bodyTurn) * 3.14159265358979 / 180, fx = std::sin(f), fz = std::cos(f), st = std::min(1.4 * dt, dist);
+                                if (!npcStepOk(*wa, r.pos.x + fx * 0.4, r.pos.z + fz * 0.4, r.floorY, solidW) || !npcStepOk(*wa, r.pos.x + fx * st, r.pos.z + fz * st, r.floorY, solidW)) rest();
+                                else { r.pos.x += fx * st; r.pos.z += fz * st; }
+                            }
+                        }
+                    }
+                }
+            }
             // the pose: idle from the hero's animator; asleep: the model's sleep_loop when it has one, else the idle pose (laid down by the drawing)
             std::vector<double> pose; int sc = r.sleepClip;
             if (sc >= 0) { float L = std::max(0.01f, m.clips[sc].length); pose = m.pose(sc, std::fmod((float)animTime + (float)i * 0.37f, L)); }
-            else { HeroInput hi; hi.onGround = true; hi.dt = (float)dt; hi.pxBlocks = r.scale / 16.0; pose = heroPose(m, heroClips, r.anim, hi); }
+            else { HeroInput hi; hi.onGround = true; hi.dt = (float)dt; hi.pxBlocks = r.scale / 16.0; if (r.walking && !talking) { hi.fwd = 1.4; hi.moveInput = true; } pose = heroPose(m, heroClips, r.anim, hi); }
             if (pose.empty()) pose = m.pose(-1, 0);
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose), NpcLook(n, m)); r.gpu.mesh = true;
             r.gpu.tex = r.skin ? r.skin : GpuModel(n.bodyModel).tex;

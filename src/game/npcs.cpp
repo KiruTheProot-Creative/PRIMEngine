@@ -141,6 +141,22 @@ bool npcFloorNear(int x, int z, double refY, const std::function<bool(int, int, 
     return false;
 }
 
+MapPt npcWanderTarget(const MapArea& a, uint32_t seed) {
+    if (a.pts.empty()) return {};
+    double x0 = 1e300, z0 = 1e300, x1 = -1e300, z1 = -1e300;
+    for (const MapPt& p : a.pts) { x0 = std::min(x0, p.x); z0 = std::min(z0, p.z); x1 = std::max(x1, p.x); z1 = std::max(z1, p.z); }
+    uint32_t h = seed * 2654435761u + 0x9E3779B9u;
+    auto next = [&]() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xFFFFFF) / double(0x1000000); };
+    for (int t = 0; t < 64; t++) { MapPt p{ x0 + (x1 - x0) * next(), z0 + (z1 - z0) * next() }; if (areaContains(a, p.x, p.z)) return p; }
+    return areaPointFor(a, 0);
+}
+
+bool npcStepOk(const MapArea& a, double x, double z, int floorY, const std::function<bool(int, int, int)>& solid) {
+    if (!areaContains(a, x, z)) return false;
+    int bx = (int)std::floor(x), bz = (int)std::floor(z);
+    return solid(bx, floorY - 1, bz) && !solid(bx, floorY, bz) && !solid(bx, floorY + 1, bz);
+}
+
 NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std::vector<WorldObject>& objects, int slot) {
     NpcSpot s; const NpcRoutineEntry* e = routineAt(n, minute);
     s.act = e ? e->act : NpcActivity::Stand;
