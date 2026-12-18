@@ -28,7 +28,7 @@ bool NpcBook::save(const std::string& path) const {
     f << "npcs 1\n";
     for (const NpcDef& n : npcs) {
         f << "npc " << tok(n.id) << "\n name " << tok(n.name) << "\n body " << tok(n.bodyModel) << "\n hair " << tok(n.hairStyle) << "\n outfit " << tok(n.outfit)
-          << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << "\n world " << tok(n.world) << "\n";
+          << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << " " << (n.bedPicked ? 1 : 0) << "\n world " << tok(n.world) << "\n";
         std::vector<NpcRoutineEntry> r = n.routine; sortDay(r);
         for (const NpcRoutineEntry& e : r) f << " at " << e.minute << " " << (int)e.act << " " << e.place.areaId << " " << e.place.spotId << "\n";
         for (const NpcLine& l : n.lines) {
@@ -56,7 +56,7 @@ bool NpcBook::load(const std::string& path) {
         else if (k == "hair") { l >> a; n->hairStyle = untok(a); }
         else if (k == "outfit") { l >> a; n->outfit = untok(a); }
         else if (k == "hairhidden") { int v = 0; l >> v; n->hairHidden = v != 0; }
-        else if (k == "home") l >> n->homeArea >> n->bedId;
+        else if (k == "home") { l >> n->homeArea >> n->bedId; int pk = 0; n->bedPicked = (l >> pk) && pk != 0; }   // (older files: no third number - not picked)
         else if (k == "world") { std::string v; l >> v; n->world = untok(v); }
         else if (k == "at") { NpcRoutineEntry e; int act = 1; if (l >> e.minute >> act >> e.place.areaId >> e.place.spotId) { e.minute = std::clamp(e.minute, 0, 1439); e.act = (NpcActivity)std::clamp(act, 0, (int)NpcActivity::COUNT - 1); n->routine.push_back(e); } }
         else if (k == "answer") {   // (belongs to the line before it)
@@ -94,7 +94,11 @@ BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<Wor
     BedReport r; std::vector<uint32_t> taken;
     auto home = [&](int id) -> const MapArea* { for (const MapArea& a : notes.areas) if (a.id == id) return &a; return nullptr; };
     std::vector<int> counted;
-    for (NpcDef& n : book.npcs) {
+    std::vector<NpcDef*> order;   // (picked beds first, then the rest; each in book order)
+    for (NpcDef& n : book.npcs) if (n.bedPicked) order.push_back(&n);
+    for (NpcDef& n : book.npcs) if (!n.bedPicked) order.push_back(&n);
+    for (NpcDef* np : order) {
+        NpcDef& n = *np;
         if (!world.empty() && !n.world.empty() && n.world != world) continue;   // (they live in another world: its areas and beds aren't these)
         const MapArea* h = n.homeArea ? home(n.homeArea) : nullptr;
         if (!h) { n.bedId = 0; continue; }
@@ -103,7 +107,7 @@ BedReport assignBeds(NpcBook& book, const MapNotes& notes, const std::vector<Wor
         if (std::find(counted.begin(), counted.end(), h->id) == counted.end()) { counted.push_back(h->id); r.beds += (int)beds.size(); }
         auto free = [&](uint32_t b) { return std::find(taken.begin(), taken.end(), b) == taken.end(); };
         bool keep = n.bedId && std::find(beds.begin(), beds.end(), n.bedId) != beds.end() && free(n.bedId);
-        if (!keep) { n.bedId = 0; for (uint32_t b : beds) if (free(b)) { n.bedId = b; break; } }
+        if (!keep) { n.bedId = 0; n.bedPicked = false; for (uint32_t b : beds) if (free(b)) { n.bedId = b; break; } }   // (a picked bed that is gone or someone else's: back to the first free one)
         if (n.bedId) taken.push_back(n.bedId); else r.homeless.push_back(n.id);
     }
     return r;
@@ -173,6 +177,12 @@ NpcSpot npcPlaceAt(const NpcDef& n, int minute, const MapNotes& notes, const std
     if (e && e->place.areaId) { if (areaMid(e->place.areaId)) return s; }
     if (n.homeArea) areaMid(n.homeArea);
     return s;
+}
+
+NpcDef npcNewVillager(const std::string& name) {
+    NpcDef n; n.name = name;
+    n.routine = { { 7 * 60, {}, NpcActivity::Stand }, { 22 * 60, {}, NpcActivity::Sleep } };
+    return n;
 }
 
 const NpcRoutineEntry* routineAt(const NpcDef& n, int m) {

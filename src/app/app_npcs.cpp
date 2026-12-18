@@ -41,6 +41,7 @@ int App::NpcLook(const NpcDef& n, const MeshModel& m) const {   // which hair st
 std::string App::NpcProblem(const NpcDef& n) const {   // what is missing (shown as a red dot), or ""
         if (n.bodyModel.empty() || !meshModels.count(n.bodyModel)) return "no body model";
         if (!n.outfit.empty() && !std::filesystem::exists(std::filesystem::u8path(ArmorDir() + "/" + n.outfit))) return "the outfit picture is missing";
+        if (!n.hairStyle.empty() && n.hairStyle != "none") { auto mi = meshModels.find(n.bodyModel); if (mi != meshModels.end() && !mi->second.findLook(n.hairStyle)) return "their hair style (" + n.hairStyle + ") is gone from the body model"; }
         if (!n.world.empty() && n.world != CurrentWorld()) return "";   // (their places are in another world: checked there)
         auto area = [&](int id) { for (const MapArea& a : mapNotes.areas) if (a.id == id) return true; return false; };
         auto obj = [&](uint32_t id, ObjKind k) { for (const WorldObject& o : objects) if (o.id == id && o.kind == k) return true; return false; };
@@ -71,7 +72,7 @@ void App::NpcsWindow() {
         auto done = [&]() { if (ImGui::IsItemDeactivatedAfterEdit()) save = true; };   // (text and sliders: saved once the edit is finished)
         // ---- the list
         ImGui::BeginChild("##npclist", ImVec2(230 * ui, 0), ImGuiChildFlags_Borders);
-        if (ImGui::Button("New")) { NpcDef n; n.name = "New villager"; n.id = npcs.newId(n.name); n.bodyModel = game.player.bodyModel; n.routine = { { 22 * 60, {}, NpcActivity::Sleep }, { 7 * 60, {}, NpcActivity::Stand } }; npcs.npcs.push_back(n); npcSel = (int)npcs.npcs.size() - 1; save = true; }
+        if (ImGui::Button("New")) { NpcDef n = npcNewVillager("New villager"); n.id = npcs.newId(n.name); n.bodyModel = game.player.bodyModel; npcs.npcs.push_back(n); npcSel = (int)npcs.npcs.size() - 1; save = true; }
         ImGui::SameLine(); if (ImGui::Button("Duplicate") && npcSel >= 0 && npcSel < (int)npcs.npcs.size()) { NpcDef n = npcs.npcs[npcSel]; n.name += " (copy)"; n.id = npcs.newId(n.name); n.bedId = 0; npcs.npcs.push_back(n); npcSel = (int)npcs.npcs.size() - 1; save = true; }
         ImGui::SameLine(); if (ImGui::Button("Delete") && npcSel >= 0) ImGui::OpenPopup("##npcdel");
         if (ImGui::BeginPopup("##npcdel")) {
@@ -144,21 +145,21 @@ void App::NpcsWindow() {
             if (home) {
                 std::vector<uint32_t> beds = bedsInArea(*home, objects);
                 Prop("Bed");
-                std::string cur = n.bedId ? "Bed " + std::to_string(n.bedId) : "(the first free one)";
+                std::string cur = n.bedId && n.bedPicked ? "Bed " + std::to_string(n.bedId) : n.bedId ? "(the first free one): Bed " + std::to_string(n.bedId) : "(the first free one)";
                 long pick = -1;   // (a bed picked: applied after the list, which moves them in the book)
                 if (ImGui::BeginCombo("##nbed", cur.c_str())) {
-                    if (ImGui::Selectable("(the first free one)", !n.bedId)) pick = 0;
+                    if (ImGui::Selectable("(the first free one)", !n.bedPicked)) pick = 0;
                     for (uint32_t b : beds) {
                         std::string who; for (const NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == b) who = o.name;
-                        if (ImGui::Selectable(("Bed " + std::to_string(b) + (who.empty() ? "" : " (" + who + ")")).c_str(), n.bedId == b)) pick = (long)b;
+                        if (ImGui::Selectable(("Bed " + std::to_string(b) + (who.empty() ? "" : " (" + who + ")")).c_str(), n.bedPicked && n.bedId == b)) pick = (long)b;
                     }
                     ImGui::EndCombo();
                 }
-                if (pick == 0) { n.bedId = 0; assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true; }
+                if (pick == 0) { n.bedPicked = false; assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true; }
                 else if (pick > 0) {
-                    for (NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == (uint32_t)pick) o.bedId = 0;   // (taken from whoever had it: they get the next free one)
-                    n.bedId = (uint32_t)pick; std::rotate(npcs.npcs.begin(), npcs.npcs.begin() + npcSel, npcs.npcs.begin() + npcSel + 1);   // (they keep it: first in the book)
-                    npcSel = 0; assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true;
+                    for (NpcDef& o : npcs.npcs) if (&o != &n && o.bedId == (uint32_t)pick) { o.bedId = 0; o.bedPicked = false; }   // (taken from whoever had it: they get the next free one)
+                    n.bedId = (uint32_t)pick; n.bedPicked = true;   // (picked beds are kept first: assignBeds)
+                    assignBeds(npcs, mapNotes, objects, CurrentWorld()); save = true;
                 }
                 if (npcSel >= (int)npcs.npcs.size()) npcSel = 0;
                 int living = 0; for (const NpcDef& o : npcs.npcs) if (o.homeArea == home->id) living++;
@@ -169,7 +170,10 @@ void App::NpcsWindow() {
             NpcDef& m = npcs.npcs[npcSel];   // (the bed choice may have moved it in the book)
             // the day
             ImGui::SeparatorText("Their day");
+            bool awayDay = !m.world.empty() && m.world != CurrentWorld();   // (their places are another world's: shown by number)
             auto placeName = [&](const NpcPlace& p) -> std::string {
+                if (awayDay && p.spotId) return "spot " + std::to_string(p.spotId);
+                if (awayDay && p.areaId) return "area " + std::to_string(p.areaId);
                 if (p.spotId) { for (const WorldObject& o : objects) if (o.id == p.spotId) return "Spot: " + (o.name.empty() ? std::to_string(o.id) : o.name); return "(a spot that is gone)"; }
                 if (p.areaId) { for (const MapArea& a : mapNotes.areas) if (a.id == p.areaId) return a.name; return "(a place that is gone)"; }
                 return "Home";
@@ -299,7 +303,9 @@ void App::NpcsStep(double dt) {
         for (size_t i = 0; i < npcRt.size(); i++) {
             const NpcDef& n = npcs.npcs[i]; NpcRt& r = npcRt[i];
             if (!n.world.empty() && n.world != CurrentWorld()) { r.placed = false; continue; }   // (they live in another world)
-            auto mi = meshModels.find(n.bodyModel); if (mi == meshModels.end()) { r.placed = false; continue; }
+            std::string bm = meshModels.count(n.bodyModel) ? n.bodyModel : game.player.bodyModel;   // (their body model gone: the hero's, so they still appear)
+            auto mi = meshModels.find(bm); if (mi == meshModels.end()) { r.placed = false; continue; }
+            if (r.model != bm) { r.model = bm; r.placed = false; }
             const MeshModel& m = mi->second;
             const NpcRoutineEntry* e = routineAt(n, minute);
             int area = e && e->place.areaId && !e->place.spotId ? e->place.areaId : (!e || (!e->place.areaId && !e->place.spotId)) ? n.homeArea : 0;
@@ -377,7 +383,7 @@ void App::DrawNpcs(int pass, V3 cam) {
         if (!playMode) return;
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {
             const NpcRt& r = npcRt[i]; if (!r.placed || !r.posed) continue;
-            WorldObject at; at.model = npcs.npcs[i].bodyModel; at.kind = ObjKind::Prop; at.pos = r.pos; at.yaw = r.yaw; at.pitch = r.pitch; at.roll = r.roll; at.scale = r.scale;
+            WorldObject at; at.model = r.model; at.kind = ObjKind::Prop; at.pos = r.pos; at.yaw = r.yaw; at.pitch = r.pitch; at.roll = r.roll; at.scale = r.scale;
             DrawObject(at, pass, cam, &r.gpu);
         }
     }

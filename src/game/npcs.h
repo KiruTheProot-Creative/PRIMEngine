@@ -27,6 +27,7 @@ struct NpcDef {
     std::string id, name, bodyModel, hairStyle, outfit;   // hairStyle: "" the file's own, "none"; outfit: a picture in the armor folder
     bool hairHidden = false;                              // (a hood or a helmet)
     int homeArea = 0; uint32_t bedId = 0;
+    bool bedPicked = false;                               // (the bed was picked in the window: kept before the first-free ones; else: the first free one)
     std::string world;                                    // the world their home is in (set with the home; "" = any)
     std::vector<NpcRoutineEntry> routine;                 // (sorted by time)
     std::vector<NpcLine> lines;
@@ -42,6 +43,7 @@ struct NpcBook {
 };
 
 const NpcRoutineEntry* routineAt(const NpcDef& n, int minuteOfDay);
+NpcDef npcNewVillager(const std::string& name);   // the window's New: standing at home from 7:00, asleep from 22:00 (id and body: the caller's)
 
 // homes: the Bed objects inside an area's outline (any height; by id), and a bed for everyone living somewhere - a bed kept if it is in
 // their home and nobody before them (in the book's order) has it, else the first free one there; none free: no bed, named homeless

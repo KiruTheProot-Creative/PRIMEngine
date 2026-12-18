@@ -643,6 +643,20 @@ int main() {
         bool ok = npcStepOk(sq, 2.5, 2.5, 64, solid) && !npcStepOk(sq, 5.5, 2.5, 64, solid) && !npcStepOk(sq, 12, 2, 64, solid) && !npcStepOk(sq, 2.5, 2.5, 66, solid) && !npcStepOk(sq, 2.5, 2.5, 64, ceiling);
         CHECK(ok, "npcs: a wander step (a wall, outside, no floor, a low ceiling)");
     }
+    {   // npcs: a picked bed is remembered (saved; an old home row loads as not picked) and kept before the first-free ones
+        NpcBook B; NpcDef n; n.id = "a"; n.homeArea = 3; n.bedId = 12; n.bedPicked = true; B.npcs.push_back(n); B.save("/tmp/prim_npcbed.txt"); NpcBook C; C.load("/tmp/prim_npcbed.txt");
+        { std::ofstream o("/tmp/prim_npcbed_old.txt"); o << "npc b\n home 3 12\nend\n"; } NpcBook D; D.load("/tmp/prim_npcbed_old.txt");
+        MapNotes N; MapArea h; h.id = 3; h.kind = AreaKind::House; h.pts = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } }; N.areas.push_back(h);
+        std::vector<WorldObject> objs; for (uint32_t id : { 11u, 12u }) { WorldObject b; b.id = id; b.kind = ObjKind::Bed; b.pos = { id - 9.0, 64, 2 }; objs.push_back(b); }
+        NpcBook E; NpcDef u; u.id = "u"; u.homeArea = 3; u.bedId = 12; NpcDef pk; pk.id = "p"; pk.homeArea = 3; pk.bedId = 12; pk.bedPicked = true; E.npcs = { u, pk }; assignBeds(E, N, objs);
+        CHECK(C.npcs.size() == 1 && C.npcs[0].bedPicked && D.npcs.size() == 1 && !D.npcs[0].bedPicked && D.npcs[0].bedId == 12 && E.npcs[1].bedId == 12 && E.npcs[0].bedId == 11,
+              "npcs: a picked bed is remembered");
+    }
+    {   // npcs: a new villager's day is in order (asleep at night, standing at home from the morning)
+        NpcDef v = npcNewVillager("Old Tom"); bool sorted = v.routine.size() >= 2;
+        for (size_t i = 1; i < v.routine.size(); i++) sorted = sorted && v.routine[i - 1].minute <= v.routine[i].minute;
+        CHECK(sorted && v.name == "Old Tom", "npcs: a new villager's day is in order");
+    }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);
         CHECK(a == "old_tom" && B.newId("Old Tom") == "old_tom_2" && B.find("old_tom") && !B.find("nobody"), "npcs: new ids are unique");
