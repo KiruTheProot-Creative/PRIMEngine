@@ -195,6 +195,21 @@
   - `floorY` is the floor they were placed on; they never change floors.
 - [ ] **Step 6: Check** (stub check, scan, suite), commit "NPCs wander inside their area", push, Windows green.
 
+### Task 7: The editor fixes set aside earlier
+
+**Files:**
+- Modify: `src/game/npcs.h`, `src/game/npcs.cpp`, `src/app/app_npcs.cpp`
+- Test: `tests/game_test.cpp`
+
+**Interfaces:**
+- Produces: `NpcDef::bedPicked` (bool, saved in the `home` row as a third number, old files read as false). `assignBeds` keeps a picked bed (when free and in the home); an unpicked one may be reassigned, and the window shows "(the first free one)" for it.
+
+- [ ] **Step 1: Write the failing tests:** `"npcs: a picked bed is remembered"` (saved and loaded; an old `home a b` row loads unpicked); `"npcs: a new villager's day is in order"` (the window's new-villager default comes from `npcNewVillager(name)` in npcs.cpp, its routine sorted by minute).
+- [ ] **Step 2: Run** the build. Expected: errors naming `bedPicked`, `npcNewVillager`.
+- [ ] **Step 3: Implement** them, and in the window: the bed combo shows "(the first free one)" for an unpicked bed; `NpcProblem` reports a hair style the body model doesn't have; an NPC whose body model is missing appears in play with the hero's body model; the day rows of an NPC from another world show their place numbers ("area 3"), not this world's names.
+- [ ] **Step 4: Run** the suite. Expected: all passed.
+- [ ] **Step 5: Check** (stub check, scan, suite), commit "NPCs window: picked beds remembered, missing hair flagged, small fixes", push, Windows green.
+
 ## After the last task
 
 - Run the whole Linux suite: `cd /tmp/lb && make -j2 && for t in game_test world_test mesher_test library_test shapes_test terrain_test; do ./$t > /tmp/$t.log 2>&1; echo "$t $(tail -1 /tmp/$t.log)"; done`. Expected: every line `all passed`.
