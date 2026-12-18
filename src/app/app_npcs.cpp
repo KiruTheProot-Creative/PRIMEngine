@@ -199,27 +199,72 @@ void App::NpcsWindow() {
             ImGui::TextDisabled("Each lasts until the next time (past midnight too). Sleep at home: in their bed.");
             // lines
             ImGui::SeparatorText("What they say");
+            auto questName = [&](const std::string& id) { const QuestDef* q = questBook.find(id); return q ? q->name : id; };
+            auto stepLabel = [&](const std::string& quest, int st) -> std::string {   // (a step: how many objectives are done - "on objective N+1: ...")
+                if (st == kQuestAnyStep) return "any step"; if (st == kQuestNotStarted) return "not started"; if (st == kQuestDone) return "done";
+                const QuestDef* q = questBook.find(quest); std::string t = "on objective " + std::to_string(st + 1);
+                if (q && st >= 0 && st < (int)q->objectives.size() && !q->objectives[st].text.empty()) t += ": " + q->objectives[st].text;
+                return t;
+            };
+            auto stepCombo = [&](const char* id, const std::string& quest, int& st, bool named) {   // named: any step / not started / done too
+                bool ch = false; const QuestDef* q = questBook.find(quest); int n = q ? (int)q->objectives.size() : 0;
+                if (ImGui::BeginCombo(id, stepLabel(quest, st).c_str())) {
+                    if (named) for (int v : { kQuestAnyStep, kQuestNotStarted, kQuestDone }) if (ImGui::Selectable(stepLabel(quest, v).c_str(), st == v)) { st = v; ch = true; }
+                    for (int v = 0; v < std::max(n, 1); v++) if (ImGui::Selectable(stepLabel(quest, v).c_str(), st == v)) { st = v; ch = true; }
+                    ImGui::EndCombo();
+                }
+                return ch;
+            };
+            auto questCombo = [&](const char* id, std::string& quest, const char* none) {
+                bool ch = false;
+                if (ImGui::BeginCombo(id, quest.empty() ? none : questName(quest).c_str())) {
+                    if (ImGui::Selectable(none, quest.empty())) { quest.clear(); ch = true; }
+                    for (const QuestDef& q : questBook.defs) if (ImGui::Selectable(q.name.c_str(), q.id == quest)) { quest = q.id; ch = true; }
+                    ImGui::EndCombo();
+                }
+                return ch;
+            };
             del = -1;
             for (size_t i = 0; i < m.lines.size(); i++) {
                 NpcLine& l = m.lines[i]; ImGui::PushID(1000 + (int)i);
                 ImGui::InputTextMultiline("##lt", &l.text, ImVec2(-40 * ui, 46 * ui)); done();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("*Words between stars* show bright and bold (places, names, items).");
                 ImGui::SameLine(); if (ImGui::SmallButton("x")) del = (int)i;
+                int boxes = (int)talkLayout(l.text, [this](const std::string& t, bool k) { return TalkTextWidth(t, k); }, 1260.f - 2 * 84.f).size();
+                if (boxes > 1) { ImGui::SameLine(); ImGui::TextDisabled("%d boxes", boxes); }
                 int fr[2] = { l.fromMinute / 60, l.toMinute / 60 }; ImGui::SetNextItemWidth(130 * ui);
                 if (ImGui::DragInt2("##when", fr, 0.1f, 0, 24, "%d:00")) { l.fromMinute = std::clamp(fr[0], 0, 24) * 60; l.toMinute = std::clamp(fr[1], 0, 24) * 60; } done();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("From and until which hour they say it (0:00 - 24:00: any time).");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("From and until which hour they say it (0:00 - 24:00: any time; 22 - 4: through the night).");
                 ImGui::SameLine(); ImGui::SetNextItemWidth(160 * ui);
-                if (ImGui::BeginCombo("##q", l.quest.empty() ? "(any quest)" : l.quest.c_str())) {
-                    if (ImGui::Selectable("(any quest)", l.quest.empty())) { l.quest.clear(); l.questStep = -1; save = true; }
-                    for (const QuestDef& q : questBook.defs) if (ImGui::Selectable(q.name.c_str(), q.id == l.quest)) { l.quest = q.id; save = true; }
-                    ImGui::EndCombo();
-                }
-                if (!l.quest.empty()) { ImGui::SameLine(); ImGui::SetNextItemWidth(70 * ui); ImGui::InputInt("##qs", &l.questStep); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("At this step of the quest (-1: any step)."); }
+                if (questCombo("##q", l.quest, "(no quest)")) { l.questStep = kQuestAnyStep; save = true; }
+                if (!l.quest.empty()) { ImGui::SameLine(); ImGui::SetNextItemWidth(170 * ui); if (stepCombo("##qs", l.quest, l.questStep, true)) save = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Said only while the quest is at this point."); }
                 ImGui::SameLine(); if (ImGui::Checkbox("first meeting", &l.firstMeeting)) save = true;
+                // the answers (up to 4): picked after the line; each can start a quest or tick off an objective, and has a reply
+                int adel = -1;
+                for (size_t k = 0; k < l.answers.size(); k++) {
+                    NpcAnswer& a = l.answers[k]; ImGui::PushID(2000 + (int)k);
+                    ImGui::Indent(18 * ui);
+                    ImGui::TextDisabled("Answer %d", (int)k + 1); ImGui::SameLine(); ImGui::SetNextItemWidth(-40 * ui); ImGui::InputText("##at", &a.text); done();
+                    ImGui::SameLine(); if (ImGui::SmallButton("x")) adel = (int)k;
+                    ImGui::InputTextMultiline("##ar", &a.reply, ImVec2(-40 * ui, 34 * ui)); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Their reply (empty: the talk ends).");
+                    static const char* acts[] = { "Nothing else", "Starts a quest", "Ticks off" };
+                    int ac = (int)a.act; ImGui::SetNextItemWidth(130 * ui);
+                    if (ImGui::Combo("##aa", &ac, acts, 3)) { a.act = (NpcAnswerDo)ac; if (a.act != NpcAnswerDo::None && a.quest.empty()) { a.quest = l.quest; a.step = l.questStep >= 0 ? l.questStep : 0; } save = true; }
+                    if (a.act != NpcAnswerDo::None) {
+                        ImGui::SameLine(); ImGui::SetNextItemWidth(160 * ui); if (questCombo("##aq", a.quest, "(pick a quest)")) save = true;
+                        if (a.act == NpcAnswerDo::NextStep && !a.quest.empty()) { ImGui::SameLine(); ImGui::SetNextItemWidth(170 * ui); if (stepCombo("##as", a.quest, a.step, false)) save = true;
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ticks off this objective (shown only while the quest is on it)."); }
+                        if (a.act == NpcAnswerDo::StartQuest && ImGui::IsItemHovered()) ImGui::SetTooltip("Shown only until the quest has started.");
+                    }
+                    ImGui::Unindent(18 * ui); ImGui::PopID();
+                }
+                if (adel >= 0) { l.answers.erase(l.answers.begin() + adel); save = true; }
+                if (l.answers.size() < 4) { ImGui::Indent(18 * ui); if (ImGui::SmallButton("+ Add an answer")) { NpcAnswer a; a.quest = l.quest; a.step = l.questStep >= 0 ? l.questStep : 0; l.answers.push_back(a); save = true; } ImGui::Unindent(18 * ui); }
+                ImGui::Separator();
                 ImGui::PopID();
             }
             if (del >= 0) { m.lines.erase(m.lines.begin() + del); save = true; }
             if (ImGui::Button("+ Add a line")) { m.lines.push_back(NpcLine{}); save = true; }
-            ImGui::TextDisabled("Talking comes with the next NPC step; the lines are kept until then.");
             // swallowed
             ImGui::SeparatorText("Swallowed");
             int f = (int)m.fear; const char* fears[(int)NpcFear::COUNT]; for (int k = 0; k < (int)NpcFear::COUNT; k++) fears[k] = npcFearName((NpcFear)k);
