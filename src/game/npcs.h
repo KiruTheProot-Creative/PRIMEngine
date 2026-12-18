@@ -17,7 +17,11 @@ const char* npcFearName(NpcFear f);
 
 struct NpcPlace { int areaId = 0; uint32_t spotId = 0; };   // an area of the map editor's, or a Spot object; both 0: home
 struct NpcRoutineEntry { int minute = 0; NpcPlace place; NpcActivity act = NpcActivity::Stand; };   // (minute of the day, 0 - 1439)
-struct NpcLine { std::string text; int fromMinute = 0, toMinute = 1440; std::string quest; int questStep = -1; bool firstMeeting = false; };
+constexpr int kQuestAnyStep = -1, kQuestNotStarted = -2, kQuestDone = -3;   // NpcLine::questStep besides a step 0..N
+enum class NpcAnswerDo { None, StartQuest, NextStep };                        // what picking an answer does to a quest
+struct NpcAnswer { std::string text, reply; NpcAnswerDo act = NpcAnswerDo::None; std::string quest; int step = 0; };   // quest: the quest book's id; step: the one NextStep ticks off
+struct NpcLine { std::string text; int fromMinute = 0, toMinute = 1440; std::string quest; int questStep = -1; bool firstMeeting = false;
+                 std::vector<NpcAnswer> answers; };   // (up to 4)
 
 struct NpcDef {
     std::string id, name, bodyModel, hairStyle, outfit;   // hairStyle: "" the file's own, "none"; outfit: a picture in the armor folder

@@ -31,7 +31,11 @@ bool NpcBook::save(const std::string& path) const {
           << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << "\n world " << tok(n.world) << "\n";
         std::vector<NpcRoutineEntry> r = n.routine; sortDay(r);
         for (const NpcRoutineEntry& e : r) f << " at " << e.minute << " " << (int)e.act << " " << e.place.areaId << " " << e.place.spotId << "\n";
-        for (const NpcLine& l : n.lines) f << " line " << l.fromMinute << " " << l.toMinute << " " << tok(l.quest) << " " << l.questStep << " " << (l.firstMeeting ? 1 : 0) << " " << tok(l.text) << "\n";
+        for (const NpcLine& l : n.lines) {
+            f << " line " << l.fromMinute << " " << l.toMinute << " " << tok(l.quest) << " " << l.questStep << " " << (l.firstMeeting ? 1 : 0) << " " << tok(l.text) << "\n";
+            for (const NpcAnswer& a : l.answers)
+                f << " answer " << (a.act == NpcAnswerDo::StartQuest ? "start" : a.act == NpcAnswerDo::NextStep ? "next" : "none") << " " << tok(a.quest) << " " << a.step << " " << tok(a.text) << " " << tok(a.reply) << "\n";
+        }
         f << " fear " << (int)n.fear << " " << tok(n.fearClip) << " " << n.fearAt << "\nend\n";
     }
     return (bool)f;
@@ -55,6 +59,13 @@ bool NpcBook::load(const std::string& path) {
         else if (k == "home") l >> n->homeArea >> n->bedId;
         else if (k == "world") { std::string v; l >> v; n->world = untok(v); }
         else if (k == "at") { NpcRoutineEntry e; int act = 1; if (l >> e.minute >> act >> e.place.areaId >> e.place.spotId) { e.minute = std::clamp(e.minute, 0, 1439); e.act = (NpcActivity)std::clamp(act, 0, (int)NpcActivity::COUNT - 1); n->routine.push_back(e); } }
+        else if (k == "answer") {   // (belongs to the line before it)
+            NpcAnswer a; std::string act, q, tx, rp;
+            if (!n->lines.empty() && l >> act >> q >> a.step >> tx >> rp) {
+                a.act = act == "start" ? NpcAnswerDo::StartQuest : act == "next" ? NpcAnswerDo::NextStep : NpcAnswerDo::None; a.quest = untok(q); a.text = untok(tx); a.reply = untok(rp);
+                n->lines.back().answers.push_back(a);
+            }
+        }
         else if (k == "line") { NpcLine t; int first = 0; std::string q, tx; if (l >> t.fromMinute >> t.toMinute >> q >> t.questStep >> first >> tx) { t.quest = untok(q); t.firstMeeting = first != 0; t.text = untok(tx); n->lines.push_back(t); } }
         else if (k == "fear") { int fk = 0; std::string c; if (l >> fk >> c >> n->fearAt) { n->fear = (NpcFear)std::clamp(fk, 0, (int)NpcFear::COUNT - 1); n->fearClip = untok(c); } }
     }

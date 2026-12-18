@@ -8,6 +8,7 @@
 #include "../src/game/worldmap.h"
 #include "../src/game/mapnotes.h"
 #include "../src/game/npcs.h"
+#include "../src/game/talk.h"
 #include "../src/game/crafting.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
@@ -564,6 +565,43 @@ int main() {
         NpcDef s; s.homeArea = 3; s.bedId = 11; s.routine = { { 0, { 3, 0 }, NpcActivity::Sleep } };
         NpcSpot at = npcPlaceAt(s, 100, N, objs);
         CHECK(C.npcs.size() == 1 && C.npcs[0].world == "Ellen world" && at.ok && at.lying, "npcs: the home world is saved; sleeping in their own home area is in their bed");
+    }
+    {   // talk: quest conditions on a line ("" always; not started; any step; done; a step)
+        QuestLog L; { QuestState q; q.id = "ring"; q.step = 1; L.quests.push_back(q); } { QuestState q; q.id = "bread"; q.step = 2; q.done = true; L.quests.push_back(q); }
+        bool ok = npcQuestFits("", 5, L) && npcQuestFits("ring", 1, L) && !npcQuestFits("ring", 0, L) && npcQuestFits("ring", kQuestAnyStep, L) && !npcQuestFits("ring", kQuestDone, L)
+               && npcQuestFits("bread", kQuestDone, L) && !npcQuestFits("bread", kQuestAnyStep, L) && npcQuestFits("well", kQuestNotStarted, L) && !npcQuestFits("ring", kQuestNotStarted, L);
+        CHECK(ok, "talk: quest conditions (any step, not started, done, a step)");
+    }
+    {   // talk: which line (first meeting first; then the fitting ones take turns; hours wrap past midnight)
+        NpcDef n; QuestLog L;
+        NpcLine a; a.text = "Hello stranger"; a.firstMeeting = true; NpcLine b; b.text = "Morning"; b.fromMinute = 6 * 60; b.toMinute = 12 * 60;
+        NpcLine c; c.text = "Any time"; NpcLine d; d.text = "Night"; d.fromMinute = 22 * 60; d.toMinute = 4 * 60; n.lines = { a, b, c, d };
+        bool ok = npcPickLine(n, 8 * 60, L, false, -1) == 0 && npcPickLine(n, 8 * 60, L, true, -1) == 1 && npcPickLine(n, 8 * 60, L, true, 1) == 2 && npcPickLine(n, 8 * 60, L, true, 2) == 1
+               && npcPickLine(n, 23 * 60, L, true, 2) == 3 && npcPickLine(n, 2 * 60, L, true, 2) == 3;
+        NpcDef none; bool ok2 = npcPickLine(none, 600, L, true, -1) == -1;
+        NpcDef nofirst; nofirst.lines = { b, c }; bool ok3 = npcPickLine(nofirst, 8 * 60, L, false, -1) == 0;
+        CHECK(ok && ok2 && ok3, "talk: which line (first meeting, then taking turns, wrapping past midnight)");
+    }
+    {   // talk: answers shown by their quest action (an answer acts once)
+        QuestLog L0, L1, L2, Ld; { QuestState q; q.id = "ring"; q.step = 0; L1.quests.push_back(q); q.step = 1; L2.quests.push_back(q); q.done = true; Ld.quests.push_back(q); }
+        NpcAnswer st; st.act = NpcAnswerDo::StartQuest; st.quest = "ring"; NpcAnswer nx; nx.act = NpcAnswerDo::NextStep; nx.quest = "ring"; nx.step = 1; NpcAnswer no;
+        bool ok = npcAnswerShown(st, L0) && !npcAnswerShown(st, L1) && npcAnswerShown(nx, L2) && !npcAnswerShown(nx, L1) && !npcAnswerShown(nx, Ld) && !npcAnswerShown(nx, L0)
+               && npcAnswerShown(no, L0) && npcAnswerShown(no, Ld);
+        CHECK(ok, "talk: answers shown by their quest action");
+    }
+    {   // npcs: answers survive saving (and an answer row before any line is ignored)
+        NpcBook B; NpcDef n; n.id = "tom"; NpcLine l; l.text = "Lost my ring";
+        NpcAnswer y; y.text = "Yes, I'll find it"; y.reply = "Thank you!"; y.act = NpcAnswerDo::StartQuest; y.quest = "ring"; NpcAnswer m; m.text = "No"; m.reply = "Gr\xC3\xBC" "\xC3\x9F" "e"; m.step = 2;
+        l.answers = { y, m }; n.lines = { l }; B.npcs.push_back(n); std::string f = "/tmp/prim_npca.txt"; B.save(f);
+        NpcBook C; C.load(f); bool ok = C.npcs.size() == 1 && C.npcs[0].lines.size() == 1 && C.npcs[0].lines[0].answers.size() == 2;
+        if (ok) { const NpcAnswer& a0 = C.npcs[0].lines[0].answers[0]; const NpcAnswer& a1 = C.npcs[0].lines[0].answers[1];
+                  ok = a0.text == y.text && a0.reply == y.reply && a0.act == NpcAnswerDo::StartQuest && a0.quest == "ring" && a1.reply == m.reply && a1.act == NpcAnswerDo::None && a1.step == 2; }
+        { std::ofstream o("/tmp/prim_npcb.txt"); o << "npc x\n answer start ring 0 Hi Bye\nend\n"; } NpcBook D; D.load("/tmp/prim_npcb.txt");
+        CHECK(ok && D.npcs.size() == 1 && D.npcs[0].lines.empty(), "npcs: answers survive saving");
+    }
+    {   // save: who the keeper has met
+        SaveGame g; g.used = true; g.met = { "old_tom", "mira" }; writeSave("/tmp/prim_save_met.txt", g); SaveGame h; readSave("/tmp/prim_save_met.txt", h);
+        CHECK(h.met == g.met, "save: the met list");
     }
     {   // npcs: new ids are unique
         NpcBook B; std::string a = B.newId("Old Tom"); NpcDef t; t.id = a; B.npcs.push_back(t);

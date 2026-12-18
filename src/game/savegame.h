@@ -24,6 +24,7 @@ struct SaveGame {
     std::string questLog;                             // QuestLog::text()
     std::string spells;                               // SpellKnowledge::text()
     std::string skills;                               // SkillProgress::text()
+    std::set<std::string> met;                        // the NPCs the keeper has talked to (their ids)
 };
 constexpr int kSaveSlots = 3;
 std::string saveSlotPath(const std::string& projectDir, int slot);   // <project>/saves/slot_1.txt (slot from 0)
