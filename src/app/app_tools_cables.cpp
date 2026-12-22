@@ -337,8 +337,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroSprint = heroSprint && (!heroSwim || heroMoveHeld || heroSwim == 2);
 
         if (heroLedge == 2 || heroLedge == 3) {   // climbing: up first, then back over the edge (the camera follows his head, never through the wall); 3: out of the water
-            float k = heroSt.climbDone; auto sm = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
-            const LedgeSpot& L = heroLedgeAt; double up = sm(k / 0.7), back = sm((k - 0.45) / 0.55);
+            float k = heroSt.climbDone;
+            const LedgeSpot& L = heroLedgeAt; double up = k, back = k; if (m) ledgeClimbPath(*m, heroLedge == 3 ? heroClips.waterExit : heroClips.ledgeClimb, k, up, back);   // (as the clip pulls him up)
             player.feet = { L.hangFeet.x + (L.topFeet.x - L.hangFeet.x) * back, L.hangFeet.y + (L.topFeet.y - L.hangFeet.y) * up, L.hangFeet.z + (L.topFeet.z - L.hangFeet.z) * back };
             if (k >= 1) { heroLedge = 0; player.feet = L.topFeet; player.vel = { 0, 0, 0 }; player.onGround = true; }
         }

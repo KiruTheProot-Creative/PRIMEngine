@@ -1619,6 +1619,13 @@ int main() {
         CHECK(std::fabs(d.x) < 1e-9 && d.z < -0.3 && std::fabs(mid.z + d.z + 0.8 + 0.17 - 5) < 0.26, "... swimming at a wall: he stops with his head before it, not in it (moved back %.2f)", d.z);
         CHECK(length(bodyRoom(lw, mid, { mid + V3{ 0.8, 0, 0 }, mid + V3{ -0.8, 0, 0 } }, 0.17)) < 1e-9, "... along the wall there is room");
     }
+    {   // pulling himself up over an edge: his place follows the clip's own hips
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; m.parts.push_back(pt); AnimClip c; c.name = "up"; c.length = 1; 
+        AnimTrack y; y.part = 0; y.prop = 0; y.axis = 1; y.time = { 0, 0.2f, 0.4f, 0.6f, 1 }; y.value = { -36, -37, -20, -19, 0 }; AnimTrack z = y; z.axis = 2; z.value = { 4, 4, 4, 2, -6 }; c.tracks = { y, z }; m.clips.push_back(c); c.name = "still"; c.tracks.clear(); m.clips.push_back(c);
+        double u[5], b[5]; int i = 0; for (double k : { 0.0, 0.2, 0.4, 0.6, 0.85 }) { ledgeClimbPath(m, "up", k, u[i], b[i]); i++; }
+        CHECK(u[0] == 0 && u[1] == 0 && u[2] > 0.4 && u[3] - u[2] < 0.05 && b[2] == 0 && std::fabs(u[4] - 1) < 1e-9 && std::fabs(b[4] - 1) < 1e-9, "climbing over an edge: up as the clip pulls (%.2f, a pause, %.2f), all there by the early exit", u[2], u[3]);
+        double q, r; ledgeClimbPath(m, "still", 1, q, r); CHECK(q == 1 && r == 1, "... a clip that doesn't move him: an even curve");
+    }
     {   // climbing: ladders and climbable walls, from below, from above, and off again (a model with the clips only: where he goes is what counts)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
         auto clip = [&](const char* n, float len) { AnimClip c; c.name = n; c.length = len; m.clips.push_back(c); };
@@ -1629,7 +1636,7 @@ int main() {
         for (const char* n : { "ladder_up", "ladder_down" }) clip(n, 0.75f);
         for (const char* n : { "climb_up", "climb_down", "climb_left", "climb_right" }) clip(n, 1);
         for (const char* n : { "ladder_to_ledge", "climb_to_ledge", "ledge_to_ladder", "ledge_to_climb", "ladder_slide" }) clip(n, 0.5f);
-        clip("climb_leap", 0.833f);
+        for (const char* n : { "climb_leap", "climb_leap_left", "climb_leap_right", "ladder_idle_r" }) clip(n, 0.833f);
         BlockRegistry lr; registerBuiltinBlocks(lr); World lw(lr); lw.gen.layers = { { lr.find("stone"), 3 } }; lw.stream({ 0, 0, 0 }, 3, 3, 100000);
         BlockId st = lr.find("stone"); double gy = 0; { Hit g; if (lw.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, g)) gy = g.py; }
         BlockDef vd = lr.get(st); vd.name = "vines"; vd.climbable = true; BlockId vines = lr.add(vd);
@@ -1662,6 +1669,7 @@ int main() {
         run(5, 0, -1); double lx = c.feet.x; run(5, 0, 1); double rx = c.feet.x;
         CHECK(rx > lx && rx < 4.01 && lx > 0.99 && rx - lx > 1.5 && std::fabs(c.feet.y - y1) < 1e-9, "... to the left and right as far as it goes (%.2f to %.2f)", lx, rx);
         double y2 = c.feet.y; run(1.2, 0, 0, false, true); CHECK(c.feet.y > y2 + 0.9 && c.stage == Climber::On, "... a leap (%.2f)", c.feet.y - y2);
+        { double x0 = c.feet.x, y0 = c.feet.y; run(1.2, 0, -1, false, true); double x1 = c.feet.x; CHECK(x0 - x1 > 0.9 && std::fabs(c.feet.y - y0) < 1e-9, "... a leap to the left (%.2f)", x0 - x1); }
         CHECK(run(12, 1) == ClimbEvent::Ledge && std::fabs(c.ledge.edge.y - gy - 6) < 1e-6, "... and over the top");
         climbStart(c, lw, m, s, { 2.5, gy, 4.6 }, true, stand, z); run(2, 1); CHECK(run(1, -1, 0, false, true) == ClimbEvent::JumpOff && !c.on(), "... pulling away and jumping: off it");
         // blocks in other shapes: a diagonal wall

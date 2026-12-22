@@ -39,6 +39,7 @@ struct Climber {
     std::vector<double> pose;                      // this frame's
     bool leapt = false;                            // a leap started this frame (its stamina)
     LedgeSpot ledge;
+    std::string leap;                              // the leap's clip (up, or to a side)
 
     std::string clip; float clipT = 0; double t = 0, len = 0;
     double zeroY = 0, cycle = 0, sideCycle = 0; int last = 1;   // where the clips' loops are: by the way he has come, so his hands meet the holds

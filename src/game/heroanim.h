@@ -107,6 +107,9 @@ struct HeroState {
 bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir);
 // the model has the ledge clips (else the hero never grabs ledges)
+// climbing over an edge: how far up (0 hanging .. 1 standing on top) and how far back over it he is at k (0..1) of the clip, by its own hips - a pull that goes in
+// heaves carries him in heaves; from where the feet are on top he is all the way there by the early exit. (A clip that doesn't move them: an even curve)
+void ledgeClimbPath(const MeshModel& m, const std::string& clip, double k, double& up, double& back);
 bool heroCanLedge(const MeshModel& m, const HeroClips& c);
 // v27: a turn on the spot (clip: c.turnLeft, c.turnRight or c.turnAround), stopping from a jog, a hit (0 front, 1 back, 2 his left, 3 his right:
 // a light one over his upper body; 4 the stagger; 5 knocked down, then he gets up), drinking, resting (on, off), letting go of a ledge. false: busy or no clip

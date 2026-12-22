@@ -1,5 +1,6 @@
 // climb.cpp : climbing ladders and walls (climb.h). The numbers are Lorey's v34 notes: model pixels, 24 frames a second.
 #include "climb.h"
+#include "heroanim.h"
 #include "../world/shapes.h"
 #include <algorithm>
 #include <cmath>
@@ -65,18 +66,19 @@ static LedgeSpot ledgeOver(const World& w, V3 feet, V3 n, int kind, LedgeReach r
 
 struct ContactRow { const char* clip; const char* limb[4]; };   // left hand, right hand, left foot, right foot: 1 = it holds on in that frame
 static const ContactRow CONTACTS[] = {
-    { "ladder_up",   { "0111111111110000000", "1110000000111111111", "1110000001111111111", "1111111111110000001" } },
-    { "ladder_down", { "0000000111111111110", "1111111110000000111", "1111111111000000111", "1000000111111111111" } },
-    { "climb_up",    { "1111111111111111000000001", "1111000000001111111111111", "1111000000000111111111111", "0111111111111111000000000" } },
-    { "climb_down",  { "1000000001111111111111111", "1111111111111000000001111", "1111111111110000000001111", "0000000001111111111111110" } },
+    { "ladder_up",   { "0111111111110000000", "1110000000111111111", "1000000001111111111", "1111111111000000001" } },
+    { "ladder_down", { "0000000111111111110", "1111111110000000111", "1111111111000000001", "1000000001111111111" } },
+    { "climb_up",    { "1111111111111111000000001", "1111000000001111111111111", "1100000000000111111111111", "0111111111111100000000000" } },
+    { "climb_down",  { "1000000001111111111111111", "1111111111111000000001111", "1111111111110000000000011", "0000000000011111111111110" } },
     { "climb_left",  { "1111111111111111000000001", "1111000000001111111111111", "0011111111111111110000000", "1111110000000011111111111" } },
     { "climb_right", { "1111000000001111111111111", "1111111111111111000000001", "1111110000000011111111111", "0011111111111111110000000" } },
     { "climb_leap",  { "111111110000000011111", "111111110000000011111", "111111110000000011111", "111111110000000011111" } },
 };
 bool climbPlanted(const std::string& clip, int limb, float t) {
     if (limb < 0 || limb > 3) return false;
-    if (clip == "ladder_idle" || clip == "climb_idle") return true;
-    for (const ContactRow& r : CONTACTS) if (clip == r.clip) {
+    if (clip == "ladder_idle" || clip == "ladder_idle_r" || clip == "climb_idle") return true;
+    const std::string row = clip == "climb_leap_left" || clip == "climb_leap_right" ? "climb_leap" : clip;   // (off the wall in the same frames)
+    for (const ContactRow& r : CONTACTS) if (row == r.clip) {
         const std::string s = r.limb[limb]; int f = std::clamp((int)std::floor(t * FPS + 0.5), 0, (int)s.size() - 1);
         return s[(size_t)f] == '1';
     }
@@ -203,9 +205,9 @@ static ClimbEvent moveOnLadder(Climber& c, const World& w, const MeshModel& m, c
     if (dir < 0 && slide && m.findClip("ladder_slide") >= 0) { float L = clipLen(m, "ladder_slide", 0.5f); play(c, m, "ladder_slide", (float)std::fmod(c.clip == "ladder_slide" ? c.clipT + dt : 0.0, (double)L)); }
     else if (dir < 0) play(c, m, "ladder_down", (float)(frac(-cyc) * clipLen(m, "ladder_down", 0.75f)));
     else if (dir > 0) play(c, m, "ladder_up", (float)(frac(cyc) * clipLen(m, "ladder_up", 0.75f)));
-    else {   // still: breathing where the loop begins; the other rung is the loop's middle (the same pose, the other hand up)
-        double f = frac(cyc + 0.25) - 0.25;
-        if (std::fabs(f) < 0.2) { float L = clipLen(m, "ladder_idle", 3); play(c, m, "ladder_idle", c.clip == "ladder_idle" ? (float)std::fmod(c.clipT + dt, (double)L) : 0.f); }
+    else {   // still: breathing where the loop begins; the other rung is the loop's middle (the same pose, the other hand up: v36's own idle)
+        double f = frac(cyc + 0.25) - 0.25; const char* idle = std::fabs(f) < 0.2 ? "ladder_idle" : "ladder_idle_r";
+        if (m.findClip(idle) >= 0) { float L = clipLen(m, idle, 3); play(c, m, idle, c.clip == idle ? (float)std::fmod(c.clipT + dt, (double)L) : 0.f); }
         else play(c, m, "ladder_up", (float)(frac(cyc) * clipLen(m, "ladder_up", 0.75f)));
     }
     return ClimbEvent::None;
@@ -243,17 +245,19 @@ ClimbEvent climbStep(Climber& c, const World& w, const MeshModel& m, const Climb
             break;
         case Climber::On:
             if (in.jump && (c.kind == 1 || in.up < -0.3)) { c.stage = Climber::None; return ClimbEvent::JumpOff; }
-            if (in.jump && in.canLeap && m.findClip("climb_leap") >= 0) {   // up the wall in one go, as far as it goes on
-                for (double px : { LEAP_PX, 13.0, 8.0 }) {
-                    V3 to, n; if (!onWall(w, c.feet + V3{ 0, px * z.px, 0 }, c.normal, 0, 0, z, to, n)) continue;
-                    c.stage = Climber::Leap; c.t = 0; c.from = c.feet; c.to = to; c.normal = n; c.len = clipLen(m, "climb_leap", 0.83f); c.leapt = true; break;
+            if (in.jump && in.canLeap) {   // up the wall in one go (or to the side, the way the keys point), as far as it goes on
+                const double sd = std::fabs(in.side) > 0.5 && std::fabs(in.side) > std::fabs(in.up) ? (in.side > 0 ? 1 : -1) : 0;
+                c.leap = sd < 0 ? "climb_leap_left" : sd > 0 ? "climb_leap_right" : "climb_leap"; const V3 right{ -c.normal.z, 0, c.normal.x };
+                if (m.findClip(c.leap) >= 0) for (double px : { LEAP_PX, 13.0, 8.0 }) {
+                    V3 to, n; if (!onWall(w, c.feet + (sd ? right * (sd * px * z.px) : V3{ 0, px * z.px, 0 }), c.normal, sd, 0, z, to, n)) continue;
+                    c.stage = Climber::Leap; c.t = 0; c.from = c.feet; c.to = to; c.normal = n; c.yaw = std::atan2(-n.x, -n.z); c.len = clipLen(m, c.leap, 0.83f); c.leapt = true; break;
                 }
-                if (c.leapt) { shot("climb_leap", 0); break; }
+                if (c.leapt) { shot(c.leap, 0); break; }
             }
             ev = c.kind == 1 ? moveOnLadder(c, w, m, in, dt, z) : moveOnWall(c, w, m, in, dt, z);
             break;
         case Climber::Leap: {   // (off the wall from frame 8 to 15)
-            c.feet = mixV(c.from, c.to, smooth01((c.t * FPS - 8) / 7)); shot("climb_leap", k);
+            c.feet = mixV(c.from, c.to, smooth01((c.t * FPS - 8) / 7)); shot(c.leap, k);
             if (k >= 1) { c.stage = Climber::On; c.cycle = 0; }
             break;
         }
@@ -271,7 +275,7 @@ ClimbEvent climbStep(Climber& c, const World& w, const MeshModel& m, const Climb
             play(c, m, "ledge_climb", (float)(r * clipLen(m, "ledge_climb", 1)));
             V3 org = stand - V3{ std::sin(yw), 0, std::cos(yw) } * (6 * z.px);   // (the clip ends 6 px past its origin)
             c.drawAt = mixV(org, c.ledge.edge, a); c.drawYaw = yw;
-            double up = smooth01(r / 0.7), back = smooth01((r - 0.45) / 0.55);
+            double up, back; ledgeClimbPath(m, "ledge_climb", r, up, back);
             c.feet = b <= 0 ? stand : V3{ c.to.x + (c.ledge.topFeet.x - c.to.x) * back, c.to.y + (c.ledge.topFeet.y - c.to.y) * up, c.to.z + (c.ledge.topFeet.z - c.to.z) * back };
             fadeIn(c, m, dt);
             if (b >= 1) { c.stage = Climber::FromLedge; c.t = 0; c.feet = c.to; c.len = clipLen(m, "ledge_to_" + std::string(c.kind == 1 ? "ladder" : "climb"), 0.5f); }

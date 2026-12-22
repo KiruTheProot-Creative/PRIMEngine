@@ -50,6 +50,16 @@ bool heroRoll(const MeshModel& m, const HeroClips& c, HeroState& s, int dir) {
     return true;
 }
 
+void ledgeClimbPath(const MeshModel& m, const std::string& clip, double k, double& up, double& back) {
+    auto sm = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); }; k = std::clamp(k, 0.0, 1.0);
+    up = sm(k / 0.7); back = sm((k - 0.45) / 0.55);
+    int c = m.findClip(clip), r = heroRootPart(m); if (c < 0 || r < 0) return;
+    const float L = m.clips[c].length; std::vector<double> a = m.pose(c, 0), b = m.pose(c, L), p = m.pose(c, (float)(k * L)); const size_t y = (size_t)r * 9 + 1, z = y + 1;
+    if (std::fabs(b[y] - a[y]) < 5 || std::fabs(b[z] - a[z]) < 2) return;
+    const double done = sm((k - 0.64) / 0.2);   // (frames 16 to 21 of 25: his feet are on top)
+    up = std::clamp((p[y] - a[y]) / (b[y] - a[y]), 0.0, 1.0); back = std::clamp((p[z] - a[z]) / (b[z] - a[z]), 0.0, 1.0);
+    up += (1 - up) * done; back += (1 - back) * done;
+}
 bool heroCanLedge(const MeshModel& m, const HeroClips& c) { return m.findClip(c.ledgeHang) >= 0 && m.findClip(c.ledgeClimb) >= 0; }
 
 int heroRootPart(const MeshModel& m) { for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].parentPart < 0) return i; return m.parts.empty() ? -1 : 0; }
@@ -377,6 +387,9 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
             if (in.ledge == 2 && in.moveInput && s.ledgeT >= c.exitClimb) s.climbDone = 1;
             lp = cx >= 0 ? at(m, cx, s.ledgeT, false) : p;
             s.ledgeEnd = lp; s.ledgeFade = 1;
+            if (int r = heroRootPart(m), i = m.findClip(c.idle); cx >= 0 && r >= 0 && i >= 0) {   // (posed from the edge: as seen from where he then stands)
+                std::vector<double> stand = m.pose(i, 0), end = m.pose(cx, lenOf(m, cx)); for (size_t q = (size_t)r * 9; q < (size_t)r * 9 + 3; q++) s.ledgeEnd[q] += stand[q] - end[q];
+            }
         }
         if (!before.empty() && before.size() == lp.size()) {   // (his posture only: where he hangs is the ledge's)
             for (size_t i = 0; i < lp.size(); i++) if (i % 9 < 3) before[i] = lp[i];
@@ -385,8 +398,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         s.lastPose = lp; return lp;
     }
     if (s.ledgeMode) { s.ledgeMode = 0; s.ledgeT = 0; }
-    if (s.ledgeFade > 0 && s.ledgeEnd.size() == p.size()) {   // (his posture only: where the parts sit stays the normal pose's - the climb's end is posed 6 px back from the edge)
-        std::vector<double> e = s.ledgeEnd; for (size_t i = 0; i < e.size(); i++) if (i % 9 < 3) e[i] = p[i];
+    if (s.ledgeFade > 0 && s.ledgeEnd.size() == p.size()) {   // (only his hips' place counts, the other parts sit where the normal pose has them)
+        std::vector<double> e = s.ledgeEnd; const int hips = heroRootPart(m); for (size_t i = 0; i < e.size(); i++) if (i % 9 < 3 && (int)(i / 9) != hips) e[i] = p[i];
         mixPose(m, p, e, s.ledgeFade); s.ledgeFade = std::max(0.f, s.ledgeFade - dt / 0.18f);
     }
     s.ledgeIn = 0; s.lastPose = p;
