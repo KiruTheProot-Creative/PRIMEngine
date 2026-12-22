@@ -5,7 +5,7 @@
 using namespace uik;
 
 static const float kHeroX = 102, kHeroY = 318, kHeroW = 640, kHeroH = 500;   // the picture (layout space): as wide as the equipment area, behind the slots, so a long blade isn't cut off
-static const double kHeroFill = 0.80;                                       // (he is 400 of its 500 tall: head at 368, feet at 768)
+static const double kHeroFill = 0.75;                                       // (he is 375 of its 500 tall: head at 380, feet at 755)
 
 bool App::MenuHeroDraw(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse) {   // the Inventory tab's side: asks for the picture, shows it, turns him
         auto mi = meshModels.find(game.player.bodyModel); if (game.player.bodyModel.empty() || mi == meshModels.end() || mi->second.raw.empty()) return false;

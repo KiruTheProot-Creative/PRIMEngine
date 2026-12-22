@@ -318,12 +318,22 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         auto label = [&](float x, float y, const char* t, float align) { SpacedText(dl, 13 * s, m.P(x, y), col(pal::textMuted), t, 0.2f, align); };
         auto name = [&](float x, float y, const std::string& t, float align) { SpacedText(dl, 18 * s, m.P(x, y), col(pal::text), t.c_str(), 0.02f, align); };
         { std::string h = nameOf(EquipSlot::Helmet); SpacedText(dl, 17 * s, m.P(422, 318), col(h.empty() ? pal::textMuted : pal::text), (h.empty() ? std::string("Helmet: empty") : h).c_str(), 0.02f); }
+        auto nameBeside = [&](float x, float y, const std::string& t, float align) {   // (beside its box, in front of him: a long name on two lines, a dark edge so it reads over him)
+            std::string l[2] = { t, "" }; size_t sp = t.rfind(' ');
+            if (sp != std::string::npos && SpacedWidth(18 * s, t.c_str(), 0.02f) > 110 * s) { l[0] = t.substr(0, sp); l[1] = t.substr(sp + 1); }
+            const int n = l[1].empty() ? 1 : 2;
+            for (int i = 0; i < n; i++) {
+                const float ly = y + (n == 2 ? (i ? 11.f : -11.f) : 0.f);
+                for (auto& o : { ImVec2(-1.5f, 0), ImVec2(1.5f, 0), ImVec2(0, -1.5f), ImVec2(0, 1.5f) }) SpacedText(dl, 18 * s, m.P(x + o.x, ly + o.y), col(0x080808, 0.8f), l[i].c_str(), 0.02f, align);
+                name(x, ly, l[i], align);
+            }
+        };
         label(122, 274, "WEAPON", 0); name(122, 498, nameOf(EquipSlot::Weapon), 0);
         label(722, 274, "SUPPORT", 1); name(722, 498, nameOf(EquipSlot::Support), 1);
-        label(122, 566, "CHEST", 0); name(230, 626, nameOf(EquipSlot::Chest), 0);
-        label(122, 694, "LEGS", 0); name(230, 746, nameOf(EquipSlot::Legs), 0);
-        label(722, 566, "HANDS", 1); name(614, 626, nameOf(EquipSlot::Hands), 1);
-        label(722, 694, "FEET", 1); name(614, 746, nameOf(EquipSlot::Feet), 1);
+        label(122, 566, "CHEST", 0); nameBeside(230, 626, nameOf(EquipSlot::Chest), 0);
+        label(122, 694, "LEGS", 0); nameBeside(230, 746, nameOf(EquipSlot::Legs), 0);
+        label(722, 566, "HANDS", 1); nameBeside(614, 626, nameOf(EquipSlot::Hands), 1);
+        label(722, 694, "FEET", 1); nameBeside(614, 746, nameOf(EquipSlot::Feet), 1);
         { int worn = 0; for (EquipSlot r : { EquipSlot::Ring1, EquipSlot::Ring2, EquipSlot::Ring3 }) worn += !bag.eq[r].empty(); char t[48]; std::snprintf(t, sizeof t, "RINGS  -  %d OF 3 WORN", worn); label(422, 794, t, 0.5f); }
         // the numbers
         dl->AddLine(m.P(102, 868), m.P(742, 868), col(pal::line, 0.18f), 1);
