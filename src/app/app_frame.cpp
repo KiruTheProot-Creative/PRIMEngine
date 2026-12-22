@@ -235,6 +235,11 @@ int App::RunQuickLook() {
             OpenTitle(true);
             if (!titleOn) titleProblem = "the title screen didn't open";
             else {
+                {   // the notes before the title: a picture of each
+                    for (int k = 0; k < 3; k++) { openStep = k; openT = 3; openOut = -1; openSeen = false; uiFrame(0); swap->Present(0, 0); retired.clear(); openStep = k; openT = 3; uiFrame(0);
+                        char pth[256]; snprintf(pth, sizeof pth, "%s/%02d_opening_%d.png", shotDir.c_str(), ++n, k + 1); Pic p; p.name = "opening_" + std::to_string(k + 1); p.night = true; p.loose = true; SaveShot(pth, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(pth); }
+                    openStep = -1;
+                }
                 TitleMusicStop(); titleS.t = titleS.times.done + 2; titleS.skippable = true;   // (the finished title, whatever the music's timing)
                 uiFrame(0); swap->Present(0, 0); retired.clear(); uiFrame(1 / 60.f);
                 if (!psTitleFog) titleProblem = "the title's fog shader didn't build";

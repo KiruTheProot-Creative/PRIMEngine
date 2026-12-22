@@ -42,7 +42,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         g.met = npcMet; g.frozen = npcFrozen; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
         if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
-        journeySavedAt = g.savedAt;
+        journeySavedAt = g.savedAt; savingT = 2.2f;   // (the saving symbol glows)
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
             const int W = 160, H = 104; std::vector<uint8_t> px(W * H * 4); int N = hudMapShown.size;
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {

@@ -520,6 +520,8 @@ struct App {
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
+    int openStep = -1; float openT = 0, openOut = -1, savingT = 0; bool openSeen = false, openingShown = false;   // the notes before the title (0 - 2, -1: over), since when, going since; the saving symbol's time left
+    bool OpeningSeen(); void OpeningKey(); void OpeningFrame(float dt); void SavingSign(float dt);
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
     bool TitleArtReady(); void TitleUpload(ID3D11Texture2D* t, const Rgba& img); void TitleMusicStart(float from); void TitleMusicStop(); void TitleBlackFade(float dt);
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();

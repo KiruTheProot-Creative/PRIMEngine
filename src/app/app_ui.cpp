@@ -489,10 +489,10 @@ void App::StopPlay(bool quitBuilt) {
 void App::PlayHud(ImDrawList* dl) {
         const float W = (float)rw, H = (float)rh, ui = settings.uiScale;
         DummyHud(dl);
-        if (finFlash > 0.001f) dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(255, 255, 255, (int)(std::min(1.f, finFlash * 2.5f) * 255)));   // (a finisher's white flash)
+        if (finFlash > 0.001f) dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(255, 255, 255, (int)(std::min(1.f, finFlash * 2.5f) * settings.flashes * 255)));   // (a finisher's white flash)
         const bool dsMsg = false;
         if (play.hurtFlash > 0) {   // red edges when hurt
-            ImU32 r = IM_COL32(200, 0, 0, (int)(play.hurtFlash / 0.4 * 120)), z = IM_COL32(200, 0, 0, 0); float e = 90 * ui;
+            ImU32 r = IM_COL32(200, 0, 0, (int)(play.hurtFlash / 0.4 * 120 * (0.35 + 0.65 * settings.flashes))), z = IM_COL32(200, 0, 0, 0); float e = 90 * ui;
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + W, vy + e), r, r, z, z);
             dl->AddRectFilledMultiColor(ImVec2(vx, vy + H - e), ImVec2(vx + W, vy + H), z, z, r, r);
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + e, vy + H), r, z, z, r);

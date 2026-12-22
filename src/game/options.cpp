@@ -14,7 +14,7 @@ Field field(Settings& s, const std::string& k) {
     Field r;
     if (k == "volume") r.f = &s.soundVolume; else if (k == "vol_weapons") r.f = &s.volWeapons; else if (k == "vol_movement") r.f = &s.volMovement;
     else if (k == "vol_enemies") r.f = &s.volEnemies; else if (k == "vol_world") r.f = &s.volWorld; else if (k == "vol_menus") r.f = &s.volMenus; else if (k == "vol_music") r.f = &s.volMusic;
-    else if (k == "fullscreen") r.b = &s.fullscreen; else if (k == "vsync") r.b = &s.vsync; else if (k == "brightness") r.f = &s.brightness; else if (k == "screen_shake") r.f = &s.screenShake;
+    else if (k == "fullscreen") r.b = &s.fullscreen; else if (k == "vsync") r.b = &s.vsync; else if (k == "brightness") r.f = &s.brightness; else if (k == "screen_shake") r.f = &s.screenShake; else if (k == "flashes") r.f = &s.flashes;
     else if (k == "fov") r.f = &s.fov; else if (k == "ui_scale") r.f = &s.uiScale;
     else if (k == "render_distance") r.i = &s.renderDistance; else if (k == "vertical_distance") r.i = &s.verticalDistance; else if (k == "distant_detail") r.i = &s.distantDetail; else if (k == "target_fps") r.i = &s.targetFps; else if (k == "max_fps") r.i = &s.maxFps; else if (k == "hide_hidden") r.b = &s.hideHidden;
     else if (k == "shadows") r.i = &s.shadowQuality; else if (k == "shadow_res") r.i = &s.shadowRes; else if (k == "shadow_distance") r.f = &s.shadowDistance;
@@ -85,6 +85,7 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(slider("brightness", "Brightness", D, "Picture", 0.3f, 2.5f, 0.05f, "%"));
         v.push_back(slider("fov", "Field of view", D, "Picture", 50, 110, 1, "%.0f"));
         v.push_back(slider("screen_shake", "Screen shake", D, "Picture", 0, 2, 0.05f, "%", "off", "Bosses stomping, slams and roars shake the view."));
+        v.push_back(slider("flashes", "Flashes", D, "Picture", 0, 1, 0.05f, "%", "off", "Finishers, lightning and being hurt light up the screen this much. Off: no bright flashes."));
         v.push_back(slider("ui_scale", "Interface size", D, "HUD and menus", 0.75f, 2, 0.05f, "%"));
         v.push_back(toggle("hud_glow", "HUD glow", D, "HUD and menus", "A soft glow around the HUD."));
         v.push_back(toggle("show_fps", "Show frames a second", D, "Performance", "A small counter in the corner: frames a second and milliseconds a frame (not capped unless VSync is on)."));

@@ -123,7 +123,70 @@ void App::OpenTitle(bool fromEditor) {
         if (!TitleArtReady()) { titleOn = false; Toast("The title screen couldn't be made (its font?)"); return; }
         titleS.selected = 0; for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::Continue) titleS.selected = (int)i;   // (a save: Continue first)
         if (titleS.selected == 0) for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) { titleS.selected = (int)i; break; }
-        TitleMusicStart(0);
+        openStep = fromEditor || !openingShown ? 0 : -1; openT = 0; openOut = -1; openSeen = OpeningSeen(); openingShown = true;   // (the notes come once each time the game starts; the editor's button always shows them)
+        if (openStep < 0) TitleMusicStart(0);
+    }
+
+// ---------------------------------------------------------------- before the title (Lorey's three): a warning, the saving symbol, how the game was made
+bool App::OpeningSeen() { std::string d; return vfsRead(SavesRoot() + "/opening_seen.txt", d); }
+void App::OpeningKey() {   // any key: on to the next (the very first time only after two seconds)
+        if (openStep >= 0 && openOut < 0 && openT >= (openSeen ? 0.25f : 2.f)) openOut = openT;
+    }
+void App::OpeningFrame(float dt) {
+        static const float LONG[3] = { 6.0f, 4.0f, 4.8f }; const float FADE = 0.7f;
+        openT += dt; if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) OpeningKey();
+        if (openOut < 0 && openT >= LONG[openStep] + FADE) openOut = openT;
+        if (openOut >= 0 && openT >= openOut + FADE) {
+            openT = 0; openOut = -1;
+            if (++openStep > 2) {
+                openStep = -1; titleS.t = 0; TitleMusicStart(0);
+                if (!openSeen) { std::error_code ec; fs::create_directories(fs::u8path(SavesRoot()), ec); std::ofstream(fs::u8path(SavesRoot() + "/opening_seen.txt")) << "the notes before the title were shown once: any key goes on at once now\n"; }
+            }
+        }
+        ImDrawList* dl = ImGui::GetBackgroundDrawList(); const ImVec2 D = ImGui::GetIO().DisplaySize; dl->AddRectFilled(ImVec2(0, 0), D, IM_COL32(5, 5, 6, 255)); if (openStep < 0) return;
+        float a = std::min(1.f, openT / FADE); if (openOut >= 0) a = std::min(a, 1 - (openT - openOut) / FADE); a = std::clamp(a, 0.f, 1.f); a = a * a * (3 - 2 * a);
+        uik::MenuSpace m; m.s = std::min(D.y / 1080.f, D.x / 1920.f); m.ox = (D.x - 1920 * m.s) * 0.5f; m.oy = (D.y - 1080 * m.s) * 0.5f; const float s = m.s;
+        auto ink = [&](uint32_t c, float k = 1) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(255 * a * k)); };
+        // the page: its pieces one under the other, the whole of it in the middle of the screen
+        struct Row { int kind; std::string text; float size, line, y; uint32_t col; float w; }; std::vector<Row> rows; float y = 0;   // kind: 0 text, 1 the rule with its diamond, 2 the crest, 3 with headphones, 4 a heading
+        auto para = [&](const char* t, float size, float lh, uint32_t col, float width) {   // wrapped, its lines about as long as each other
+            auto wrap = [&](float w) { std::vector<std::string> v; std::string line, word; std::istringstream ws(t); while (ws >> word) { std::string n = line.empty() ? word : line + " " + word; if (!line.empty() && SpacedWidth(size, n.c_str(), 0.01f) > w) { v.push_back(line); line = word; } else line = n; } if (!line.empty()) v.push_back(line); return v; };
+            std::vector<std::string> best = wrap(width); for (float w = width - 30; w > width * 0.4f; w -= 30) { auto v = wrap(w); if (v.size() > best.size()) break; best = v; }
+            for (const std::string& l : best) { rows.push_back({ 0, l, size, lh, y, col, 0 }); y += lh; }
+        };
+        auto rule = [&](float w, float above, float under) { y += above; rows.push_back({ 1, "", 0, 9, y, 0, w }); y += 9 + under; };
+        if (openStep == 0) {
+            rows.push_back({ 4, "BEFORE YOU PLAY", 40, 48, y, 0xD8D4CC, 0 }); y += 48; rule(230, 34, 46);
+            para("This game contains flashing lights and flickering images. They can cause seizures in a small number of people, even in those who have never had one before.", 36, 54, 0xE8E4DC, 1080); y += 26;
+            para("If you feel unwell, stop playing and see a doctor.", 36, 54, 0xE8E4DC, 1080); y += 60;
+            para("It also shows violence and blood, and tells of death and loss.", 30, 45, 0xAAA69E, 1080);
+        } else if (openStep == 1) {
+            rows.push_back({ 2, "", 0, 210, y, 0, 0 }); y += 210 + 44; para("When this symbol glows, the game is saving.", 36, 54, 0xE8E4DC, 1000); para("Please do not close it.", 36, 54, 0xE8E4DC, 1000);
+            rule(120, 48, 44); rows.push_back({ 3, "Best played with headphones.", 30, 40, y, 0xAAA69E, 0 }); y += 40;
+        } else {
+            para("This game was made by one person.", 44, 62, 0xE8E4DC, 1200); rule(120, 40, 40);
+            para("Its code was written with Claude Code, and Claude also helped with animation, art and ideas.", 34, 53, 0xD8D4CC, 1100); y += 26;
+            para("The music, the world and its story were made and directed by a human.", 34, 53, 0xD8D4CC, 1100);
+        }
+        const float top = 540 - y * 0.5f, cx = 960;
+        for (const Row& r : rows) {
+            const float c = top + r.y + r.line * 0.5f;
+            if (r.kind == 0 || r.kind == 4) SpacedText(dl, r.size * s, m.P(cx, c), ink(r.col), r.text.c_str(), r.kind == 4 ? 0.24f : 0.01f);
+            else if (r.kind == 1) {
+                for (int k : { -1, 1 }) dl->AddLine(m.P(cx + k * 22.5f, c), m.P(cx + k * (22.5f + r.w), c), ink(0x6F6C66), std::max(1.f, s)); UiDiamond(dl, m.P(cx, c), 6.4f * s, ink(0xD8D4CC));
+            } else if (r.kind == 2) { float g = 0.5f + 0.5f * std::sin(openT * 2.1f - 1.2f); UiGlow(dl, m.P(cx, c), 190 * s, 0xE2E2E2, (0.10f + 0.30f * g) * a); UiCrest(dl, m.P(cx, c), 210 * s, ink(0xDCDCDC, 0.8f + 0.2f * g)); }
+            else {
+                float w = SpacedWidth(r.size, r.text.c_str(), 0.01f), x0 = cx - (w + 60) * 0.5f; SpacedText(dl, r.size * s, m.P(x0 + 60, c), ink(r.col), r.text.c_str(), 0.01f, 0);
+                const float hx = x0, hy = c - 20, th = 2.4f * s; ImU32 hc = ink(r.col); dl->PathLineTo(m.P(hx + 6, hy + 27)); dl->PathArcTo(m.P(hx + 20, hy + 20), 14 * s, 3.14159f, 6.28319f, 24); dl->PathLineTo(m.P(hx + 34, hy + 27)); dl->PathStroke(hc, 0, th);
+                dl->AddRect(m.P(hx + 4, hy + 24), m.P(hx + 11, hy + 35), hc, 2 * s, 0, th); dl->AddRect(m.P(hx + 29, hy + 24), m.P(hx + 36, hy + 35), hc, 2 * s, 0, th);
+            }
+        }
+        const float from = openSeen ? 0.25f : 2.f; if (openT > from) SpacedText(dl, 15 * s, m.P(cx, 1080 - 64 - 9), ink(0x8A8A8A, std::min(1.f, (openT - from) / 0.5f)), padLast && pad.connected ? "ANY BUTTON" : "ANY KEY", 0.3f);
+    }
+void App::SavingSign(float dt) {   // the saving symbol, small in a corner: it glows while the game is written (long enough to be seen)
+        savingT = std::max(0.f, savingT - dt); if (savingT <= 0) return;
+        const float all = 2.2f, a = std::clamp(std::min((all - savingT) / 0.25f, savingT / 0.6f), 0.f, 1.f), g = 0.5f + 0.5f * std::sin((all - savingT) * 6.f); const ImVec2 D = ImGui::GetIO().DisplaySize; const float s = D.y / 1080.f;
+        ImDrawList* dl = ImGui::GetForegroundDrawList(); const ImVec2 c(D.x - 84 * s, D.y - 76 * s); UiGlow(dl, c, 58 * s, 0xE2E2E2, (0.25f + 0.35f * g) * a); UiCrest(dl, c, 62 * s, IM_COL32(220, 220, 220, (int)(255 * a * (0.7f + 0.3f * g))));
     }
 
 void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)
@@ -178,6 +241,7 @@ void App::TitleChoose(int i) {
 
 void App::TitleKey(WPARAM k, bool repeat) {
         if (optOn) { OptionsKey(k, repeat); return; }   // (Options open over it)
+        if (openStep >= 0) { if (k == VK_ESCAPE && !gameOnly) CloseTitle(); else if (!repeat) OpeningKey(); return; }
         if (titleS.leaving) return;
         if (FlowKey(k, repeat)) return;   // (New Game's and Continue's screens)
         if (!titleS.introDone()) {
@@ -194,6 +258,7 @@ void App::TitleKey(WPARAM k, bool repeat) {
 
 void App::TitleFrame(float dt) {
         if (!TitleArtReady()) { CloseTitle(); return; }
+        if (openStep >= 0) { OpeningFrame(std::min(dt, 0.1f)); return; }
         bool wasDone = titleS.introDone();
         titleS.update(std::min(dt, 0.1f));
         if (!wasDone && titleS.introDone() && !titleS.skippable) MarkTitleSeen();   // (watched once whole: any key skips it from now on)
@@ -242,6 +307,7 @@ void App::TitleFrame(float dt) {
     }
 
 void App::TitleBlackFade(float dt) {   // after New Game: the game comes up out of black
+        SavingSign(dt);
         if (titleBlackIn <= 0) return;
         titleBlackIn = std::max(0.f, titleBlackIn - dt / 1.4f); float a = titleBlackIn * titleBlackIn * (3 - 2 * titleBlackIn);
         ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, (int)(a * 255)));

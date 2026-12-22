@@ -78,6 +78,7 @@ struct Settings {
     int lockMode = 0;          // lock-on: 0 as the game says, 1 hold the button, 2 a press locks / the next lets go
     int crouchMode = 0;        // the Crouch key: 0 hold it, 1 press to crouch / press again to stand
     bool caveCulling = true;   // chunks hidden behind walls / in rock are not drawn
+    float flashes = 1;        // bright flashes (finishers, lightning, being hurt) this strong (0: none)
     float screenShake = 1;     // bosses, slams, roars shake the view this much (0: never)
     bool eyeAdapt = true;      // the picture gets brighter in dark places and darker in bright ones (as the world's look says)
     bool filmFx = true;        // the look's film grain and lens colour fringes
