@@ -62,7 +62,7 @@ bool Library::saveBlocks(const BlockRegistry& r) const {
               << "\nshine = " << d.shine << "\nroughness = " << d.roughness << "\nreal_light = " << (d.realLight ? "yes" : "no") << "\nmirror = " << (d.mirror ? "yes" : "no") << "\ntexture_turns = " << (d.texTurns ? "yes" : "no")
               << "\nliquid = " << (d.liquid == 1 ? "water" : d.liquid == 2 ? "lava" : "none") << "\nspring = " << (d.spring ? "yes" : "no")
               << "\nconnects = " << (d.connects ? "yes" : "no") << "\nconnect_width = " << d.connectWidth
-              << "\ngrass_blades = " << (d.grass ? "yes" : "no") << "\nclimbable = " << (d.climbable ? "yes" : "no") << "\nsmooth = " << (d.smooth ? "yes" : "no") << "\nshow_on_map = " << (d.onMap < 0 ? "auto" : d.onMap ? "yes" : "no") << "\ngrass_height = " << d.grassHeight << "\ngrass_density = " << d.grassDensity
+              << "\ngrass_blades = " << (d.grass ? "yes" : "no") << "\npath = " << (d.path ? "yes" : "no") << "\nclimbable = " << (d.climbable ? "yes" : "no") << "\nsmooth = " << (d.smooth ? "yes" : "no") << "\nshow_on_map = " << (d.onMap < 0 ? "auto" : d.onMap ? "yes" : "no") << "\ngrass_height = " << d.grassHeight << "\ngrass_density = " << d.grassDensity
               << "\ncategory = " << d.category << "\nsurface = " << (d.surface.empty() ? "-" : d.surface) << "\nfaces =";
             for (auto& t : d.faces) f << ' ' << (t.empty() ? "-" : t);
             for (int k = 0; k < 6; k++) if (d.glow[k].on()) {   // a face glowing on its own
@@ -159,6 +159,7 @@ bool Library::load(BlockRegistry& r, std::string* report) {
         else if (k == "face_overlay") { std::istringstream ss(v); int fk = -1; std::string nm; ss >> fk; std::getline(ss, nm); nm.erase(0, nm.find_first_not_of(' ')); if (fk >= 0 && fk < 6) d.overlay[fk] = nm; }
         else if (k == "connect_width") d.connectWidth = std::max(1, std::min(8, std::atoi(v.c_str())));
         else if (k == "climbable") d.climbable = yes(v);
+        else if (k == "path") d.path = yes(v);
         else if (k == "grass_blades") d.grass = yes(v);
         else if (k == "grass_height") d.grassHeight = std::max(0.05f, std::min(1.5f, (float)std::atof(v.c_str())));
         else if (k == "grass_density") d.grassDensity = std::max(0.f, std::min(1.f, (float)std::atof(v.c_str())));

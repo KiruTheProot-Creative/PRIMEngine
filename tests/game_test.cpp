@@ -23,6 +23,7 @@
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
+#include "../src/game/npcmove.h"
 #include "../src/game/bodyshape.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
@@ -1601,6 +1602,27 @@ int main() {
         CHECK(worst < 0.01, "turning from pose to pose: evenly, the shortest way, whatever the angles (off by %.4f degrees at most)", worst);
         double same[3] = { 0, 0, 0 }, other[3] = { 180, 180, 180 }, most = 0; for (double w : { 0.2, 0.5, 0.8 }) { double c[3] = { 0, 0, 0 }; turnMix(c, other, w, 0); most = std::max(most, angle(same, c, 0)); }
         CHECK(most < 1e-6, "... two ways to write the same turn: nothing moves (no arms wheeling round: %.1f degrees)", most);
+    }
+    {   // NPCs finding their way: a little world of columns (floor heights), walls, path blocks and doors
+        std::map<std::pair<int, int>, double> hi; std::set<std::pair<int, int>> wall, path, door; int asked = 0;
+        NpcCells cells = [&](int x, int y, int z) { asked++; NpcCell c; auto k = std::make_pair(x, z); if (std::abs(x) > 60 || std::abs(z) > 60 || wall.count(k)) return c; auto h = hi.find(k); double fl = h == hi.end() ? 0 : h->second; if ((int)std::floor(fl) != y) return c; c.ok = true; c.floor = fl; c.path = path.count(k) > 0; c.door = door.count(k) > 0; return c; };
+        auto find = [&](V3 a, V3 b, NpcWay& w) { w.start(a, b, 1.2); int n = 0; while (w.state() == NpcWay::Looking && n++ < 10000) w.step(cells, 50); return w.state() == NpcWay::Found; };
+        NpcWay w; bool ok = find({ 0.5, 0, 0.5 }, { 10.5, 0, 0.5 }, w); double len = 0; for (size_t i = 1; i < w.pts.size(); i++) len += length(w.pts[i] - w.pts[i - 1]);
+        CHECK(ok && len < 10.5 && w.looked < 120, "NPCs: straight over open ground (%.1f blocks, %d places looked at)", len, w.looked);
+        for (int z = -20; z <= 20; z++) wall.insert({ 5, z }); wall.erase({ 5, 8 }); door.insert({ 5, 8 });
+        ok = find({ 0.5, 0, 0.5 }, { 10.5, 0, 0.5 }, w); bool through = false, cut = false; for (V3 p : w.pts) { if (p.x == 5.5 && p.z == 8.5) through = true; if (wall.count({ (int)std::floor(p.x), (int)std::floor(p.z) })) cut = true; }
+        CHECK(ok && through && !cut, "... through the door in a wall");
+        bool square = true; for (size_t i = 1; i < w.pts.size(); i++) if ((w.pts[i].x == 5.5 || w.pts[i - 1].x == 5.5) && w.pts[i].z != w.pts[i - 1].z) square = false; CHECK(square, "... straight through it, not across its corner");
+        wall.clear(); door.clear(); for (int z = 0; z <= 12; z++) { path.insert({ 0, z }); path.insert({ 30, z }); } for (int x = 0; x <= 30; x++) path.insert({ x, 12 });
+        ok = find({ 0.5, 0, 0.5 }, { 30.5, 0, 0.5 }, w); int on = 0; for (V3 p : w.pts) on += path.count({ (int)std::floor(p.x), (int)std::floor(p.z) }) > 0;
+        CHECK(ok && on > (int)w.pts.size() * 0.8, "... along the path blocks, even if that is longer (%d of %d on them)", on, (int)w.pts.size());
+        path.clear(); for (int x = 4; x < 8; x++) for (int z = -60; z <= 60; z++) hi[{ x, z }] = x - 3; for (int x = 8; x < 61; x++) for (int z = -60; z <= 60; z++) hi[{ x, z }] = 4.5;
+        ok = find({ 0.5, 0, 0.5 }, { 12.5, 4.5, 0.5 }, w); CHECK(ok && w.pts.back().y == 4.5, "... up steps of a block");
+        for (int z = -60; z <= 60; z++) hi[{ 6, z }] = 20; ok = find({ 0.5, 0, 0.5 }, { 12.5, 4.5, 0.5 }, w); CHECK(!ok && w.state() == NpcWay::None, "... a cliff all across: no way, and it gives up (%d places)", w.looked);
+        hi.clear(); wall.insert({ 3, 3 }); V3 s; CHECK(npcStandNear(cells, { 3.4, 0, 3.5 }, 2, s) && s.x == 2.5 && s.z == 3.5, "... beside something standing in the way: the nearest free place (%.1f, %.1f)", s.x, s.z);
+        V3 da, db; bool t = bodiesApart({ 0, 0, 0 }, 0.3, { 0.4, 0, 0 }, 0.3, 1.5, 0.75, da, db); V3 na = da, nb = V3{ 0.4, 0, 0 } + db;
+        CHECK(t && length(na - nb) >= 0.599 && length(da) > length(db) * 2.9 && std::fabs(da.z) > 0, "bodies: pushed apart until they touch, one making most of the room, slipping past (%.3f)", length(na - nb));
+        CHECK(!bodiesApart({ 0, 0, 0 }, 0.3, { 0.7, 0, 0 }, 0.3, 1.5, 1, da, db) && !bodiesApart({ 0, 3, 0 }, 0.3, { 0, 0, 0 }, 0.3, 1.5, 1, da, db), "... not when apart, nor one above the other");
     }
     {   // objects that give light
         WorldObject o; o.id = 5; o.name = "torch"; o.model = "torch"; o.pos = { 4, 2, 6 }; o.lit = true; o.litAt = { 0, 0.5, 1 }; o.light.color = 0xFF8020; o.light.range = 11; o.light.shadows = true; WorldObject q = o; q.id = 6; q.lit = false;

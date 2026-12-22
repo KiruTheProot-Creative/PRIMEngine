@@ -605,7 +605,7 @@ void App::UpdateDoors(double dt) {
             bool inWay = level && doorInDoorway(d, n, o.door.w * 0.5), through = opener != 0 && doorPassedThrough(opener, d, n);
             bool hold = inWay || (opener != 0 && !through && level && std::sqrt(d.x * d.x + d.z * d.z) < std::max(o.door.w, o.door.h) * 0.5 + 2.5);
             DoorRuntime::State was = r.state;
-            r.tick((float)dt, hold || evHeld.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), through && !inWay ? 0.25f : o.door.stayOpen);
+            r.tick((float)dt, hold || evHeld.count(o.id) || npcDoorHold.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), through && !inWay ? 0.25f : o.door.stayOpen);
             if (r.state == DoorRuntime::Closing && was != DoorRuntime::Closing) doorOpenerSide.erase(o.id);
             if (r.state != was) {   // its sounds, from where the door is: opening, closing
                 if (r.state == DoorRuntime::Opening) { if (!o.door.openSound.empty()) PlaySoundIn(SND_WORLD, o.door.openSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorOpen, 1, &c); }

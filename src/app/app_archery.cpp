@@ -51,6 +51,9 @@ void App::UpdateArrows(double dt) {
                         gone = true; break;
                     }
                 }
+                for (size_t q = 0; !gone && q < npcRt.size(); q++) if (npcRt[q].placed && npcRt[q].posed && !npcRt[q].at.lying) {   // an NPC on the way: a flinch (no damage)
+                    V3 p = npcRt[q].pos, on; if (segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, npcRt[q].tall * 0.95, 0 }, &on) < 0.35) { NpcHitBy((int)q, a.pos - a.vel); gone = true; }
+                }
                 if (a.age > 8 || a.pos.y < -64) gone = true;
             } else {
                 a.age += (float)dt;

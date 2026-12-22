@@ -28,7 +28,7 @@ bool NpcBook::save(const std::string& path) const {
     f << "npcs 1\n";
     for (const NpcDef& n : npcs) {
         f << "npc " << tok(n.id) << "\n name " << tok(n.name) << "\n body " << tok(n.bodyModel) << "\n hair " << tok(n.hairStyle) << "\n outfit " << tok(n.outfit)
-          << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << " " << (n.bedPicked ? 1 : 0) << "\n world " << tok(n.world) << "\n";
+          << "\n size " << n.size << "\n hairhidden " << (n.hairHidden ? 1 : 0) << "\n home " << n.homeArea << " " << n.bedId << " " << (n.bedPicked ? 1 : 0) << "\n world " << tok(n.world) << "\n";
         std::vector<NpcRoutineEntry> r = n.routine; sortDay(r);
         for (const NpcRoutineEntry& e : r) f << " at " << e.minute << " " << (int)e.act << " " << e.place.areaId << " " << e.place.spotId << "\n";
         for (const NpcLine& l : n.lines) {
@@ -55,6 +55,7 @@ bool NpcBook::load(const std::string& path) {
         else if (k == "body") { l >> a; n->bodyModel = untok(a); }
         else if (k == "hair") { l >> a; n->hairStyle = untok(a); }
         else if (k == "outfit") { l >> a; n->outfit = untok(a); }
+        else if (k == "size") { float v = 1; if (l >> v) n->size = std::clamp(v, 0.6f, 1.4f); }
         else if (k == "hairhidden") { int v = 0; l >> v; n->hairHidden = v != 0; }
         else if (k == "home") { l >> n->homeArea >> n->bedId; int pk = 0; n->bedPicked = (l >> pk) && pk != 0; }   // (older files: no third number - not picked)
         else if (k == "world") { std::string v; l >> v; n->world = untok(v); }

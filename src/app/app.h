@@ -18,6 +18,7 @@
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
 #include "../game/npcs.h"
+#include "../game/npcmove.h"
 #include "../game/talk.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
@@ -461,7 +462,12 @@ struct App {
     int NpcLook(const NpcDef& n, const MeshModel& m) const; std::string NpcProblem(const NpcDef& n) const; void NpcShowInViewer(const NpcDef& n, bool fearPose);
     // play: each NPC where their day puts them (npcPlaceAt), posed with the hero's animator (idle; in bed: lying), drawn like a dummy
     struct NpcRt { std::string id, model; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; double tryIn = 0, owed = 0; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin;
-                   bool walking = false; double waitT = 0; MapPt target{}; uint32_t seed = 0; int floorY = 0, wanderArea = 0; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };   // (walking ... wanderArea: wandering inside their area)
+                   bool walking = false; double waitT = 0; MapPt target{}; uint32_t seed = 0; int floorY = 0, wanderArea = 0; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false;
+                   int go = 0; NpcWay way; size_t wp = 0; NpcSpot next; V3 goal{ 0, 0, 0 }; double goalYaw = 0, goalPitch = 0, goalRoll = 0; int nextSleep = -1, nextArea = 0;   // go: 0 at their place, 1 looking for the way, 2 walking, 3 far away: on paper
+                   double tall = 1.8, speed = 0, vy = 0, stuck = 0, stepD = 0, touch = 0, headYaw = 0, headPitch = 0; int tries = 0, swing = -1; bool ground = true; V3 off{ 0, 0, 0 }, shove{ 0, 0, 0 }; };   // off: drawn this far from where they are (steps and arriving ease out)
+    struct NpcDoor { Box3 b; uint32_t id = 0; bool locked = false, shut = true; }; std::vector<NpcDoor> npcDoors; std::map<uint32_t, double> npcDoorHold; double npcLookBudget = 0; int npcLastMinute = -1;   // (this frame's doors; the ones an NPC holds open, seconds left; ms left for finding ways)
+    NpcCell NpcCellAt(int x, int y, int z) const; bool NpcSeen(V3 p) const; void NpcStepSound(V3 at); void NpcHitBy(int i, V3 from); void NpcHits(); void NpcSettle(NpcRt& r); void NpcGo(NpcRt& r);
+    void NpcWalk(NpcRt& r, double dt, double h); void NpcBodies(double dt); void NpcLooksAt(NpcRt& r, const MeshModel& m, std::vector<double>& pose, double dt);   // (walking ... wanderArea: wandering inside their area)
     std::vector<NpcRt> npcRt; int npcTick = 0; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
     void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam); int NpcMinuteNow() const;
     // talking to an NPC (app_talk.cpp; talk.h): TALK, the designer's dialogue box, answers that start or tick a quest

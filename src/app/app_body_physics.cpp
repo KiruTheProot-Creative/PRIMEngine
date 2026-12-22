@@ -476,6 +476,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             blood.erase(std::remove_if(blood.begin(), blood.end(), [](const BloodDrop& b) { return b.life <= 0; }), blood.end());
             looseParts.erase(std::remove_if(looseParts.begin(), looseParts.end(), [&](const LoosePiece& lp) { return !dummyRt.count(lp.owner); }), looseParts.end());
         }
+        NpcHits();
         bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
         for (TrailPt& t : swingTrail) t.age += (float)dt;
         swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const TrailPt& t) { return t.age > 0.16f; }), swingTrail.end());

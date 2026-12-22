@@ -823,6 +823,8 @@ void App::BlockEditorBody() {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("What it is made of: Samus's steps, jumps, landings and rolling on it sound like it (Player > Surfaces).");
         Prop("Sways in the wind"); ImGui::Checkbox("##waves", &draft.waves);
+        Prop("Path"); ImGui::Checkbox("##pathblock", &draft.path);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("A path: NPCs walking somewhere look for blocks like this and follow them, and only leave them for the last part.");
         Prop("Climbable"); ImGui::Checkbox("##climbable", &draft.climbable);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The hero can climb its sides, in any shape (vines, rough rock): walk into it or jump at it, two blocks high or more.\nBlocks in the Ladder shape can always be climbed.");
         Prop("Smooth"); ImGui::Checkbox("##smooth", &draft.smooth);

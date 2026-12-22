@@ -25,6 +25,7 @@ struct NpcLine { std::string text; int fromMinute = 0, toMinute = 1440; std::str
 
 struct NpcDef {
     std::string id, name, bodyModel, hairStyle, outfit;   // hairStyle: "" the file's own, "none"; outfit: a picture in the armor folder
+    float size = 1;                                       // their height, against the hero's (0.6 - 1.4)
     bool hairHidden = false;                              // (a hood or a helmet)
     int homeArea = 0; uint32_t bedId = 0;
     bool bedPicked = false;                               // (the bed was picked in the window: kept before the first-free ones; else: the first free one)

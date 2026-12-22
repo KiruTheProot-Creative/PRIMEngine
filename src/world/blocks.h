@@ -96,6 +96,7 @@ struct BlockDef {
     bool solid = true;                   // you bump into it
     bool cullSame = false;               // hide faces between two blocks of this kind (glass)
     bool smooth = false;                 // smooth terrain: next to each other these melt into slopes and hills instead of steps (smooth.h)
+    bool path = false;                   // a path: NPCs like to walk along it
     bool climbable = false;              // the hero can climb its sides (vines, rough rock); ladders are climbed anyway
     int8_t onMap = -1;                   // shows on the map: 1 yes, 0 no, -1 by itself (trees and leaves not, everything else yes) - see shownOnMap
     int light = 0;                       // glows: 0 = no, 1..15 = how far its light reaches (lamp = 15)
