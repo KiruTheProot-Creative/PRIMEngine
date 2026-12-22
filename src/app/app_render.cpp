@@ -552,7 +552,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 fc.voxO[0] = (float)(voxC0.x * (double)CS - camPos.x); fc.voxO[1] = (float)(voxC0.y * (double)CS - camPos.y); fc.voxO[2] = (float)(voxC0.z * (double)CS - camPos.z);
                 fc.voxO[3] = std::min((settings.reflections >= 2 ? 300.f : 130.f) * (1 - 0.5f * reflRain), std::max(64.f, fc.fogRange[1]));   // (the rain and the fog: see above)
                 fc.voxM[0] = (float)md(voxC0.x * CS, VCX * CS); fc.voxM[1] = (float)md(voxC0.y * CS, VCY * CS); fc.voxM[2] = (float)md(voxC0.z * CS, VCZ * CS);
-                fc.voxM[3] = voxReady ? (float)(1 + (settings.rtReflect ? 2 : 0) + (settings.rtShadows ? 4 : 0)) : 0.f;   // what may step through it: 1 the copy is there, 2 reflections, 4 lamp shadows
+                fc.voxM[3] = voxReady ? (float)(1 + (settings.rayTracing && settings.rtReflect ? 2 : 0) + (settings.rayTracing && settings.rtShadows ? 4 : 0)) : 0.f;   // what may step through it: 1 the copy is there, 2 reflections, 4 lamp shadows
             CpuMark("setup: object copies for rays");
             if (settings.rtObjects) UpdateObjectVoxels(); else objVoxCount = 0;
             CpuMark("setup: block and object copies for rays");
@@ -633,6 +633,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (o.kind == ObjKind::Spot && (playMode || plainView)) continue;   // NPC spots: editor only
                 if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
+                if (lightShadowPass && AroundLight(o)) continue;
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
                 if (o.kind == ObjKind::Dummy && playMode) { DrawDummy(o, pass); continue; }   // (posed, wobbling, knocked over)
                 if (o.kind == ObjKind::Pickup) {   // pickups turn and bob; gone once taken
@@ -723,6 +724,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
                 lightShadowPass = true;
                 for (const ShadowCaster& sc : casters) if (sc.render) for (int f = 0; f < (sc.type == 1 ? 1 : 6); f++) {
+                    lightShadowOwner = sc.owner; lightShadowAt = sc.at;
                     int sl = sc.slot * 6 + f; XMMATRIX m = XMLoadFloat4x4(&lshVP[sl]);
                     FrameCB cf = fc; cf.shadowVP = lshVP[sl]; ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
                     if (sc.redoStatic) {   // its blocks (and what never moves), baked
@@ -742,7 +744,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                         shadowPart = 0;
                     }
                 }
-                lightShadowPass = false;
+                lightShadowPass = false; lightShadowOwner = 0;
                 ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
                 if (facesNow >= 4) {   // what a side costs here (the processor): the next frames' budget
                     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lshT0).count() / facesNow;

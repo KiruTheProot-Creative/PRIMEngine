@@ -220,6 +220,10 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
         for (int i = 0; i < (int)objects.size(); i++) {
             const WorldObject& o = objects[i]; FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f); std::string label; ImU32 col = IM_COL32(255, 255, 255, 200);
+            if (o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && sel == Sel::Object && selIndex == i) {   // a lit object: where it shines from, how far
+                V3 c = LightAt(o); double r = o.light.range; DrawBox3(dl, c - V3{ 0.06, 0.06, 0.06 }, c + V3{ 0.06, 0.06, 0.06 }, IM_COL32(255, 235, 150, 255));
+                for (int k = 0; k < 48; k++) { double a0 = k * 6.2832 / 48, a1 = (k + 1) * 6.2832 / 48; Line3D(dl, { c.x + std::cos(a0) * r, c.y, c.z + std::sin(a0) * r }, { c.x + std::cos(a1) * r, c.y, c.z + std::sin(a1) * r }, IM_COL32(255, 235, 150, 110)); }
+            }
             switch (o.kind) {
             case ObjKind::Trigger: col = o.trigger.action == TriggerAction::RoomEdge ? IM_COL32(90, 220, 255, 230) : IM_COL32(255, 160, 60, 230); DrawBox3(dl, b.lo, b.hi, col);
                 if (o.trigger.action == TriggerAction::RoomEdge) { label = "Room edge"; break; }
@@ -944,6 +948,7 @@ void App::ObjectInspector() {
           if (ImGui::SmallButton("-90")) { o.yaw = std::fmod(o.yaw - 90 + 540, 360) - 180; ch_ = true; } if (FlowButton("+90", true)) { o.yaw = std::fmod(o.yaw + 90 + 540, 360) - 180; ch_ = true; } }
         if (o.kind == ObjKind::Platform) PlatformInspector(o, ch_);
         HelperInspector(o);
+        GivesLightInspector(o);
         if (o.kind == ObjKind::Light) LightInspector(o);
         if (o.kind == ObjKind::Particles) ParticleInspector(o);
         if (o.kind == ObjKind::Ambient) AmbientInspector(o);

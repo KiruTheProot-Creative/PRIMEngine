@@ -125,6 +125,24 @@ V3 objectStretch(const WorldObject& o, const ModelFrame& m) {
     double x = o.door.w / m.sx, y = o.door.h / m.sy;
     return { x, y, std::min(x, y) };   // depth: as thick as the narrower stretch keeps it
 }
+V3 lightSpot(const WorldObject& o, const ModelFrame& m) {
+    V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az);
+    return objectPoint(o, m, { m.sx * 0.5, m.sy * 0.5, m.sz * 0.5 }) + ax * o.litAt.x + ay * o.litAt.y + az * o.litAt.z;
+}
+V3 openSpot(const World& w, V3 p, V3 facing) {
+    int c[3] = { (int)std::floor(p.x), (int)std::floor(p.y), (int)std::floor(p.z) };
+    auto full = [&](int x, int y, int z) { BlockId b = w.get(x, y, z); if (b == AIR) return false; const BlockDef& d = w.reg.get(b); return d.solid && !d.liquid && d.render == Render::Opaque && resolveShape(b, d) == Shapes::FULL; };
+    if (!full(c[0], c[1], c[2])) return p;
+    static const int D[6][3] = { { 0, 1, 0 }, { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, -1, 0 } };
+    int best = -1; double bs = -1e9;
+    for (int i = 0; i < 6; i++) if (!full(c[0] + D[i][0], c[1] + D[i][1], c[2] + D[i][2])) {
+        double s = facing.x * D[i][0] + facing.y * D[i][1] + facing.z * D[i][2]; s = s > 0.5 ? 10 + s : -i;
+        if (s > bs) { bs = s; best = i; }
+    }
+    if (best < 0) return p;
+    auto in = [&](double v, int lo) { return std::clamp(v, lo + 0.15, lo + 0.85); };
+    return { in(p.x, c[0] + D[best][0]), in(p.y, c[1] + D[best][1]), in(p.z, c[2] + D[best][2]) };
+}
 V3 objectPoint(const WorldObject& o, const ModelFrame& m, V3 l) {
     double a = o.yaw * 3.14159265358979 / 180, c = std::cos(a), s = std::sin(a);
     V3 k = objectStretch(o, m), d = l - m.pivot;
@@ -315,6 +333,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
           if (P2.wobble > 0 || P2.fogsVisor > 0 || P2.stayIn || P2.arc)
               f << " pfx2 " << P2.wobble << " " << P2.fogsVisor << " " << P2.stayIn << " " << (P2.arc ? 1 : 0) << " " << P2.arcTo.x << " " << P2.arcTo.y << " " << P2.arcTo.z << " " << P2.arcBolts << " " << P2.arcJag; }
         if (L.anim.on() || L.matchGlow) f << " lanim " << glowAnimText(L.anim) << " " << (L.matchGlow ? 1 : 0);   // a light's animation (newer files)
+        if (o.lit) f << " lit " << o.litAt.x << " " << o.litAt.y << " " << o.litAt.z;   // it gives light (its settings: the light's above)
         if (o.ownGlow) f << " glow " << glowAnimText(o.glowAnim);   // its own glow animation (else its model's)
         if (o.kind == ObjKind::Bed) f << " bed " << o.bed.lie.x << " " << o.bed.lie.y << " " << o.bed.lie.z << " " << o.bed.lieYaw;
         if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
@@ -375,6 +394,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     B.drops.clear(); for (size_t i = 0; i < n && i < 32; i++) { BreakDrop d; std::string w; if (l >> w >> d.amount >> d.chance) { d.what = unescText(w); B.drops.push_back(d); } } }
                 continue; }
             if (t == "lanim") { std::string a[4]; int mg = 0; if (l >> a[0] >> a[1] >> a[2] >> a[3] >> mg) { glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.light.anim); o.light.matchGlow = mg != 0; } }
+          else if (t == "lit") { if (l >> o.litAt.x >> o.litAt.y >> o.litAt.z) o.lit = true; }
           else if (t == "glow") { std::string a[4]; if (l >> a[0] >> a[1] >> a[2] >> a[3] && glowAnimFrom(a[0] + " " + a[1] + " " + a[2] + " " + a[3], o.glowAnim)) o.ownGlow = true; }
           else if (t == "mrooms") { size_t n = 0; if (l >> n) for (size_t i = 0; i < n && i < 4096; i++) { uint32_t r; l >> r; } }   // (no longer used)
           else if (t == "pfx2") { ParticleSettings& P2 = o.particles; int si = 0, ar = 0;

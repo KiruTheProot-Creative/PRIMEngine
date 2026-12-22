@@ -1602,6 +1602,18 @@ int main() {
         double same[3] = { 0, 0, 0 }, other[3] = { 180, 180, 180 }, most = 0; for (double w : { 0.2, 0.5, 0.8 }) { double c[3] = { 0, 0, 0 }; turnMix(c, other, w, 0); most = std::max(most, angle(same, c, 0)); }
         CHECK(most < 1e-6, "... two ways to write the same turn: nothing moves (no arms wheeling round: %.1f degrees)", most);
     }
+    {   // objects that give light
+        WorldObject o; o.id = 5; o.name = "torch"; o.model = "torch"; o.pos = { 4, 2, 6 }; o.lit = true; o.litAt = { 0, 0.5, 1 }; o.light.color = 0xFF8020; o.light.range = 11; o.light.shadows = true; WorldObject q = o; q.id = 6; q.lit = false;
+        std::vector<WorldObject> in{ o, q }, out; bool ok = saveObjects("/tmp/prim_lit.txt", in) && loadObjects("/tmp/prim_lit.txt", out) && out.size() == 2;
+        CHECK(ok && out[0].lit && out[0].litAt.z == 1 && out[0].light.color == 0xFF8020 && out[0].light.range == 11 && out[0].light.shadows && !out[1].lit, "an object's own light: saved and loaded");
+        ModelFrame f; f.sx = 1; f.sy = 2; f.sz = 1; f.pivot = { 0.5, 0, 0.5 }; V3 a = lightSpot(o, f); o.yaw = 90; V3 b = lightSpot(o, f), ax, ay, az; turnAxes(90, 0, 0, ax, ay, az);
+        CHECK(length(a - V3{ 4, 3.5, 7 }) < 1e-6 && length(b - (V3{ 4, 3.5, 6 } + az)) < 1e-6 && std::fabs(a.z - b.z) > 0.9, "... it shines from its middle plus the shift, which turns with it");
+        BlockRegistry lr; registerBuiltinBlocks(lr); World lw(lr); lw.gen.layers = { { lr.find("stone"), 3 } }; lw.stream({ 0, 0, 0 }, 3, 3, 100000);
+        BlockId st = lr.find("stone"); double gy = 0; { Hit g; if (lw.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, g)) gy = g.py; } int y = (int)gy + 2;
+        for (int x = -3; x <= 3; x++) for (int h = 0; h < 5; h++) lw.set(x, (int)gy + h, 5, st);
+        V3 in1{ 0.5, y + 0.5, 5.4 }, front = openSpot(lw, in1, { 0, 0, -1 }), behind = openSpot(lw, in1, { 0, 0, 1 }), air{ 0.5, y + 0.5, 3.2 };
+        CHECK(front.z < 5 && front.z > 4 && behind.z > 6 && behind.z < 7 && length(openSpot(lw, air, { 0, 0, 1 }) - air) < 1e-12, "... set into a wall it shines out of the side it faces, never both (%.2f, %.2f)", front.z, behind.z);
+    }
     {   // his hitbox: a box round each part as it is posed; stretched out in the water, his head and feet need room as well
         MeshModel m; m.unitScale = 1 / 16.0; m.lo = { -2, 0, -2 }; m.sx = 0.25; m.sy = 1; m.sz = 0.25; MeshPart pt{}; pt.name = "torso"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
         for (int i = 0; i < 8; i++) { MeshVert v{}; v.p[0] = (i & 1) ? 2.f : -2.f; v.p[1] = (i & 2) ? 16.f : 0.f; v.p[2] = (i & 4) ? 2.f : -2.f; m.raw.push_back(v); m.vpart.push_back(0); }

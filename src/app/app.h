@@ -733,7 +733,7 @@ struct App {
     ComPtr<ID3D11Texture2D> occTex; ComPtr<ID3D11DepthStencilView> occDSV; ComPtr<ID3D11ShaderResourceView> occSRV;   // the roofs map (true darkness)
     XMMATRIX occBase = XMMatrixIdentity(); V3 occCam{ 0, 0, 0 }; int occAge = 1000; float camOpen = 1; bool lightShadowPass = false;
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
-    struct ShadowCaster { V3 rel; double range; int type; V3 dir; double cosCone; int slot; float nearZ = 0.05f; bool render = false; bool redoStatic = false; };   // render: its map is drawn this frame   // nearZ: a lamp block's view starts outside its own block
+    struct ShadowCaster { V3 rel; double range; int type; V3 dir; double cosCone; int slot; float nearZ = 0.05f; bool render = false; bool redoStatic = false; uint32_t owner = 0; V3 at{ 0, 0, 0 }; };   // render: its map is drawn this frame   // nearZ: a lamp block's view starts outside its own block
     std::vector<ShadowCaster> casters; XMFLOAT4X4 lshVP[LSH_MAX * 6];
     struct LampProxy { V3 p; double range; V3 col; float nearZ = 0.9f; V3 half{ 0, 0, 0 }; V3 eye{ 0, 0, 0 }; GlowAnimSettings anim; uint32_t seed = 0; };   // anim: its blocks' glow animation (the light goes with it)   // nearZ: a lamp block's shadow view starts this far out (outside its own block); half: a glowing box (its surface shines); eye: where its shadow view is
     std::vector<LampProxy> lampProxies, realLamps; V3 lampScanAt{ 1e9, 0, 0 }; double lampScanAge = 99; int lampDropNow = -1;
@@ -807,7 +807,8 @@ struct App {
     void UpdateParticles(double dt);
     // every light that shines this frame: light objects (points, spots, strips), glowing models and emitters, shots,
     // glowing blocks near you (for objects only) - the most important first, up to 1024; a few of them get shadows
-    void CollectLights();
+    void CollectLights(); V3 LightAt(const WorldObject& o) const; bool AroundLight(const WorldObject& o) const; void GivesLightInspector(WorldObject& o);
+    uint32_t lightShadowOwner = 0; V3 lightShadowAt{ 0, 0, 0 }; bool wallLights = false;   // the light whose shadow map is being drawn; some light needs the blocks on the card (walls stop it)
     void SetClusterMode(bool clustered, int start, int count);
     void BindLightBuffers(bool hud);
     // sort the lights into the clusters (boxes of the view: 16 x 9 across the screen, 24 slices of distance)

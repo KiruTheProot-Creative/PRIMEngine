@@ -299,7 +299,7 @@ void App::ResetVoxels() {
         brickOf.clear(); brickModel.clear(); brickUsed.clear(); layerColor.clear(); voxIdx.clear(); voxPal.clear(); voxPalDirty = true; for (auto& sl : voxSlots) sl = VoxSlot{}; voxReady = false; }
 
 void App::UpdateVoxels() {
-        bool want = settings.rayTracing && ((settings.reflections > 0 && settings.rtReflect) || settings.probes > 0 || LampBlocks() >= 2);   // (lamps without a shadow map step through it)
+        bool want = wallLights || (settings.rayTracing && ((settings.reflections > 0 && settings.rtReflect) || settings.probes > 0 || LampBlocks() >= 2));   // (lamps without a shadow map step through it)
         if (!world || !want) { voxReady = false; return; }   // (reflection rays, light probes and lamp shadows step through it)
         if (!voxTex) {
             D3D11_TEXTURE3D_DESC d{}; d.Width = VCX * CS; d.Height = VCY * CS; d.Depth = VCZ * CS; d.MipLevels = 1; d.Format = DXGI_FORMAT_R16_UINT; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -504,33 +504,51 @@ void App::UpdateParticles(double dt) {
    // beam tails (missiles: from the back)
     }
 
+V3 App::LightAt(const WorldObject& o) const {   // where an object's light sits
+        if (o.kind == ObjKind::Light) return { o.pos.x, o.pos.y + 0.3, o.pos.z };
+        WorldObject at = o; if (o.kind == ObjKind::Platform) { auto of = const_cast<App*>(this)->PlatformOffsets(o); if (!of.empty()) at.pos = o.pos + of[0]; }
+        FrameRef f = ModelOf(o); return f ? lightSpot(at, *f) : at.pos + V3{ 0, 0.5, 0 };
+    }
+bool App::AroundLight(const WorldObject& o) const {   // (drawing a light's shadow map) the thing the light belongs to or sits in - a torch, a brazier, a lantern - doesn't shade it
+        if (!lightShadowOwner) return false; if (o.id == lightShadowOwner) return true;
+        V3 d = o.pos - lightShadowAt; if (d.x * d.x + d.y * d.y + d.z * d.z > 9) return false;
+        FrameRef f = ModelOf(o); if (!f) return false; Box3 b = objectBounds(o, *f); const double g = 0.05; V3 p = lightShadowAt, s = b.hi - b.lo;
+        return std::max(s.x, std::max(s.y, s.z)) <= 3 && p.x > b.lo.x - g && p.x < b.hi.x + g && p.y > b.lo.y - g && p.y < b.hi.y + g && p.z > b.lo.z - g && p.z < b.hi.z + g;
+    }
+
 void App::CollectLights() {
-        struct L { V3 p; double range; V3 col; int type; V3 dir; double cosCone; V3 half; bool objOnly; bool shadow; double dist; bool lamp = false; float nearZ = 0.05f; V3 eye{ 0, 0, 0 }; bool hasEye = false; };   // type 3: a glowing box (half), its shadow view at eye   // lamp: a real lamp block
+        struct L { V3 p; double range; V3 col; int type; V3 dir; double cosCone; V3 half; bool objOnly; bool shadow; double dist; bool lamp = false; float nearZ = 0.05f; V3 eye{ 0, 0, 0 }; bool hasEye = false; uint32_t owner = 0; bool own = false; };   // owner: the object it belongs to (it throws no shadow in its own light); own: a Light object (first in line for a shadow map)   // type 3: a glowing box (half), its shadow view at eye   // lamp: a real lamp block
         std::vector<L> all;
         auto dist = [&](V3 p) { V3 d = p - camPos; return std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); };
         auto simple = [&](V3 p, double range, V3 col) { all.push_back({ p, range, col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, false, false, dist(p) }); };
+        // walls stop every light: one that stays where it is gets a shadow map like the lamps', the rest are checked block by block (the shader)
+        auto keep = [&](const WorldObject& o, V3 facing, bool map) { L& l = all.back(); V3 p = openSpot(*world, l.p, facing); if (l.type != 2) { l.p = p; l.dist = dist(p); } l.owner = o.id; l.shadow = map; };
+        auto still = [&](const WorldObject& o) { if (!playMode) return true; if (o.kind == ObjKind::Platform) return false; auto it = physRt.find(o.id); return o.phys.mode != 1 || it == physRt.end() || it->second.b.asleep; };
         for (const WorldObject& o : objects) {
             if (SwitchedOff(o)) continue;
-            if (o.kind == ObjKind::Light) {
+            const bool lit = o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && o.kind != ObjKind::Trigger && o.kind != ObjKind::Ambient && !(o.kind == ObjKind::Pickup && playMode && inv.has(o.id));
+            if (o.kind == ObjKind::Light || lit) {
                 const LightSettings& s = o.light; double k = s.intensity * (s.matchGlow && !o.model.empty() && o.model[0] != '@' ? ObjGlow(o) : glowAt(s.anim, GlowTime(), o.id));   // (its animation, or its model's glow)
                 V3 c = ColorOf(s.color); c = { std::pow(c.x, 2.2) * k, std::pow(c.y, 2.2) * k, std::pow(c.z, 2.2) * k };
                 V3 dx, dy, d; turnAxes(o.yaw, o.pitch - s.tilt, o.roll, dx, dy, d);   // (where it points: its own tilt on top of the object's turn)
-                V3 p{ o.pos.x, o.pos.y + 0.3, o.pos.z };
+                V3 p = LightAt(o);
                 int type = s.type == LightType::Spot ? 1 : s.type == LightType::Strip ? 2 : 0;
                 V3 half = type == 2 ? d * (double)(s.length * 0.5f) : V3{ 0, 0, 0 };
                 if (type == 2) c = c * std::max(1.0, std::sqrt((double)s.length) * 0.8);   // a long tube gives more light
                 all.push_back({ p, std::max(0.5f, s.range), c, type, d, std::cos(s.cone * 3.14159265358979 / 180), half, false, s.shadows, dist(p) });
+                keep(o, lit ? V3{ std::sin(o.yaw * 3.14159265358979 / 180), 0, std::cos(o.yaw * 3.14159265358979 / 180) } : V3{ 0, 0, 0 }, s.shadows && still(o)); all.back().own = o.kind == ObjKind::Light;
             } else if (!o.model.empty() && o.model[0] != '@' && !Hid(o.id)) {   // a model with an emission map: a light at its middle
                 const ModelEmit& me = ModelEmitOf(o.model); if (!me.on) continue;
                 TexMaterial m = materials.of(ModelMatKey(o.model)); if (m.lights <= 0 || m.emit <= 0) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f); V3 p = (b.lo + b.hi) * 0.5;
                 float ga = ObjGlow(o); if (ga <= 0.001f) continue;   // (its glow animation: the light goes with it)
                 simple(p, std::max(1.0f, m.lights), me.col * (double)(m.emit * 1.2f * ga));
+                keep(o, { std::sin(o.yaw * 3.14159265358979 / 180), 0, std::cos(o.yaw * 3.14159265358979 / 180) }, still(o));
             } else if (o.kind == ObjKind::Particles && o.particles.light) {
                 const ParticleSettings& s = o.particles; double k = s.lightIntensity * flickerAt(Flicker::Candle, animTime * 1.3, o.id);
                 V3 c0 = ColorOf(s.color0), c1 = ColorOf(s.color1); V3 c{ std::pow((c0.x + c1.x) / 2, 2.2) * k, std::pow((c0.y + c1.y) / 2, 2.2) * k, std::pow((c0.z + c1.z) / 2, 2.2) * k };
                 V3 p = EmitterOrigin(o); p.y += 0.4;
-                simple(p, std::max(0.5f, s.lightRange), c);
+                simple(p, std::max(0.5f, s.lightRange), c); keep(o, { 0, 1, 0 }, true);
             }
         }
         for (const Flash& fl : flashes) simple(fl.pos, fl.range, fl.col * (1 - fl.t / 0.35));
@@ -570,7 +588,7 @@ void App::CollectLights() {
             for (size_t i = 0; i < all.size(); i++) {
                 const L& l = all[i]; if (!l.shadow) continue; uint64_t k = keyOf(l); bool has = had.count(k) > 0;
                 if (l.dist > D * (has ? 1.1 : 1.0) || l.dist - l.range > 200) continue;
-                cand.push_back({ i, k, (l.lamp ? 0.0 : -100000.0) + l.dist - (has ? 6.0 : 0.0) });   // (having one: a little ahead, so two lamps at the same distance don't swap)
+                cand.push_back({ i, k, (l.own ? -100000.0 : 0.0) + l.dist - (has ? 6.0 : 0.0) });   // (having one: a little ahead, so two lamps at the same distance don't swap)
             }
             std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.prio < b.prio; });
             if ((int)cand.size() > wantShadows) cand.resize(wantShadows);
@@ -615,7 +633,7 @@ void App::CollectLights() {
             if (l.dist - l.range - hl > 200) continue;
             V3 r = l.p - camPos; LightGpu g{};
             g.pos[0] = (float)r.x; g.pos[1] = (float)r.y; g.pos[2] = (float)r.z; g.pos[3] = (float)l.range;
-            g.col[0] = (float)l.col.x; g.col[1] = (float)l.col.y; g.col[2] = (float)l.col.z; g.col[3] = (float)(l.type + (l.objOnly ? 8 : 0) + (l.lamp && l.shadow ? 16 : 0) + (l.lamp && cookLitOn ? 32 : 0));   // 32: the cooked world's lamp (its baked light takes over far away)   // 16: its shadow through the blocks
+            g.col[0] = (float)l.col.x; g.col[1] = (float)l.col.y; g.col[2] = (float)l.col.z; g.col[3] = (float)(l.type + (l.objOnly ? 8 : 0) + ((l.lamp ? l.shadow : !l.objOnly) ? 16 : 0) + (l.lamp && cookLitOn ? 32 : 0));   // 32: the cooked world's lamp (its baked light takes over far away)   // 16: its shadow through the blocks
             g.dir[0] = (float)l.dir.x; g.dir[1] = (float)l.dir.y; g.dir[2] = (float)l.dir.z; g.dir[3] = (float)l.cosCone;
             g.ext[0] = (float)l.half.x; g.ext[1] = (float)l.half.y; g.ext[2] = (float)l.half.z; g.ext[3] = -1;
             V3 eyeR = (l.hasEye ? l.eye : l.p) - camPos;
@@ -626,10 +644,11 @@ void App::CollectLights() {
                 LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; int pi = planOf[li];
                 bool render = pi >= 0 && plan[pi].render, redo = pi >= 0 && plan[pi].bake;
                 if (render) { slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = needs[pi].moving; }
-                if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; casters.push_back(sc); }
+                if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; sc.owner = l.owner; sc.at = l.p; casters.push_back(sc); }
             }
             frameLights.push_back(g);
         }
+        wallLights = false; for (const L& l : all) if (!l.lamp && !l.objOnly) { wallLights = true; break; }
         frameLightCount = (int)frameLights.size(); meshesChanged.clear(); meshesAdded.clear(); meshesEdited.clear();
     }
 
@@ -785,6 +804,21 @@ void App::DrawParticles() {
         if (rt) rt->Release(); if (ds) ds->Release();
     }
 
+void App::GivesLightInspector(WorldObject& o) {   // any object can be a light source: a torch, a lantern, a window
+        if (o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Trigger || o.kind == ObjKind::Ambient || o.kind == ObjKind::Spot) return;
+        Prop("Gives light"); if (ImGui::Checkbox("##lit", &o.lit) && o.lit) o.light.shadows = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("This object is a light source: it lights the blocks, objects and people around it.");
+        if (!o.lit) return;
+        LightInspector(o);
+        Prop("Where it shines from"); ImGui::PushID("litat"); ImGui::InputScalarN("##v", ImGuiDataType_Double, &o.litAt.x, 3, nullptr, nullptr, "%.2f"); ImGui::PopID();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0, 0, 0 is the middle of the object. Blocks to its right, up, and to its front (a torch: a little up, to its flame).");
+        if (!o.model.empty() && ImGui::SmallButton("The same for every one of this model")) {
+            int n = 0; for (WorldObject& q : objects) if (q.id != o.id && q.model == o.model && q.kind == o.kind) { q.lit = true; q.light = o.light; q.litAt = o.litAt; n++; }
+            Toast(n ? std::to_string(n) + " more light up the same way" : std::string("It is the only one in this world"));
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every object in this world with the model \"%s\" gets this light.", o.model.c_str());
+    }
+
 void App::LightInspector(WorldObject& o) {
         LightSettings& L = o.light; ImGui::SeparatorText("Light");
         int t = (int)L.type; const char* tn[] = { "Point (shines all around)", "Spot (a cone)", "Strip (a glowing tube, neon)" }; Prop("Kind of light"); ImGui::Combo("##lt", &t, tn, 3); L.type = (LightType)t;
@@ -794,7 +828,7 @@ void App::LightInspector(WorldObject& o) {
         Prop("Reach"); ImGui::SliderFloat("##lr", &L.range, 1, 40, "%.0f blocks");
         if (L.type == LightType::Strip) { Prop("Length"); ImGui::SliderFloat("##llen", &L.length, 0.5f, 32, "%.1f blocks"); Prop("Tilt"); ImGui::SliderFloat("##ltilt", &L.tilt, -90, 90, "%.0f deg"); Hint("It lies along where the object faces (Turn); tilt 90 stands it upright."); }
         Prop("Casts shadows"); ImGui::Checkbox("##lsh", &L.shadows);
-        if (L.shadows) Hint("The nearest few lights that cast shadows really do (Options > Graphics: Shadows from lamps).");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Objects and people throw shadows in its light, and thin walls, fences and stairs stop it too.\nWithout it only whole blocks do. The nearest few such lights really do (Options > Graphics: Shadows from lamps).");
         if (L.type == LightType::Spot) { Prop("Cone"); ImGui::SliderFloat("##lcone", &L.cone, 5, 80, "%.0f deg"); Prop("Looks down"); ImGui::SliderFloat("##ltilt", &L.tilt, -90, 90, "%.0f deg"); Hint("It points where the object faces (Turn), tilted down by this."); }
         ImGui::SeparatorText("Over time");
         if (!o.model.empty() && o.model[0] != '@') {
@@ -802,7 +836,7 @@ void App::LightInspector(WorldObject& o) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Its light follows its model's glow animation: the bulb and the light flicker together.");
         }
         if (!L.matchGlow || o.model.empty()) GlowAnimUI("lga", L.anim);
-        Hint("Lights shine on blocks, objects and the HUD's 3D parts (hundreds at once). The bulb is only seen in the editor.");
+        Hint(o.kind == ObjKind::Light ? "Lights shine on blocks, objects and the HUD's 3D parts (hundreds at once), and walls stop them. The bulb is only seen in the editor." : "Walls stop it, and it is off while an event switches the object off.");
     }
 
 void App::ParticleInspector(WorldObject& o) {

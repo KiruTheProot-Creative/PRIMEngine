@@ -143,7 +143,8 @@ struct WorldObject {
     PlatformSettings platform;                        // platforms and elevators: the path it follows
     PickupSettings pickup; TeleportSettings teleport; TriggerSettings trigger;
     V3 size{ 2, 2, 2 };                               // trigger zones: their box (blocks)
-    LightSettings light;                              // lights (and glowing emitters)
+    LightSettings light;                              // lights; and what any other object shines with while `lit`
+    bool lit = false; V3 litAt{ 0, 0, 0 };             // a prop (a door, a platform ...) that gives light: from its middle, moved by this (blocks: right, up, front - it turns with it)
     bool ownGlow = false; GlowAnimSettings glowAnim;  // its own glow animation (off: its model's, from its material)
     ParticleSettings particles;                       // particle emitters
     AmbientSettings ambient;                          // ambient lights
@@ -153,6 +154,9 @@ struct WorldObject {
 };
 V3 bedLieWorld(const WorldObject& bed);               // where its sleeper lies, in the world
 double bedLieYawDeg(const WorldObject& bed);          // (and which way, degrees)
+V3 lightSpot(const WorldObject& o, const ModelFrame& m);   // where a lit object's light sits, in the world
+// a light whose place is inside a full block (a lamp set into a wall) shines from the open side next to it: the way it faces, else up, else any side
+V3 openSpot(const World& w, V3 p, V3 facing);
 V3 objectStretch(const WorldObject& o, const ModelFrame& m);
 // its own x (right), y (up), z (front) in the world, turned yaw, then tilted (pitch: the front up) and rolled (roll: the right side down); degrees
 void turnAxes(double yawDeg, double pitchDeg, double rollDeg, V3& ax, V3& ay, V3& az);   // how much it is sized along its own x, y, z

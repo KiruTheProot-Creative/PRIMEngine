@@ -807,7 +807,7 @@ bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "zone") return o.kind == ObjKind::Trigger;
         if (k == "door") return o.kind == ObjKind::Door;
         if (k == "platform") return o.kind == ObjKind::Platform;
-        if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles;
+        if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.lit;
         if (k == "breakable") return o.brk.on;
         return true;
     }
