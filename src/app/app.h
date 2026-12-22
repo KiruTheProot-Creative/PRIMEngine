@@ -535,7 +535,8 @@ struct App {
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)
     CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
     bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)
-    bool HeroTwoHanded() const; double heroStepVel = 0; bool heroStepOn = false; bool heroWinded = false; bool heroKeyLower = false;   // (v34) a greatsword; an attack carrying him ahead (blocks/s); out of breath; the bow let down
+    bool HeroTwoHanded() const; double heroSink = 0;   // (how far below his box he is drawn: slopes)
+    double heroStepVel = 0; bool heroStepOn = false; bool heroWinded = false; bool heroKeyLower = false;   // (v34) a greatsword; an attack carrying him ahead (blocks/s); out of breath; the bow let down
     double HeroStepLimit(double want) const;   // how far an attack may carry him: up to a target, never off an edge
     bool HeroArmed(WeaponKind k) const;   // he carries that kind and it is drawn (in his hand)   // drawing his weapons and putting them away (weapons.h); how long since he last fought
     std::vector<WorldObject> heroWeapons;   // in play: the weapons he carries, where they are this frame (drawn with his body)

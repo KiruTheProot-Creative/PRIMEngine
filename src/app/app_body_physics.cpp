@@ -216,6 +216,13 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         std::vector<MeshVert> v = m.posedFrom(pose, &ikOn, &reach);
         WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = heroYaw * 180 / 3.14159265358979 + r.bodyTurn;
         at.pos = player.feet; at.scale = k;
+        {   // on a slope his collision box rests on its uphill edge: he is drawn standing on the ground under his middle
+            double want = 0; Hit gh;
+            if (player.onGround && !heroLedge && !heroSwim && world->raycast(player.feet + V3{ 0, 0.3, 0 }, { 0, -1, 0 }, 1.0, gh)) {
+                double drop = player.feet.y - gh.py, ny = hitNormal(gh).y; if (drop > 0 && drop <= (ny > 0.4 && ny < 0.999 ? player.halfW * 2.1 : player.halfW * 1.1) + 0.02) want = drop;
+            }
+            heroSink += (want - heroSink) * std::min(1.0, dt * 20); at.pos.y -= heroSink;
+        }
         if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
         {   // swimming: the model's origin sits below his swimming box; under water he tilts up and down about his hips (Lorey: origin + 29.6 px)
             float want = 0;

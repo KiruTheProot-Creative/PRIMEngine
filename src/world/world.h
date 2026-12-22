@@ -28,7 +28,8 @@ struct MirrorPlane { bool valid = false; int axis = 0, sign = 1; double coord = 
 
 struct Box3 { V3 lo, hi; };   // an axis-aligned box in world coordinates (blocks)
 
-struct Hit { int x, y, z; int nx, ny, nz; double t; double px, py, pz; };   // block, side hit (outward), distance, exact point
+struct Hit { int x, y, z; int nx, ny, nz; double t; double px, py, pz; float fx = 0, fy = 0, fz = 0; };   // block, side hit (outward), distance, exact point; fx..fz: the surface's real direction (a slope's; all 0: the side's)
+inline V3 hitNormal(const Hit& h) { return h.fx != 0 || h.fy != 0 || h.fz != 0 ? V3{ h.fx, h.fy, h.fz } : V3{ (double)h.nx, (double)h.ny, (double)h.nz }; }
 
 class World {
 public:
@@ -76,6 +77,7 @@ public:
     struct SmoothNear { bool any = false; std::vector<SmoothTri> tris; std::vector<I3> buried; };
     void smoothNear(const double lo[3], const double hi[3], SmoothNear& out) const;
     bool boxFreeWith(V3 feet, double halfW, double height, const SmoothNear* sn, bool objects = true) const;   // sn: from smoothNear over a region holding the box (null: gathered here)
+    bool shapeSteep(V3 feet, double halfW, V3& n) const;   // is he held up only by a shaped block's side too steep to stand on (n: the way it faces)?
     std::vector<Box3> objectSolids;                   // collision boxes of the objects in the world (doors, props ...)
     std::vector<Box3> sightBlockers;                  // what you can't see (or light can't get) through besides blocks: shut doors
     double sightBlocked(V3 o, V3 d, double maxT, const V3* ignoreInside = nullptr) const;   // the nearest blocker along the ray (maxT: none); ignoreInside: not the box with this point in it

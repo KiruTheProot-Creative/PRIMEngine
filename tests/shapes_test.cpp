@@ -8,6 +8,7 @@
 #include <tuple>
 #include "../src/game/game.h"
 #include "../src/game/demo.h"
+#include "../src/game/ledge.h"
 #include "../src/core/noise.h"
 #include <chrono>
 #include <cmath>
@@ -98,7 +99,33 @@ int main() {
         w->set(5, 1, 6, stone); hit = w->raycast({ 5.1, 1.5, 0.5 }, { 0, 0, 1 }, 8, h);
         CHECK(hit && h.z == 6, "aiming past the pole hits the block behind (z = %d)", h.z);
         hit = w->raycast({ 5.5, 1.5, 0.5 }, { 0, 0, 1 }, 8, h);
-        CHECK(hit && h.z == 3 && std::fabs(h.pz - 3.375) < 1e-6 && h.nz == -1, "aiming at the pole hits its surface (z = %.3f)", h.pz);
+        CHECK(hit && h.z == 3 && std::fabs(h.pz - (3.5 - 0.125 * std::cos(0.3927))) < 1e-4 && h.nz == -1, "aiming at the pole hits its surface (z = %.3f)", h.pz);
+        delete w;
+    }
+
+    // slopes are slopes: walking up a ramp he rises evenly, the ray lands on its real surface; too steep a side isn't floor; ledges on any shape
+    {
+        BlockRegistry reg; registerBuiltinBlocks(reg); BlockId stone = reg.find("stone"); World* w = flatWorld(reg);
+        int rr = Shapes::placeRot(S.info(RAMP).place, F_PY, F_PZ, false); for (int z = 4; z < 7; z++) for (int x = 0; x < 2; x++) { w->set(x, z - 4, z, makeBlock(stone, RAMP, rr)); for (int y = 0; y < z - 4; y++) w->set(x, y, z, stone); }
+        for (double px : { 0.5, 1.0 }) {   // (in the middle of a block, and with one foot on each of two)
+            Player p; p.feet = { px, 0, 2.5 }; p.flying = false; p.yaw = 0; p.onGround = true; Controls c; c.forward = true; double worst = 0, off = 0, last = 0, top = 0; bool air = false;
+            for (int i = 0; i < 300 && p.feet.z < 6.9; i++) { p.update(*w, c, 1.0 / 60, kFirstSpeeds); top = std::max(top, p.feet.y); if (p.feet.z > 4 && p.feet.z < 6.6) { off = std::max(off, std::fabs(p.feet.y - (p.feet.z + p.halfW - 4))); worst = std::max(worst, p.feet.y - last); air |= !p.onGround; } last = p.feet.y; }
+            CHECK(off < 0.01 && worst < 0.09 && !air && top > 2.99, "a ramp is walked up evenly (off its line by %.4f at most, %.3f up a frame, top %.2f)", off, worst, top);
+            c.forward = false; c.back = true; double off2 = 0; bool hop = false; for (int i = 0; i < 90; i++) { p.update(*w, c, 1.0 / 60, kFirstSpeeds); if (p.feet.z > 4 && p.feet.z < 6.6) { off2 = std::max(off2, std::fabs(p.feet.y - (p.feet.z + p.halfW - 4))); hop |= !p.onGround; } }
+            CHECK(off2 < 0.08 && !hop, "... and down it without hopping (a frame behind at most) (%.4f)", off2);
+        }
+        Hit h; bool ok = w->raycast({ 0.5, 5, 4.3 }, { 0, -1, 0 }, 10, h); V3 n = hitNormal(h);
+        CHECK(ok && std::fabs(h.py - 0.3) < 1e-6 && std::fabs(n.y - 0.70711) < 1e-4 && std::fabs(n.z + 0.70711) < 1e-4, "a ray meets the ramp's real surface (y %.3f)", h.py);
+        CHECK(!w->boxFree({ 0.5, 0.3, 4.6 }, 0.05, 0.1) && w->boxFree({ 0.5, 0.75, 4.6 }, 0.05, 0.1), "something small inside a ramp is inside it; above it is free");
+        int SPIKE = S.find("spike"), BALL = S.find("ball"); w->set(8, 0, 8, makeBlock(stone, SPIKE));
+        { Player p; p.feet = { 8.5, 0, 6.5 }; p.flying = false; p.yaw = 0; p.onGround = true; Controls c; c.forward = true; double top = 0; for (int i = 0; i < 60; i++) { p.update(*w, c, 1.0 / 60, kFirstSpeeds); top = std::max(top, p.feet.y); } CHECK(top < 0.61, "a spike isn't climbed by walking into it (%.2f)", top); }
+        w->set(12, 0, 8, makeBlock(stone, BALL)); { Player p; p.feet = { 12.95, 1.5, 8.5 }; p.flying = false; p.onGround = false; Controls c; for (int i = 0; i < 240; i++) p.update(*w, c, 1.0 / 60, kFirstSpeeds); CHECK(p.onGround && p.feet.y < 1.01, "dropped beside a ball's top he ends on the ground or on it (%.2f)", p.feet.y); }
+        // a ledge: half a block on top of a wall, a round pillar's top, a diagonal wall
+        for (int x = 18; x < 21; x++) { w->set(x, 0, 6, stone); w->set(x, 1, 6, stone); w->set(x, 2, 6, makeBlock(stone, HALF)); }
+        LedgeSpot a = findLedge(*w, { 19.5, 0.6, 5.5 }, { 0, 0, 1 }, 0.3, 1.8); CHECK(a.found && std::fabs(a.edge.y - 2.5) < 1e-6 && std::fabs(a.edge.z - 6) < 1e-6, "a ledge: the half block's own top (%.2f)", a.edge.y);
+        for (int y = 0; y < 2; y++) { w->set(30, y, 6, makeBlock(stone, S.find("wedge_vertical"), 0)); w->set(31, y, 6, stone); w->set(30, y, 5, stone); w->set(31, y, 5, stone); }
+        LedgeSpot q = findLedge(*w, { 30.05, 0.3, 6.95 }, { 1, 0, -1 }, 0.3, 1.8);
+        CHECK(q.found && std::fabs(q.normal.x + 0.7071) < 0.001 && std::fabs(q.normal.z - 0.7071) < 0.001 && w->boxFree(q.hangFeet, 0.27, 1.7), "a ledge on a diagonal wall: he faces it squarely (%.2f, %.2f)", q.normal.x, q.normal.z);
         delete w;
     }
 

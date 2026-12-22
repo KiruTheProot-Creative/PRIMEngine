@@ -362,9 +362,10 @@ std::vector<Def> catalog() {
         for (float x : { 0.25f, 0.75f }) b.box(x - E, 3 * E, 1 - 2 * E, x + E, 1 - 3 * E, 1); });
     add("fence", "Fence", "Beams & bars", Place::Yaw, [=](Builder& b) { b.box(0.375f, 0, 0.375f, 0.625f, 1, 0.625f); b.box(0, 0.75f, 0.5f - E, 1, 0.875f, 0.5f + E); b.box(0, 0.375f, 0.5f - E, 1, 0.5f, 0.5f + E); });
     add("gusset", "Gusset (corner brace)", "Beams & bars", Place::Facing, [](Builder& b) { b.extrude({ { 0.5f, 1 }, { 1, 1 }, { 1, 0.5f } }, 0, 0.4375f, 0.5625f, false); });
+    // (three rungs a block: as Lorey's ladder clips climb them)
     add("ladder", "Ladder", "Beams & bars", Place::Surface, [=](Builder& b) {
         for (float z : { 0.1875f, 0.8125f }) b.box(0, 0, z - E, 2 * E, 1, z + E);
-        for (int i = 0; i < 4; i++) { float y = (i * 2 + 1) / 8.f; b.box(0, y - E / 2, 0.1875f + E, 1.5f * E, y + E / 2, 0.8125f - E); } });
+        for (int i = 0; i < 3; i++) { float y = (i * 2 + 1) / 6.f; b.box(0, y - E / 2, 0.1875f + E, 1.5f * E, y + E / 2, 0.8125f - E); } });
     // walls, frames and panels
     add("window_frame", "Window frame", "Walls & frames", Place::Yaw, [=](Builder& b) { float t = 2 * E, z0 = 0.375f, z1 = 0.625f; b.box(0, 0, z0, 1, t, z1); b.box(0, 1 - t, z0, 1, 1, z1); b.box(0, t, z0, t, 1 - t, z1); b.box(1 - t, t, z0, 1, 1 - t, z1); });
     add("door_frame", "Door frame", "Walls & frames", Place::Yaw, [=](Builder& b) { float t = 2 * E, z0 = 0.375f, z1 = 0.625f; b.box(0, 1 - t, z0, 1, 1, z1); b.box(0, 0, z0, t, 1 - t, z1); b.box(1 - t, 0, z0, 1, 1 - t, z1); });
@@ -419,6 +420,9 @@ Shapes::Shapes() {
         Builder b; d.make(b);
         infos.push_back({ d.key, d.name, d.cat, b.twoSided, d.place });
         std::vector<SBox> boxes = voxelBoxes(b);
+        bool eighths = true, straight = true;   // (made only of straight sides on the eighths: the boxes are exactly it)
+        for (const STri& t : b.tris) { float a = std::max({ std::fabs(t.fn[0]), std::fabs(t.fn[1]), std::fabs(t.fn[2]) }); straight &= a > 0.9999f; for (auto& p : t.p) for (float q : p) eighths &= std::fabs(q * 8 - std::round(q * 8)) < 1e-4f; }
+        const bool hull = d.key != "cross" && (b.twoSided ? !straight : !(straight && eighths));   // (plants keep their boxes; flat planes too: a thin sheet)
         for (int r = 0; r < 24; r++) {
             const Rot& R = rot(r); ShapeVariant v;
             auto tp = [&](const float p[3], float o[3], bool point) {
@@ -433,7 +437,7 @@ Shapes::Shapes() {
                     int a = f / 2; float s = DIR[f][a], plane = s > 0 ? 1.f : 0.f;
                     if (o.fn[a] * s > 0.999f && std::fabs(o.p[0][a] - plane) < 1e-4f && std::fabs(o.p[1][a] - plane) < 1e-4f && std::fabs(o.p[2][a] - plane) < 1e-4f) { side = f; break; }
                 }
-                v.tris[side].push_back(o);
+                v.tris[side].push_back(o); if (hull) v.hull.push_back(o);
             }
             for (int f = 0; f < 6; f++) { v.mask[f] = rasterize(v.tris[f], f); v.full[f] = v.mask[f].all(); }
             v.bounds = { { 1, 1, 1 }, { 0, 0, 0 } };
@@ -442,6 +446,8 @@ Shapes::Shapes() {
                 SBox o; for (int i = 0; i < 3; i++) { o.lo[i] = std::min(c0[i], c1[i]); o.hi[i] = std::max(c0[i], c1[i]); v.bounds.lo[i] = std::min(v.bounds.lo[i], o.lo[i]); v.bounds.hi[i] = std::max(v.bounds.hi[i], o.hi[i]); }
                 v.boxes.push_back(o);
             }
+            v.closed = !b.twoSided;
+            if (hull) { v.bounds = { { 1, 1, 1 }, { 0, 0, 0 } }; for (const STri& t : v.hull) for (auto& p : t.p) for (int i = 0; i < 3; i++) { v.bounds.lo[i] = std::min(v.bounds.lo[i], p[i]); v.bounds.hi[i] = std::max(v.bounds.hi[i], p[i]); } }
             if (v.boxes.empty()) v.bounds = { { 0, 0, 0 }, { 1, 1, 1 } };
             vars.push_back(std::move(v));
         }

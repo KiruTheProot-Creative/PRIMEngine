@@ -27,7 +27,9 @@ struct ShapeVariant {
     std::vector<STri> tris[7];     // [0..5]: lying flat on that block side (hidden by a neighbour covering it); [6]: the rest
     SideMask mask[6];              // what the shape covers on each side
     bool full[6] = {};             // covers that side completely
-    std::vector<SBox> boxes;       // collision and aiming
+    std::vector<SBox> boxes;       // its volume in little boxes (eighths of a block): what things that only know boxes use
+    std::vector<STri> hull;        // where the boxes aren't its exact form (slopes, round things, thin parts): its real surface - collision and aiming go by it
+    bool closed = true;            // (hull: something with an inside; false: a bare plane)
     SBox bounds{};                 // around all boxes (block outline)
 };
 

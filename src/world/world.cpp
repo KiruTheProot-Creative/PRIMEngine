@@ -362,6 +362,24 @@ static bool rayBoxes(const ShapeVariant& sv, const double o[3], const double d[3
     return any;
 }
 
+// the ray against a shape's real surface (block-local); only what faces the ray (a plane: both sides). which: the triangle met
+static bool rayHull(const ShapeVariant& sv, V3 o, V3 d, double& bestT, const STri*& which) {
+    bool any = false;
+    for (const STri& t : sv.hull) {
+        double f = d.x * t.fn[0] + d.y * t.fn[1] + d.z * t.fn[2]; if (sv.closed && f >= 0) continue;
+        double at; if (!rayTri(o, d, { t.p[0][0], t.p[0][1], t.p[0][2] }, { t.p[1][0], t.p[1][1], t.p[1][2] }, { t.p[2][0], t.p[2][1], t.p[2][2] }, at) || at >= bestT) continue;
+        bestT = at; which = &t; any = true;
+    }
+    return any;
+}
+// is a point (block-local) inside a shape's surface? (the first piece above it faces up)
+static bool insideHull(const ShapeVariant& sv, V3 p) {
+    if (!sv.closed) return false;
+    double best = 1e30; const STri* w = nullptr;
+    for (const STri& t : sv.hull) { double at; if (std::fabs(t.fn[1]) > 1e-6f && rayTri(p, { 0, 1, 0 }, { t.p[0][0], t.p[0][1], t.p[0][2] }, { t.p[1][0], t.p[1][1], t.p[1][2] }, { t.p[2][0], t.p[2][1], t.p[2][2] }, at) && at < best) { best = at; w = &t; } }
+    return w && w->fn[1] > 0;
+}
+
 bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
     d = normalize(d);
     int x = ifloor(o.x), y = ifloor(o.y), z = ifloor(o.z);
@@ -404,7 +422,16 @@ bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
             if (s == Shapes::FULL) { hit = { x, y, z, nx, ny, nz, t, o.x + d.x * t, o.y + d.y * t, o.z + d.z * t }; return true; }
             // other shapes: only their solid parts count, so you can aim past a pole or through a window frame
             double lo[3] = { o.x - x, o.y - y, o.z - z }, dd[3] = { d.x, d.y, d.z }, bt = maxT; int n[3];
-            if (rayBoxes(Shapes::get().variant(s, rotOf(v)), lo, dd, bt, n)) { hit = { x, y, z, n[0], n[1], n[2], bt, o.x + d.x * bt, o.y + d.y * bt, o.z + d.z * bt }; return true; }
+            const ShapeVariant& sv = Shapes::get().variant(s, rotOf(v));
+            if (!sv.hull.empty()) {   // (its real surface: a slope is a slope)
+                const STri* w = nullptr;
+                if (rayHull(sv, { lo[0], lo[1], lo[2] }, d, bt, w)) {
+                    float fn[3] = { w->fn[0], w->fn[1], w->fn[2] }; if (d.x * fn[0] + d.y * fn[1] + d.z * fn[2] > 0) for (float& q : fn) q = -q;
+                    int f = faceOfNormal(fn); static const int D[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+                    hit = { x, y, z, D[f][0], D[f][1], D[f][2], bt, o.x + d.x * bt, o.y + d.y * bt, o.z + d.z * bt, fn[0], fn[1], fn[2] }; return true;
+                }
+            }
+            else if (rayBoxes(sv, lo, dd, bt, n)) { hit = { x, y, z, n[0], n[1], n[2], bt, o.x + d.x * bt, o.y + d.y * bt, o.z + d.z * bt }; return true; }
         }
         if (tmx < tmy && tmx < tmz) { x += sx; t = tmx; tmx += tdx; nx = -sx; ny = 0; nz = 0; }
         else if (tmy < tmz) { y += sy; t = tmy; tmy += tdy; nx = 0; ny = -sy; nz = 0; }
@@ -454,7 +481,15 @@ bool World::boxFreeWith(V3 f, double h, double H, const SmoothNear* sn, bool obj
                 if (d.smooth && smoothClass(reg, v) == SC_SMOOTH) continue;   // (smooth ground: its surface, below)
                 int s = resolveShape(v, d);
                 if (s == Shapes::FULL) return false;
-                for (const SBox& b : Shapes::get().variant(s, rotOf(v)).boxes)
+                const ShapeVariant& sv = Shapes::get().variant(s, rotOf(v));
+                if (!sv.hull.empty()) {   // (its real surface: the box may not cut it, nor be all inside)
+                    const double l[3] = { lo[0] - x, lo[1] - y, lo[2] - z }, g[3] = { hi[0] - x, hi[1] - y, hi[2] - z };
+                    for (const STri& t : sv.hull) if (triTouchesBox({ t.p[0][0], t.p[0][1], t.p[0][2] }, { t.p[1][0], t.p[1][1], t.p[1][2] }, { t.p[2][0], t.p[2][1], t.p[2][2] }, l, g)) return false;
+                    V3 mid{ (l[0] + g[0]) / 2, (l[1] + g[1]) / 2, (l[2] + g[2]) / 2 };
+                    if (mid.x > 0 && mid.x < 1 && mid.y > 0 && mid.y < 1 && mid.z > 0 && mid.z < 1 && insideHull(sv, mid)) return false;
+                    continue;
+                }
+                for (const SBox& b : sv.boxes)
                     if (lo[0] < x + b.hi[0] && hi[0] > x + b.lo[0] && lo[1] < y + b.hi[1] && hi[1] > y + b.lo[1] && lo[2] < z + b.hi[2] && hi[2] > z + b.lo[2]) return false;
             }
     if (reg.smoothUsed) {   // smooth ground: the box may not cut its surface (it can't get under it without cutting it); smooth blocks with no open side are solid through
@@ -466,6 +501,22 @@ bool World::boxFreeWith(V3 f, double h, double H, const SmoothNear* sn, bool obj
         }
     }
     return true;
+}
+
+bool World::shapeSteep(V3 p, double h, V3& n) const {
+    const double e = 1e-5, lo[3] = { p.x - h + e, p.y - 0.03, p.z - h + e }, hi[3] = { p.x + h - e, p.y + 0.02, p.z + h - e };
+    for (const Box3& b : objectSolids) if (lo[0] < b.hi.x && hi[0] > b.lo.x && lo[1] < b.hi.y && hi[1] > b.lo.y && lo[2] < b.hi.z && hi[2] > b.lo.z) return false;
+    double bestY = -2;
+    for (int y = ifloor(lo[1]); y <= ifloor(hi[1]); y++) for (int z = ifloor(lo[2]); z <= ifloor(hi[2]); z++) for (int x = ifloor(lo[0]); x <= ifloor(hi[0]); x++) {
+        BlockId v = get(x, y, z); if (v == AIR) { if (!loaded(x, y, z)) return false; continue; }
+        const BlockDef& d = reg.get(v); if (!d.solid || (d.smooth && smoothClass(reg, v) == SC_SMOOTH)) continue;
+        int s = resolveShape(v, d); if (s == Shapes::FULL) return false;
+        const ShapeVariant& sv = Shapes::get().variant(s, rotOf(v));
+        const double l[3] = { lo[0] - x, lo[1] - y, lo[2] - z }, g[3] = { hi[0] - x, hi[1] - y, hi[2] - z };
+        if (sv.hull.empty()) { for (const SBox& b : sv.boxes) if (l[0] < b.hi[0] && g[0] > b.lo[0] && l[1] < b.hi[1] && g[1] > b.lo[1] && l[2] < b.hi[2] && g[2] > b.lo[2]) return false; continue; }
+        for (const STri& t : sv.hull) if (t.fn[1] > bestY && triTouchesBox({ t.p[0][0], t.p[0][1], t.p[0][2] }, { t.p[1][0], t.p[1][1], t.p[1][2] }, { t.p[2][0], t.p[2][1], t.p[2][2] }, l, g)) { bestY = t.fn[1]; n = { t.fn[0], t.fn[1], t.fn[2] }; }
+    }
+    return bestY > 0.02 && bestY < 0.42;   // (a steep ramp - two up, one along - is 0.45: still walked up)
 }
 
 V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGround, double stepUp, double steepY) const {
@@ -484,7 +535,7 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
     SmoothNear none;
     auto support = [&](V3 p, V3& n) -> int {
         V3 dn = p; dn.y -= 0.03;
-        if (!boxFreeWith(dn, h, H, &none)) return 2;   // blocks, shapes and objects are always floor
+        if (!boxFreeWith(dn, h, H, &none)) return shapeSteep(p, h, n) ? 1 : 2;   // blocks, objects and shapes are floor - but not a shape's side steeper than a steep ramp (a spike, the side of a ball)
         if (!sn.any) return 0;
         const double e = 1e-5;
         double lo[3] = { p.x - h + e, p.y - 0.03, p.z - h + e }, hi[3] = { p.x + h - e, p.y + 0.02, p.z + h - e };
@@ -501,7 +552,7 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
         if (!got) return 0;
         return bestY >= steepY ? 2 : 1;
     };
-    auto steepAt = [&](V3 p) { V3 n; return steepY > 0 && sn.any && support(p, n) == 1; };
+    auto steepAt = [&](V3 p) { V3 n; return steepY > 0 && support(p, n) == 1; };
     int steps = std::max(1, (int)std::ceil(std::max(std::fabs(total.x), std::max(std::fabs(total.y), std::fabs(total.z))) / 0.25));
     V3 step = total * (1.0 / steps);
     for (int s = 0; s < steps; s++) {
@@ -526,7 +577,7 @@ V3 World::moveBox(V3 feet, V3& vel, double h, double H, double dt, bool& onGroun
             feet = best;
             if (axis == 1) {
                 V3 n;
-                if (d < 0 && steepY > 0 && sn.any && support(feet, n) == 1) {   // on smooth ground too steep to stand on: slide down it (what pushed into the slope goes along it)
+                if (d < 0 && steepY > 0 && support(feet, n) == 1) {   // on ground too steep to stand on: slide down it (what pushed into the slope goes along it)
                     double vn = vel.x * n.x + vel.y * n.y + vel.z * n.z;
                     if (vn < 0) vel = vel - n * vn;
                     double sn2 = step.x * n.x + step.y * n.y + step.z * n.z;
