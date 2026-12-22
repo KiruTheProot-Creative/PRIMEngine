@@ -23,7 +23,7 @@ cbuffer Frame : register(b0)
     row_major float4x4 gSkyVP;      // camera-relative position -> "what is above" map (seen from straight above)
     float4 gWeather;                // x rain, y snow, z storm clouds (dark), w wet surfaces
     float4 gWeather2;               // x snow cover, y lightning flash, z wind, w "what is above" map ready (1)
-    float4 gEnv;                    // x air (1) / vacuum (0), y heat shimmer, z planet in the sky, w haze (dust everywhere)
+    float4 gEnv;                    // x air (1) / vacuum (0), y heat shimmer, z -, w haze (dust everywhere)
     float4 gEnvPart;                // things floating in the air: x kind (2 dust, 3 embers/spores, 4 ice sparkles), y amount
     float4 gEnvPartColor;           // rgb
     float4 gRefl;                   // reflections: x on (1) / off (0), y ray steps, z how far rays go (blocks)
@@ -1358,27 +1358,6 @@ float4 PS_Bolt(VSOut i) : SV_Target { return float4(float3(0.75, 0.8, 1.0) * gOf
 
 // ---------------------------------------------------------------- sky: a full-screen triangle behind everything
 struct SkyOut { float4 pos : SV_Position; float2 ndc : TEXCOORD0; };
-// a planet hanging in the sky (space): lit by the sun, oceans, land and clouds from the cloud noise, a thin blue rim of air
-float3 planet(float3 dir, float3 c)
-{
-    float3 pc = normalize(float3(0.35, 0.30, 0.89));
-    float R = 0.24, ca = dot(dir, pc);
-    if (ca < cos(R)) return c;
-    float3 right = normalize(cross(float3(0, 1, 0), pc)), up = cross(pc, right);
-    float2 q = float2(dot(dir, right), dot(dir, up)) / sin(R);
-    float r2 = dot(q, q); if (r2 >= 1) return c;
-    float3 n = normalize(q.x * right + q.y * up - sqrt(1 - r2) * pc);
-    float2 nz = gNoise.SampleLevel(gLinear, n * 0.7 + 0.31, 0);
-    float land = smoothstep(0.52, 0.56, nz.x);
-    float3 ground = lerp(float3(0.02, 0.06, 0.22), lerp(float3(0.10, 0.22, 0.06), float3(0.35, 0.28, 0.16), nz.y), land);
-    float cloud = smoothstep(0.62, 0.8, gNoise.SampleLevel(gLinear, n * 1.3 + float3(0.1, 0.5, 0.2), 0).y);
-    ground = lerp(ground, float3(0.8, 0.82, 0.85), cloud);
-    float lit = saturate(dot(n, gSunDir.xyz) * 1.2 + 0.05);
-    float rim = pow(1 - sqrt(1 - r2), 3);
-    float3 col = ground * lit * 2.2 + float3(0.25, 0.45, 1.0) * rim * (0.3 + lit * 2);
-    return lerp(c, col, smoothstep(1.0, 0.985, r2));
-}
-
 SkyOut VS_Sky(uint id : SV_VertexID)
 {
     SkyOut o; float2 p = float2((id << 1) & 2, id & 2);
@@ -1405,7 +1384,6 @@ float4 PS_Sky(SkyOut i) : SV_Target
             c += float3(0.9 + 0.1 * jit.x, 0.9, 0.85 + 0.15 * jit.z) * pow(smoothstep(0.22, 0.0, d), 1.5) * (0.6 + 4 * b * b) * tw * gExtra.x * saturate(dir.y * 6);
         }
     }
-    if (gEnv.z > 0) c = planet(dir, c);
     return float4(c, 1);
 }
 
@@ -2683,10 +2661,18 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     float3 P = dir * dist;
     int zk = -1; float a = 1e9, b = 0;   // the nearest zone along this pixel's ray
     [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float t0, t1; if (dkRay(dir, k, t0, t1) && max(t0, 0) < a) { a = max(t0, 0); b = t1; zk = k; } }
-    if (zk < 0 || a >= dist) return c;   // (no zone, or what this pixel shows is in front of it)
+    if (zk < 0) return c;
+    const float nudge = 0.06 + dist * dist * 2e-6;   // (far off, distances are less exact)
+    if (a >= dist + nudge * 2) return c;             // (what this pixel shows is in front of the zone)
     const float3 W = float3(0.2126, 0.7152, 0.0722);
     bool camIn = a <= 0;
-    float deep = camIn ? gDkCam.x : 0, pd = sky ? (camIn ? deep : -1) : dkDepth(P, zk);
+    float deep = camIn ? gDkCam.x : 0, pd = camIn ? deep : -1;
+    if (!sky)   // in or out goes by the block a face belongs to (a little way in behind it): faces lying exactly on the border would flip back and forth
+    {
+        float3 bn = gSurface.Load(int3(px, 0)).xyz * 2 - 1;
+        pd = dkDepth(P - bn / max(length(bn), 1e-3) * nudge, zk);
+    }
+    if (a >= dist && pd < 0) return c;
     float inside = pd >= 0 ? 1 : 0;
     float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
     float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
@@ -2780,10 +2766,11 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         [loop] for (int s = 0; s < 4; s++)   // four sheets of it, one behind the other: the billows have depth as you walk past
         {
             float ta = a + s * 0.8; if (ta >= min(dist, b)) break;
+            float soft = saturate((dist - ta) / 0.2);   // (a sheet fades out right in front of a thing: one lying on the border doesn't flicker through it)
             float3 wp = dir * ta + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y); float2 q = float2(wp.x + wp.z + s * 7.3, wp.y);
             float nz = dkBillow(q, t), lit = saturate((nz - dkBillow(q + float2(0.25, 0.45), t)) * 2.6 + 0.5);   // (lit from above: the upper side of each billow)
             float ground = saturate(1 - (wp.y - gCamPos.y + 2) / 5);
-            float op = (0.05 + 0.42 * smoothstep(0.42, 0.78, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3);
+            float op = (0.05 + 0.42 * smoothstep(0.42, 0.78, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3) * soft;
             float3 col = lerp(dkLin(float3(0.16, 0.10, 0.22)), dkLin(float3(0.47, 0.41, 0.50)), lit * (0.3 + 0.7 * nz)) * (1 - s * 0.14);
             col += dkLin(float3(0.45, 0.24, 0.72)) * 0.10 * smoothstep(0.62, 0.9, nz);   // (a breath of violet on the crests)
             wc += col * op * through; through *= 1 - saturate(op);
@@ -3434,253 +3421,6 @@ float4 PS_Trans(BlitOut i) : SV_Target
     default: break;
     }
     return float4(c, 1);
-}
-
-// ---------------------------------------------------------------- planets: stars, a coloured haze and a planet in layers (ocean, terrain bands, ice, clouds, atmosphere, night lights, rings)
-cbuffer PlanetCB : register(b3)
-{
-    float4 gPlA;        // x width / height, y time (s), z pixels across the planet (0: smooth), w seed
-    float4 gPlPos;      // xy its middle (0..1 of the picture), z its radius (part of the height), w how far it has turned (radians)
-    float4 gPlSun;      // xyz towards the sun (the view: x right, y up, z towards you), w stars
-    float4 gPlAxis;     // xyz the planet's axis (the view), w -
-    float4 gPlNeb;      // rgb the haze, w how much
-    float4 gPlOcean;    // rgb shallow water, w sea level (0..1; < 0: no ocean)
-    float4 gPlDeep;     // rgb deep water, w its shine
-    float4 gPlLand;     // x continent size, y roughness, z how many bands, w -
-    float4 gPlBand[8];  // rgb colour, w from (height above the sea, 0..1)
-    float4 gPlIce;      // rgb, w how far down from the poles (0: none)
-    float4 gPlCloud;    // rgb, w cover (0: none)
-    float4 gPlCloud2;   // x puffy, y how far the clouds have turned more than the ground (radians), z their shadows, w -
-    float4 gPlAtmo;     // rgb, w thickness (0: none)
-    float4 gPlAtmo2;    // x glow, yzw -
-    float4 gPlNight;    // rgb, w amount (0: none)
-    float4 gPlRing;     // rgb, w 1: rings
-    float4 gPlRing2;    // rgb, w -
-    float4 gPlRing3;    // x inner, y outer radius (the planet is 1), zw -
-    float4 gPlCor;      // rgb the corruption's colour, w how much (0: none)
-    float4 gPlVein;     // rgb the veins' glow, w how many / bright
-    float4 gPlCor2;     // x pulses a second, y the impact point's reach (0: none), z w where (latitude, longitude; radians)
-    float4 gPlTend;     // x how many tendrils, y how long (planet radii), z how fast they wave, w how bright (0: none)
-    float4 gPlSp0;      // (space in a cutscene) xyz toward the planet's middle (the world), w the sine of its size
-    float4 gPlSp1;      // xyz right across it (the world), w brightness
-    float4 gPlSp2;      // xyz up across it (the world), w -
-};
-float plHash(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float plNoise(float3 x)
-{
-    float3 i = floor(x), f = frac(x); f = f * f * (3 - 2 * f);
-    return lerp(lerp(lerp(plHash(i), plHash(i + float3(1, 0, 0)), f.x), lerp(plHash(i + float3(0, 1, 0)), plHash(i + float3(1, 1, 0)), f.x), f.y),
-                lerp(lerp(plHash(i + float3(0, 0, 1)), plHash(i + float3(1, 0, 1)), f.x), lerp(plHash(i + float3(0, 1, 1)), plHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
-}
-float plFbm(float3 p, int oct, float rough)
-{
-    float s = 0, a = 0.5, n = 0; float g = lerp(0.38, 0.62, rough);
-    [loop] for (int k = 0; k < oct; k++) { s += plNoise(p) * a; n += a; p = p * 2.03 + 11.7; a *= g; }
-    return s / n;
-}
-float3 plRotate(float3 v, float3 axis, float ang)   // turn v around axis (Rodrigues)
-{
-    float c = cos(ang), s = sin(ang); return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1 - c);
-}
-float3 plLocal(float3 n, float spin)   // a direction in the view -> on the planet's own globe (its axis is y)
-{
-    float3 ax = gPlAxis.xyz, up = float3(0, 1, 0);
-    float3 k = cross(ax, up); float sn = length(k), c = dot(ax, up);
-    float3 v = sn > 1e-4 ? plRotate(n, k / sn, atan2(sn, c)) : n;   // tip the axis upright
-    return plRotate(v, up, -spin);
-}
-float3 plSurface(float3 loc, float3 n, float3 L, out float spec)   // the ground's colour at a point of the globe
-{
-    float seed = gPlA.w; spec = 0;
-    float h = plFbm(loc * gPlLand.x + seed * 1.37, 6, gPlLand.y);
-    h = saturate((h - 0.5) * 1.8 + 0.5);
-    float3 col;
-    float sea = gPlOcean.w;
-    if (sea >= 0 && h < sea)
-    {
-        float d = saturate((sea - h) / max(sea, 1e-3) * 2.5);
-        col = lerp(gPlOcean.rgb, gPlDeep.rgb, d);
-        float3 r = reflect(float3(0, 0, -1), n); spec = pow(saturate(dot(r, L)), 48) * gPlDeep.w * 2.5;
-    }
-    else
-    {
-        float above = sea >= 0 ? saturate((h - sea) / max(1 - sea, 1e-3)) : h;
-        above = saturate(above + (plNoise(loc * 18 + seed) - 0.5) * 0.12 * gPlLand.y);   // ragged edges between the bands
-        int nb = (int)round(gPlLand.z); col = nb > 0 ? gPlBand[0].rgb : float3(0.4, 0.5, 0.3);
-        [loop] for (int b = 1; b < nb; b++) { float e = gPlBand[b].w; col = lerp(col, gPlBand[b].rgb, smoothstep(e - 0.02, e + 0.02, above)); }
-        col *= 0.85 + 0.3 * plNoise(loc * 40 + seed * 3.1);   // a little texture
-    }
-    if (gPlIce.w > 0)
-    {
-        float lat = abs(loc.y), edge = 1 - gPlIce.w + (plNoise(loc * 9 + seed) - 0.5) * 0.12;
-        col = lerp(col, gPlIce.rgb, smoothstep(edge - 0.015, edge + 0.015, lat)); if (lat > edge) spec *= 0.2;
-    }
-    return col;
-}
-float plClouds(float3 loc)
-{
-    if (gPlCloud.w <= 0) return 0;
-    float3 q = plRotate(loc, float3(0, 1, 0), -gPlCloud2.y);
-    float c = plFbm(q * 2.6 + gPlA.w * 3.3 + float3(0, gPlA.y * 0.004, 0), 5, 0.55);
-    float t = 1 - gPlCloud.w, soft = lerp(0.03, 0.16, gPlCloud2.x);
-    return smoothstep(t - soft, t + soft, c);
-}
-// the planet over col, at p (planet radii from its middle, y up): its layers, rings, atmosphere, tendrils
-float3 plPlanetAt(float2 p, float3 col)
-{
-    if (gPlA.z > 0.5) { float g = gPlA.z * 0.5; p = (floor(p * g) + 0.5) / g; }      // pixelated
-    float r2 = dot(p, p);
-    float3 L = normalize(gPlSun.xyz);
-    float3 ax = gPlAxis.xyz;
-    if (gPlTend.w > 0 && r2 > 0.8)   // Phazon tendrils reaching reach from behind the planet, waving (the planet hides their roots)
-    {
-        float rr = sqrt(r2), ang = atan2(p.y, p.x), n = clamp(gPlTend.x, 1, 16), len = max(gPlTend.y, 0.05), t = gPlA.y * gPlTend.z;
-        float glow = 0;
-        [loop] for (int k = 0; k < (int)n; k++)
-        {
-            float h = plHash(float3(k * 1.37, gPlA.w, 3.1)), h2 = plHash(float3(k * 2.11, gPlA.w, 7.7));
-            float a0 = (k + h * 0.8) * 6.2831853 / n, L2 = len * (0.55 + 0.75 * h2), reach = rr - 0.92;   // its angle, its length, how far reach this spot is
-            if (reach > L2 || reach < 0) continue;
-            float u = reach / L2;   // 0 at the root .. 1 at the tip
-            float wave = sin(reach * 4.5 - t * 2.1 + k * 1.7) * 0.22 * u + sin(reach * 9 - t * 3.3 + k) * 0.06 * u;   // (waves more toward the tip)
-            float da = ang - a0 - wave; da = da - 6.2831853 * round(da / 6.2831853);
-            float w = 0.11 * (1 - u * 0.85) / max(rr, 0.5);   // (tapers to the tip)
-            float body = exp(-da * da / (w * w)) * (1 - smoothstep(0.7, 1, u));
-            glow += body * (0.6 + 0.4 * sin(t * 3 + reach * 12 - k));
-        }
-        col += gPlVein.rgb * glow * gPlTend.w * 1.4 + float3(0.6, 0.8, 1) * pow(saturate(glow), 3) * gPlTend.w * 0.6;
-    }
-    // the rings: where the view line meets their plane (behind the planet / in front)
-    float4 ringC = 0; float ringZ = -10;
-    if (gPlRing.w > 0.5 && abs(ax.z) > 1e-3)
-    {
-        float z = -(ax.x * p.x + ax.y * p.y) / ax.z; float3 x = float3(p, z); float d = length(x);
-        if (d > gPlRing3.x && d < gPlRing3.y)
-        {
-            float t = (d - gPlRing3.x) / (gPlRing3.y - gPlRing3.x);
-            float bands = 0.55 + 0.45 * sin(t * 38 + sin(t * 9) * 2) * plNoise(float3(t * 60, 1, 2));
-            float a = smoothstep(0, 0.06, t) * smoothstep(1, 0.9, t) * saturate(bands + 0.2);
-            float lit = 0.35 + 0.65 * saturate(abs(dot(ax, L)) + 0.25);
-            float3 rc = lerp(gPlRing.rgb, gPlRing2.rgb, t) * lit;
-            bool shadow = false;   // the planet's shadow on the rings
-            { float b = dot(x, L), c = dot(x, x) - 1; shadow = b < 0 && b * b - c > 0; }
-            if (shadow) rc *= 0.15;
-            ringC = float4(rc, a * 0.85); ringZ = z;
-        }
-    }
-    bool ringBehind = ringC.a > 0 && ringZ < 0 && r2 < 1;
-    if (ringBehind) col = lerp(col, ringC.rgb, ringC.a);   // behind the planet (hidden by it below)
-    // the atmosphere's glow just outside the edge
-    if (gPlAtmo.w > 0 && r2 >= 1)
-    {
-        float rr = sqrt(r2), k = exp(-(rr - 1) / max(gPlAtmo.w, 1e-3) * 2.2);
-        float side = saturate(dot(normalize(float3(p, 0)), L) * 0.7 + 0.45);
-        col += gPlAtmo.rgb * k * side * gPlAtmo2.x * 0.9;
-    }
-    if (r2 < 1)
-    {
-        float3 n = float3(p, sqrt(1 - r2));
-        float3 loc = plLocal(n, gPlPos.w), Lloc = plLocal(L, gPlPos.w);
-        float spec; float3 ground = plSurface(loc, n, L, spec);
-        float ndl = dot(n, L), day = smoothstep(-0.08, 0.25, ndl), diff = saturate(ndl) * 0.85 + 0.15 * day;
-        float cl = plClouds(loc);
-        float sh = gPlCloud2.z > 0 ? plClouds(normalize(loc + Lloc * 0.03)) * gPlCloud2.z : 0;   // a cloud's shadow on the ground, offset from it toward the sun
-        float3 c = ground * diff * (1 - sh * 0.6) + spec * day * (1 - cl) * float3(1, 0.95, 0.85);
-        if (gPlNight.w > 0)   // the dark side: lights where there is land
-        {
-            float sea = gPlOcean.w; float h = plFbm(loc * gPlLand.x + gPlA.w * 1.37, 6, gPlLand.y); h = saturate((h - 0.5) * 1.8 + 0.5);
-            float land = sea < 0 || h > sea ? 1 : 0;
-            float lights = smoothstep(0.62, 0.8, plNoise(loc * 55 + gPlA.w)) * smoothstep(0.4, 0.7, plNoise(loc * 7 + 4.1));
-            c += gPlNight.rgb * lights * land * (1 - day) * gPlNight.w * 1.6 * (1 - cl * 0.7);
-        }
-        if (gPlCor.w > 0)   // Phazon: dark blue patches streaked across the land, veins of light through them, pulsing (the dark side too)
-        {
-            float3 sq = loc * float3(2.2, 7.5, 2.2) + gPlA.w * 2.13;   // (stretched: streaks along the turning)
-            float patch = plFbm(sq * 0.6, 5, 0.55) * 0.65 + plFbm(loc * 2.6 + 9.1, 4, 0.5) * 0.35;
-            float cor = smoothstep(1 - gPlCor.w - 0.08, 1 - gPlCor.w + 0.1, patch);
-            float r1 = 1 - abs(plNoise(loc * 9 + 3.3) * 2 - 1), r2 = 1 - abs(plNoise(loc * 21 + 7.7) * 2 - 1);   // (ridges: thin lines where the noise crosses its middle)
-            float vein = pow(saturate(r1), 14) + pow(saturate(r2), 22) * 0.7;
-            vein *= smoothstep(1 - gPlCor.w - 0.25, 1 - gPlCor.w + 0.05, patch) * gPlVein.w;   // (in and around the corrupted parts)
-            float pulse = 0.55 + 0.45 * sin(gPlA.y * gPlCor2.x * 6.2832 + plNoise(loc * 3) * 6.2832);
-            float r3 = 1 - abs(plNoise(loc * 45 + 1.9) * 2 - 1); vein += pow(saturate(r3), 30) * 0.5 * cor * gPlVein.w;   // (fine veins inside the corruption)
-            float core = 0;
-            if (gPlCor2.y > 0)   // an impact point: a bright core, cracks radiating out and thinning as they spread, the rest fading with the distance, pulses running outward
-            {
-                float3 I = float3(cos(gPlCor2.z) * sin(gPlCor2.w), sin(gPlCor2.z), cos(gPlCor2.z) * cos(gPlCor2.w));
-                float a = acos(clamp(dot(loc, I), -1, 1)), s = a / (gPlCor2.y * 3.14159);
-                float fall = saturate(1 - s);
-                float3 t1 = normalize(cross(I, abs(I.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0))), t2 = cross(I, t1);
-                float phi = atan2(dot(loc, t2), dot(loc, t1)) / 6.2832;
-                float warp = plNoise(loc * 4 + 2.7) * 1.6 + plNoise(loc * 13 + 5.1) * 0.35;   // (the cracks wander)
-                float rays = 1 - abs(frac(phi * 9 + warp) * 2 - 1), rays2 = 1 - abs(frac(phi * 23 + warp * 1.7 + 0.37) * 2 - 1);
-                float thin = lerp(6, 70, saturate(s)), thin2 = lerp(14, 90, saturate(s * 1.4));
-                float crack = (pow(saturate(rays), thin) + pow(saturate(rays2), thin2) * 0.6 * saturate(1 - s * 1.4)) * fall * fall;
-                cor = max(cor * fall * fall, smoothstep(0.32, 0.0, s) * 0.95);   // (the crater: corrupted all through; beyond, patches fading)
-                vein = vein * fall * fall * fall + crack * 1.3 * gPlVein.w;
-                pulse = 0.6 + 0.4 * sin(gPlA.y * gPlCor2.x * 6.2832 - s * 9);   // (waves running outward)
-                float jag = 0.55 + 0.9 * plNoise(loc * 46 + 3.1) + 0.35 * pow(saturate(rays), 3);   // (a ragged, splintered edge - not a round star)
-                float sj = s / max(0.25, jag), slow = 0.8 + 0.2 * sin(gPlA.y * 1.1);   // (a slow, heavy pulse)
-                core = (exp(-sj * sj / 0.0005) * 1.7 + exp(-sj / 0.03) * 0.3) * slow;   // (small and bright, a faint halo)
-            }
-            c = lerp(c, gPlCor.rgb * (diff * 0.7 + 0.08), cor * 0.9);
-            c += gPlCor.rgb * cor * pulse * 0.35;   // (the corruption itself glows a little)
-            c += gPlVein.rgb * vein * pulse * (0.7 + 0.9 * (1 - day)) * 1.8;
-            c += (gPlVein.rgb * 0.7 + 0.3) * core * (0.85 + 0.15 * pulse);
-        }
-        c = lerp(c, gPlCloud.rgb * (diff * 0.95 + 0.05), cl * 0.92);
-        if (gPlAtmo.w > 0)   // the air thickens toward the edge (lit side)
-        {
-            float rim = pow(1 - n.z, 2.5);
-            c = lerp(c, gPlAtmo.rgb * (0.25 + day), saturate(rim * gPlAtmo2.x * (0.4 + gPlAtmo.w * 3)) * (0.3 + 0.7 * day));
-        }
-        float edge = smoothstep(1, 0.985, sqrt(r2));   // (a smooth edge)
-        col = lerp(col, c, gPlA.z > 0.5 ? 1 : edge);
-    }
-    if (ringC.a > 0 && !ringBehind) col = lerp(col, ringC.rgb, ringC.a);   // in front (or beside it)
-    return col;
-}
-float4 PS_Planet(BlitOut i) : SV_Target
-{
-    float2 uv = i.uv; float aspect = gPlA.x;
-    float3 col = float3(0.004, 0.006, 0.012);
-    // the haze and the stars
-    {
-        float2 q = uv * float2(aspect, 1) * 2.2;
-        float nb = plFbm(float3(q, gPlA.w * 0.1), 5, 0.6); nb = saturate((nb - 0.42) * 2.4);
-        col += gPlNeb.rgb * nb * nb * gPlNeb.w * 1.6;
-        float2 cell = floor(uv * float2(aspect, 1) * 420); float hs = plHash(float3(cell, 7.1));
-        float lim = 1 - gPlSun.w * 0.012;
-        if (hs > lim) { float tw = 0.6 + 0.4 * sin(gPlA.y * (1.5 + hs * 4) + hs * 60); col += (hs - lim) / max(1 - lim, 1e-4) * tw * float3(0.9, 0.95, 1) * 1.6; }
-    }
-    float R = gPlPos.z;
-    float2 p = (uv - gPlPos.xy) * float2(aspect, 1) / max(R, 1e-3); p.y = -p.y;   // in planet radii, y up
-    return float4(plPlanetAt(p, col), 1);
-}
-// a cutscene out in space: the sky all round - stars and haze fixed to the directions (they stay put as the camera turns),
-// the planet where the cutscene put it (gPlSp0: its middle's direction, the sine of its size; 1 and 2: right and up across it)
-float4 PS_SkySpace(SkyOut i) : SV_Target
-{
-    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (i.ndc.x * gProj.x * gProj.y) + gCamU.xyz * (i.ndc.y * gProj.x));
-    float3 col = float3(0.002, 0.003, 0.006);
-    float nb = plFbm(dir * 2.4 + gPlA.w * 0.1, 5, 0.6); nb = saturate((nb - 0.42) * 2.4);
-    col += gPlNeb.rgb * nb * nb * gPlNeb.w * 1.6;
-    [unroll] for (int layer = 0; layer < 2; layer++)   // two layers of stars: many faint ones, a few bright ones
-    {
-        float sc = layer == 0 ? 260 : 95; float3 g = dir * sc, cell = floor(g);
-        float hs = plHash(cell + 7.1 + layer * 31.7), lim = 1 - gPlSun.w * (layer == 0 ? 0.03 : 0.012);
-        if (hs > lim)
-        {
-            float3 jit = float3(plHash(cell + 1.3), plHash(cell + 2.9), plHash(cell + 4.1));
-            float d = length(g - (cell + 0.25 + jit * 0.5));
-            float tw = 0.65 + 0.35 * sin(gPlA.y * (1.5 + hs * 4) + hs * 60);
-            float b = (hs - lim) / max(1 - lim, 1e-4);
-            col += float3(0.85 + 0.15 * jit.x, 0.9, 0.9 + 0.1 * jit.z) * smoothstep(layer == 0 ? 0.16 : 0.22, 0.0, d) * (0.5 + 2.5 * b * b) * tw * (layer == 0 ? 0.8 : 2.2);
-        }
-    }
-    float ca = dot(dir, gPlSp0.xyz);
-    float2 p = ca > 0 ? float2(dot(dir, gPlSp1.xyz), dot(dir, gPlSp2.xyz)) / max(gPlSp0.w, 1e-3) : float2(100, 100);
-    col = plPlanetAt(p, col);
-    return float4(pow(max(col, 0), 2.2) * gPlSp1.w, 1);   // (made in display colours: into the light the world is drawn in)
 }
 
 float4 PS_Comp(BlitOut i) : SV_Target

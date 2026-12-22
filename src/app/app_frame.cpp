@@ -215,6 +215,12 @@ int App::RunQuickLook() {
             if (std::fabs(d.x) > std::fabs(d.z)) { int s = d.x > 0 ? 1 : -1; int nearX = ifloor(e.x) + 6 * s; w.lo.x = s > 0 ? nearX : nearX - 120; w.hi.x = s > 0 ? nearX + 120 : nearX; }
             else { int s = d.z > 0 ? 1 : -1; int nearZ = ifloor(e.z) + 6 * s; w.lo.z = s > 0 ? nearZ : nearZ - 120; w.hi.z = s > 0 ? nearZ + 120 : nearZ; }
             w.hi.y = ifloor(e.y) + 10; shotZones = { w };
+            if (BlockId L = reg.find("log")) {   // two pillars with a face exactly on its border, one just inside and one just outside (faces there once flickered between in and out)
+                const bool alongX = std::fabs(d.x) > std::fabs(d.z); const int sg = (alongX ? d.x : d.z) > 0 ? 1 : -1, at = ifloor(alongX ? e.x : e.z) + 6 * sg, y0 = ifloor(e.y) - 4;
+                for (int y = 0; y < 8; y++) for (int w2 = 0; w2 < 2; w2++) { int i0 = ifloor(alongX ? e.z : e.x);
+                    if (alongX) { world->set(at, y0 + y, i0 - 3 - w2, L); world->set(at - sg, y0 + y, i0 + 3 + w2, L); } else { world->set(i0 - 3 - w2, y0 + y, at, L); world->set(i0 + 3 + w2, y0 + y, at - sg, L); } }
+                waitLoaded();
+            }
             take(ash, "dark_zone_wall", LightStyle::Classic, false); pics.back().loose = true;
             shotZones = { z }; shotZones[0].deep = 30; { double hl = std::sqrt(d.x * d.x + d.z * d.z); shotLantern = true; shotLanternAt = ash.eye + V3{ d.x / hl, 0, d.z / hl } * 3.2 + V3{ d.z / hl, 0, -d.x / hl } * 1.6 + V3{ 0, -0.6, 0 }; }   // (the light at his side, as in play)
             take(ash, "dark_zone_lantern", LightStyle::Classic, false); pics.back().loose = true; shotLantern = false;

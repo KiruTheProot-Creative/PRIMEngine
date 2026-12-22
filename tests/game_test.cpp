@@ -167,7 +167,7 @@ int main() {
     {
         CHECK(envTypes().size() >= 7 && findEnv("space") >= 0 && findEnv("volcanic") >= 0, "%zu environments", envTypes().size());
         const EnvLook& sp = envTypes()[findEnv("space")].look;
-        CHECK(sp.atmosphere == 0 && sp.planet == 1 && sp.dayTop[2] == 0, "space: no air, a planet, a black sky");
+        CHECK(sp.atmosphere == 0 && sp.dayTop[2] == 0 && sp.cold == 0 && sp.particleAmount == 0 && sp.particleColor[2] == 1, "space: no air, a black sky, nothing drifting");
         CHECK(envTypes()[findEnv("arctic")].look.cold == 1 && envTypes()[findEnv("volcanic")].look.particleKind == 3, "arctic is cold, volcanic has embers");
         std::vector<EnvZone> zones = { { "big desert", "desert", { -100, -50, -100 }, { 100, 50, 100 } }, { "station", "space", { 10, 0, 10 }, { 19, 9, 19 } } };
         EnvState st; st.update(0, { 0, 0, 500 }, "temperate", zones, true);

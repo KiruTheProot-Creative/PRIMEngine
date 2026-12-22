@@ -16,7 +16,6 @@ struct EnvLook {
     float haze;            // extra dust in the air everywhere (fog density)
     float clouds;          // multiplies the cloud cover
     float shimmer;         // heat shimmer over hot ground
-    float planet;          // a planet in the sky
     float cold;            // 1 = rain falls as snow
     float particleKind;    // 0 none, 2 dust, 3 embers / spores (rise, glow), 4 ice sparkles, 8 black flakes drifting up (a few violet: the dark zones)
     float particleAmount;
