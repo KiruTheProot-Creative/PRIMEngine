@@ -3,6 +3,7 @@
 #pragma once
 #include "pak.h"
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -30,6 +31,18 @@ public:
     explicit VIn(const std::string& path, std::ios::openmode mode = std::ios::in);
     explicit VIn(const char* path, std::ios::openmode mode = std::ios::in) : VIn(std::string(path), mode) {}
     VIn(const std::filesystem::path&, std::ios::openmode = std::ios::in) = delete;   // (pass path.u8string(): a path's own string isn't UTF-8 on Windows)
+};
+
+// written like an ofstream: `SafeOut f(path); if (!f) return false; ... return f.done();` - into "<path>.new", which takes the old
+// file's place only once all of it is written: a crash or a full disk while saving leaves the old file as it was
+class SafeOut : public std::ofstream {
+public:
+    explicit SafeOut(const std::string& path, std::ios::openmode mode = std::ios::out) : SafeOut(std::filesystem::path(path), mode) {}
+    explicit SafeOut(const std::filesystem::path& path, std::ios::openmode mode = std::ios::out);
+    ~SafeOut() { done(); }   // (not asked for: put in place here)
+    bool done();             // finishes the file; true: it is in its place
+private:
+    std::filesystem::path to, tmp; bool over = false, ok = false;
 };
 
 } // namespace mc

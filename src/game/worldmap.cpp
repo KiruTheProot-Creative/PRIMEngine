@@ -19,7 +19,7 @@ MapKind mapKindOfBlock(const std::string& name, bool liquid) {
     return MapKind::Land;
 }
 bool WorldMapData::needsColour(int cx, int cz) const {
-    auto it = chunks.find({ cx, cz }); if (it == chunks.end()) return false;
+    auto it = chunks.find({ cx, cz }); if (it == chunks.end() || readNow.count({ cx, cz })) return false;
     bool land = false;
     for (const MapColumn& c : it->second) { if (c.kind == MapKind::Water || c.kind == MapKind::Unknown) continue; if (c.rgb) return false; land = true; }
     return land;
@@ -42,7 +42,7 @@ std::vector<uint8_t> WorldMapData::bytes() const {
     return b;
 }
 bool WorldMapData::fromBytes(const std::vector<uint8_t>& b) {
-    chunks.clear(); if (b.size() < 9 || std::memcmp(b.data(), "PMAP", 4) != 0 || (b[4] != 1 && b[4] != 2)) return false;
+    chunks.clear(); readNow.clear(); if (b.size() < 9 || std::memcmp(b.data(), "PMAP", 4) != 0 || (b[4] != 1 && b[4] != 2)) return false;
     const int per = b[4] == 2 ? 6 : 3;   // (bytes a column)
     size_t p = 5; auto i32 = [&]() { uint32_t v = 0; for (int k = 0; k < 4; k++) v |= (uint32_t)b[p++] << (k * 8); return (int)v; };
     int n = i32();

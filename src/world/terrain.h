@@ -8,6 +8,8 @@
 #include <array>
 #include <cstdint>
 #include <istream>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -74,13 +76,21 @@ public:
     const TerrainSettings& settings() const { return s; }
     BlockId blockAt(int x, int y, int z) const;      // one block (slow: for tests and previews)
     std::vector<BlockId> blocksUsed() const;
+    // for the far copies, without making the chunk (c: its chunk position)
+    bool knownAir(I3 c) const;                       // surely nothing in it (as far as its columns were looked at before: false can also mean "not known yet")
+    bool buried(I3 c, BlockId& what) const;          // deep under the ground all round it: from afar only rock (its caves can't be seen)
 private:
+    struct Ends { int lo, hi; };                     // of a chunk's 256 columns: the lowest ground, the highest thing (with spikes and water)
+    struct EndsKept { std::mutex m; std::unordered_map<I3, Ends, I3Hash> at; };   // (key: x, 0, z; shared by the threads that make chunks)
+    std::shared_ptr<EndsKept> kept = std::make_shared<EndsKept>(); uint64_t id = 0;   // id: never the same for two generators (each thread's kept columns)
+    bool endsKnown(int cx, int cz, Ends& e) const;
     struct Layer { BlockId b; int thick, vary; };
     struct Vein { BlockId b; float amount, size; int minY, maxY; };
     TerrainSettings s; uint32_t seed;
     std::vector<Layer> layers; BlockId rock, bottomB, liquid, liquidTop, spikeB; std::vector<BlockId> bands; std::vector<Vein> veins;
     struct Column { double h; double islandBottom; int spikeTop; bool any; };
     Column column(int x, int z) const;
+    const std::array<Column, CS * CS>& columnsOf(int cx, int cz) const;
     BlockId solidAt(const Column& col, int x, int y, int z) const;   // what is there if nothing carves it
     bool carved(const Column& col, int x, int y, int z) const;       // a cave
 };

@@ -25,7 +25,7 @@ Field field(Settings& s, const std::string& k) {
     else if (k == "eye_adapt") r.b = &s.eyeAdapt; else if (k == "film_fx") r.b = &s.filmFx; else if (k == "motion_blur") r.f = &s.motionBlur; else if (k == "lamp_blocks") r.i = &s.lampBlocks; else if (k == "ray_tracing") r.b = &s.rayTracing; else if (k == "rt_reflections") r.b = &s.rtReflect; else if (k == "rt_objects") r.b = &s.rtObjects; else if (k == "rt_lamp_shadows") r.b = &s.rtShadows; else if (k == "lamp_fill") r.f = &s.lampFill; else if (k == "light_shadows") r.i = &s.lightShadows; else if (k == "light_shadow_distance") r.f = &s.lightShadowDist; else if (k == "light_shadow_res") r.i = &s.lightShadowRes; else if (k == "lamp_distance") r.f = &s.lampDistance; else if (k == "water_caustics") r.i = &s.waterCaustics; else if (k == "water_caustics_above") r.b = &s.waterCausticsAbove; else if (k == "water_shafts") r.b = &s.waterShafts; else if (k == "water_foam") r.b = &s.waterFoam; else if (k == "visor_drops") r.b = &s.visorDrops; else if (k == "caustic_strength") r.f = &s.causticStrength; else if (k == "godrays") r.f = &s.godrays; else if (k == "light_fog") r.b = &s.lightFog; else if (k == "fog_grid") r.b = &s.fogGrid; else if (k == "lava_light") r.f = &s.lavaLight; else if (k == "bounce") r.i = &s.bounce; else if (k == "planar_floors") r.b = &s.planarFloors; else if (k == "reflect_chunks") r.i = &s.reflectChunks; else if (k == "reflect_far") r.b = &s.reflectFar; else if (k == "lens_flares") r.b = &s.lensFlares;
     else if (k == "connect_textures") r.b = &s.connectTextures; else if (k == "grass_distance") r.f = &s.grassDistance;
     else if (k == "bumps") r.f = &s.bumps; else if (k == "coat") r.f = &s.coat; else if (k == "materials") r.b = &s.materials; else if (k == "guess_materials") r.b = &s.guessMaterials;
-    else if (k == "time_of_day") r.f = &s.timeOfDay; else if (k == "day_cycle") r.b = &s.dayCycle; else if (k == "block_preview") r.b = &s.blockPreview;
+    else if (k == "time_of_day") r.f = &s.timeOfDay; else if (k == "day_cycle") r.b = &s.dayCycle; else if (k == "day_minutes") r.f = &s.dayMinutes; else if (k == "block_preview") r.b = &s.blockPreview;
     else if (k == "pad_deadzone") r.f = &s.padDeadzone; else if (k == "pad_look") r.f = &s.padLookSpeed; else if (k == "pad_invert") r.b = &s.padInvertY; else if (k == "pad_confirm") r.i = &s.padConfirm;
     else if (k == "sensitivity") r.f = &s.mouseSensitivity; else if (k == "invert_y") r.b = &s.invertY; else if (k == "lock_mode") r.i = &s.lockMode; else if (k == "crouch_mode") r.i = &s.crouchMode; else if (k == "cave_culling") r.b = &s.caveCulling;
     return r;
@@ -108,7 +108,8 @@ const std::vector<OptionDef>& optionDefs() {
         v.push_back(editorOnly(toggle("guess_materials", "Guess materials from texture names", W, "Surfaces",
                                       "Textures you did not set up get a material from their name's words (iron: metal, glass: shiny, lava: glowing...).")));
         v.push_back(editorOnly(slider("time_of_day", "Time of day", W, "Editor", 0, 24, 0.1f, "%.1f h")));
-        v.push_back(editorOnly(toggle("day_cycle", "The sun moves (a day is 20 minutes)", W, "Editor")));
+        v.push_back(editorOnly(toggle("day_cycle", "The sun moves", W, "Editor")));
+        v.push_back(editorOnly(slider("day_minutes", "A whole day lasts", W, "Editor", 10, 480, 10, "%.0f min")));
         v.push_back(editorOnly(toggle("block_preview", "Show where the next block goes", W, "Editor")));
         v.push_back(reset(W));
 
@@ -317,10 +318,10 @@ int matchingPreset(const Settings& s, const std::vector<QualityPreset>& ps) {
 static std::string pesc(const std::string& s) { std::string o; for (char c : s) { if (c == '%') o += "%25"; else if (c == ' ') o += "%20"; else o += c; } return o.empty() ? "-" : o; }
 static std::string punesc(const std::string& s) { if (s == "-") return ""; std::string o; for (size_t i = 0; i < s.size(); i++) { if (s[i] == '%' && i + 2 < s.size()) { o += (char)std::stoi(s.substr(i + 1, 2), nullptr, 16); i += 2; } else o += s[i]; } return o; }
 bool savePresets(const std::string& path, const std::vector<QualityPreset>& ps) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "presets 1\n";
     for (const QualityPreset& p : ps) { f << "preset " << pesc(p.name); for (const auto& kv : p.values) f << " " << kv.first << "=" << kv.second; f << "\n"; }
-    return (bool)f;
+    return f.done();
 }
 bool loadPresets(const std::string& path, std::vector<QualityPreset>& ps) {
     VIn f(path); if (!f) return false;

@@ -78,13 +78,13 @@ std::vector<std::string> LookSet::names() const {
 }
 
 bool saveLooks(const std::string& path, const LookSet& s) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "looks 1\n";
     for (const ColorLook& l : s.looks)
         f << "look " << escText(l.name) << " " << (int)l.curve << " " << l.exposure << " " << l.adapt << " " << l.adaptSpeed << " " << l.contrast << " " << l.saturation << " " << l.warmth << " "
           << l.shadows << " " << l.shadowsAmount << " " << l.highlights << " " << l.highlightsAmount << " " << l.bloom << " " << l.bloomSize << " " << l.fringes << " " << l.grain << " " << l.vignette
           << " " << l.fog << " " << l.fogHeight << " " << l.fogThin << " " << l.fogColor << " " << l.fogGlow << " " << l.lightFog << " " << l.bounce << " " << l.flare << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadLooks(const std::string& path, LookSet& s) {
     VIn f(path); if (!f) return false;

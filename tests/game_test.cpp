@@ -459,7 +459,7 @@ int main() {
     {   // maps explored before the ground's colour: those chunks are recorded again (no patchwork of old and new)
         WorldMapData M; std::array<MapColumn, 256> old{}, now{}, lake{};
         for (int i = 0; i < 256; i++) { old[i].kind = MapKind::Land; now[i] = old[i]; now[i].rgb = 0x3A9A4A; lake[i].kind = MapKind::Water; }
-        M.put(0, 0, old); M.put(1, 0, now); M.put(2, 0, lake);
+        M.put(0, 0, old); M.put(1, 0, now); M.put(2, 0, lake); M.readNow.clear();   // (as from a file)
         CHECK(M.needsColour(0, 0) && !M.needsColour(1, 0) && !M.needsColour(2, 0) && !M.needsColour(5, 5), "map: chunks explored before the ground's colour are read again");
     }
     {   // the parchment drawn on a worker thread (the map editor never freezes): the same picture as drawn at once
@@ -2386,6 +2386,35 @@ int main() {
         bool left = !p2.collect(o2, hp, 100, said, &full, &L) && said == "No room in the pack" && !p2.has(8);
         CHECK(got && left, "item pickups: 3 draughts into the pack; with no room it stays there");
     }
+    {   // a finished quest stays finished: its reward can't be had twice
+        QuestBook B = QuestBook::examples(); QuestLog L; L.set(B, "the_pilgrims_bell", ""); int paid = L.next(B, "the_pilgrims_bell");
+        bool again = L.set(B, "the_pilgrims_bell", "ring it"); paid += L.next(B, "the_pilgrims_bell"); paid += L.finish("the_pilgrims_bell");
+        CHECK(paid == 1 && !again && L.find("the_pilgrims_bell")->done && L.tracked != "the_pilgrims_bell", "a quest given again after it is done stays done (finished %d times)", paid);
+    }
+    {   // a reward with no room in the pack waits for him
+        ItemLibrary L = ItemLibrary::examples(); Bag b; b.pack.cols = b.pack.rows = 1; b.pack.add(L, "iron_ore", 1);
+        int left = b.give(L, "silver_ring", 1); bool waits = left == 1 && b.owed.size() == 1 && b.giveOwed(L).empty();
+        Bag c; c.parse(b.text()); bool kept = c.owed == b.owed; c.pack.items.clear(); std::vector<std::string> got = c.giveOwed(L);
+        CHECK(waits && kept && got.size() == 1 && got[0] == "silver_ring" && c.owed.empty() && c.pack.countOf("silver_ring") == 1, "a reward that doesn't fit waits (also in a save) until there is room");
+    }
+    {   // the map: a chunk with nothing but a deep pit has no colour - read once, not over and over
+        WorldMapData M; std::array<MapColumn, 256> c; for (MapColumn& k : c) { k.kind = MapKind::Land; k.h = -50; k.rgb = 0; }
+        M.put(2, 3, c); bool once = !M.needsColour(2, 3); WorldMapData old; old.fromBytes(M.bytes());
+        CHECK(once && old.needsColour(2, 3), "the map: a colourless chunk is read again after loading, but only once");
+    }
+    {   // the day: 2 hours long unless set, the same however fast the picture is drawn, and it wraps at midnight
+        CHECK(Settings{}.dayMinutes == 120, "a whole day lasts 2 hours by default");
+        float slow = 10, fast = 10; double cs = 0, cf = 0; for (int i = 0; i < 30 * 600; i++) dayAdvance(slow, cs, 1 / 30.0, 120); for (int i = 0; i < 240 * 600; i++) dayAdvance(fast, cf, 1 / 240.0, 120);
+        CHECK(std::fabs(slow - 12) < 0.002f && std::fabs(fast - 12) < 0.002f, "10 minutes of play are 2 hours of a 2-hour day (%.3f, %.3f)", slow, fast);
+        float late = 23.99f; double c = 0; for (int i = 0; i < 6000; i++) dayAdvance(late, c, 0.1, 120); CHECK(late > 1.9f && late < 2.1f, "past midnight it starts again (%.3f)", late);
+    }
+    {   // project files: written whole beside the old one, then put in its place
+        std::string f = "/tmp/prim_safe.txt"; std::filesystem::remove(f); { SafeOut o(f); o << "one"; CHECK(o.done(), "a safe file is written"); }
+        std::string was, mid, now; { SafeOut o(f); o << "two"; o.flush(); vfsRead(f, mid); } vfsRead(f, now);
+        CHECK(mid == "one" && now == "two" && !std::filesystem::exists(f + ".new"), "a safe file: the old one stays whole until the new one is ready");
+        { SafeOut o(f); o << "half"; o.setstate(std::ios::badbit); CHECK(!o.done(), "a failed write says so"); } vfsRead(f, now);
+        CHECK(now == "two" && !std::filesystem::exists(f + ".new"), "a failed write (a full disk) leaves the old file");
+    }
     {   // talents and saves: a new archer's gear and lean; a journey saved and read back; slots' texts; names
         ItemLibrary L = ItemLibrary::examples(); Bag a; a.startWith(L, 2);
         bool archer = a.eq[EquipSlot::Weapon] == "hunting_bow" && a.pack.countOf("arrows") == 40 && a.pack.countOf("hunting_knife") == 1 && a.eq[EquipSlot::Hands] == "leather_wraps" && a.attrs[DEX] == 12 && a.attrs[STR] == 10;
@@ -2398,6 +2427,15 @@ int main() {
         Bag rb; rb.parse(r.bag);
         bool same = read && r.used && r.hero == "Aren" && r.level == 12 && r.region == "The Lowlands" && std::fabs(r.played - g.played) < 1 && r.savedAt == g.savedAt && std::fabs(r.pos.z + 3.25) < 1e-6
                     && r.health == 312 && r.keys.count("Red key") && r.counts["Gem"] == 2 && r.questOn && r.questName == "The Drowned Shrine" && rb.text() == a.text();
+        {   // what happened in the worlds: pickups taken, events that ran, locks, broken blocks, flags, the hour
+            SaveGame w = g; WorldMemory m; m.broken.push_back({ 1, -2, 3, 77 }); m.fired.push_back({ 4, "Bridge falls down", 2, true }); m.hidden = { 5, 6 }; m.off = { 7 }; m.locked = { 8 }; m.held = { 9 }; m.kicked = { 10 }; m.triggered = { 11 };
+            w.worlds["old village"] = m; w.taken["old village"] = { { 21, -1.f }, { 22, 12.5f } }; w.flags = { "met the smith" }; w.gone = { "old village#30" }; w.hour = 17.25f;
+            writeSave(saveSlotPath(dir, 2), w); SaveGame b; readSave(saveSlotPath(dir, 2), b); const WorldMemory& n = b.worlds["old village"];
+            CHECK(n.broken == m.broken && n.fired.size() == 1 && n.fired[0].card == 4 && n.fired[0].name == "Bridge falls down" && n.fired[0].count == 2 && n.fired[0].counted
+                  && n.hidden == m.hidden && n.off == m.off && n.locked == m.locked && n.held == m.held && n.kicked == m.kicked && n.triggered == m.triggered, "a save keeps what happened in a world: broken blocks, events, locks, doors");
+            CHECK(b.taken == w.taken && b.flags == w.flags && b.gone == w.gone && std::fabs(b.hour - 17.25f) < 1e-4f && b.worlds.size() == 1, "a save keeps the pickups taken, the flags and the hour");
+            CHECK(r.hour < 0 && r.worlds.empty() && b.bag == w.bag, "a save from before that: no hour, no worlds, and the rest is still read");
+        }
         SaveGame none; bool empty = !readSave(saveSlotPath(dir, 0), none) && !none.used; bool del = deleteSave(dir, 1) && !std::filesystem::exists(saveSlotPath(dir, 1));
         bool texts = playedText(g.played) == "9 h 41 min played" && playedText(720) == "12 min played"
                      && savedWhenText(86400 * 100 + 21 * 3600 + 14 * 60, 86400 * 100 + 23 * 3600, 0) == "Saved today, 21:14" && savedWhenText(86400 * 100, 86400 * 103 + 5, 0) == "Saved 3 days ago";
@@ -2552,6 +2590,10 @@ int main() {
         z = 0; heroHit(m, hc, s, 5); run(1.05f); bool lying = s.shot == HeroShot::Lying && s.locked && std::fabs(z - 11) < 0.05;
         in.anyInput = true; run(0.3f); in.anyInput = false; bool gettingUp = s.shot == HeroShot::GetUp; run(1.2f); bool up = s.shot == HeroShot::None && std::fabs(z - 11) < 0.05;
         int sips = 0; heroDrink(m, hc, s); for (int i = 0; i < 180; i++) { heroPose(m, hc, s, in); sips += s.drinkNow; } bool drank = sips == 1 && s.over < 0;
+        {   // a heavy hit before the sip: no sip, and the drink is really over (it kept light hits from showing until the next drink)
+            HeroState k = s; heroDrink(m, hc, k); int got = 0; heroPose(m, hc, k, in); bool hit = heroHit(m, hc, k, 4); for (int i = 0; i < 240; i++) { heroPose(m, hc, k, in); got += k.drinkNow; }
+            CHECK(!hit || k.shot != HeroShot::None || (got == 0 && !k.overDrink && k.over < 0), "a heavy hit ends a drink (hit %d, sips %d, still drinking %d)", hit, got, k.overDrink);
+        }
         in.onGround = false; run(1.5f); in.onGround = true; in.fallBlocks = 5; lockedSeen = false; run(0.2f); bool hard = s.shot == HeroShot::LandHard && s.locked;
         in.moveInput = true; run(0.4f); lockedAfter = s.locked; in.moveInput = false; in.fallBlocks = 0; run(1); bool hardExit = !lockedAfter && s.shot == HeroShot::None;
         in.fwd = 45.3 / 16; run(0.5f); heroJump(m, hc, s); bool runJump = s.runJump && s.shotClip == m.findClip("run_jump_start");

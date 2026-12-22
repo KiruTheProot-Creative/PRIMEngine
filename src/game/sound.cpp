@@ -130,13 +130,13 @@ const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own,
     const SoundSet& o = p.*own; return o.empty() && every ? p.*every : o;
 }
 bool savePlayerSounds(const std::string& path, const PlayerSounds& p) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "sounds 1";
     auto put = [&](const char* k, const SoundSet& s) { for (const SoundUse& u : s.sounds) if (!u.empty()) f << "\n" << k << " " << soundUseText(u); };   // one line per sound
     put("step", p.step); put("jump", p.jump); put("land", p.land); put("crumble", p.crumble);
     for (const GameSoundSlot& g : gameSoundSlots()) put(g.key, p.*g.set);
     f << "\nmuffle_hz " << p.muffleHz << "\nevery " << p.stepEvery << "\nlanding " << p.landQuiet << " " << p.landLoud << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadPlayerSounds(const std::string& path, PlayerSounds& p) {   // (lines for the Metroid sounds in older files are skipped)
     VIn f(path); if (!f) return false;

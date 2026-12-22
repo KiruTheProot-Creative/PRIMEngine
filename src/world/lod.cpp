@@ -258,7 +258,9 @@ bool lodMesh(const BlockRegistry& reg, int k, const std::vector<uint16_t>& cells
 LodResult lodRunJob(const BlockRegistry& reg, LodJob& j) {
     LodResult r; r.type = j.type; r.epoch = j.epoch; r.c = j.c; r.k = j.k;
     if (j.type == 0) {
+        BlockId deep = AIR;
         if (j.copy) r.sum = lodSummarize(reg, *j.copy);
+        else if (j.gen.kind == Generator::Terrain && j.gen.terrain && j.gen.terrain->buried(j.c, deep)) { r.sum.kind = 1; r.sum.uni = (uint16_t)typeOf(deep); }
         else { thread_local std::unique_ptr<Chunk> tmp; if (!tmp) tmp = std::make_unique<Chunk>(); tmp->pos = j.c; j.gen.fill(*tmp); r.sum = lodSummarize(reg, *tmp); }
     } else {
         auto get = [&](I3 c) -> const LodSummary* {

@@ -81,6 +81,7 @@ void App::SpellFire(const SpellDef& sd, float power) {   // the spell's effect, 
                 if (L > d->range) continue;
                 double ahead = L > 1e-6 ? (v.x * fw.x + v.z * fw.z) / std::max(1e-6, std::sqrt(v.x * v.x + v.z * v.z)) : 1;
                 if (o.id != heroLockId && ahead < 0.6) continue;
+                if (!SeesFrom(hand, at)) continue;   // (a wall in the way)
                 double score = o.id == heroLockId ? -1 : L; if (score < bestD) { bestD = score; best = o.id; bestAt = at; }
             }
             if (best) { V3 v = normalize(bestAt - hand); ps.dir = v; fw = v; }

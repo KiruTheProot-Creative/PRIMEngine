@@ -1,5 +1,6 @@
 #include "particles.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace mc {
@@ -166,7 +167,8 @@ void ParticleEmitter::update(double dt, V3 origin, double yaw, const World* w, b
 
 ParticleLook lookOf(const ParticleEmitter& e, const Particle& p) {
     const ParticleSettings& s = e.s; float t = e.alive01(p);
-    auto ch = [](uint32_t c, int sh) { return std::pow(((c >> sh) & 255) / 255.f, 2.2f); };
+    static const std::array<float, 256> lin = [] { std::array<float, 256> a{}; for (int i = 0; i < 256; i++) a[i] = std::pow(i / 255.f, 2.2f); return a; }();   // (worked out once, not 6 times a particle a frame)
+    auto ch = [](uint32_t c, int sh) { return lin[(c >> sh) & 255]; };
     ParticleLook l;
     l.pos = p.pos; l.vel = p.vel; l.size = (s.size0 + (s.size1 - s.size0) * t) * p.size; l.rot = p.rot;
     l.r = ch(s.color0, 16) + (ch(s.color1, 16) - ch(s.color0, 16)) * t; l.g = ch(s.color0, 8) + (ch(s.color1, 8) - ch(s.color0, 8)) * t; l.b = ch(s.color0, 0) + (ch(s.color1, 0) - ch(s.color0, 0)) * t;

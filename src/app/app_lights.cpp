@@ -704,12 +704,13 @@ void App::PrepareLights(const FrameCB& fc) {
     }
 
 void App::DrawParticles() {
-        std::vector<PVtx> add, soft; std::vector<std::pair<double, size_t>> order;
+        static std::vector<PVtx> add, soft, sorted; static std::vector<std::pair<double, size_t>> order; add.clear(); soft.clear(); order.clear();   // (kept: thousands of corners a frame)
         auto push = [&](const ParticleEmitter& e) {
             const ParticleSettings& s = e.s;
             for (const Particle& p : e.ps) {
                 ParticleLook l = lookOf(e, p); if (l.a <= 0.003f || l.size <= 0.001f) continue;
-                V3 r = l.pos - camPos; float k = s.additive ? s.glow * l.a : 1;
+                V3 r = l.pos - camPos; if (dot(r, camFwdNow) < -(double)l.size * 2) continue;   // (behind the camera)
+                float k = s.additive ? s.glow * l.a : 1;
                 float col[4] = { l.r * k, l.g * k, l.b * k, s.additive ? 1.f : l.a };
                 float streak = (s.shape == PShape::Spark ? 1.f : 0.f) + (s.additive ? 0.f : 2.f);
                 std::vector<PVtx>& out = s.additive ? add : soft;
@@ -753,7 +754,7 @@ void App::DrawParticles() {
         if (add.empty() && soft.empty()) return;
         if (!order.empty()) {   // soft ones: far ones first
             std::sort(order.begin(), order.end());
-            std::vector<PVtx> sorted; sorted.reserve(soft.size());
+            sorted.clear(); sorted.reserve(soft.size());
             for (auto& o : order) sorted.insert(sorted.end(), soft.begin() + o.second, soft.begin() + o.second + 6);
             soft.swap(sorted);
         }

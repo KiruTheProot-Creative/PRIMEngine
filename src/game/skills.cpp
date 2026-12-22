@@ -59,7 +59,7 @@ bool SkillTrees::parse(const std::string& text) {
     return true;
 }
 bool SkillTrees::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
-bool SkillTrees::save(const std::string& path) const { std::ofstream f(path); if (!f) return false; f << text(); return (bool)f; }
+bool SkillTrees::save(const std::string& path) const { SafeOut f(path); if (!f) return false; f << text(); return f.done(); }
 
 SkillTrees SkillTrees::examples() {   // Lorey's Strength tree (Skills.dc.html): three use skills, 14 skills
     SkillTrees t;

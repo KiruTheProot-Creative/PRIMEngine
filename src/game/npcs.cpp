@@ -24,7 +24,7 @@ static std::string untok(const std::string& s) { return s == "-" ? std::string()
 static void sortDay(std::vector<NpcRoutineEntry>& r) { std::stable_sort(r.begin(), r.end(), [](const NpcRoutineEntry& a, const NpcRoutineEntry& b) { return a.minute < b.minute; }); }
 
 bool NpcBook::save(const std::string& path) const {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "npcs 1\n";
     for (const NpcDef& n : npcs) {
         f << "npc " << tok(n.id) << "\n name " << tok(n.name) << "\n body " << tok(n.bodyModel) << "\n hair " << tok(n.hairStyle) << "\n outfit " << tok(n.outfit)
@@ -38,7 +38,7 @@ bool NpcBook::save(const std::string& path) const {
         }
         f << " fear " << (int)n.fear << " " << tok(n.fearClip) << " " << n.fearAt << "\nend\n";
     }
-    return (bool)f;
+    return f.done();
 }
 
 bool NpcBook::load(const std::string& path) {

@@ -229,8 +229,9 @@ int main() {
                 lw.submit(std::move(j)); sent++;
             }
             std::vector<LodResult> got; for (int t = 0; t < 4000 && (int)got.size() < sent; t++) { lw.collect(got); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-            bool sumsSame = (int)got.size() == sent;
-            for (auto& r : got) { auto it = direct.find(r.c); sumsSame = sumsSame && r.type == 0 && r.epoch == 7 && it != direct.end() && r.sum.sameAs(*it->second) && r.sum.mip2 == it->second->mip2 && r.sum.fill2 == it->second->fill2; viaWorker[r.c] = std::make_shared<const LodSummary>(std::move(r.sum)); }
+            bool sumsSame = (int)got.size() == sent; BlockId deepRock = AIR;
+            for (auto& r : got) { auto it = direct.find(r.c); sumsSame = sumsSame && r.type == 0 && r.epoch == 7 && it != direct.end() && (tg.terrain->buried(r.c, deepRock) ? r.sum.kind == 1 && r.sum.uni == typeOf(deepRock)   /* (deep under the ground: only rock) */
+                : r.sum.sameAs(*it->second) && r.sum.mip2 == it->second->mip2 && r.sum.fill2 == it->second->fill2); viaWorker[r.c] = std::make_shared<const LodSummary>(std::move(r.sum)); }
             CHECK(sumsSame, "background workers boil chunks down exactly as here (%zu of %d, generated hills and an edited copy)", got.size(), sent);
             int groups = 0, meshesSame = 0; got.clear();
             for (int k = 1; k <= 2; k++) for (int gx = -1; gx < 1; gx++) for (int gz = -1; gz < 1; gz++) {   // groups inside what was boiled down

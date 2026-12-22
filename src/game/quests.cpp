@@ -53,7 +53,7 @@ bool QuestBook::parse(const std::string& text) {
     return true;
 }
 bool QuestBook::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
-bool QuestBook::save(const std::string& path) const { std::ofstream f(path); if (!f) return false; f << text(); return (bool)f; }
+bool QuestBook::save(const std::string& path) const { SafeOut f(path); if (!f) return false; f << text(); return f.done(); }
 
 QuestBook QuestBook::examples() {   // Lorey's (Quests.dc.html): examples to show the layout
     QuestBook b;
@@ -77,10 +77,10 @@ bool QuestLog::set(const QuestBook& book, const std::string& k, const std::strin
     if (k.empty()) return false;
     const QuestDef* d = book.find(k); std::string id = questIdOf(book, k);
     QuestState* q = find(id); bool fresh = !q;
+    if (q && q->done) return false;   // (finished: it stays finished - its reward was given)
     if (!q) { QuestState s; s.id = id; s.name = d ? d->name : k; quests.push_back(s); q = &quests.back(); }
     if (!d) q->objective = objective;   // (a made-up one: the event says what to do; an event can change it)
     else if (!objective.empty()) q->objective = objective;   // (the book's: an event's text stands in for the objective's own)
-    q->done = false;
     bool mainNow = d && d->main;
     if (fresh && (tracked.empty() || !find(tracked) || find(tracked)->done || mainNow)) tracked = id;
     if (!fresh && tracked.empty()) tracked = id;

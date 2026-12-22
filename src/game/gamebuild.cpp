@@ -12,12 +12,12 @@ static std::string lowerS(std::string s) { for (char& c : s) c = (char)std::tolo
 static std::string esc(const std::string& s) { std::string o; for (char c : s) o += c == '\n' ? ' ' : c; return o; }
 
 bool saveBuildConfig(const std::string& path, const BuildConfig& c) {
-    std::ofstream f(fs::u8path(path)); if (!f) return false;
+    SafeOut f(fs::u8path(path)); if (!f) return false;
     f << "# how the game is built (Build window)\n";
     f << "name " << esc(c.name) << "\nexe " << esc(c.exe) << "\npak " << esc(c.pak) << "\nout " << esc(c.outDir) << "\nicon " << esc(c.icon) << "\n";
     f << "scramble " << (c.scramble ? 1 : 0) << "\nonefile " << (c.oneFile ? 1 : 0) << "\nmysettings " << (c.mySettings ? 1 : 0) << "\n";
     for (const std::string& w : c.skipWorlds) f << "skipworld " << esc(w) << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadBuildConfig(const std::string& path, BuildConfig& c) {
     VIn f(path); if (!f) return false;

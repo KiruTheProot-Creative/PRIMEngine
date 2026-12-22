@@ -1,4 +1,5 @@
 #include "forest.h"
+#include "../core/vfs.h"
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -294,7 +295,7 @@ std::vector<ForestSettings> builtinForests() {
 }
 
 bool saveForests(const std::string& path, const std::vector<ForestSettings>& v) {
-    std::ofstream o(path); if (!o) return false;
+    SafeOut o(path); if (!o) return false;
     o << "# forest tool presets\n";
     for (const ForestSettings& f : v) {
         o << "forest " << f.name << "\n  log " << f.logBlock << "\n  leaves " << f.leavesBlock << "\n  kinds ";
@@ -303,7 +304,7 @@ bool saveForests(const std::string& path, const std::vector<ForestSettings>& v) 
         for (size_t i = 0; i < f.ground.size(); i++) o << (i ? ";" : "") << f.ground[i];
         o << "\n  slope " << f.maxSlope << "\n  undergrowth " << f.undergrowth << "\n  fullness " << f.fullness << "\nend\n";
     }
-    return (bool)o;
+    return o.done();
 }
 
 bool loadForests(const std::string& path, std::vector<ForestSettings>& v) {

@@ -67,7 +67,7 @@ void App::UpdateGame(double dt) {
             gustNow = (float)(1 + 0.45 * std::clamp(g, -0.7, 1.0));
             float w = EffWeather().wind * gustNow; precipWindX += dt * w; precipWindZ += dt * w * 0.45;
         }
-        if (settings.dayCycle) { settings.timeOfDay += (float)(dt * 24.0 / 1200.0); if (settings.timeOfDay >= 24) settings.timeOfDay -= 24; }
+        if (settings.dayCycle) dayAdvance(settings.timeOfDay, dayCarry, dt, settings.dayMinutes);
         // load chunks around the player and keep their meshes fresh
         I3 pc = chunkOf(ifloor(player.feet.x), ifloor(player.feet.y), ifloor(player.feet.z));
         CpuMark("game: loading chunks"); { auto t0 = std::chrono::steady_clock::now(); world->stream(pc, settings.renderDistance, settings.verticalDistance, 24, loadingOn ? 1e9 : BgLimit(2.0)); BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }   // (a frame's share: 24 chunks at once were up to 34 ms)

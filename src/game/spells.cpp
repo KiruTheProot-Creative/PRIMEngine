@@ -54,7 +54,7 @@ bool SpellBook::parse(const std::string& text) {
     return true;
 }
 bool SpellBook::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
-bool SpellBook::save(const std::string& path) const { std::ofstream f(path); if (!f) return false; f << text(); return (bool)f; }
+bool SpellBook::save(const std::string& path) const { SafeOut f(path); if (!f) return false; f << text(); return f.done(); }
 
 SpellBook SpellBook::examples() {
     SpellBook b;

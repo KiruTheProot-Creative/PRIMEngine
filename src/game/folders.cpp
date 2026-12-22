@@ -59,13 +59,13 @@ static std::string unesc(const std::string& s) {
     return o;
 }
 bool saveAssetFolders(const std::string& path, const AssetFolders& a) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "asset_folders 1\n";
     auto tree = [&](const char* k, const FolderTree& t) { for (const std::string& p : t.paths) f << "folder " << k << " " << esc(p) << "\n"; };
     tree("textures", a.textures); tree("models", a.models); tree("blocks", a.blocks); tree("objects", a.objects);
     for (auto& kv : a.textureIn) if (!kv.second.empty()) f << "texture " << esc(kv.first) << " " << esc(kv.second) << "\n";
     for (auto& kv : a.modelIn) if (!kv.second.empty()) f << "model " << esc(kv.first) << " " << esc(kv.second) << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadAssetFolders(const std::string& path, AssetFolders& a) {
     VIn f(path); if (!f) return false;

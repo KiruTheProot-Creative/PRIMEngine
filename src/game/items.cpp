@@ -109,7 +109,7 @@ bool ItemLibrary::parse(const std::string& text) {
     return true;
 }
 bool ItemLibrary::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
-bool ItemLibrary::save(const std::string& path) const { std::ofstream f(path); if (!f) return false; f << text(); return (bool)f; }
+bool ItemLibrary::save(const std::string& path) const { SafeOut f(path); if (!f) return false; f << text(); return f.done(); }
 
 ItemLibrary ItemLibrary::examples() {   // Lorey's draft items (Main.dc.html), with numbers to start from
     ItemLibrary L;
@@ -284,8 +284,22 @@ bool Bag::use(const ItemLibrary& lib, const std::string& id, ItemStats& gives) {
     if (!pack.take(id, 1)) return false;
     gives = d->st; return true;
 }
+int Bag::give(const ItemLibrary& lib, const std::string& id, int count) {
+    int left = pack.add(lib, id, count); if (left <= 0) return 0;
+    for (auto& o : owed) if (o.first == id) { o.second += left; return left; }
+    owed.push_back({ id, left }); return left;
+}
+std::vector<std::string> Bag::giveOwed(const ItemLibrary& lib) {
+    std::vector<std::string> got;
+    for (size_t i = 0; i < owed.size();) {
+        if (!lib.find(owed[i].first)) { i++; continue; }   // (an item the project no longer has)
+        int left = pack.add(lib, owed[i].first, owed[i].second); if (left < owed[i].second) got.push_back(owed[i].first);
+        owed[i].second = left; if (left <= 0) owed.erase(owed.begin() + i); else i++;
+    }
+    return got;
+}
 void Bag::startWith(const ItemLibrary& lib, int talent) {
-    pack.items.clear(); eq = Equipment{}; quick = {}; attrs = { 10, 10, 10, 10, 10, 10 };
+    pack.items.clear(); owed.clear(); eq = Equipment{}; quick = {}; attrs = { 10, 10, 10, 10, 10, 10 };
     std::vector<std::pair<std::string, int>> all;
     if (talent >= 0 && talent < 3) { all = lib.talents[talent].start; int a = lib.talents[talent].lean; if (a >= 0 && a < AttrCount) attrs[a] += lib.talents[talent].leanBy; }
     all.insert(all.end(), lib.start.begin(), lib.start.end());
@@ -310,6 +324,7 @@ std::string Bag::text() const {
     f << "\npack " << pack.cols << " " << pack.rows << "\n";
     for (const PackItem& it : pack.items) f << "it " << it.id << " " << it.count << " " << it.x << " " << it.y << " " << (it.turned ? 1 : 0) << "\n";
     for (int s = 0; s < (int)EquipSlot::Count; s++) if (!eq.slot[s].empty()) f << "worn " << s << " " << eq.slot[s] << "\n";
+    for (auto& o : owed) f << "owed " << o.first << " " << o.second << "\n";
     for (int q = 0; q < 4; q++) if (!quick[q].empty()) f << "quick " << q << " " << quick[q] << "\n";
     return f.str();
 }
@@ -322,6 +337,7 @@ bool Bag::parse(const std::string& text) {
         else if (k == "pack") f >> pack.cols >> pack.rows;
         else if (k == "it") { PackItem it; int t = 0; f >> it.id >> it.count >> it.x >> it.y >> t; it.turned = t != 0; pack.items.push_back(it); }
         else if (k == "worn") { int s; std::string id; f >> s >> id; if (s >= 0 && s < (int)EquipSlot::Count) eq.slot[s] = id; }
+        else if (k == "owed") { std::pair<std::string, int> o; f >> o.first >> o.second; if (o.second > 0) owed.push_back(o); }
         else if (k == "quick") { int q; std::string id; f >> q >> id; if (q >= 0 && q < 4) quick[q] = id; }
         else { std::string skip; std::getline(f, skip); }
     }

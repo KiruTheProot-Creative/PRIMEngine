@@ -2,6 +2,7 @@
 // and natural talent, where and when, what he carries, the current quest, a picture of the map around him (slot_N.png).
 #pragma once
 #include "../core/math.h"
+#include "game.h"
 #include <cstdint>
 #include <map>
 #include <set>
@@ -25,6 +26,10 @@ struct SaveGame {
     std::string spells;                               // SpellKnowledge::text()
     std::string skills;                               // SkillProgress::text()
     std::set<std::string> met;                        // the NPCs the keeper has talked to (their ids)
+    std::map<std::string, WorldMemory> worlds;        // what happened in each world (events that ran, locks, doors, broken blocks)
+    std::map<std::string, std::map<uint32_t, float>> taken;   // the pickups taken in each world (< 0: gone for good, else seconds until it is back)
+    std::set<std::string> flags, gone;                // the events' flags; things broken for good ("world#id")
+    float hour = -1;                                  // the time of day (< 0: a save from before it was kept)
 };
 constexpr int kSaveSlots = 3;
 std::string saveSlotPath(const std::string& projectDir, int slot);   // <project>/saves/slot_1.txt (slot from 0)

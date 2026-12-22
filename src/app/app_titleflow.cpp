@@ -36,9 +36,11 @@ void App::FlowReadSlots() {
 std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() : info.name; }
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
+        MenuReturnHeld();   // (an item held in the menu: back into the pack first)
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
+        g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
         if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
         journeySavedAt = g.savedAt;
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
@@ -51,15 +53,21 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         }
         {   // the map he has drawn so far (each world's), beside it
             std::string mp = saveSlotPath(projectDir, journeySlot); mp = mp.substr(0, mp.size() - 4) + ".map";
-            std::vector<uint8_t> b = MapSaveBytes(); std::ofstream o(mp, std::ios::binary); if (o) o.write((const char*)b.data(), (std::streamsize)b.size());
+            std::vector<uint8_t> b = MapSaveBytes(); SafeOut o(mp, std::ios::binary); if (o) o.write((const char*)b.data(), (std::streamsize)b.size());
         }
         if (why && *why) Toast(why);
     }
 bool App::LoadJourney(int slot) {   // (in play: the game has just started) where he was, what he carried, the quest
-        SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(projectDir, slot), g)) { Toast("That save couldn't be read"); return false; }
+        SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(projectDir, slot), g)) { Toast("That save couldn't be read"); EvStart(); return false; }
         journeySavedAt = g.savedAt;
         journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; playedSecs = g.played;
-        if (!g.world.empty() && g.world != CurrentWorld()) TravelTo(g.world, "");
+        // the worlds as he left them, before their events start (what ran only once doesn't run again, pickups stay taken, locks stay open)
+        worldMem = g.worlds; takenByWorld = g.taken; goneForGood = g.gone; evRun.flags.clear(); pending = nullptr;
+        const std::string first = CurrentWorld();
+        if (!g.world.empty() && g.world != first) TravelTo(g.world, "");
+        if (CurrentWorld() == first) { auto t = takenByWorld.find(first); inv.taken = t == takenByWorld.end() ? std::map<uint32_t, float>{} : t->second; EvStart(); RebuildSolids(); }
+        worldMem = g.worlds; takenByWorld = g.taken; evRun.flags.insert(g.flags.begin(), g.flags.end()); pending = nullptr;   // (leaving the first world noted it down as empty: the save's again)
+        if (g.hour >= 0) settings.timeOfDay = g.hour;
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
         questLog.parse(g.questLog);
         npcMet = g.met; npcLastSaid.clear(); TalkEnd(); talk = TalkState{};   // (who he has met; a conversation in the way ends)

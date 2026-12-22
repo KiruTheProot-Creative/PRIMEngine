@@ -1,4 +1,5 @@
 #include "cook.h"
+#include "../core/vfs.h"
 #include "game.h"   // (escText / unescText)
 #include "../world/shapes.h"
 #include <algorithm>
@@ -313,13 +314,13 @@ void visibleRooms(const CookRooms& r, const float vp[16], V3 cam, std::vector<ui
 }
 
 bool saveCookRooms(const std::string& path, const CookArea& a, const CookRooms& r) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "cookrooms 1\narea " << a.cx0 << " " << a.cz0 << " " << a.cx1 << " " << a.cz1 << " " << a.y0 << " " << a.y1 << "\n";
     for (const CookRoom& c : r.rooms)
         f << "room " << c.id << " " << (c.outside ? 1 : 0) << " " << escText(c.zone) << " " << c.lo.x << " " << c.lo.y << " " << c.lo.z << " " << c.hi.x << " " << c.hi.y << " " << c.hi.z << " " << c.cells << "\n";
     for (const CookPortal& p : r.portals)
         f << "portal " << p.a << " " << p.b << " " << escText(p.via) << " " << p.lo.x << " " << p.lo.y << " " << p.lo.z << " " << p.hi.x << " " << p.hi.y << " " << p.hi.z << "\n";
-    return (bool)f;
+    return f.done();
 }
 
 } // namespace mc

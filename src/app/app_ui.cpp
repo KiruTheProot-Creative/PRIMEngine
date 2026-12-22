@@ -454,13 +454,13 @@ void App::StartPlay(bool grabMouse) {
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
         UpdatePlayRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
-        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; heroDrinkGives = ItemStats{}; heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
-        stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
+        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
+        stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); mapPicWorld.clear(); mapJobWorld.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
         journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
         wheelOn = false; wheelAmt = 0; wheelSel = -1; spellCool = wardLeft = lightLeft = manaWait = 0; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
         hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
-        EvStart();
+        if (flowGo < 0) EvStart();   // (a saved journey: LoadJourney starts them, right after this, with what already ran)
         if (grabMouse) { Capture(false); captureNext = true; }   // grabbed next frame, once the picture fills the window
         Toast(info.hasSpawn ? "Playing. Esc: menu, F5: back to the editor" : "Playing from where the camera was (set a spawn point in the Outliner). F5: back to the editor");
         BeginLoading();
@@ -1283,7 +1283,8 @@ void App::Inspector() {
             Prop("Name"); ImGui::InputText("##Name", &info.name);
             Prop("Time of day"); ImGui::SliderFloat("##Time of day", &settings.timeOfDay, 0, 24, "%.1f h");
             Prop("The sun moves"); ImGui::Checkbox("##daycycle", &settings.dayCycle);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A whole day lasts 20 minutes.");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The time of day goes on by itself.");
+            Prop("A day lasts"); ImGui::BeginDisabled(!settings.dayCycle); ImGui::SliderFloat("##daylen", &settings.dayMinutes, 10, 480, "%.0f min", ImGuiSliderFlags_AlwaysClamp); ImGui::EndDisabled();
             Hint("Folder: %s", fs::path(worldDir).filename().string().c_str());
             if (info.genKind == Generator::Terrain) Hint("Generated: %s, seed %u%s", info.terrain.type.c_str(), info.terrain.seed, info.terrain.size > 0 ? (", " + std::to_string(info.terrain.size) + " blocks from the middle").c_str() : "");
             else Hint("%s", info.genKind == Generator::Void ? "Empty world (void)" : "Flat world");

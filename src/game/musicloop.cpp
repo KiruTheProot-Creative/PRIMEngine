@@ -9,13 +9,13 @@
 namespace mc {
 
 bool saveMusicLoops(const std::string& path, const MusicLoops& m) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "musicloops 1\n";
     for (const auto& kv : m.byFile) {
         const MusicLoop& L = kv.second;
         f << "track " << escText(kv.first) << " " << L.bpm << " " << L.beatsPerBar << " " << L.firstBar << " " << L.loopStart << " " << L.loopEnd << " " << L.seam << " " << (L.on ? 1 : 0) << "\n";
     }
-    return (bool)f;
+    return f.done();
 }
 bool loadMusicLoops(const std::string& path, MusicLoops& m) {
     VIn f(path); if (!f) return false;

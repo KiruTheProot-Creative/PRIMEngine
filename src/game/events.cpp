@@ -177,7 +177,7 @@ static std::string unesc(const std::string& s) {
     return o;
 }
 bool saveEvents(const std::string& path, const std::vector<EventCard>& cards) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "events 1\n";
     for (const EventCard& c : cards) {
         f << "card " << esc(c.name) << " " << (c.enabled ? 1 : 0) << " " << (c.once ? 1 : 0) << "\n";
@@ -185,7 +185,7 @@ bool saveEvents(const std::string& path, const std::vector<EventCard>& cards) {
         for (const EventIf& i : c.ifs) f << "if " << (int)i.kind << " " << esc(i.name) << " " << i.number << "\n";
         for (const EventDo& d : c.dos) f << "do " << (int)d.kind << " " << esc(d.target) << " " << esc(d.text) << " " << d.number << "\n";
     }
-    return (bool)f;
+    return f.done();
 }
 bool loadEvents(const std::string& path, std::vector<EventCard>& cards) {
     cards.clear(); VIn f(path); if (!f) return false;

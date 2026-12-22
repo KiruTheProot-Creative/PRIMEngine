@@ -77,6 +77,7 @@ std::string App::SkillTreeHit(ImVec2 local, int tree) const {   // the skill und
 
 // ---------------------------------------------------------------- levels, and what the ranks do
 void App::SkillsStep() {
+        if (!bag.owed.empty() && !menuOn) for (const std::string& id : bag.giveOwed(items)) { const ItemDef* it = items.find(id); Toast("Into the pack: " + (it ? it->name : id)); }   // (a reward that waited for room)
         int n = levelUps(bag, skillTrees, skillProg);
         if (n > 0) { Toast("Level " + std::to_string(bag.level) + "! +" + std::to_string(n * skillTrees.pointsPerLevel) + " skill points"); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); UpdatePlayRules(); }
     }

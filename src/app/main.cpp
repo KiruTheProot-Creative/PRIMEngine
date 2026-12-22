@@ -60,7 +60,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEWHEEL: if (a) a->OnWheel(GET_WHEEL_DELTA_WPARAM(w)); return 0;
     case WM_KEYDOWN: case WM_SYSKEYDOWN: if (a) { a->padLast = false; a->OnKey(w, (l & (1 << 30)) != 0); } if (m == WM_SYSKEYDOWN) break; return 0;
     case WM_KILLFOCUS: if (a && a->captured) { a->Capture(false); if (a->playMode) a->paused = true; } return 0;
-    case WM_CLOSE: if (a && a->world) a->SaveWorld(); DestroyWindow(h); return 0;
+    case WM_CLOSE: if (a && a->world) { a->SaveJourney(nullptr); a->SaveWorld(); } DestroyWindow(h); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcA(h, m, w, l);

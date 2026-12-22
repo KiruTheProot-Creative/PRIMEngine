@@ -18,9 +18,9 @@ void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& us
         dmgMul = dm * (bash ? 1.f : 1 + SkillFx(two ? "damage_two_handed" : "damage_one_handed") / 100); stunMul = sm * (1 + (bash ? SkillFx("bash_stun") : SkillFx("stagger")) / 100);
     }
 float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised shield, a hit from in front: the shield's block % kept off it, paid for in stamina; what gets through
-        if (!heroCombat.blocking || dmg <= 0) return dmg;
+        if (!heroCombat.blocking || dmg <= 0 || !hasFrom) return dmg;   // (from nowhere - a trap, an event: a shield can't be in its way)
         const ItemDef* sh = items.find(bag.eq[EquipSlot::Support]); float pct = sh ? sh->st.block : 50.f;   // (a shield from the Player window, not an item: half)
-        if (hasFrom) { V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l > 1e-3 && (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l < -0.2) return dmg; }   // (from behind: not blocked)
+        { V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l > 1e-3 && (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l < -0.2) return dmg; }   // (from behind: not blocked)
         float kept = dmg * (1 - blockTakes(pct)), cost = kept * 0.8f + 4;
         if (stam.value < cost) { float part = std::max(0.f, stam.value) / std::max(1.f, cost); kept *= part; stam.spend(stam.value); combatCancel(heroCombat); heroCombat.guard = CombatState::Off; Toast("Guard broken"); }   // (out of breath: the guard breaks, the rest of the blow gets through)
         else { stam.spend(cost); combatBlockHit(heroCombat); }
@@ -261,10 +261,10 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             heroYaw += heroSt.rootYaw * heroYawSign * 3.14159265358979 / 180;
         }
         if (heroSt.drinkNow) {   // the sip: the flask works
-            if (heroDrinkGives.health > 0) play.health = std::min(playRules.maxHealth, play.health + heroDrinkGives.health);
-            if (heroDrinkGives.stamina > 0) stam.value = std::min(stam.max, stam.value + heroDrinkGives.stamina);
-            if (heroDrinkGives.mana > 0) mana = std::min(playRules.maxMana, mana + heroDrinkGives.mana);
-            heroDrinkGives = ItemStats{};
+            ItemStats gives; if (!heroDrinkItem.empty()) bag.use(items, heroDrinkItem, gives); heroDrinkItem.clear();
+            if (gives.health > 0) play.health = std::min(playRules.maxHealth, play.health + gives.health);
+            if (gives.stamina > 0) stam.value = std::min(stam.max, stam.value + gives.stamina);
+            if (gives.mana > 0) mana = std::min(playRules.maxMana, mana + gives.mana);
         }
         if (heroBow.loosed && playMode) ShootArrow(heroBow.power);
         if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {

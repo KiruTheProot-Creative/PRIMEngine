@@ -17,6 +17,9 @@ std::string saveSlotPicture(const std::string& dir, int slot) { return slotBase(
 static std::string oneLine(std::string s) { for (char& c : s) if (c == '\n' || c == '\r') c = ' '; return s.empty() ? "-" : s; }
 static std::string fromLine(const std::string& s) { return s == "-" ? std::string() : s; }
 
+static const std::pair<const char*, std::set<uint32_t> WorldMemory::*> kIdSets[] = { { "w_hidden", &WorldMemory::hidden }, { "w_off", &WorldMemory::off }, { "w_locked", &WorldMemory::locked },
+    { "w_held", &WorldMemory::held }, { "w_kicked", &WorldMemory::kicked }, { "w_triggered", &WorldMemory::triggered } };
+
 bool writeSave(const std::string& path, const SaveGame& g) {
     std::error_code ec; std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ostringstream f;
@@ -27,20 +30,29 @@ bool writeSave(const std::string& path, const SaveGame& g) {
     for (const std::string& k : g.keys) f << "key " << oneLine(k) << "\n";
     for (const std::string& k : g.met) f << "met " << oneLine(k) << "\n";
     for (auto& c : g.counts) f << "count " << c.second << " " << oneLine(c.first) << "\n";
+    if (g.hour >= 0) f << "hour " << g.hour << "\n";
+    for (const std::string& k : g.flags) f << "flag " << oneLine(k) << "\n";
+    for (const std::string& k : g.gone) f << "gone " << oneLine(k) << "\n";
+    for (auto& w : g.taken) for (auto& t : w.second) f << "taken " << t.first << " " << t.second << " " << oneLine(w.first) << "\n";
+    for (auto& w : g.worlds) {   // (each line after "in_world" belongs to that world)
+        const WorldMemory& m = w.second;
+        f << "in_world " << oneLine(w.first) << "\n";
+        for (auto& b : m.broken) f << "w_broken " << b[0] << " " << b[1] << " " << b[2] << " " << b[3] << "\n";
+        for (auto& q : m.fired) f << "w_fired " << q.card << " " << q.count << " " << (q.counted ? 1 : 0) << " " << oneLine(q.name) << "\n";
+        for (auto& i : kIdSets) for (uint32_t id : m.*(i.second)) f << i.first << " " << id << "\n";
+    }
     f << "bag\n" << g.bag << "end_bag\n";
     f << "quest_log\n" << g.questLog << "end_quest_log\n";
     f << "spells\n" << g.spells << "end_spells\n";
     f << "skills\n" << g.skills << "end_skills\n";
-    std::string tmp = path + ".new";   // (written whole, then put in place: a crash while saving leaves the old save)
-    { std::ofstream o(tmp, std::ios::binary); if (!o) return false; o << f.str(); if (!o) return false; }
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) { std::filesystem::remove(path, ec); ec.clear(); std::filesystem::rename(tmp, path, ec); }
-    return !ec;
+    SafeOut o(path, std::ios::binary); if (!o) return false; o << f.str(); return o.done();   // (written whole, then put in place: a crash while saving leaves the old save)
 }
 bool readSave(const std::string& path, SaveGame& g) {
     g = SaveGame{};
     VIn f(path); if (!f) return false;
     std::string k; auto rest = [&]() { std::string v; f >> std::ws; std::getline(f, v); while (!v.empty() && v.back() == '\r') v.pop_back(); return v; };
+    WorldMemory* in = nullptr;
+    auto idSet = [&]() { if (in) for (auto& i : kIdSets) if (k == i.first) { uint32_t id = 0; f >> id; (in->*(i.second)).insert(id); return true; } return false; };
     while (f >> k) {
         if (k == "save") { int v; f >> v; }
         else if (k == "hero") g.hero = fromLine(rest()); else if (k == "talent") g.talent = fromLine(rest()); else if (k == "level") f >> g.level;
@@ -53,6 +65,12 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "key") g.keys.insert(fromLine(rest()));
         else if (k == "met") g.met.insert(fromLine(rest()));
         else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
+        else if (k == "hour") f >> g.hour; else if (k == "flag") g.flags.insert(fromLine(rest())); else if (k == "gone") g.gone.insert(fromLine(rest()));
+        else if (k == "taken") { uint32_t id = 0; float t = -1; f >> id >> t; g.taken[fromLine(rest())][id] = t; }
+        else if (k == "in_world") in = &g.worlds[fromLine(rest())];
+        else if (k == "w_broken" && in) { std::array<int, 4> b{}; for (int& v : b) f >> v; in->broken.push_back(b); }
+        else if (k == "w_fired" && in) { WorldMemory::Fired q; int c = 0; f >> q.card >> q.count >> c; q.counted = c != 0; q.name = fromLine(rest()); in->fired.push_back(q); }
+        else if (idSet()) {}
         else if (k == "skills") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_skills") b += line + "\n"; g.skills = b; }
         else if (k == "spells") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_spells") b += line + "\n"; g.spells = b; }
         else if (k == "quest_log") { std::string line, b; std::getline(f, line); while (std::getline(f, line) && line != "end_quest_log") b += line + "\n"; g.questLog = b; }

@@ -10,6 +10,16 @@ int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } else { printf("ok:   " __VA_ARGS__); printf("\n"); } } while (0)
 
 int main() {
+    for (const std::string& nm : terrainPresetNames()) {   // the short cuts the far copies take never say something else than the land itself
+        BlockRegistry reg; registerBuiltinBlocks(reg); TerrainSettings ts = terrainPreset(nm);
+        for (const std::string& b : terrainBlocksUsed(ts)) if (reg.find(b) == AIR) { BlockDef d; d.name = b; reg.add(d); }
+        TerrainGen g(ts, reg); int air = 0, wrongAir = 0, deep = 0, wrongDeep = 0;
+        for (int x = 0; x < 8; x++) for (int y = 6; y >= -6; y--) {
+            Chunk c; c.pos = { x * 5 - 20, y, x * 3 }; g.fill(c); c.recount(); bool known = g.knownAir(c.pos); air += known; wrongAir += known != (c.nonAir == 0) && known;
+            BlockId w = AIR; if (g.buried(c.pos, w)) { deep++; wrongDeep += c.nonAir < CS3 / 4 || w == AIR; }
+        }
+        CHECK(air > 0 && !wrongAir && !wrongDeep && (deep > 0) == (ts.mode == TerrainMode::Land), "%s: known sky %d, deep rock %d, none wrong", nm.c_str(), air, deep);
+    }
     BlockRegistry reg; registerBuiltinBlocks(reg);
     // the kit: every block the world types need
     {

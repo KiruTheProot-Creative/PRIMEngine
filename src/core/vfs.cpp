@@ -104,4 +104,15 @@ VIn::VIn(const std::string& path, std::ios::openmode mode) {
     str(d);
 }
 
+SafeOut::SafeOut(const std::filesystem::path& path, std::ios::openmode mode) : to(path), tmp(path) { tmp += ".new"; open(tmp, mode | std::ios::out | std::ios::trunc); }
+bool SafeOut::done() {
+    if (over) return ok;
+    over = true; if (!is_open()) return false;
+    flush(); bool wrote = good(); close(); wrote = wrote && !fail(); std::error_code ec;
+    if (!wrote) { std::filesystem::remove(tmp, ec); return false; }
+    std::filesystem::rename(tmp, to, ec);
+    if (ec) { std::filesystem::copy_file(tmp, to, std::filesystem::copy_options::overwrite_existing, ec); if (!ec) { std::error_code e2; std::filesystem::remove(tmp, e2); } }   // (the old one held open by another program: written over)
+    return ok = !ec;
+}
+
 } // namespace mc

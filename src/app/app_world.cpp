@@ -62,7 +62,7 @@ void App::EvStart(bool keepFlags) {
             for (const auto& q : m.fired) if (q.card >= 0 && q.card < (int)events.size() && events[q.card].name == q.name) { if (q.count > 0) fired[q.card] = q.count; if (q.counted) counted.insert(q.card); }
             evRun.start(events, h, fired, counted);
             evHidden = m.hidden; evOff = m.off; evLocked = m.locked; evHeld = m.held; evKick = m.kicked; firedOnce = m.triggered;
-            for (const auto& b : m.broken) if (world && world->get(b[0], b[1], b[2]) == (BlockId)b[3]) { broken.push_back({ b[0], b[1], b[2], (BlockId)b[3] }); world->set(b[0], b[1], b[2], AIR); }
+            for (const auto& b : m.broken) if (world) { world->loadChunk(chunkOf(b[0], b[1], b[2])); if (world->get(b[0], b[1], b[2]) == (BlockId)b[3]) { broken.push_back({ b[0], b[1], b[2], (BlockId)b[3] }); world->set(b[0], b[1], b[2], AIR); } }   // (its chunk read in first: far away it isn't loaded yet)
             for (uint32_t id : m.held) doorRt[id].open();   // (doors events opened: open)
         } else evRun.start(events, h);
         if (keepFlags) evRun.flags.insert(fl.begin(), fl.end());
@@ -618,6 +618,8 @@ void App::UpdateDoors(double dt) {
                     if (r.clip == 1 && clip < 0 && CloseIsReversed(o.model)) { clip = ClipOf(o.model, 0); t = std::max(0.f, ClipLen(o.model, 0) - r.clipTime); }
                     t *= ClipSpeed(o.model, clip);   // real seconds -> the clip's own time
                 }
+                auto idle = doorBlend.find(o.id);
+                if (r.clip < 0 && idle != doorBlend.end() && !idle->second.busy() && !doorGpu.count(o.id)) continue;   // (shut and still: nothing to work out)
                 PoseBlender& pb = doorBlend[o.id];
                 const PartPose& p = pb.update(mi->second.pose(clip, t), r.clip, (float)dt, animBlends.of(o.model));
                 if (r.clip >= 0 || pb.busy()) { ModelGpu& g = doorGpu[o.id]; UploadMeshVerts(g, mi->second, mi->second.posedFrom(p)); g.mesh = true; g.tex = GpuModel(o.model).tex; }

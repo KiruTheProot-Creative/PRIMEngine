@@ -64,7 +64,7 @@ static std::string unesc(const std::string& s) {
     return o;
 }
 bool saveMaterials(const std::string& path, const Materials& m) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "materials 1\n";
     for (auto& kv : m.set) { const TexMaterial& t = kv.second; f << "tex " << esc(kv.first) << " " << t.shine << " " << t.metal << " " << t.glow << " " << t.glowFrom << " " << t.bumps << " " << t.coat << " " << esc(t.emitMap) << " " << t.emit << " " << t.lights
       << " " << (int)t.fake << " " << t.fakeStrength << " " << t.fakeTint << " " << t.fakeBeam << " " << t.fakeWorld << " " << t.fakePreset << " " << esc(t.fakeMap) << " " << esc(t.fakeMask);
@@ -72,7 +72,7 @@ bool saveMaterials(const std::string& path, const Materials& m) {
       f << " rough " << t.rough << " real " << (t.realLight ? 1 : 0);
       if (t.anim.on()) f << " anim " << glowAnimText(t.anim);
       f << "\n"; }
-    return (bool)f;
+    return f.done();
 }
 bool loadMaterials(const std::string& path, Materials& m) {
     VIn f(path); if (!f) return false;

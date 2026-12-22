@@ -364,8 +364,12 @@ static bool importGltf(const fs::path& path, MeshModel& m, std::string& err) {
 
 // ------------------------------------------------------------------ animations: move the parts
 int MeshModel::findClip(const std::string& n) const {
-    auto low = [](std::string t) { for (auto& c : t) c = (char)std::tolower((unsigned char)c); return t; };
-    for (size_t i = 0; i < clips.size(); i++) if (low(clips[i].name) == low(n)) return (int)i;
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; };   // (asked for by name dozens of times a frame: nothing copied, the length first)
+    for (size_t i = 0; i < clips.size(); i++) {
+        const std::string& c = clips[i].name; if (c.size() != n.size()) continue;
+        size_t k = c.size(); while (k > 0 && low(c[k - 1]) == low(n[k - 1])) k--;   // (from the end: many begin alike)
+        if (k == 0) return (int)i;
+    }
     return -1;
 }
 static fbx::M4 inverseAffine(const fbx::M4& m) {
@@ -1015,7 +1019,7 @@ std::vector<std::string> writeDemoModels(const std::string& dir) {
         for (auto& tr : f2) { char b[96]; snprintf(b, sizeof b, "f %d/%d %d/%d %d/%d\n", tr[0] + 1, tr[0] + 1, tr[1] + 1, tr[1] + 1, tr[2] + 1, tr[2] + 1); o += b; }
         std::ofstream(fs::u8path(dir + "/rock.obj")) << o;
         std::ofstream(fs::u8path(dir + "/rock.mtl")) << "newmtl rock\nKd 1 1 1\nmap_Kd rock.png\n";
-        writePng(dir + "/rock.png", 32, 32, picture(32, 32, [](int x, int y, uint8_t* p) { int h = (x * 73856093 ^ y * 19349663) & 255; int v = 95 + (h % 40) - ((x / 4 + y / 4) % 2) * 8; p[0] = (uint8_t)v; p[1] = (uint8_t)(v - 3); p[2] = (uint8_t)(v - 8); p[3] = 255; }));
+        writePng(dir + "/rock.png", 32, 32, picture(32, 32, [](int x, int y, uint8_t* p) { int h = ((uint32_t)x * 73856093u ^ y * 19349663) & 255; int v = 95 + (h % 40) - ((x / 4 + y / 4) % 2) * 8; p[0] = (uint8_t)v; p[1] = (uint8_t)(v - 3); p[2] = (uint8_t)(v - 8); p[3] = 255; }));
         files.push_back(dir + "/rock.obj");
     }
     {   // glTF crystal: a tall double pyramid, flat sides, purple, turned 45 degrees by its node

@@ -87,11 +87,11 @@ std::string AnimBlends::clipKey(const std::string& model, const std::string& cli
     std::string c = clip; for (char& ch : c) ch = (char)std::tolower((unsigned char)ch); return model + "/" + c;
 }
 bool saveAnimBlends(const std::string& path, const AnimBlends& a) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "anim_blend 1\n"; put(f, "default", "-", a.def);
     for (auto& kv : a.byModel) put(f, "model", kv.first, kv.second);
     for (auto& kv : a.clipSpeed) f << "speed " << esc(kv.first) << " " << kv.second << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadAnimBlends(const std::string& path, AnimBlends& a) {
     VIn f(path); if (!f) return false;

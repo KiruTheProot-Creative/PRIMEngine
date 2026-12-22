@@ -66,12 +66,12 @@ std::vector<AssetId> AssetTree::in(const std::string& folder) const {
 int AssetTree::countWithin(const std::string& folder) const { int n = 0; for (auto& kv : where) n += FolderTree::within(kv.second, folder); return n; }
 
 bool saveAssetTree(const std::string& path, const AssetTree& t) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "assets 1\n";
     for (const std::string& p : t.folders.all()) f << "folder " << escText(p) << "\n";
     for (auto& kv : t.where) f << "in " << escText(kv.first) << " " << escText(kv.second) << "\n";
     for (const std::string& s : t.favourites) f << "fav " << escText(s) << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadAssetTree(const std::string& path, AssetTree& t) {
     VIn f(path); if (!f) return false;

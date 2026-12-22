@@ -111,6 +111,10 @@ struct Bag {
     bool unequip(const ItemLibrary& lib, EquipSlot s, std::string& why);   // into the pack (false if it doesn't fit)
     // uses one of an item (potions, food): what it gives back; false if it can't be used
     bool use(const ItemLibrary& lib, const std::string& id, ItemStats& gives);
+    // something he must not lose (a quest's reward): what doesn't fit waits and is handed over once there is room
+    std::vector<std::pair<std::string, int>> owed;
+    int give(const ItemLibrary& lib, const std::string& id, int count);   // how many wait
+    std::vector<std::string> giveOwed(const ItemLibrary& lib);            // tries again: the ids that got (some) room now
     void startWith(const ItemLibrary& lib, int talent = -1);   // a new game: the start items (and the talent's), weapons and armor worn; the talent's lean
     int attrTotal(const ItemLibrary& lib, int a) const;
     float weaponDamage(const ItemLibrary& lib, const ItemDef& w) const;   // its damage with his attributes (scaling), and weaker when he doesn't meet its needs

@@ -15,7 +15,7 @@ void App::QuestSync() {   // what the HUD shows: the tracked quest
     }
 void App::QuestReward(const QuestDef& d) {
         bag.xp += d.xp; bag.gold += d.gold;
-        if (!d.item.empty()) if (const ItemDef* it = items.find(d.item)) { int left = bag.pack.add(items, it->id, std::max(1, d.itemCount)); if (left > 0) Toast("No room in the pack for the " + it->name); }
+        if (!d.item.empty()) if (const ItemDef* it = items.find(d.item)) { int left = bag.give(items, it->id, std::max(1, d.itemCount)); if (left > 0) Toast("No room in the pack: the " + it->name + " waits until there is"); }
         if (d.xp > 0 || d.gold > 0) Toast((d.xp > 0 ? "+" + std::to_string(d.xp) + " XP" : std::string()) + (d.xp > 0 && d.gold > 0 ? ", " : "") + (d.gold > 0 ? "+" + std::to_string(d.gold) + " gold" : std::string()));
     }
 

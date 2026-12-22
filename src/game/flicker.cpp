@@ -33,10 +33,10 @@ float lampFlicker(const FlickerMark& m, double time, uint32_t seed) {
     return low + (1 - low) * (float)std::clamp(x, 0.0, 1.0);
 }
 bool saveFlickers(const std::string& path, const FlickerMarks& f) {
-    std::ofstream o(path); if (!o) return false;
+    SafeOut o(path); if (!o) return false;
     o << "# flickering lamp blocks: x y z style speed low\n";
     for (const auto& kv : f.marks) o << kv.first[0] << " " << kv.first[1] << " " << kv.first[2] << " " << (int)kv.second.style << " " << kv.second.speed << " " << kv.second.low << "\n";
-    return (bool)o;
+    return o.done();
 }
 bool loadFlickers(const std::string& path, FlickerMarks& f) {
     f.marks.clear(); VIn in(path); if (!in) return false;

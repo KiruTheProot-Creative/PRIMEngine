@@ -77,8 +77,8 @@ bool heroRunStop(const MeshModel& m, const HeroClips& c, HeroState& s) {
 bool heroHit(const MeshModel& m, const HeroClips& c, HeroState& s, int kind) {
     if (s.ledgeMode || s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying) return false;
     if (kind >= 4) {
-        if (kind == 5 && startShot(m, s, HeroShot::Knockdown, c.knockdown)) { s.over = -1; s.restWant = false; return true; }
-        if (startShot(m, s, HeroShot::Stagger, c.stagger)) { s.over = -1; s.restWant = false; return true; }
+        if (kind == 5 && startShot(m, s, HeroShot::Knockdown, c.knockdown)) { s.over = -1; s.overDrink = false; s.restWant = false; return true; }
+        if (startShot(m, s, HeroShot::Stagger, c.stagger)) { s.over = -1; s.overDrink = false; s.restWant = false; return true; }
         kind = 0;   // (no such clip: a light hit)
     }
     const std::string& n = kind == 1 ? c.hitBack : kind == 2 ? c.hitLeft : kind == 3 ? c.hitRight : c.hitFront;

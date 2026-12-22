@@ -443,7 +443,7 @@ struct App {
     // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
     // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
     float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
-    double heroRestT = 0; ItemStats heroDrinkGives; std::string heroDrinkName; V3 heroRestAt{ 0, 0, 0 };
+    double heroRestT = 0; std::string heroDrinkItem; V3 heroRestAt{ 0, 0, 0 };
     // the map editor (app_mapeditor.cpp): the whole world from above; areas, paths and text drawn by hand (mapnotes.h), saved with the world
     bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex; ParchmentJob mapEdJob;   // (the picture: drawn on a worker thread)
     std::vector<std::pair<int, int>> mapEdQueue; size_t mapEdQueued = 0, mapEdPicDone = 0; int mapEdCyTop = 0, mapEdCyBottom = 0; bool mapEdPicDirty = false;
@@ -458,9 +458,9 @@ struct App {
     void LoadNpcs(); void NpcsSave(); void NpcsWindow(); ComPtr<ID3D11ShaderResourceView> NpcSkin(const NpcDef& n);
     int NpcLook(const NpcDef& n, const MeshModel& m) const; std::string NpcProblem(const NpcDef& n) const; void NpcShowInViewer(const NpcDef& n, bool fearPose);
     // play: each NPC where their day puts them (npcPlaceAt), posed with the hero's animator (idle; in bed: lying), drawn like a dummy
-    struct NpcRt { std::string id, model; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin;
+    struct NpcRt { std::string id, model; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; double tryIn = 0, owed = 0; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin;
                    bool walking = false; double waitT = 0; MapPt target{}; uint32_t seed = 0; int floorY = 0, wanderArea = 0; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false; };   // (walking ... wanderArea: wandering inside their area)
-    std::vector<NpcRt> npcRt; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
+    std::vector<NpcRt> npcRt; int npcTick = 0; std::string npcRtWorld;   // (rebuilt when the book or the world changes)
     void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam); int NpcMinuteNow() const;
     // talking to an NPC (app_talk.cpp; talk.h): TALK, the designer's dialogue box, answers that start or tick a quest
     struct TalkState { bool on = false; int npc = -1, line = -1; bool reply = false; std::vector<TalkPage> pages; int page = 0; float typed = 0; int sounded = -9;
@@ -486,7 +486,7 @@ struct App {
     // the world map (app_map.cpp): what he has seen of each world, its parchment picture, the Map tab's view, his own marker, the places found
     std::map<std::string, WorldMapData> worldMaps; Parchment mapPic; UiTex mapTex; bool mapDirty = true, mapDragging = false, mapOpenedFresh = true, ownMarkerOn = false; double mapBuiltAt = -10, mapZoom = 4;
     struct MapXZ { double x = 0, y = 0; } mapCenter, ownMarker; std::string ownMarkerWorld; std::set<std::string> placesFound; int menuTabWas = -1;
-    bool MapColumnAt(int x, int z, MapColumn& c); void MapExploreStep(); void MapBuildPicture();
+    bool MapColumnAt(int x, int z, MapColumn& c); void MapExploreStep(); void MapBuildPicture(); void MapPictureStep(); void MapUploadPicture(); ParchmentJob mapJob; std::string mapPicWorld, mapJobWorld;   // (whose map is shown, whose is being drawn)
     void MenuMap(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick);
     std::vector<uint8_t> MapSaveBytes() const; void MapLoadBytes(const std::vector<uint8_t>& b);
     // crafting (app_crafting.cpp): the recipes (Game > Crafting, crafting.txt), the Crafting tab
@@ -564,7 +564,7 @@ struct App {
     void TrackEditorChanges();
     std::string newName = "New World"; int newType = 0; std::string deleteAsk, renameFrom;
     std::string projectDir; std::vector<ProjectEntry> projects; int projSel = 0; std::string newProjName; int newWorldType = 0;
-    std::function<void()> pending;                // a big change (open a project or world) done at the start of the next frame, not in the middle of drawing
+    double dayCarry = 0; std::function<void()> pending;                // a big change (open a project or world) done at the start of the next frame, not in the middle of drawing
     std::vector<std::string> worldList;
 
     // ================================================================== setup
@@ -1205,7 +1205,8 @@ struct App {
     int LodVert() const { return settings.verticalDistance * 2 + 2; }                                        // chunks up and down
     void LodClear();
     void LodSetSummary(I3 c, std::shared_ptr<const LodSummary> sm); void LodSetSummary(I3 c, LodSummary&& sm) { LodSetSummary(c, std::make_shared<const LodSummary>(std::move(sm))); }
-    void UpdateLod();
+    void UpdateLod(); void LodTake(LodResult& r);
+    struct LodTodo { double d; int k; I3 g; }; std::vector<LodTodo> lodTodo; size_t lodTodoPos = 0; I3 lodTodoAt{ INT_MIN, 0, 0 }; std::chrono::steady_clock::time_point lodTodoNext{};   // the groups that wait, nearest first, and how far through them this round is
     bool LodBuilt(int k, I3 g, I3 cc) const;
     void LodVisit(int k, I3 g, I3 cc);
     bool lodSelForce = true; int lodSelWait = 0;   // lodSelForce: something went (its place must be filled now); lodSelWait: frames since the last choice
@@ -1411,11 +1412,11 @@ struct App {
     StaminaPool stam; float mana = 100, hudHealthLag = 100, hudHealthWait = 0, hudStaminaLag = 100, hudStaminaWait = 0;
     struct QuestNow { bool on = false; std::string name, objective, marker; } quest;   // the current quest (event actions set it)
     uint32_t heroLockId = 0; bool hudFinisherNow = false; int heroSwingSeen = -1; Move heroMoveSeen = Move::None;
-    MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
+    MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; bool hudMapDone = false; double hudMapAt = -10; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
     void GameHud(ImDrawList* dl); void HudVitals(ImDrawList* dl); void HudMinimap(ImDrawList* dl); void HudQuest(ImDrawList* dl); void HudCombat(ImDrawList* dl);
     void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label = "FINISHER");
     void HudMinimapStep(); uint32_t TexAverage(int layer);   // a texture's average colour (0xAABBGGRR; 0 see-through all over), worked out once
-    uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool HudTargetPos(V3& at) const;
+    uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool SeesFrom(V3 eye, V3 at) const; bool HudTargetPos(V3& at) const;
     void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
     void LoadProjectData(); void LoadMusicMarked(); void SaveMusicMarked(); void MakeMusic(const std::string& file, bool on);
     static std::string MusicTitle(const std::string& f);

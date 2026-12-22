@@ -12,7 +12,7 @@ static double len3(V3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); 
 Cable* CableSet::byId(uint32_t id) { for (Cable& c : cables) if (c.id == id) return &c; return nullptr; }
 
 bool saveCables(const std::string& path, const CableSet& s) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "# cables: id block sag thick sides wind n  x y z ...\n";
     for (const Cable& c : s.cables) {
         std::string b = c.block; for (char& ch : b) if (ch == ' ') ch = '\x1f';
@@ -24,7 +24,7 @@ bool saveCables(const std::string& path, const CableSet& s) {
         }
         f << "\n";
     }
-    return (bool)f;
+    return f.done();
 }
 bool loadCables(const std::string& path, CableSet& s) {
     s = CableSet{}; VIn f(path); if (!f) return false;

@@ -879,7 +879,7 @@ void App::OpenWorld(const std::string& folder) {
         worldDir = WorldsDir() + "/" + folder;
         game.lastWorld = folder; game.save(gamePath); RefreshWorlds();
         info = WorldInfo{}; info.load(worldDir);
-        if (!info.keepClock) settings.timeOfDay = info.startHour;   // the world's own start time (not wherever the clock was left)
+        if (!info.keepClock && !(travelling && settings.dayCycle)) settings.timeOfDay = info.startHour;   // (going from world to world while the sun moves: the day goes on) the world's own start time (not wherever the clock was left)
         world = std::make_unique<World>(reg); info.applyGenerator(world->gen, reg);
         world->store = std::make_unique<RegionStore>(worldDir + "/region");
         workers = std::make_unique<MeshWorkers>(reg); workers->start(Threads());

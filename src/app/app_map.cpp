@@ -34,18 +34,30 @@ void App::MapExploreStep() {   // each frame in play: one unrecorded chunk near 
     }
 
 // ---------------------------------------------------------------- the parchment's picture
-void App::MapBuildPicture() {
-        WorldMapData& M = worldMaps[CurrentWorld()];
-        if (mapTex.srv) { titleOld.push_back(mapTex.srv); mapTex = UiTex{}; }
+void App::MapPictureStep() {   // (the map open) drawn on a worker thread - a big map takes a second; the picture before stays until the new one is there
+        const std::string w = CurrentWorld();
+        if (mapPicWorld != w) { if (mapTex.srv) titleOld.push_back(mapTex.srv); mapTex = UiTex{}; mapPic = Parchment{}; mapPicWorld = w; mapDirty = true; }   // (another world's, or another journey's)
+        if (mapJob.ready()) { Parchment p; if (mapJob.take(p) && mapJobWorld == w) { mapPic = std::move(p); MapUploadPicture(); mapBuiltAt = uiClock; } }
+        if (!mapDirty || mapJob.busy() || (mapPic.w > 0 && uiClock - mapBuiltAt <= 1.5)) return;
+        WorldMapData& M = worldMaps[w]; mapDirty = false;
+        int x0, z0, x1, z1; if (!M.bounds(x0, z0, x1, z1)) return;
+        x0 -= 12; z0 -= 12; x1 += 12; z1 += 12; int big = std::max(x1 - x0, z1 - z0), ppb = std::clamp(4096 / std::max(1, big), 1, 4);
+        if (mapJob.start(M, x0, z0, x1, z1, ppb, 7)) mapJobWorld = w; else mapDirty = true;
+    }
+void App::MapBuildPicture() {   // at once (test pictures)
+        WorldMapData& M = worldMaps[CurrentWorld()]; mapPicWorld = CurrentWorld();
         int x0, z0, x1, z1; if (!M.bounds(x0, z0, x1, z1)) { mapPic = Parchment{}; mapDirty = false; return; }
         x0 -= 12; z0 -= 12; x1 += 12; z1 += 12;
         int big = std::max(x1 - x0, z1 - z0), ppb = std::clamp(4096 / std::max(1, big), 1, 4);
-        drawParchment(M, x0, z0, x1, z1, ppb, mapPic, 7);
+        drawParchment(M, x0, z0, x1, z1, ppb, mapPic, 7); MapUploadPicture(); mapDirty = false; mapBuiltAt = uiClock;
+    }
+void App::MapUploadPicture() {
+        if (mapTex.srv) { titleOld.push_back(mapTex.srv); mapTex = UiTex{}; }
+        if (mapPic.w <= 0 || mapPic.h <= 0) return;
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)mapPic.w; d.Height = (UINT)mapPic.h; d.MipLevels = 0; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
         d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; d.Usage = D3D11_USAGE_DEFAULT; d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
         ComPtr<ID3D11Texture2D> tx;
         if (SUCCEEDED(dev->CreateTexture2D(&d, nullptr, &tx)) && SUCCEEDED(dev->CreateShaderResourceView(tx.Get(), nullptr, &mapTex.srv))) { ctx->UpdateSubresource(tx.Get(), 0, nullptr, mapPic.rgba.data(), (UINT)mapPic.w * 4, 0); ctx->GenerateMips(mapTex.srv.Get()); mapTex.w = mapPic.w; mapTex.h = mapPic.h; }
-        mapDirty = false; mapBuiltAt = uiClock;
     }
 
 // ---------------------------------------------------------------- the Map tab
@@ -69,7 +81,7 @@ static void heroArrow(ImDrawList* dl, ImVec2 c, float size, float yawScreen, ImU
 void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick) {
         const float s = m.s; ImGuiIO& io = ImGui::GetIO();
         const float px0 = 72, py0 = 148, pw = 1360, ph = 850;
-        if (mapDirty && (mapPic.w == 0 || uiClock - mapBuiltAt > 1.5)) MapBuildPicture();
+        if (shotDir.empty()) MapPictureStep(); else if (mapDirty) MapBuildPicture();
         if (mapOpenedFresh) {   // (opening the tab: on him, or on the tracked quest's marker)
             mapCenter = { player.feet.x, player.feet.z }; V3 qp;
             if (mapFocusQuest && QuestMarkerPos(qp)) mapCenter = { qp.x, qp.z };
@@ -190,7 +202,7 @@ std::vector<uint8_t> App::MapSaveBytes() const {
         h << "end\n"; std::string t = h.str(); std::vector<uint8_t> out(t.begin(), t.end()); out.insert(out.end(), body.begin(), body.end()); return out;
     }
 void App::MapLoadBytes(const std::vector<uint8_t>& b) {
-        worldMaps.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
+        worldMaps.clear(); mapPicWorld.clear(); mapJobWorld.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         size_t end = 0; { std::string s(b.begin(), b.end()); size_t e = s.find("\nend\n"); if (e == std::string::npos) return; end = e + 5; }
         std::istringstream h(std::string(b.begin(), b.begin() + end)); std::string k; size_t at = end;
         std::vector<std::pair<std::string, size_t>> worlds;

@@ -349,7 +349,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         jitM = XMMatrixIdentity(); jitX = jitY = 0;
         if (temporal) {   // PrimeScaler: this frame's fraction-of-a-pixel shift (16 spots, spread evenly)
             uint32_t spots = sceneW * 2 < rw ? 32 : 16;   // (below 50%: each drawn pixel covers more screen pixels, so more spots)
-            uint32_t k = (vrEye >= 0 ? frameNo / 2 : frameNo) % spots + 1;   // (VR: each eye goes through all the spots) jitX = Halton(k, 2) - 0.5f; jitY = Halton(k, 3) - 0.5f;
+            uint32_t k = (vrEye >= 0 ? frameNo / 2 : frameNo) % spots + 1;   // (VR: each eye goes through all the spots)
+            jitX = Halton(k, 2) - 0.5f; jitY = Halton(k, 3) - 0.5f;
             jitM = XMMatrixTranslation(2 * jitX / rw, -2 * jitY / rh, 0); vp = vp * jitM; XMStoreFloat4x4(&fc.viewProj, vp);
         }
         SkyParams(fc, settings.timeOfDay);
@@ -392,7 +393,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 // map stays right: it remembers where the camera was when it was drawn. Drawn now anyway: moved far, the sun moved, sizes changed
                 static const int period[CASCADES] = { 1, 2, 4, 8 }, phase[CASCADES] = { 0, 0, 1, 3 };
                 V3 mvd = camPos - cascCam[c]; double moved = std::sqrt(mvd.x * mvd.x + mvd.y * mvd.y + mvd.z * mvd.z);
-                bool sunMoved = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z < 0.99998;
+                bool sunMoved = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z < 0.999994;   // (0.2 degrees: small steps, the shadows creep instead of jumping; every ~4 s in a 2-hour day)
                 bool shareEye = vrEye == 1 && cascValid[c] && cascSize == shadowSize && cascR0[c] == R && !sunMoved;   // (VR: the second eye sees the first eye's maps - drawn once)
                 bool mustMove = !cascValid[c] || cascSize != shadowSize || cascR0[c] != R || moved > R * 0.2;   // (the map itself: drawn again where you are now)
                 bool timer = noFades || (int)(shadowTick % (uint64_t)period[c]) == phase[c];   // (pictures: every map on time - a far map's new chunks wait for its beat, up to 8 frames)

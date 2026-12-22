@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,10 +20,11 @@ MapKind mapKindOfBlock(const std::string& blockName, bool liquid);   // "Oak Lea
 
 struct WorldMapData {
     std::map<std::pair<int, int>, std::array<MapColumn, 256>> chunks;   // 16 x 16 columns each, by chunk (x >> 4, z >> 4)
+    std::set<std::pair<int, int>> readNow;   // (read since the game started: with the colour, or there is none - a deep pit; never asked for again)
     bool explored(int cx, int cz) const { return chunks.count({ cx, cz }) > 0; }
     bool needsColour(int cx, int cz) const;   // explored before the ground's colour was kept (all its land without it): to be read again
     MapColumn at(int x, int z) const;                 // (Unknown where not explored)
-    void put(int cx, int cz, const std::array<MapColumn, 256>& cols) { chunks[{ cx, cz }] = cols; }
+    void put(int cx, int cz, const std::array<MapColumn, 256>& cols) { chunks[{ cx, cz }] = cols; readNow.insert({ cx, cz }); }
     bool bounds(int& x0, int& z0, int& x1, int& z1) const;   // the explored area, in blocks (x1, z1 one past the end)
     std::vector<uint8_t> bytes() const; bool fromBytes(const std::vector<uint8_t>& b);   // (saved beside the journey)
 };

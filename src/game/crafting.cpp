@@ -43,7 +43,7 @@ bool RecipeBook::parse(const std::string& text) {
     return true;
 }
 bool RecipeBook::load(const std::string& path) { VIn f(path); if (!f) return false; return parse(f.str()); }
-bool RecipeBook::save(const std::string& path) const { std::ofstream f(path); if (!f) return false; f << text(); return (bool)f; }
+bool RecipeBook::save(const std::string& path) const { SafeOut f(path); if (!f) return false; f << text(); return f.done(); }
 
 RecipeBook RecipeBook::examples() {
     RecipeBook b;

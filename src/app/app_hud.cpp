@@ -26,9 +26,10 @@ uint32_t App::TexAverage(int layer) {   // a texture's average colour (0xAABBGGR
     }
 uint32_t App::HudColumn(int x, int z, int& h) {
         if (!world) return 0;
-        int y0 = (int)std::floor(player.feet.y) + 24, y1 = y0 - 56;
+        int y0 = (int)std::floor(player.feet.y) + 24, y1 = y0 - 56; const Chunk* c0 = nullptr; int cy = INT_MIN;
         for (int y = y0; y > y1; y--) {
-            BlockId v = world->get(x, y, z); if (typeOf(v) == AIR || !reg.has(v)) continue;
+            if (floorDiv(y, CS) != cy) { cy = floorDiv(y, CS); c0 = world->chunk(chunkOf(x, y, z)); }   // (one look for its chunk, not one a block)
+            BlockId v = c0 ? c0->get(floorMod(x, CS), floorMod(y, CS), floorMod(z, CS)) : AIR; if (typeOf(v) == AIR || !reg.has(v)) continue;
             const BlockDef& d = reg.get(v); int layer = d.tex[F_PY];
             if (layer < 0 || layer >= (int)reg.textureCount()) continue;
             uint32_t c = TexAverage(layer);
@@ -41,7 +42,7 @@ void App::HudMinimapStep() {   // builds the next picture a few rows a frame; wh
         if (!world) return;
         const int N = 96, rowsAFrame = 12;
         if (hudMapBuild.size != N || hudMapRow >= N) {
-            if (hudMapBuild.size == N && hudMapRow >= N) {   // (finished: up to the graphics card)
+            if (hudMapBuild.size == N && hudMapRow >= N && !hudMapDone) {   // (finished: up to the graphics card)
                 hudMapShown = hudMapBuild;
                 if (!hudMapTx) {
                     D3D11_TEXTURE2D_DESC d{}; d.Width = d.Height = N; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
@@ -51,6 +52,10 @@ void App::HudMinimapStep() {   // builds the next picture a few rows a frame; wh
                 D3D11_MAPPED_SUBRESOURCE m;
                 if (SUCCEEDED(ctx->Map(hudMapTx.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { for (int y = 0; y < N; y++) std::memcpy((uint8_t*)m.pData + (size_t)y * m.RowPitch, &hudMapShown.px[(size_t)y * N], N * 4); ctx->Unmap(hudMapTx.Get(), 0); }
             }
+            const int nx = (int)std::floor(player.feet.x), nz = (int)std::floor(player.feet.z); const bool first = hudMapBuild.size != N;
+            hudMapRow = N;   // (the next one: at most 10 a second while he moves, one a second while he stands)
+            if (!first && animTime >= hudMapAt && animTime - hudMapAt < (nx != hudMapCX || nz != hudMapCZ ? 0.1 : 1.0)) { hudMapDone = true; return; }
+            hudMapAt = animTime; hudMapDone = false;
             hudMapBuild.size = N; hudMapRow = 0; hudMapCX = (int)std::floor(player.feet.x); hudMapCZ = (int)std::floor(player.feet.z);
         }
         minimapRows(hudMapBuild, hudMapCX, hudMapCZ, hudMapRow, hudMapRow + rowsAFrame, [this](int x, int z, int& h) { return HudColumn(x, z, h); });
@@ -58,6 +63,10 @@ void App::HudMinimapStep() {   // builds the next picture a few rows a frame; wh
     }
 
 // ---------------------------------------------------------------- the lock-on target (the nearest training dummy in view)
+bool App::SeesFrom(V3 eye, V3 at) const {   // nothing solid between (blocks, shut doors)
+        V3 d = at - eye; double L = length(d); if (!world || L < 1e-3) return true; d = d * (1 / L); Hit h;
+        return !world->raycast(eye, d, L, h) && world->sightBlocked(eye, d, L, &at) >= L - 1e-6;
+    }
 void App::HudPickTarget() {
         if (!heroLocked) { heroLockId = 0; return; }
         auto posOf = [&](const WorldObject& o) { auto it = dummyRt.find(o.id); return it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos; };
@@ -70,6 +79,7 @@ void App::HudPickTarget() {
             if (o.kind != ObjKind::Dummy || Gone(o)) continue;
             V3 d = posOf(o) - player.feet; d.y = 0; double l = std::sqrt(d.x * d.x + d.z * d.z); if (l > 14 || l < 1e-3) continue;
             double facing = (d.x * fw.x + d.z * fw.z) / l; if (facing < 0.35) continue;   // (ahead of the camera, roughly)
+            if (!SeesFrom(player.feet + V3{ 0, playRules.height * 0.85, 0 }, posOf(o) + V3{ 0, 1.1, 0 })) continue;   // (behind a wall)
             double score = l * (2 - facing); if (score < best) { best = score; heroLockId = o.id; }
         }
     }

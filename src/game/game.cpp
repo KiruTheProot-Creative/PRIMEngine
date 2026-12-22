@@ -54,6 +54,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "vsync") { int v; f >> v; vsync = v != 0; }
         else if (k == "block_preview") { int v; f >> v; blockPreview = v != 0; }
         else if (k == "time_of_day") f >> timeOfDay;
+        else if (k == "day_minutes") f >> dayMinutes;
         else if (k == "day_cycle") { int v; f >> v; dayCycle = v != 0; }
         else if (k == "shadows") f >> shadowQuality;
         else if (k == "shadow_distance") f >> shadowDistance;
@@ -140,10 +141,10 @@ bool Settings::load(const std::string& path) {
     return true;
 }
 bool Settings::save(const std::string& path) const {
-    std::ofstream f(std::filesystem::u8path(path)); if (!f) return false;
+    SafeOut f(std::filesystem::u8path(path)); if (!f) return false;
     f << "render_distance " << renderDistance << "\nvertical_distance " << verticalDistance << "\ndistant_detail " << distantDetail << "\ntarget_fps " << targetFps << "\nmax_fps " << maxFps << "\nhide_hidden " << (hideHidden ? 1 : 0) << "\nfov " << fov << "\nmouse_sensitivity " << mouseSensitivity << "\nsound_volume " << soundVolume
       << "\nui_scale " << uiScale << "\nvsync " << (vsync ? 1 : 0) << "\nblock_preview " << (blockPreview ? 1 : 0)
-      << "\ntime_of_day " << timeOfDay << "\nday_cycle " << (dayCycle ? 1 : 0) << "\nshadows " << shadowQuality << "\nshadow_distance " << shadowDistance << "\nshadow_soft " << shadowSoft << "\nshadow_softness " << shadowSoftness
+      << "\ntime_of_day " << timeOfDay << "\nday_cycle " << (dayCycle ? 1 : 0) << "\nday_minutes " << dayMinutes << "\nshadows " << shadowQuality << "\nshadow_distance " << shadowDistance << "\nshadow_soft " << shadowSoft << "\nshadow_softness " << shadowSoftness
       << "\ncloud_cover " << cloudCover << "\nground_fog " << groundFog << "\ncloud_shadows " << (cloudShadows ? 1 : 0)
       << "\nbloom " << bloom << "\nswaying " << (swaying ? 1 : 0) << "\nreflections " << reflections << "\nreflect_res " << reflectRes << "\nanti_alias " << antiAlias << "\nrender_scale " << renderScale << "\nupscaler " << upscaler << "\nrender_mode " << renderMode << "\nds_height " << dsHeight << "\nds_bottom " << dsBottom << "\nup_sharpness " << upSharp << "\npixel_shadows " << pixelShadows << "\nprobes " << probes << "\nshow_fps " << (showFps ? 1 : 0)
       << "\nambient_occlusion " << ambientOcclusion << "\nao_strength " << aoStrength
@@ -154,7 +155,7 @@ bool Settings::save(const std::string& path) const {
     for (int i = 0; i < (int)Act::COUNT; i++) f << "key " << actKey((Act)i) << " " << keys.key[i][0] << " " << keys.key[i][1] << "\n";
     for (int i = 0; i < (int)Act::COUNT; i++) if (padActBindable((Act)i)) f << "pad " << actKey((Act)i) << " " << (pad.btn[i] >= 0 ? padButtonKey((PadButton)pad.btn[i]) : "-") << "\n";
     f << "pad_feel " << padDeadzone << " " << padLookSpeed << " " << (padInvertY ? 1 : 0) << " " << padConfirm << "\n";
-    return (bool)f;
+    return f.done();
 }
 
 // ------------------------------------------------------------------ player (creative mode)
@@ -265,7 +266,7 @@ bool EditHistory::redo(World& w) {
 
 // ------------------------------------------------------------------ game settings (game/game.txt)
 bool GameSettings::save(const std::string& path) const {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     const PlayerRules& p = player;
     f << "name " << name << "\nstart_world " << (startWorld.empty() ? "-" : startWorld) << "\nlast_world " << (lastWorld.empty() ? "-" : lastWorld)
       << "\nplayer_width " << p.width << "\nplayer_height " << p.height << "\neye_height " << p.eyeHeight << "\nstep_height " << p.stepHeight
@@ -283,7 +284,7 @@ bool GameSettings::save(const std::string& path) const {
     f << "title_screen " << (titleScreen ? 1 : 0) << " " << titleLoop << " " << escText(titleFont.empty() ? "-" : titleFont) << " " << escText(titleMusic.empty() ? "-" : titleMusic) << "\n";
     f << "title_times " << titleBloom << " " << titleBurnIn << " " << titleMenuIn << "\n";
     f << "title_texts " << escText(titleSplash1) << " " << escText(titleSplash2) << " " << escText(titleFranchise) << " " << escText(titleName) << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool GameSettings::load(const std::string& path) {
     VIn f(path); if (!f) return false;
@@ -363,7 +364,7 @@ const char* lightStyleHint(LightStyle s) {
 }
 bool WorldInfo::save(const std::string& dir) const {
     std::error_code ec; std::filesystem::create_directories(dir, ec);
-    std::ofstream f(dir + "/world.txt"); if (!f) return false;
+    SafeOut f(dir + "/world.txt"); if (!f) return false;
     f.precision(17);
     f << "name " << name << "\ngenerator " << genKind << "\nlayers " << layers.size();
     for (auto& l : layers) f << " " << l.first << " " << l.second;
@@ -378,7 +379,7 @@ bool WorldInfo::save(const std::string& dir) const {
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
     for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; if (z.dark) f << "zonedark " << z.deep << "\n"; }
-    return (bool)f;
+    return f.done();
 }
 bool WorldInfo::load(const std::string& dir) {
     VIn f(dir + "/world.txt"); if (!f) return false;

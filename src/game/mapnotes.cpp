@@ -34,13 +34,13 @@ static bool getPts(std::istream& l, std::vector<MapPt>& v) {
 }
 
 bool MapNotes::save(const std::string& path) const {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f.precision(10);
     f << "mapnotes 1\nnext " << nextId << "\n";
     for (const MapArea& a : areas) if (a.pts.size() >= 3) { f << "area " << a.id << " " << (int)a.kind << " " << (a.onMap ? 1 : 0) << " " << escText(a.name) << " "; putPts(f, a.pts); f << "\n"; }
     for (const MapPath& p : paths) if (p.pts.size() >= 2) { f << "path " << p.id << " " << p.width << " " << escText(p.name) << " "; putPts(f, p.pts); f << "\n"; }
     for (const MapLabel& l : labels) f << "label " << l.id << " " << (int)l.size << " " << l.at.x << " " << l.at.z << " " << escText(l.text) << "\n";
-    return (bool)f;
+    return f.done();
 }
 
 bool MapNotes::load(const std::string& path) {

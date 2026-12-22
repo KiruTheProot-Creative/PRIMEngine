@@ -16,14 +16,14 @@ SurfaceSet defaultSurfaces() {
 }
 
 bool saveSurfaces(const std::string& path, const SurfaceSet& s) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "surfaces 1\n";
     for (const Surface& x : s.list) {
         f << "surface " << escText(x.name) << " " << x.volume << " " << (x.replace ? 1 : 0) << "\n";
         const std::pair<const char*, const SoundSet*> sets[] = { { "step", &x.step }, { "jump", &x.jump }, { "land", &x.land }, { "roll", &x.roll } };
         for (auto& st : sets) for (const SoundUse& u : st.second->sounds) if (!u.empty()) f << "sound " << st.first << " " << escText(soundUseText(u)) << "\n";
     }
-    return (bool)f;
+    return f.done();
 }
 bool loadSurfaces(const std::string& path, SurfaceSet& s) {
     VIn f(path); if (!f) return false;

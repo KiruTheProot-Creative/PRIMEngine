@@ -37,7 +37,8 @@ struct Settings {
     bool vsync = true;
     bool blockPreview = true;  // see-through preview where the next block goes
     float timeOfDay = 10.f;    // hours, 0 .. 24
-    bool dayCycle = false;     // the sun moves (one day = 20 minutes)
+    bool dayCycle = false;     // the sun moves (one day = dayMinutes)
+    float dayMinutes = 120;    // how long a whole day lasts, in real minutes
     int shadowQuality = 1;     // 0 off, above: on (four maps, sharp near you, coarser farther out; their size: shadowRes)
     float shadowDistance = 160; // blocks: how far shadows reach (the sharpness near you does not depend on it, nor on the render distance)
     int shadowSoft = 2;        // shadow edges: 0 sharp, 1 smooth, 2 soft like real sunlight (sharp near what casts them, softer farther away)
@@ -114,6 +115,12 @@ struct Settings {
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };
+// the sun moves on: the hour (0 .. 24) by dt seconds of a day that lasts `minutes` - added up in small steps
+// first (the hour is a float: adding a frame's sliver of a long day to it would lose part of it)
+inline void dayAdvance(float& hour, double& carry, double dt, float minutes) {
+    carry += dt * 24.0 / (60.0 * (minutes < 1 ? 1.0 : (double)minutes)); if (carry < 0.0002) return;
+    double t = hour + carry; while (t >= 24) t -= 24; hour = (float)t; carry = t - (double)hour;
+}
 
 struct Controls { bool forward = false, back = false, left = false, right = false, jump = false, sneak = false, sprint = false;
                   bool crouch = false;                              // crouched: the crouch speed (the body's size: Player::crouched)

@@ -1,5 +1,6 @@
 #include "terrain.h"
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <sstream>
@@ -149,6 +150,7 @@ TerrainGen::TerrainGen(const TerrainSettings& st, const BlockRegistry& r) : s(st
     if (liquid == AIR && !s.liquid.empty()) liquid = r.liquidBlock(s.liquid == "lava" ? 2 : 1);
     liquidTop = s.liquidTop.empty() ? AIR : r.find(s.liquidTop);
     spikeB = s.spikes > 0 ? solid(s.spikeBlock.empty() ? s.rock : s.spikeBlock) : AIR;
+    static std::atomic<uint64_t> ids{ 0 }; id = ++ids;
     s.bandThick = std::max(1, s.bandThick); s.hillSize = std::max(4.f, s.hillSize); s.mountainSize = std::max(8.f, s.mountainSize);
 }
 
@@ -263,24 +265,45 @@ BlockId TerrainGen::blockAt(int x, int y, int z) const {
     return b;
 }
 
-void TerrainGen::fill(Chunk& ch) const {
-    // the columns: kept for the chunks above and below (a few per thread)
-    struct Cache { const TerrainGen* g = nullptr; uint32_t sd = 0; int cx = 0, cz = 0; std::array<Column, CS * CS> col; };
+bool TerrainGen::endsKnown(int cx, int cz, Ends& e) const {
+    std::lock_guard<std::mutex> l(kept->m); auto it = kept->at.find({ cx, 0, cz }); if (it == kept->at.end()) return false; e = it->second; return true;
+}
+// a chunk's columns: kept for the chunks above and below (a few per thread)
+const std::array<TerrainGen::Column, CS * CS>& TerrainGen::columnsOf(int cx, int cz) const {
+    struct Cache { uint64_t id = 0; int cx = 0, cz = 0; std::array<Column, CS * CS> col; };
     thread_local std::array<Cache, 8> cache; thread_local int next = 0;
-    int x0 = ch.pos.x * CS, y0 = ch.pos.y * CS, z0 = ch.pos.z * CS;
-    Cache* cc = nullptr;
-    for (auto& k : cache) if (k.g == this && k.sd == seed && k.cx == ch.pos.x && k.cz == ch.pos.z) { cc = &k; break; }
-    if (!cc) {
-        cc = &cache[next]; next = (next + 1) % (int)cache.size();
-        cc->g = this; cc->sd = seed; cc->cx = ch.pos.x; cc->cz = ch.pos.z;
-        for (int lz = 0; lz < CS; lz++) for (int lx = 0; lx < CS; lx++) cc->col[lz * CS + lx] = column(x0 + lx, z0 + lz);
-    }
-    int topMax = -100000;
-    for (const Column& c : cc->col) if (c.any) topMax = std::max(topMax, std::max((int)std::floor(c.h), c.spikeTop));
-    int wet = (liquid != AIR && s.mode != TerrainMode::Islands) ? s.liquidLevel : -100000;
-    if (y0 > std::max(topMax, wet) || y0 + CS <= s.bottom) return;   // all air
+    for (auto& k : cache) if (k.id == id && k.cx == cx && k.cz == cz) return k.col;
+    Cache& k = cache[next]; next = (next + 1) % (int)cache.size(); k.id = id; k.cx = cx; k.cz = cz;
+    Ends e{ 1000000, (liquid != AIR && s.mode != TerrainMode::Islands) ? s.liquidLevel : -100000 };
     for (int lz = 0; lz < CS; lz++) for (int lx = 0; lx < CS; lx++) {
-        const Column& c = cc->col[lz * CS + lx]; if (!c.any) continue;
+        const Column& c = k.col[lz * CS + lx] = column(cx * CS + lx, cz * CS + lz);
+        if (!c.any) { e.lo = -1000000; continue; }
+        e.lo = std::min(e.lo, (int)std::floor(c.h)); e.hi = std::max(e.hi, std::max((int)std::floor(c.h), c.spikeTop));
+    }
+    std::lock_guard<std::mutex> l(kept->m); if (kept->at.size() > 400000) kept->at.clear();   // (a very long flight: started over)
+    kept->at[{ cx, 0, cz }] = e; return k.col;
+}
+bool TerrainGen::knownAir(I3 c) const {
+    int y0 = c.y * CS; if (y0 + CS <= s.bottom) return true;
+    Ends e; return endsKnown(c.x, c.z, e) && y0 > e.hi;
+}
+bool TerrainGen::buried(I3 c, BlockId& what) const {
+    if (s.mode != TerrainMode::Land || rock == AIR || c.y * CS <= s.bottom) return false;
+    for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+        Ends e; if (!endsKnown(c.x + dx, c.z + dz, e)) { columnsOf(c.x + dx, c.z + dz); if (!endsKnown(c.x + dx, c.z + dz, e)) return false; }
+        if (c.y * CS + CS + 8 > e.lo) return false;
+    }
+    what = rock; return true;
+}
+
+void TerrainGen::fill(Chunk& ch) const {
+    int x0 = ch.pos.x * CS, y0 = ch.pos.y * CS, z0 = ch.pos.z * CS;
+    if (knownAir(ch.pos)) return;
+    const std::array<Column, CS * CS>& cols = columnsOf(ch.pos.x, ch.pos.z);
+    if (knownAir(ch.pos)) return;   // all air
+    const int wet = (liquid != AIR && s.mode != TerrainMode::Islands) ? s.liquidLevel : -100000;
+    for (int lz = 0; lz < CS; lz++) for (int lx = 0; lx < CS; lx++) {
+        const Column& c = cols[lz * CS + lx]; if (!c.any) continue;
         int x = x0 + lx, z = z0 + lz, top = std::max((int)std::floor(c.h), c.spikeTop);
         for (int ly = 0; ly < CS; ly++) {
             int y = y0 + ly; if (y < s.bottom) continue;

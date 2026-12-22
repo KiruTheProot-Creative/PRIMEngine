@@ -185,8 +185,8 @@ void App::UseQuickItem(int q) {
             if (mi != meshModels.end() && mi->second.findClip(heroClipsNow.drink) >= 0) {
                 if (d->st.health > 0 && d->st.stamina <= 0 && d->st.mana <= 0 && play.health >= playRules.maxHealth) { Toast("Your health is full"); return; }
                 if (heroSt.over >= 0 && heroSt.overDrink) return;   // (one at a time)
-                ItemStats g; if (!heroDrink(mi->second, heroClipsNow, heroSt) || !bag.use(items, d->id, g)) return;
-                heroDrinkGives = g; heroDrinkName = d->name; return;
+                if (heroDrink(mi->second, heroClipsNow, heroSt)) heroDrinkItem = d->id;   // (used up on the sip: a heavy hit before it wastes nothing)
+                return;
             }
         }
         UseItem(bag.quick[q]);

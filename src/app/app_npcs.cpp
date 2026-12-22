@@ -297,7 +297,7 @@ void App::NpcsStep(double dt) {
         bool same = npcRtWorld == CurrentWorld() && npcRt.size() == npcs.npcs.size();
         for (size_t i = 0; same && i < npcRt.size(); i++) same = npcRt[i].id == npcs.npcs[i].id;
         if (!same) { npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); }   // (one sleeper a bed, as the window shows it)
-        int minute = NpcMinuteNow();
+        npcTick++; int minute = NpcMinuteNow();
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
         const PlayerRules& pr = game.player;
         std::map<int, int> inArea; bool doorsFound = false; std::vector<Box3> doorBoxes;   // (doors: found once a frame, when someone wanders)   // (how many NPCs this hour sends to each area so far: each gets their own place there)
@@ -306,7 +306,7 @@ void App::NpcsStep(double dt) {
             if (!n.world.empty() && n.world != CurrentWorld()) { r.placed = false; continue; }   // (they live in another world)
             std::string bm = meshModels.count(n.bodyModel) ? n.bodyModel : game.player.bodyModel;   // (their body model gone: the hero's, so they still appear)
             auto mi = meshModels.find(bm); if (mi == meshModels.end()) { r.placed = false; continue; }
-            if (r.model != bm) { r.model = bm; r.placed = false; }
+            if (r.model != bm) { r.model = bm; r.placed = false; r.tryIn = 0; }
             const MeshModel& m = mi->second;
             const NpcRoutineEntry* e = routineAt(n, minute);
             int area = e && e->place.areaId && !e->place.spotId ? e->place.areaId : (!e || (!e->place.areaId && !e->place.spotId)) ? n.homeArea : 0;
@@ -316,13 +316,14 @@ void App::NpcsStep(double dt) {
                 double want = std::atan2(player.feet.x - r.pos.x, player.feet.z - r.pos.z) * 180 / 3.14159265358979 + pr.bodyTurn;
                 double d = std::fmod(want - r.yaw + 540.0, 360.0) - 180, stepDeg = 270 * dt; r.yaw += std::clamp(d, -stepDeg, stepDeg);
             }
-            if ((!r.placed || e != r.entry) && !(talking && r.placed)) {   // (their day moved on, or not placed yet: to the new place; not while talking)
-                r.entry = e; r.at = npcPlaceAt(n, minute, mapNotes, objects, slot); r.placed = false;
+            if (r.tryIn > 0 && e == r.entry && r.model == bm) r.tryIn -= dt;
+            else if ((!r.placed || e != r.entry) && !(talking && r.placed)) {   // (their day moved on, or not placed yet: to the new place; not while talking)
+                r.entry = e; r.at = npcPlaceAt(n, minute, mapNotes, objects, slot); r.placed = false; r.tryIn = 0.5;   // (no place, or its floor not loaded yet: tried again twice a second - it looks at files and beds)
                 r.skin = NpcSkin(n); r.sleepClip = r.at.lying ? m.findClip("sleep_loop") : -1;   // (looked up here, not every frame: the files' times)
                 if (!r.at.ok) continue;
                 r.scale = pr.bodyScale > 0 ? pr.bodyScale : std::max(0.3f, pr.height) / std::max(0.05, m.sy);
                 V3 p = r.at.pos;
-                if (std::isnan(p.y)) {   // an area: the floor there nearest its beds' height (a house's floor, not its roof), else the hero's (not loaded yet: tried again next frame)
+                if (std::isnan(p.y)) {   // an area: the floor there nearest its beds' height (a house's floor, not its roof), else the hero's (not loaded yet: tried again soon)
                     double ref = player.feet.y;
                     for (const MapArea& a : mapNotes.areas) if (a.id == area) { std::vector<uint32_t> bs = bedsInArea(a, objects); for (const WorldObject& o : objects) if (!bs.empty() && o.id == bs[0]) ref = o.pos.y + 0.5; }
                     double fy = 0;
@@ -338,7 +339,7 @@ void App::NpcsStep(double dt) {
                     if (std::fabs(c) >= std::fabs(s)) r.pitch = c > 0 ? 90 : -90; else r.roll = s > 0 ? 90 : -90;   // (the model's front turned up, whichever way it was made)
                     p = p - f * (h * 0.5); p.y += 0.12;   // (the body's middle on the line, not its back)
                 } else r.yaw = r.at.yawDeg + bt;
-                r.pos = p; r.placed = true; r.anim = HeroState{};
+                r.pos = p; r.placed = true; r.tryIn = 0; r.anim = HeroState{};
                 r.walking = false; r.waitT = 1.0 + (double)(i % 4); r.seed = (uint32_t)(i * 7919 + 1); r.floorY = (int)std::floor(p.y + 0.01); r.wanderArea = r.at.lying ? 0 : area;
             }
             if (!r.placed) continue;
@@ -371,9 +372,13 @@ void App::NpcsStep(double dt) {
                 }
             }
             // the pose: idle from the hero's animator; asleep: the model's sleep_loop when it has one, else the idle pose (laid down by the drawing)
+            // (near and in view every frame; farther away, or behind the camera, less often - with the time since then)
+            r.owed += dt; { V3 cd = r.pos - camPos; double away = std::sqrt(dot(cd, cd)); int every = away > 8 && dot(cd, camFwdNow) < 0 ? 12 : away > 96 ? 6 : away > 40 ? 3 : 1;
+                if (r.posed && every > 1 && (npcTick + (int)i) % every != 0) continue; }
+            const double pdt = std::min(r.owed, 0.25); r.owed = 0;
             std::vector<double> pose; int sc = r.sleepClip;
             if (sc >= 0) { float L = std::max(0.01f, m.clips[sc].length); pose = m.pose(sc, std::fmod((float)animTime + (float)i * 0.37f, L)); }
-            else { HeroInput hi; hi.onGround = true; hi.dt = (float)dt; hi.pxBlocks = r.scale / 16.0; if (r.walking && !talking) { hi.fwd = 1.4; hi.moveInput = true; } pose = heroPose(m, heroClips, r.anim, hi); }
+            else { HeroInput hi; hi.onGround = true; hi.dt = (float)pdt; hi.pxBlocks = r.scale / 16.0; if (r.walking && !talking) { hi.fwd = 1.4; hi.moveInput = true; } pose = heroPose(m, heroClips, r.anim, hi); }
             if (pose.empty()) pose = m.pose(-1, 0);
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose), NpcLook(n, m)); r.gpu.mesh = true;
             r.gpu.tex = r.skin ? r.skin : GpuModel(r.model).tex;

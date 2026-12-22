@@ -14,10 +14,10 @@ static std::string unesc(const std::string& s) {
     return o;
 }
 bool saveBreakables(const std::string& path, const Breakables& b) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "breakable 1\n";
     for (auto& kv : b.marks) f << kv.first[0] << " " << kv.first[1] << " " << kv.first[2] << " " << esc(kv.second) << "\n";
-    return (bool)f;
+    return f.done();
 }
 bool loadBreakables(const std::string& path, Breakables& b) {
     b.marks.clear(); VIn f(path); if (!f) return false;

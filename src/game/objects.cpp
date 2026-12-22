@@ -14,13 +14,13 @@ namespace mc {
 
 // ------------------------------------------------------------------ block models
 bool BlockModel::save(const std::string& path) const {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "model 1\nname " << name << "\nsize " << sx << " " << sy << " " << sz << "\npivot " << pivot.x << " " << pivot.y << " " << pivot.z << "\ndata";
     for (size_t i = 0; i < cells.size();) {   // run-length: count*id
         size_t j = i; while (j < cells.size() && cells[j] == cells[i]) j++;
         f << " " << (j - i) << "*" << cells[i]; i = j;
     }
-    f << "\n"; return (bool)f;
+    f << "\n"; return f.done();
 }
 bool BlockModel::load(const std::string& path) {
     VIn f(path); if (!f) return false;
@@ -270,7 +270,7 @@ float breakDamage(const BreakSettings& b, const std::string& weapon, bool missil
     return std::max(base, 0.01f);
 }
 bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "objects 1\n";
     for (const WorldObject& o : objs) {
         f << "object " << o.id << " " << esc(o.name) << " " << esc(o.folder) << " " << esc(o.model) << " " << o.pos.x << " " << o.pos.y << " " << o.pos.z
@@ -320,7 +320,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
         if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
         f << "\n";
     }
-    return (bool)f;
+    return f.done();
 }
 bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
     objs.clear(); VIn f(path); if (!f) return false;
@@ -437,12 +437,12 @@ std::vector<Edit> pasteEdits(const World& w, const BlockModel& m, I3 at, bool sk
 
 namespace mc {
 bool saveAmbientPresets(const std::string& path, const std::vector<AmbientPreset>& v) {
-    std::ofstream f(path); if (!f) return false;
+    SafeOut f(path); if (!f) return false;
     f << "ambient_presets 1\n";
     for (const AmbientPreset& p : v) { const AmbientSettings& A = p.s;
         f << "preset " << escText(p.name) << " " << A.up << " " << A.down << " " << A.north << " " << A.south << " " << A.east << " " << A.west << " " << A.strength << " " << A.mix
           << " " << A.fog << " " << A.fogAmount << " " << escText(A.look) << "\n"; }
-    return (bool)f;
+    return f.done();
 }
 bool loadAmbientPresets(const std::string& path, std::vector<AmbientPreset>& v) {
     VIn f(path); if (!f) return false;
