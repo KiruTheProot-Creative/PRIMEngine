@@ -75,6 +75,38 @@ void App::HeroRestStep(double dt) {
         if (heroSt.shot != HeroShot::RestEnter && heroSt.shot != HeroShot::Rest && heroSt.shot != HeroShot::RestExit && heroRestT > 0.2) heroResting = false;
     }
 
+bool App::HeroTouches(const Box3& b, double grow) const {   // some part of him, as he is posed now, touches the box (without his model: his upright box)
+        if (heroBoxes.empty() || !heroAnimOn) return Overlaps(b, player.feet, player.halfW, player.height, grow);
+        const V3 g{ grow, grow, grow }, mv = player.feet - heroBoxesFeet; Box3 o{ b.lo - g - mv, b.hi + g - mv };   // (moved on since he was posed)
+        if (length(mv) > 3) return Overlaps(b, player.feet, player.halfW, player.height, grow);                     // (somewhere else altogether: a teleporter)
+        for (const BodyBox& p : heroBoxes) if (bodyBoxTouches(p, o)) return true;
+        return false;
+    }
+bool App::HeroStretched() const { return heroSwim != 0 || heroSt.shot == HeroShot::Knockdown || heroSt.shot == HeroShot::Lying || heroSt.shot == HeroShot::GetUp; }
+void App::HeroRoom(const MeshModel& m, double dt) {   // swimming or lying: his head and his feet need room as well, not only the box round his middle
+        if (!playMode || !world || player.flying || heroLedge || !HeroStretched()) return;
+        V3 head{ 0, 0, 0 }, foot{ 0, 0, 0 }; int nh = 0, nf = 0;
+        for (const BodyBox& b : heroBoxes) { const std::string& n = m.parts[b.part].name; if (n == "head") { head = b.c; nh = 1; } else if (n == "l_foot" || n == "r_foot") { foot = foot + b.c; nf++; } }
+        std::vector<V3> ends; if (nh) ends.push_back(head); if (nf) ends.push_back(foot * (1.0 / nf)); if (ends.empty()) return;
+        const double half = std::min(0.17, player.halfW * 0.6); V3 mid = player.feet + V3{ 0, heroSwim ? 0.45 : 0.25, 0 }, d = bodyRoom(*world, mid, ends, half);
+        if (heroSwim != 2) d.y = 0;   // (on the surface the water holds him, on the ground the ground)
+        double l = length(d); if (l < 1e-4) return;
+        double most = 8 * dt; if (l > most) d = d * (most / l);
+        V3 v = d; bool ground = player.onGround; player.feet = world->moveBox(player.feet, v, player.halfW, player.height, 1, ground, 0, 0);
+        if (d.x * player.vel.x < 0) player.vel.x = 0; if (d.z * player.vel.z < 0) player.vel.z = 0; if (d.y * player.vel.y < 0) player.vel.y = 0;
+    }
+void App::DrawHitbox(ImDrawList* dl) {   // F4: his hitbox (each part of him), and the plain box he walks with
+        if (!heroBoxes.empty()) {
+            const V3 mv = player.feet - heroBoxesFeet;
+            for (const BodyBox& b : heroBoxes) {
+                V3 q[8]; for (int i = 0; i < 8; i++) q[i] = b.c + mv + b.x * ((i & 1) ? 1.0 : -1.0) + b.y * ((i & 2) ? 1.0 : -1.0) + b.z * ((i & 4) ? 1.0 : -1.0);
+                const int e[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+                for (auto& k : e) Line3D(dl, q[k[0]], q[k[1]], IM_COL32(120, 255, 150, 255));
+            }
+        }
+        Box3 w = PlayerBox(); DrawBox3(dl, w.lo, w.hi, IM_COL32(255, 200, 90, 110));
+    }
+
 void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero animator (heroanim.h), whole (third person)
         bodyReady = false; heroAnimOn = false;
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead()) return;
@@ -120,19 +152,20 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             hi.winded = playMode && heroWinded;
         }
         if (set != heroSetNow) { heroSetFrom = heroPoseLast; heroSetXf = 0; heroSetNow = set; }
+        if (heroLedge) { heroSetXf = 1; heroGuardW = 0; }   // (on a ledge or climbing: his hands are free at once - those clips stand elsewhere, a change of set mustn't blend into them)
         std::vector<double> pose = heroPose(m, heroClipsNow, heroSt, hi);
         if (heroSetXf < 1 && heroSetFrom.size() == pose.size()) {
             heroSetXf = std::min(1.f, heroSetXf + (float)dt / 0.25f); float k = heroSetXf * heroSetXf * (3 - 2 * heroSetXf);
-            std::vector<double> f = heroSetFrom; heroPoseMix(f, pose, k); pose = f;
+            std::vector<double> f = heroSetFrom; heroPoseMix(m, f, pose, k); pose = f;
         }
         if (heroGuardW > 0 && !heroGuardSet.empty()) {   // the weapon's guard on his upper body (torso and up)
             int gc = m.findClip(heroGuardSet + "guard");
             if (gc >= 0) {
                 heroGuardT += (float)dt; std::vector<double> gp = m.pose(gc, std::fmod(heroGuardT, std::max(0.05f, m.clips[gc].length)));
                 int torso = bowTorso(m);
-                for (size_t i = 0; i < pose.size() && i < gp.size(); i++) {
+                for (size_t i = 0; i < pose.size() && i < gp.size(); i += 9) {
                     int part = (int)(i / 9); bool up = false; for (int q = part, g2 = 0; q >= 0 && g2 < 64; q = m.parts[q].parentPart, g2++) if (q == torso) { up = true; break; }
-                    if (!up) continue; double d = gp[i] - pose[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); pose[i] += d * heroGuardW;
+                    if (up) partMix(&pose[i], &gp[i], heroGuardW, m.parts[part].order);
                 }
             }
         }
@@ -246,6 +279,17 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 at.pos = at.pos + (want3 - objectPoint(at, fr, l));
             }
         }
+        heroBoxes = bodyBoxes(m, pose, &ikOn, &reach, at); heroBoxesFeet = player.feet;   // his hitbox, as he is drawn
+        {   // taking hold of an edge: the last bit to it is a quick pull, not a jump
+            V3 mid = at.pos; for (const BodyBox& b : heroBoxes) if (m.parts[b.part].name == "torso") mid = b.c;
+            const bool edge = heroLedge >= 1 && heroLedge <= 3;
+            if (edge && !heroEdgePrev && length(heroMidPrev - mid) < 1.5) heroPull = heroMidPrev - mid;
+            if (!edge) heroPull = { 0, 0, 0 };
+            heroEdgePrev = heroLedge != 0;
+            at.pos = at.pos + heroPull; for (BodyBox& b : heroBoxes) b.c = b.c + heroPull;
+            heroMidPrev = mid + heroPull; heroPull = heroPull * std::exp(-dt / 0.045);
+        }
+        HeroRoom(m, dt);
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
         UploadMeshVerts(bodyFull, m, v, HeroLook(m)); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
@@ -636,7 +680,8 @@ void App::UpdatePhysics(double dt) {
             }
         }
         if (!player.flying && !play.dead()) {   // Samus herself: they don't go into her (a crate tipping toward her, one falling on her)
-            Box3 pb = PlayerBox(); pb.lo.y += 0.06; w.boxes.push_back(pb);
+            if (HeroStretched() && !heroBoxes.empty()) { for (const BodyBox& b : heroBoxes) w.boxes.push_back(bodyBoxBounds(b)); }   // (swimming, lying: his body as it lies)
+            else { Box3 pb = PlayerBox(); pb.lo.y += 0.06; w.boxes.push_back(pb); }
         }
         const double STEP = 1.0 / 120; physAcc = std::min(physAcc + dt, STEP * 5);
         int n = 0; while (physAcc >= STEP && n < 5) { physStep(bodies, w, STEP); physAcc -= STEP; n++; }

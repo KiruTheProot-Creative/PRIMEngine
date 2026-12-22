@@ -93,6 +93,7 @@ struct HeroState {
     bool diving = false;              // a dive in progress (dive_start, dive_fall in the air, dive_enter on entering the water)
     bool crouchPrev = false;
     int ledgeMode = 0; float ledgeT = 0;   // the ledge clip playing (as HeroInput::ledge) and how far in
+    std::vector<double> lastPose; float ledgeIn = 0;       // his pose last frame; grabbing hold: that posture fading into the ledge clip
     std::vector<double> ledgeEnd; float ledgeFade = 0;   // after a climb: its last pose, faded out into the normal ones
     // what happened this frame, for the game:
     bool pushOffNow = false;          // the feet leave the ground now: give him the jump's speed
@@ -132,7 +133,7 @@ int heroRootPart(const MeshModel& m);
 HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::string& prefix, bool lockedOn);
 bool heroHasWeaponMoves(const MeshModel& m, const std::string& prefix);   // the model has that set (its idle, walk and run)
 // a pose blended toward another (k 0: a, 1: b); turns the short way round
-void heroPoseMix(std::vector<double>& a, const std::vector<double>& b, float k);
+void heroPoseMix(const MeshModel& m, std::vector<double>& a, const std::vector<double>& b, float k);
 // this frame's pose (9 numbers a part, as MeshModel::pose); moves the state on by in.dt
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in);
 

@@ -11,12 +11,9 @@ static std::vector<double> atB(const MeshModel& m, int c, float t, bool loop) {
     float L = std::max(0.01f, lenB(m, c)), tt = loop ? std::fmod(std::fmod(t, L) + L, L) : std::clamp(t, 0.f, L);
     return m.pose(c, tt);
 }
-static void mixB(std::vector<double>& a, const std::vector<double>& b, double wUpper, double wLower, const std::vector<char>& upper) {
+static void mixB(const MeshModel& m, std::vector<double>& a, const std::vector<double>& b, double wUpper, double wLower, const std::vector<char>& upper) {   // a toward b; turns the short way round
     if (b.size() != a.size()) return;
-    for (size_t i = 0; i < a.size(); i++) {
-        double w = std::min(1.0, (size_t)(i / 9) < upper.size() && upper[i / 9] ? wUpper : wLower); if (w <= 0) continue;
-        double d = b[i] - a[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); a[i] += d * w;
-    }
+    for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < a.size(); i++) partMix(&a[i * 9], &b[i * 9], i < upper.size() && upper[i] ? wUpper : wLower, m.parts[i].order);
 }
 int bowTorso(const MeshModel& m) {
     for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "torso") return i;
@@ -72,7 +69,7 @@ void bowUpdate(const MeshModel& m, const BowClips& c, BowState& s, const BowInpu
     const std::vector<char> up = upperB(m); const float mv = std::clamp(in.moving, 0.f, 1.f);
     std::vector<double> out = pose;
     s.wIdle = approachB(s.wIdle, in.armed && cIdle >= 0 && !in.idleOff ? 1.f : 0.f, 6, dt);
-    if (s.wIdle > 0 && cIdle >= 0) { s.tIdle += dt; mixB(out, atB(m, cIdle, s.tIdle, true), s.wIdle, s.wIdle * (1 - mv), up); }
+    if (s.wIdle > 0 && cIdle >= 0) { s.tIdle += dt; mixB(m, out, atB(m, cIdle, s.tIdle, true), s.wIdle, s.wIdle * (1 - mv), up); }
     std::vector<double> act; float pitchW = 0;
     switch (s.stage) {
         case BowState::Draw: act = atB(m, drawClip(), s.t, false); pitchW = std::clamp(s.t / std::max(0.01f, lenB(m, drawClip())), 0.f, 1.f); break;
@@ -95,7 +92,7 @@ void bowUpdate(const MeshModel& m, const BowClips& c, BowState& s, const BowInpu
     bool acting = !act.empty();
     s.wAct = approachB(s.wAct, acting ? 1.f : 0.f, acting ? 16.f : 7.f, dt);
     if (acting) s.last = act;
-    if (s.wAct > 0 && s.last.size() == out.size()) mixB(out, s.last, s.wAct, s.wAct * (1 - mv), up);
+    if (s.wAct > 0 && s.last.size() == out.size()) mixB(m, out, s.last, s.wAct, s.wAct * (1 - mv), up);
     // the twist: his upper body turned to the aim (only while the bow is up)
     s.wTwist = approachB(s.wTwist, s.stage == BowState::Draw || s.stage == BowState::Aim || s.stage == BowState::Release ? 1.f : 0.f, 8, dt);
     int torso = bowTorso(m);

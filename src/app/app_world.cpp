@@ -136,7 +136,7 @@ void App::UpdateHelpers(double dt) {
             if (Gone(o)) continue;
             FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f);
-            if (!Overlaps(b, player.feet, player.halfW, player.height, o.kind == ObjKind::Trigger ? 0.0 : 0.15)) continue;
+            if (!HeroTouches(b, (o.kind == ObjKind::Trigger ? 0.0 : 0.15) + (insideNow.count(o.id) ? 0.2 : 0))) continue;   // (once in, a swinging arm doesn't take him out again)
             now.insert(o.id); bool entered = !insideNow.count(o.id);
             switch (o.kind) {
             case ObjKind::Pickup: { SlowTimer st{ this, "picking up " + (o.pickup.name.empty() ? std::string("a pickup") : o.pickup.name) + " (all of it)" }; std::string said; bool took = !play.dead() && inv.collect(o, play.health, playRules.maxHealth, said, &bag, &items);
@@ -176,7 +176,7 @@ void App::UpdateHelpers(double dt) {
                 if (o.name.empty() || Gone(o) || o.kind == ObjKind::Trigger || o.kind == ObjKind::Pickup || o.kind == ObjKind::Light || o.kind == ObjKind::Particles) continue;
                 FrameRef f = ModelOf(o); if (!f) continue;
                 WorldObject at = o; at.pos = o.pos + PlatformOffsets(o)[0];
-                if (!Overlaps(objectBounds(at, *f), player.feet, player.halfW, player.height, 0.08)) continue;
+                if (!HeroTouches(objectBounds(at, *f), touchNow.count(o.id) ? 0.28 : 0.08)) continue;
                 touching.insert(o.id); if (!touchNow.count(o.id)) Signal(When::Touch, o.name);
             }
             touchNow = touching;

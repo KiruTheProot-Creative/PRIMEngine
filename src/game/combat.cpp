@@ -30,12 +30,9 @@ const char* moveName(Move m) {
 }
 
 static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
-static void mixW(std::vector<double>& a, const std::vector<double>& b, double wUpper, double wLower, const std::vector<char>& upper) {   // a toward b; turns the short way round
+static void mixW(const MeshModel& m, std::vector<double>& a, const std::vector<double>& b, double wUpper, double wLower, const std::vector<char>& upper) {   // a toward b; turns the short way round
     if (b.size() != a.size()) return;
-    for (size_t i = 0; i < a.size(); i++) {
-        double w = std::min(1.0, (size_t)(i / 9) < upper.size() && upper[i / 9] ? wUpper : wLower); if (w <= 0) continue;
-        double d = b[i] - a[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); a[i] += d * w;
-    }
+    for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < a.size(); i++) partMix(&a[i * 9], &b[i * 9], i < upper.size() && upper[i] ? wUpper : wLower, m.parts[i].order);
 }
 static float lenOf(const MeshModel& m, int c) { return c >= 0 && c < (int)m.clips.size() ? std::max(0.01f, m.clips[c].length) : 0.f; }
 static std::vector<double> at(const MeshModel& m, int c, float t, bool loop) {
@@ -146,15 +143,15 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     s.wBlock = approach(s.wBlock, s.guard == CombatState::Block || s.guard == CombatState::BlockHit ? 1.f : 0.f, 12, dt); s.tBlock += dt;
     s.blocking = (s.guard == CombatState::Block || s.guard == CombatState::BlockHit) && s.wBlock > 0.5f;
     std::vector<double> out = pose;
-    if (s.wGuard > 0) mixW(out, at(m, m.findClip(c.guard), s.tGuard, true), s.wGuard, s.wGuard * (1 - mv), up);
-    if (s.wBlock > 0 && cBlock >= 0) mixW(out, s.guard == CombatState::BlockHit && cHit >= 0 ? at(m, cHit, s.gt, false) : at(m, cBlock, s.tBlock, true), s.wBlock, s.wBlock * (1 - mv), up);
+    if (s.wGuard > 0) mixW(m, out, at(m, m.findClip(c.guard), s.tGuard, true), s.wGuard, s.wGuard * (1 - mv), up);
+    if (s.wBlock > 0 && cBlock >= 0) mixW(m, out, s.guard == CombatState::BlockHit && cHit >= 0 ? at(m, cHit, s.gt, false) : at(m, cBlock, s.tBlock, true), s.wBlock, s.wBlock * (1 - mv), up);
     bool acting = !act.empty();
     s.wAct = approach(s.wAct, acting ? 1.f : 0.f, acting ? 18.f : 8.f, dt);
     if (acting) s.last = act;   // (what the attack showed last: it fades out from there)
-    if (s.wAct > 0 && s.last.size() == out.size()) { std::vector<char> all(up.size(), 1); mixW(out, acting ? act : s.last, s.wAct, s.wAct, all); }
+    if (s.wAct > 0 && s.last.size() == out.size()) { std::vector<char> all(up.size(), 1); mixW(m, out, acting ? act : s.last, s.wAct, s.wAct, all); }
     if (s.xf < 1 && s.from.size() == out.size()) {   // (crossfading out of a sudden change)
         s.xf = std::min(1.f, s.xf + dt / 0.1f); float k = s.xf * s.xf * (3 - 2 * s.xf);
-        std::vector<double> f = s.from; std::vector<char> all(up.size(), 1); mixW(f, out, k, k, all); out = f;
+        std::vector<double> f = s.from; std::vector<char> all(up.size(), 1); mixW(m, f, out, k, k, all); out = f;
     }
     if (!acting) s.last = out;
     pose = out;

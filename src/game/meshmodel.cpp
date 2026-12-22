@@ -382,6 +382,46 @@ static fbx::M4 inverseAffine(const fbx::M4& m) {
     for (int row = 0; row < 3; row++) r[12 + row] = -(r[row] * m[12] + r[4 + row] * m[13] + r[8 + row] * m[14]);
     return r;
 }
+void turnMix(double a[3], const double b[3], double w, int order) {
+    if (w <= 0) return;
+    double d[3], big = 0; for (int i = 0; i < 3; i++) { d[i] = std::remainder(b[i] - a[i], 360.0); big = std::max(big, std::fabs(d[i])); }
+    if (w >= 1) { for (int i = 0; i < 3; i++) a[i] = b[i]; return; }
+    if (big < 10) { for (int i = 0; i < 3; i++) a[i] += d[i] * w; return; }   // (close together: the same thing, quicker)
+    static const int seq[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 2, 0 }, { 1, 0, 2 }, { 2, 0, 1 }, { 2, 1, 0 } }; const int* q = seq[std::clamp(order, 0, 5)];
+    auto quat = [&](const double r[3], double o[4]) {   // w x y z: the first turn, then the second, then the third
+        double c[4] = { 1, 0, 0, 0 };
+        for (int k = 0; k < 3; k++) {
+            double h = r[q[k]] * 3.14159265358979 / 360, t[4] = { std::cos(h), 0, 0, 0 }, n[4]; t[1 + q[k]] = std::sin(h);
+            n[0] = t[0] * c[0] - t[1] * c[1] - t[2] * c[2] - t[3] * c[3]; n[1] = t[0] * c[1] + t[1] * c[0] + t[2] * c[3] - t[3] * c[2];
+            n[2] = t[0] * c[2] - t[1] * c[3] + t[2] * c[0] + t[3] * c[1]; n[3] = t[0] * c[3] + t[1] * c[2] - t[2] * c[1] + t[3] * c[0];
+            for (int i = 0; i < 4; i++) c[i] = n[i];
+        }
+        for (int i = 0; i < 4; i++) o[i] = c[i];
+    };
+    double A[4], B[4]; quat(a, A); quat(b, B);
+    double dt = 0; for (int i = 0; i < 4; i++) dt += A[i] * B[i]; const double sg = dt < 0 ? -1 : 1; dt = std::min(1.0, std::fabs(dt));
+    double th = std::acos(dt), sn = std::sin(th), ka = sn < 1e-6 ? 1 - w : std::sin((1 - w) * th) / sn, kb = (sn < 1e-6 ? w : std::sin(w * th) / sn) * sg, Q[4], l = 0;
+    for (int i = 0; i < 4; i++) { Q[i] = A[i] * ka + B[i] * kb; l += Q[i] * Q[i]; } l = std::sqrt(l); if (l < 1e-9) return; for (double& v : Q) v /= l;
+    const double W = Q[0], X = Q[1], Y = Q[2], Z = Q[3];
+    const double R[3][3] = { { 1 - 2 * (Y * Y + Z * Z), 2 * (X * Y - W * Z), 2 * (X * Z + W * Y) }, { 2 * (X * Y + W * Z), 1 - 2 * (X * X + Z * Z), 2 * (Y * Z - W * X) }, { 2 * (X * Z - W * Y), 2 * (Y * Z + W * X), 1 - 2 * (X * X + Y * Y) } };
+    // back to the three angles; of the two ways to write a turn, the one nearer to where it came from (or is going)
+    const int i = q[0], j = q[1], k = q[2]; const double e = (j - i + 3) % 3 == 1 ? 1 : -1, DEG = 180 / 3.14159265358979;
+    double r1[3], r2[3]; const double sj = std::clamp(-e * R[k][i], -1.0, 1.0);
+    r1[j] = std::asin(sj) * DEG;
+    if (std::fabs(sj) > 0.999999) { r1[k] = w < 0.5 ? a[k] : b[k]; double g = r1[k] / DEG, cg = std::cos(g), sg2 = std::sin(g);   // (looking straight along the third axis: only their sum counts)
+        double Rij = cg * R[i][j] + e * sg2 * R[j][j], Rjj = -e * sg2 * R[i][j] + cg * R[j][j]; (void)Rij;
+        double Rjk = -e * sg2 * R[i][k] + cg * R[j][k]; r1[i] = std::atan2(-e * Rjk, Rjj) * DEG; }
+    else { r1[i] = std::atan2(e * R[k][j], R[k][k]) * DEG; r1[k] = std::atan2(e * R[j][i], R[i][i]) * DEG; }
+    r2[i] = r1[i] + 180; r2[j] = 180 - r1[j]; r2[k] = r1[k] + 180;
+    const double* to = w < 0.5 ? a : b; double n1 = 0, n2 = 0;
+    for (int c = 0; c < 3; c++) { r1[c] = to[c] + std::remainder(r1[c] - to[c], 360.0); r2[c] = to[c] + std::remainder(r2[c] - to[c], 360.0); n1 += std::fabs(r1[c] - to[c]); n2 += std::fabs(r2[c] - to[c]); }
+    for (int c = 0; c < 3; c++) a[c] = n1 <= n2 ? r1[c] : r2[c];
+}
+void partMix(double* a, const double* b, double w, int order) {
+    if (w <= 0) return; w = std::min(1.0, w);
+    for (int i = 0; i < 3; i++) { a[i] += (b[i] - a[i]) * w; a[6 + i] += (b[6 + i] - a[6 + i]) * w; }
+    turnMix(a + 3, b + 3, w, order);
+}
 static float sampleTrack(const AnimTrack& t, float time) {
     if (t.time.empty()) return 0;
     if (time <= t.time.front()) return t.value.front();
@@ -498,6 +538,20 @@ std::vector<V3> MeshModel::partCarry(const std::vector<double>& pose, int part, 
     if (part < 0 || part >= (int)parts.size() || pose.size() != parts.size() * 9) return pts;
     std::vector<fbx::M4> mv = partMoves(*this, pose, ikOn, reach); std::vector<V3> out; out.reserve(pts.size());
     for (V3 p : pts) out.push_back(fbx::point(mv[part], p));
+    return out;
+}
+std::vector<PartBox> MeshModel::partBoxes(const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) const {
+    std::vector<PartBox> out; if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;
+    std::vector<V3> lo1(parts.size(), V3{ 1e30, 1e30, 1e30 }), hi1(parts.size(), V3{ -1e30, -1e30, -1e30 });
+    for (size_t v = 0; v < raw.size(); v++) if (vpart[v] < parts.size()) {
+        V3 &a = lo1[vpart[v]], &b = hi1[vpart[v]]; const float* p = raw[v].p;
+        a = { std::min(a.x, (double)p[0]), std::min(a.y, (double)p[1]), std::min(a.z, (double)p[2]) }; b = { std::max(b.x, (double)p[0]), std::max(b.y, (double)p[1]), std::max(b.z, (double)p[2]) };
+    }
+    std::vector<fbx::M4> mv = partMoves(*this, pose, ikOn, reach);
+    for (size_t i = 0; i < parts.size(); i++) if (lo1[i].x <= hi1[i].x) {
+        V3 c = (lo1[i] + hi1[i]) * 0.5, h = (hi1[i] - lo1[i]) * 0.5; PartBox b; b.part = (int)i; b.c = fbx::point(mv[i], c);
+        b.x = fbx::point(mv[i], c + V3{ h.x, 0, 0 }) - b.c; b.y = fbx::point(mv[i], c + V3{ 0, h.y, 0 }) - b.c; b.z = fbx::point(mv[i], c + V3{ 0, 0, h.z }) - b.c; out.push_back(b);
+    }
     return out;
 }
 std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) const {

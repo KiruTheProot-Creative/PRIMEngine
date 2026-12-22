@@ -88,7 +88,7 @@ void castUpdate(const MeshModel& m, const CastClips& c, CastState& s, const Cast
         case CastState::TkHold: {
             act = atC(m, clip(c.tkHold), s.t, true);
             float p = in.pitchDeg; std::string other = clip(p >= 0 ? c.tkUp : c.tkDown); float k = std::clamp(std::fabs(p) / (p >= 0 ? c.upDeg : c.downDeg), 0.f, 1.f);
-            if (!other.empty() && k > 0 && !act.empty()) { std::vector<double> o = atC(m, other, s.t, true); for (size_t i = 0; i < act.size() && i < o.size(); i++) { double d = o[i] - act[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); act[i] += d * k; } }
+            if (!other.empty() && k > 0 && !act.empty()) { std::vector<double> o = atC(m, other, s.t, true); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < act.size() && i * 9 + 8 < o.size(); i++) partMix(&act[i * 9], &o[i * 9], k, m.parts[i].order); }
             break; }
         case CastState::TkEnd: act = atC(m, clip(c.tkEnd), s.t, false); break;
         default: break;
@@ -104,10 +104,9 @@ void castUpdate(const MeshModel& m, const CastClips& c, CastState& s, const Cast
     const float mv = std::clamp(in.moving, 0.f, 1.f);
     auto lay = [&](const std::vector<double>& b, float w) {
         if (w <= 0 || b.size() != pose.size()) return;
-        for (size_t i = 0; i < pose.size(); i++) {
-            float mw = (size_t)(i / 9) < mask.size() ? mask[i / 9] : 0.f;
-            double ww = w * (mw > 0 ? 1.0 : (in.weaponOther ? 0.0 : 1.0 - mv)); if (ww <= 0) continue;   // (standing still with free hands: all of him)
-            double d = b[i] - pose[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); pose[i] += d * std::min(1.0, ww);
+        for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) {
+            float mw = i < mask.size() ? mask[i] : 0.f;
+            partMix(&pose[i * 9], &b[i * 9], w * (mw > 0 ? 1.0 : (in.weaponOther ? 0.0 : 1.0 - mv)), m.parts[i].order);   // (standing still with free hands: all of him)
         }
     };
     if (s.wReady > 0 && !rc.empty()) { std::vector<double> rp = atC(m, rc, s.tReady, true); std::vector<float> keep = mask; mask = castMask(m, s.left, true); lay(rp, s.wReady * 0.85f); mask = keep; }   // (only the arm, the head, the torso: a gentle cup)

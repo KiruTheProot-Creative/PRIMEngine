@@ -21,6 +21,12 @@ struct MeshPart {
 // an IK chain (Blockbench): the limb root -> mid -> end bends so the end reaches the target part's place, its bend toward the pole (parts; -1: no pole)
 struct MeshIK { int root = -1, mid = -1, end = -1, target = -1, pole = -1; };
 // a reach: the limb root -> mid -> end bends so the end (a wrist) goes toward a point (file units, the model's own space) - weight 0: as animated, 1: there
+// a turn (degrees round x, y, z in this order, as in MeshPart) toward another by w (0..1), the short way round as a real turn: three angles taken
+// one by one can go all the way round for the same two poses (an arm wheeling through the air)
+void turnMix(double a[3], const double b[3], double w, int order);
+// a part's nine pose numbers (move, turn, size) toward another's
+void partMix(double* a, const double* b, double w, int order);
+struct PartBox { int part = -1; V3 c, x, y, z; };   // a posed part's box: its middle, and from it to three sides (file units)
 struct MeshReach { int root = -1, mid = -1, end = -1; V3 target{ 0, 0, 0 }; double weight = 0; };
 struct AnimTrack { int part = 0, prop = 0, axis = 0; std::vector<float> time, value; };   // prop: 0 move, 1 turn, 2 size
 struct AnimClip { std::string name; float length = 0; std::vector<AnimTrack> tracks; };
@@ -50,6 +56,7 @@ struct MeshModel {
     // the same in two steps, so poses can be blended: each moving part's 9 numbers (move xyz, turn xyz in degrees, size xyz)
     // where the clip has them (no clip: at rest), then the corners for such a pose
     std::vector<double> pose(int clip, float time) const;
+    std::vector<PartBox> partBoxes(const std::vector<double>& pose, const std::vector<char>* ikOn = nullptr, const std::vector<MeshReach>* reach = nullptr) const;   // round each part that has something to see
     std::vector<MeshVert> posedFrom(const std::vector<double>& pose, const std::vector<char>* ikOn = nullptr, const std::vector<MeshReach>* reach = nullptr) const;   // ikOn: per IK chain, bend it (none: no IK)
     std::vector<char> ikUsedBy(int clip) const;      // per IK chain: does the clip move its target (then the limb follows it)
     V3 jointRest(int part) const;                     // where a part's joint is at rest (file units): Blockbench keeps it as the pivot, FBX in the part's move from its parent

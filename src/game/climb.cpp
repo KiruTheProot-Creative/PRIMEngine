@@ -97,12 +97,12 @@ static void play(Climber& c, const MeshModel& m, const std::string& n, float t, 
     }
     c.clipT = t; int k = m.findClip(n); c.pose = m.pose(k, k >= 0 ? std::clamp(t, 0.f, m.clips[k].length) : 0.f);
 }
-static void fadeIn(Climber& c, double dt) {
+static void fadeIn(Climber& c, const MeshModel& m, double dt) {
     if (c.fade <= 0 || c.fadeFrom.size() != c.pose.size()) { c.fade = 0; return; }
     double k = smooth01(c.fade);
-    for (size_t i = 0; i < c.pose.size(); i++) {
-        if (c.fadePostureOnly && i % 9 < 3) continue;
-        double d = c.fadeFrom[i] - c.pose[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); c.pose[i] += d * k;
+    for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < c.pose.size(); i++) {
+        double keep[3] = { c.pose[i * 9], c.pose[i * 9 + 1], c.pose[i * 9 + 2] }; partMix(&c.pose[i * 9], &c.fadeFrom[i * 9], k, m.parts[i].order);
+        if (c.fadePostureOnly) for (int q = 0; q < 3; q++) c.pose[i * 9 + (size_t)q] = keep[q];
     }
     c.fade = std::max(0.f, c.fade - (float)dt / 0.18f);
 }
@@ -273,7 +273,7 @@ ClimbEvent climbStep(Climber& c, const World& w, const MeshModel& m, const Climb
             c.drawAt = mixV(org, c.ledge.edge, a); c.drawYaw = yw;
             double up = smooth01(r / 0.7), back = smooth01((r - 0.45) / 0.55);
             c.feet = b <= 0 ? stand : V3{ c.to.x + (c.ledge.topFeet.x - c.to.x) * back, c.to.y + (c.ledge.topFeet.y - c.to.y) * up, c.to.z + (c.ledge.topFeet.z - c.to.z) * back };
-            fadeIn(c, dt);
+            fadeIn(c, m, dt);
             if (b >= 1) { c.stage = Climber::FromLedge; c.t = 0; c.feet = c.to; c.len = clipLen(m, "ledge_to_" + std::string(c.kind == 1 ? "ladder" : "climb"), 0.5f); }
             return ev;
         }
@@ -291,7 +291,7 @@ ClimbEvent climbStep(Climber& c, const World& w, const MeshModel& m, const Climb
         default: break;
     }
     c.drawAt = c.feet; double to = c.yaw; c.drawYaw += std::remainder(to - c.drawYaw, 2 * PI) * std::min(1.0, dt * 14);
-    fadeIn(c, dt);
+    fadeIn(c, m, dt);
     return ev;
 }
 

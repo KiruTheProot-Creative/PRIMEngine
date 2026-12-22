@@ -308,7 +308,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             else if (heroMoveHeld || jumpEdge) {   // a bank in front, 0 to 8 px above the water: climb out (water_exit, placed like the ledge clips)
                 V3 dir = heroMoveHeld ? keys : V3{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                 Player t = player; t.applySize(game.player);
-                LedgeReach lr; lr.standBack = 6 * spx;
+                LedgeReach lr; lr.standBack = 6 * spx; lr.reach = 0.8;   // (stretched out, his head is at the bank before his middle is)
                 LedgeSpot sp = findLedge(*world, V3{ player.feet.x, originY, player.feet.z }, dir, t.halfW, t.height, lr);
                 bool into = sp.found && -(dir.x * sp.normal.x + dir.z * sp.normal.z) > 0.7;
                 if (sp.found && sp.edge.y >= top - 0.1 && sp.edge.y <= top + 8 * spx + 0.1 && (jumpEdge || into)) {

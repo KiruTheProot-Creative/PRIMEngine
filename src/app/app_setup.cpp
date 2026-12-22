@@ -1013,6 +1013,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             else if (editorOpen && !EditorView()) editorOpen = false;
             return;
         }
+        if (k == VK_F4 && !repeat && !(GetAsyncKeyState(VK_MENU) & 0x8000)) { showHitbox = !showHitbox; if (playMode) Toast(showHitbox ? "Hitbox shown (F4 hides it)" : "Hitbox hidden"); return; }
         if (k == VK_F3) { showF3 = !showF3; return; }
         if (k == VK_F1) { hideHud = !hideHud; return; }
         if (playMode && !typing && !repeat && !paused && settings.keys.uses(Act::Use, (int)k)) return;   // (a play key: not a building key too)

@@ -21,10 +21,9 @@ float heroBackstepDone(float t, float length) {   // (v27: frames 0 to 12)
 }
 
 static float approach(float v, float to, float rate, float dt) { float d = to - v, s = rate * dt; return std::fabs(d) <= s ? to : v + (d > 0 ? s : -s); }
-static void mix(std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w; turns the short way round
+static void mixPose(const MeshModel& m, std::vector<double>& a, const std::vector<double>& b, double w) {   // a toward b by w; turns the short way round
     if (w <= 0 || b.size() != a.size()) return;
-    w = std::min(1.0, w);
-    for (size_t i = 0; i < a.size(); i++) { double d = b[i] - a[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); a[i] += d * w; }
+    for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < a.size(); i++) partMix(&a[i * 9], &b[i * 9], w, m.parts[i].order);
 }
 static float lenOf(const MeshModel& m, int c) { return c >= 0 && c < (int)m.clips.size() ? std::max(0.01f, m.clips[c].length) : 1.f; }
 static std::vector<double> at(const MeshModel& m, int c, float t, bool loop) {
@@ -191,33 +190,33 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     std::vector<double> p = ci >= 0 ? at(m, ci, s.tIdle, true) : m.pose(-1, 0);
     if (cw >= 0 || cr >= 0) {
         std::vector<double> mv = cw >= 0 ? at(m, cw, s.phase * lenOf(m, cw), true) : at(m, cr, s.phase * lenOf(m, cr), true);
-        if (cr >= 0 && cw >= 0) mix(mv, at(m, cr, s.phase * lenOf(m, cr), true), s.wRun);
-        if (s.wSprint > 0) mix(mv, at(m, cs, s.phase * lenOf(m, cs), true), s.wSprint);
+        if (cr >= 0 && cw >= 0) mixPose(m, mv, at(m, cr, s.phase * lenOf(m, cr), true), s.wRun);
+        if (s.wSprint > 0) mixPose(m, mv, at(m, cs, s.phase * lenOf(m, cs), true), s.wSprint);
         // backwards and sideways: their own strides (their own speeds)
         float sideK = 0;
-        if (s.wBack > 0) mix(mv, at(m, cb, s.phaseBack * lenOf(m, cb), true), s.wBack);
-        if (s.wSideL > 0) { mix(mv, at(m, csl, s.phaseSide * lenOf(m, csl), true), s.wSideL); sideK += s.wSideL; }
-        if (s.wSideR > 0) { mix(mv, at(m, csr, s.phaseSide * lenOf(m, csr), true), s.wSideR); sideK += s.wSideR; }
+        if (s.wBack > 0) mixPose(m, mv, at(m, cb, s.phaseBack * lenOf(m, cb), true), s.wBack);
+        if (s.wSideL > 0) { mixPose(m, mv, at(m, csl, s.phaseSide * lenOf(m, csl), true), s.wSideL); sideK += s.wSideL; }
+        if (s.wSideR > 0) { mixPose(m, mv, at(m, csr, s.phaseSide * lenOf(m, csr), true), s.wSideR); sideK += s.wSideR; }
         (void)sideK;
         if (s.wEight > 0 && c.eight) {
             const std::string* n8[8] = { &c.walkGuard, &c.walkFR, &c.strafeRight, &c.walkBR, &c.walkBack, &c.walkBL, &c.strafeLeft, &c.walkFL };
             std::vector<double> e; float sum = 0;
-            for (int i = 0; i < 8; i++) if (s.w8[i] > 1e-3f) { int k8 = m.findClip(*n8[i]); if (k8 < 0) continue; sum += s.w8[i]; std::vector<double> q = at(m, k8, s.phase8 * lenOf(m, k8), true); if (e.empty()) e = q; else mix(e, q, s.w8[i] / sum); }
-            if (!e.empty()) mix(mv, e, s.wEight);
+            for (int i = 0; i < 8; i++) if (s.w8[i] > 1e-3f) { int k8 = m.findClip(*n8[i]); if (k8 < 0) continue; sum += s.w8[i]; std::vector<double> q = at(m, k8, s.phase8 * lenOf(m, k8), true); if (e.empty()) e = q; else mixPose(m, e, q, s.w8[i] / sum); }
+            if (!e.empty()) mixPose(m, mv, e, s.wEight);
         }
-        mix(p, mv, s.wMove);
+        mixPose(m, p, mv, s.wMove);
     }
     if (s.wCrouch > 0) {
         std::vector<double> cp = at(m, cci, s.tCrouch, true);
-        if (ccw >= 0) mix(cp, at(m, ccw, s.phaseCrouch * lenOf(m, ccw), true), s.wMove);
-        mix(p, cp, s.wCrouch);
+        if (ccw >= 0) mixPose(m, cp, at(m, ccw, s.phaseCrouch * lenOf(m, ccw), true), s.wMove);
+        mixPose(m, p, cp, s.wCrouch);
     }
     if (s.wAir > 0 && (cjr >= 0 || cjf >= 0)) {
         std::vector<double> ap = cjr >= 0 ? at(m, cjr, s.air, true) : at(m, cjf, s.air, true);
-        if (cjf >= 0 && cjr >= 0) mix(ap, at(m, cjf, s.air, true), s.wFall);
+        if (cjf >= 0 && cjr >= 0) mixPose(m, ap, at(m, cjf, s.air, true), s.wFall);
         const int cra = m.findClip(c.runJumpAir);
         if (s.runJump && cra >= 0) ap = at(m, cra, s.air, true);   // (a running jump: its own hang in the air, legs split)
-        mix(p, ap, s.wAir);
+        mixPose(m, p, ap, s.wAir);
     }
 
     // in deep water: treading / the breaststroke / the crawl on the surface, hovering / the breaststroke / the dolphin kick under it
@@ -233,15 +232,15 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         auto blend3 = [&](const std::string& idle, const std::string& slow, const std::string& fast) {
             int a = m.findClip(idle), b = m.findClip(slow), f = m.findClip(fast);
             std::vector<double> q = a >= 0 ? at(m, a, s.tSwim, true) : p;
-            if (b >= 0) mix(q, at(m, b, s.tSwim, true), s.wSwimMove);
-            if (f >= 0) mix(q, at(m, f, s.tSwim, true), s.wSwimFast * s.wSwimMove);
+            if (b >= 0) mixPose(m, q, at(m, b, s.tSwim, true), s.wSwimMove);
+            if (f >= 0) mixPose(m, q, at(m, f, s.tSwim, true), s.wSwimFast * s.wSwimMove);
             return q;
         };
         std::vector<double> sw = blend3(c.swimIdle, c.swim, c.swimFast);
-        if (s.wUnder > 0) mix(sw, blend3(c.underIdle, c.under, c.underFast), s.wUnder);
-        mix(p, sw, s.wSwim);
+        if (s.wUnder > 0) mixPose(m, sw, blend3(c.underIdle, c.under, c.underFast), s.wUnder);
+        mixPose(m, p, sw, s.wSwim);
     }
-    if (s.diving && !in.swim && s.wAir > 0) { int cf = m.findClip(c.diveFall); if (cf >= 0) mix(p, at(m, cf, s.air, true), s.wAir); }   // (head-first in the air)
+    if (s.diving && !in.swim && s.wAir > 0) { int cf = m.findClip(c.diveFall); if (cf >= 0) mixPose(m, p, at(m, cf, s.air, true), s.wAir); }   // (head-first in the air)
 
     // crouching down / standing up on the spot: their own clips (walking: just the blend)
     if (in.crouch != s.crouchPrev) {
@@ -325,12 +324,12 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
                 s.rootX = b[q] - a[q]; s.rootZ = b[q + 2] - a[q + 2]; s.rootYaw = std::remainder(b[q + 4] - a[q + 4], 360.0);
                 sp2[q] = z[q]; sp2[q + 2] = z[q + 2]; sp2[q + 4] = z[q + 4];
             }
-            if (s.shot == HeroShot::Knockdown && s.shotT >= L) { s.shot = HeroShot::Lying; s.shotT = 0; mix(p, sp2, 1); }   // (down: he lies in its last pose)
+            if (s.shot == HeroShot::Knockdown && s.shotT >= L) { s.shot = HeroShot::Lying; s.shotT = 0; mixPose(m, p, sp2, 1); }   // (down: he lies in its last pose)
             else if (cutAtEnd && ending && s.shotT >= L) { s.shot = HeroShot::None; s.shotClip = -1; s.shotW = 0; }   // (ends on idle: no fade, the root's offset is already his)
             else {
                 s.shotW = approach(s.shotW, ending ? 0.f : 1.f, ending ? 9.f : 16.f, dt);
                 if (s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying || s.shot == HeroShot::GetUp || s.shot == HeroShot::Stagger) s.shotW = std::max(s.shotW, ending ? s.shotW : 1.f);
-                mix(p, sp2, s.shotW);
+                mixPose(m, p, sp2, s.shotW);
                 if (ending && s.shotW <= 0) { s.shot = HeroShot::None; s.shotClip = -1; }
             }
         }
@@ -345,22 +344,26 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         std::vector<double> op = at(m, s.over, s.overT, false);
         int torso = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "torso") { torso = i; break; }
         double lower = s.overW * (1 - std::clamp(s.wMove * 1.5f, 0.f, 1.f));
-        for (size_t i = 0; i < p.size() && i < op.size(); i++) {
+        for (size_t i = 0; i < p.size() && i < op.size(); i += 9) {
             int part = (int)(i / 9); bool up = false;
             for (int q = part, g = 0; q >= 0 && g < 64; q = m.parts[q].parentPart, g++) if (q == torso) { up = true; break; }
             double w = up || torso < 0 ? s.overW : lower; if (w <= 0) continue;
-            double d = op[i] - p[i]; if (i % 9 >= 3 && i % 9 < 6) d = std::remainder(d, 360.0); p[i] += d * w;
+            partMix(&p[i], &op[i], w, m.parts[part].order);
         }
         if (ending && s.overW <= 0) { s.over = -1; s.overDrink = false; }
     }
 
     // on a ledge: its clips alone (they are posed from the edge, so nothing else mixes in); after a climb, its last pose fades into the normal ones
     if (in.ledge) {
-        if (in.ledge != s.ledgeMode) { s.ledgeMode = in.ledge; s.ledgeT = 0; }
+        if (in.ledge != s.ledgeMode) {
+            if (!s.ledgeMode && in.ledge != 4 && s.lastPose.size() == p.size()) { s.ledgeEnd = s.lastPose; s.ledgeIn = 1; }
+            s.ledgeMode = in.ledge; s.ledgeT = 0;
+        }
+        std::vector<double> before; if (s.ledgeIn > 0 && in.ledge != 4) before = in.ledge == 1 ? s.ledgeEnd : s.lastPose;
         s.ledgeT += dt; s.shot = HeroShot::None; s.shotClip = -1; s.shotW = 0; s.air = 0; s.wAir = 0;
         const int cg = m.findClip(c.ledgeGrab), ch = m.findClip(c.ledgeHang), cc = m.findClip(c.ledgeClimb);
         std::vector<double> lp;
-        if (in.ledge == 4 && in.own && in.own->size() == p.size()) { s.ledgeEnd = *in.own; s.ledgeFade = 1; return *in.own; }
+        if (in.ledge == 4 && in.own && in.own->size() == p.size()) { s.ledgeEnd = *in.own; s.ledgeFade = 1; s.ledgeIn = 0; s.lastPose = *in.own; return *in.own; }
         if (in.ledge == 1) {
             float gl = cg >= 0 ? lenOf(m, cg) : 0.f;
             lp = cg >= 0 && s.ledgeT < gl ? at(m, cg, s.ledgeT, false) : ch >= 0 ? at(m, ch, s.ledgeT - gl, true) : p;
@@ -375,13 +378,18 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
             lp = cx >= 0 ? at(m, cx, s.ledgeT, false) : p;
             s.ledgeEnd = lp; s.ledgeFade = 1;
         }
-        return lp;
+        if (!before.empty() && before.size() == lp.size()) {   // (his posture only: where he hangs is the ledge's)
+            for (size_t i = 0; i < lp.size(); i++) if (i % 9 < 3) before[i] = lp[i];
+            mixPose(m, lp, before, in.ledge == 1 ? s.ledgeIn : std::exp(-dt / 0.04f)); s.ledgeIn = std::max(0.f, s.ledgeIn - dt / 0.12f);
+        }
+        s.lastPose = lp; return lp;
     }
     if (s.ledgeMode) { s.ledgeMode = 0; s.ledgeT = 0; }
     if (s.ledgeFade > 0 && s.ledgeEnd.size() == p.size()) {   // (his posture only: where the parts sit stays the normal pose's - the climb's end is posed 6 px back from the edge)
         std::vector<double> e = s.ledgeEnd; for (size_t i = 0; i < e.size(); i++) if (i % 9 < 3) e[i] = p[i];
-        mix(p, e, s.ledgeFade); s.ledgeFade = std::max(0.f, s.ledgeFade - dt / 0.18f);
+        mixPose(m, p, e, s.ledgeFade); s.ledgeFade = std::max(0.f, s.ledgeFade - dt / 0.18f);
     }
+    s.ledgeIn = 0; s.lastPose = p;
     return p;
 }
 
@@ -404,13 +412,9 @@ HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::stri
 bool heroHasWeaponMoves(const MeshModel& m, const std::string& prefix) {
     return !prefix.empty() && ((m.findClip(prefix + "idle") >= 0 && m.findClip(prefix + "walk") >= 0 && m.findClip(prefix + "run") >= 0) || m.findClip(prefix + "guard") >= 0);   // (v27: staff, wand and bow have only their guard and its moves)
 }
-void heroPoseMix(std::vector<double>& a, const std::vector<double>& b, float k) {
+void heroPoseMix(const MeshModel& m, std::vector<double>& a, const std::vector<double>& b, float k) {
     if (a.size() != b.size()) { if (k >= 0.5f) a = b; return; }
-    for (size_t i = 0; i < a.size(); i++) {
-        double d = b[i] - a[i]; int ch = (int)(i % 9);
-        if (ch >= 3 && ch <= 5) d = std::remainder(d, 360.0);   // (a turn: the short way round)
-        a[i] += d * k;
-    }
+    mixPose(m, a, b, k);
 }
 
 } // namespace mc

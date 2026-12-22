@@ -117,6 +117,7 @@ void App::DrawHud(ImDrawList* dl) {
             Line3D(dl, eye, look, col);
             ImVec2 sp; if (Project({ f.x, f.y + H + 0.3, f.z }, sp)) dl->AddText(ImVec2(sp.x - 18, sp.y - 14), col, "Spawn");
         }
+        if (playMode && showHitbox) DrawHitbox(dl);
         if (settings.showFps) {   // frames a second (uncapped unless VSync is on)
             char ft[48]; snprintf(ft, sizeof ft, "%.0f fps  %.2f ms", fps, fps > 0 ? 1000.0 / fps : 0.0);
             ImVec2 ts = ImGui::CalcTextSize(ft); ImVec2 p(vx + cw - ts.x - 12, vy + 8);

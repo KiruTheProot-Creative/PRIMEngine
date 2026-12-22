@@ -23,6 +23,7 @@
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
+#include "../src/game/bodyshape.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -1585,6 +1586,39 @@ int main() {
         CHECK(length(gm - (ga + gh) * 0.5) < 1e-6 && std::fabs(length(ta - gm) - 18 / 16.0) < 1e-6 && length(blendWeapon(sw, away, inHand, w.grip, 0).pos - away.pos) < 1e-12,
               "half way between: the grip half way, the blade its own length (turning, not stretching)");
     }
+    {   // turning a part toward another pose: the short way round as a real turn, in every order of the three angles
+        auto dirs = [](const double r[3], int order, V3 out[3]) {   // where the three axes point after the turn
+            static const int seq[6][3] = { { 0, 1, 2 }, { 0, 2, 1 }, { 1, 2, 0 }, { 1, 0, 2 }, { 2, 0, 1 }, { 2, 1, 0 } };
+            for (int i = 0; i < 3; i++) { double v[3] = { i == 0 ? 1.0 : 0, i == 1 ? 1.0 : 0, i == 2 ? 1.0 : 0 };
+                for (int k = 0; k < 3; k++) { int ax = seq[order][k], u = (ax + 1) % 3, w = (ax + 2) % 3; double c = std::cos(r[ax] * 3.14159265358979 / 180), s = std::sin(r[ax] * 3.14159265358979 / 180), a = v[u] * c - v[w] * s, b = v[u] * s + v[w] * c; v[u] = a; v[w] = b; }
+                out[i] = { v[0], v[1], v[2] }; } };
+        auto angle = [&](const double p[3], const double q[3], int o) { V3 a[3], b[3]; dirs(p, o, a); dirs(q, o, b); return std::acos(std::clamp((dot(a[0], b[0]) + dot(a[1], b[1]) + dot(a[2], b[2]) - 1) / 2, -1.0, 1.0)) * 180 / 3.14159265358979; };
+        double worst = 0; unsigned rs = 7; auto rnd = [&]() { rs = rs * 1103515245u + 12345u; return (double)((rs >> 8) % 7200) / 10 - 360; };
+        for (int o = 0; o < 6; o++) for (int i = 0; i < 300; i++) {
+            double a[3] = { rnd(), rnd(), rnd() }, b[3] = { rnd(), rnd(), rnd() }; if (i % 10 == 0) a[1] = 90; if (i % 10 == 1) { b[0] = 90; b[2] = -90; }
+            double full = angle(a, b, o), c[3] = { a[0], a[1], a[2] }; turnMix(c, b, 0.25, o); worst = std::max({ worst, std::fabs(angle(a, c, o) - full * 0.25), std::fabs(angle(c, b, o) - full * 0.75) });
+        }
+        CHECK(worst < 0.01, "turning from pose to pose: evenly, the shortest way, whatever the angles (off by %.4f degrees at most)", worst);
+        double same[3] = { 0, 0, 0 }, other[3] = { 180, 180, 180 }, most = 0; for (double w : { 0.2, 0.5, 0.8 }) { double c[3] = { 0, 0, 0 }; turnMix(c, other, w, 0); most = std::max(most, angle(same, c, 0)); }
+        CHECK(most < 1e-6, "... two ways to write the same turn: nothing moves (no arms wheeling round: %.1f degrees)", most);
+    }
+    {   // his hitbox: a box round each part as it is posed; stretched out in the water, his head and feet need room as well
+        MeshModel m; m.unitScale = 1 / 16.0; m.lo = { -2, 0, -2 }; m.sx = 0.25; m.sy = 1; m.sz = 0.25; MeshPart pt{}; pt.name = "torso"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        for (int i = 0; i < 8; i++) { MeshVert v{}; v.p[0] = (i & 1) ? 2.f : -2.f; v.p[1] = (i & 2) ? 16.f : 0.f; v.p[2] = (i & 4) ? 2.f : -2.f; m.raw.push_back(v); m.vpart.push_back(0); }
+        WorldObject at; at.pos = { 10, 5, 10 }; at.scale = 1; std::vector<double> up = m.pose(-1, 0), lying = up; lying[3] = 90;
+        auto a = bodyBoxes(m, up, nullptr, nullptr, at), b = bodyBoxes(m, lying, nullptr, nullptr, at); Box3 ab = a.size() == 1 ? bodyBoxBounds(a[0]) : Box3{}, bb = b.size() == 1 ? bodyBoxBounds(b[0]) : Box3{};
+        CHECK(a.size() == 1 && b.size() == 1 && std::fabs(ab.hi.y - ab.lo.y - 1) < 1e-6 && std::fabs(ab.hi.z - ab.lo.z - 0.25) < 1e-6 && std::fabs(bb.hi.y - bb.lo.y - 0.25) < 1e-6 && std::fabs(bb.hi.z - bb.lo.z - 1) < 1e-6,
+              "the hitbox follows the pose: standing %.2f high, lying %.2f high and %.2f long", ab.hi.y - ab.lo.y, bb.hi.y - bb.lo.y, bb.hi.z - bb.lo.z);
+        Box3 overHead{ { 9.9, 5.6, 9.9 }, { 10.1, 5.9, 10.1 } }; CHECK(a.size() == 1 && bodyBoxTouches(a[0], overHead) && !bodyBoxTouches(b[0], overHead), "... something at head height touches him standing, not lying");
+        BodyBox t; t.c = { 0, 0, 0 }; t.x = V3{ 0.7071, 0, 0.7071 }; t.y = { 0, 1, 0 }; t.z = V3{ -0.07071, 0, 0.07071 };
+        CHECK(!bodyBoxTouches(t, { { 0.4, -1, -0.6 }, { 0.6, 1, -0.4 } }) && bodyBoxTouches(t, { { 0.4, -1, 0.4 }, { 0.6, 1, 0.6 } }), "... a turned box touches along itself, not in the empty corner beside it");
+        BlockRegistry lr; registerBuiltinBlocks(lr); World lw(lr); lw.gen.layers = { { lr.find("stone"), 3 } }; lw.stream({ 0, 0, 0 }, 3, 3, 100000);
+        BlockId st = lr.find("stone"); double gy = 0; { Hit g; if (lw.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, g)) gy = g.py; }
+        for (int x = 3; x <= 7; x++) for (int y = 0; y < 4; y++) lw.set(x, (int)gy + y, 5, st);
+        V3 mid{ 5.5, gy + 2, 4.4 }, d = bodyRoom(lw, mid, { mid + V3{ 0, 0, 0.8 }, mid + V3{ 0, 0, -0.8 } }, 0.17);
+        CHECK(std::fabs(d.x) < 1e-9 && d.z < -0.3 && std::fabs(mid.z + d.z + 0.8 + 0.17 - 5) < 0.26, "... swimming at a wall: he stops with his head before it, not in it (moved back %.2f)", d.z);
+        CHECK(length(bodyRoom(lw, mid, { mid + V3{ 0.8, 0, 0 }, mid + V3{ -0.8, 0, 0 } }, 0.17)) < 1e-9, "... along the wall there is room");
+    }
     {   // climbing: ladders and climbable walls, from below, from above, and off again (a model with the clips only: where he goes is what counts)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
         auto clip = [&](const char* n, float len) { AnimClip c; c.name = n; c.length = len; m.clips.push_back(c); };
@@ -2402,7 +2436,7 @@ int main() {
         bool picked = ss.idle == "ss_idle" && ss.walk == "ss_walk" && ss.run == "ss_run" && ss.sprint == "sprint" && ss.rollForward == "ss_roll_forward" && ss.walkBack == "ss_walk_back";
         bool locked = ssLock.idle == "ss_guard" && ssLock.walk == "ss_walk_guard" && sw.idle == "ss_guard" && none.idle == "idle";
         bool sets = heroHasWeaponMoves(m, "ss_") && !heroHasWeaponMoves(m, "sw_") && !heroHasWeaponMoves(m, "");
-        std::vector<double> a(18, 0.0), b(18, 0.0); a[3] = 170; b[3] = -170; b[0] = 10; heroPoseMix(a, b, 0.5f);
+        std::vector<double> a(18, 0.0), b(18, 0.0); a[3] = 170; b[3] = -170; b[0] = 10; MeshModel mm; mm.parts.resize(2); heroPoseMix(mm, a, b, 0.5f);
         bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
         CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
     }
