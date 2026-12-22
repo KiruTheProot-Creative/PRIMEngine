@@ -279,22 +279,28 @@ void World::stream(I3 center, int rh, int rv, int maxLoads, double maxMs) {
             return a.x * a.x + a.y * a.y * 2 + a.z * a.z < b.x * b.x + b.y * b.y * 2 + b.z * b.z; });
         offH = rh; offV = rv;
     }
+    // the same place as before: go on where it stopped; all there already: nothing to look at (12 000 lookups a frame, standing still)
+    const bool here = streamed && center == streamAt && rh == streamRH && rv == streamRV && unloads == streamUnloads;
+    if (!here) { streamPos = 0; streamed = true; streamAt = center; streamRH = rh; streamRV = rv; }
     int loadedNow = 0;
-    for (const I3& o : offsets) {
+    for (; streamPos < offsets.size(); streamPos++) {
+        const I3& o = offsets[streamPos];
         if (loadedNow >= maxLoads) break;
         I3 c{ center.x + o.x, center.y + o.y, center.z + o.z };
         if (!chunk(c)) {
             loadChunk(c); loadedNow++;
-            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > maxMs) break;   // (24 at once was up to 34 ms: a hitch)
+            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > maxMs) { streamPos++; break; }   // (24 at once was up to 34 ms: a hitch)
         }
     }
     // unload what is clearly out of range (a margin avoids load/unload flicker at the edge)
+    if (here) return;
     std::vector<I3> drop;
     for (auto& kv : chunks) {
         I3 d{ kv.first.x - center.x, kv.first.y - center.y, kv.first.z - center.z };
         if (d.x * d.x + d.z * d.z > (rh + 2) * (rh + 2) || std::abs(d.y) > rv + 2) drop.push_back(kv.first);
     }
     for (auto& c : drop) unloadChunk(c);
+    streamUnloads = unloads;
 }
 
 void World::saveAll() {

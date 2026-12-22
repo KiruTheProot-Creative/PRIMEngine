@@ -57,6 +57,7 @@ public:
     static constexpr int MULTI_REACH = 64;            // a multi-block picture lines up with the corner of its group: counted this far at most
 
     // loads missing chunks near `center` (nearest first, at most maxLoads per call) and unloads far ones
+    bool streamed = false; I3 streamAt{ 0, 0, 0 }; int streamRH = 0, streamRV = 0; size_t streamPos = 0; uint64_t streamUnloads = 0;   // (stream: how far through its list it is, and for where)
     void stream(I3 center, int radiusH, int radiusV, int maxLoads, double maxMs = 1e9);   // maxMs: stop loading after this long (a frame's share)
     void saveAll();                                   // every changed chunk + region files
     std::vector<I3> savedChunks() { return store ? store->savedChunks() : std::vector<I3>{}; }   // (the map editor reads the whole saved world)

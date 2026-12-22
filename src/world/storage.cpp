@@ -59,16 +59,17 @@ bool RegionStore::decode(const std::vector<uint8_t>& d, Chunk& out, int version)
 RegionStore::Region& RegionStore::region(I3 rp) {
     auto it = regions.find(rp);
     if (it == regions.end()) {
-        // keep at most 64 regions in memory: write out the least recently used one
-        if (regions.size() >= 64) {
+        // keep at most 256 regions in memory: write out the least recently used one (64 were fewer than the view distance touches: the same files were read over and over)
+        if (regions.size() >= 256) {
             auto victim = regions.begin();
             for (auto i2 = regions.begin(); i2 != regions.end(); ++i2) if (i2->second.lastUse < victim->second.lastUse) victim = i2;
             if (victim->second.dirty) writeRegion(victim->first, victim->second);
             regions.erase(victim);
         }
         Region r; r.blobs.resize(RS * RS * RS);
-        VIn f(path(rp), std::ios::binary);
+        VIn f(savedIn(rp) ? path(rp) : std::string(), std::ios::binary);   // (no file: not asked for)
         if (f) {
+            reads++;
             std::vector<uint8_t> all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             if (all.size() >= 8 + RS * RS * RS * 4 && all[0] == 'M' && all[1] == 'C' && all[2] == 'R' && all[3] == 'G') {
                 uint32_t version = get32(&all[4]);
@@ -104,15 +105,37 @@ static int slot(I3 c) { int x = floorMod(c.x, RegionStore::RS), y = floorMod(c.y
 static I3 regionOf(I3 c) { return { floorDiv(c.x, RegionStore::RS), floorDiv(c.y, RegionStore::RS), floorDiv(c.z, RegionStore::RS) }; }
 
 bool RegionStore::load(I3 cpos, Chunk& out) {
+    if (!has(cpos)) return false;
     Region& r = region(regionOf(cpos));
     const auto& blob = r.blobs[slot(cpos)];
     if (blob.empty()) return false;
     return decode(blob, out);
 }
-bool RegionStore::has(I3 cpos) { Region& r = region(regionOf(cpos)); return !r.blobs[slot(cpos)].empty(); }
+bool RegionStore::has(I3 cpos) { const Saved* s = savedIn(regionOf(cpos)); return s && s->test((size_t)slot(cpos)); }
+const RegionStore::Saved* RegionStore::savedIn(I3 rp) {
+    if (!listed) {   // every region file's list of sizes, once
+        listed = true;
+        std::vector<std::string> names; for (const VfsEntry& e : vfsList(dir)) if (!e.dir) names.push_back(e.name);
+        std::error_code ec; for (const auto& e : std::filesystem::directory_iterator(dir, ec)) names.push_back(e.path().filename().string());   // (a folder with accents in its name: found under either spelling, as files are read)
+        for (const std::string& name : names) {   // r.X.Y.Z.mcr
+            int x, y, z; char tail[8] = {};
+            if (sscanf(name.c_str(), "r.%d.%d.%d.%7s", &x, &y, &z, tail) != 4 || std::string(tail) != "mcr") continue;
+            std::vector<char> h(8 + RS * RS * RS * 4); const std::string p = path({ x, y, z });
+            if (saved.count({ x, y, z })) continue;
+            if (vfsInPak(p)) { VIn f(p, std::ios::binary); if (!f.read(h.data(), (std::streamsize)h.size())) continue; }
+            else {   // (the same two spellings vfsRead tries; only the sizes at the start)
+                std::ifstream f(p, std::ios::binary); if (!f) { try { f.clear(); f.open(std::filesystem::u8path(p), std::ios::binary); } catch (...) {} }
+                if (!f.read(h.data(), (std::streamsize)h.size())) continue;
+            }
+            if (h[0] != 'M' || h[1] != 'C' || h[2] != 'R' || h[3] != 'G') continue;
+            Saved& s = saved[{ x, y, z }]; for (int i = 0; i < RS * RS * RS; i++) if (get32((const uint8_t*)&h[8 + i * 4]) > 0) s.set((size_t)i);
+        }
+    }
+    auto it = saved.find(rp); return it == saved.end() ? nullptr : &it->second;
+}
 void RegionStore::save(const Chunk& c) {
-    Region& r = region(regionOf(c.pos));
-    r.blobs[slot(c.pos)] = encode(c); r.dirty = true;
+    savedIn(regionOf(c.pos)); Region& r = region(regionOf(c.pos));
+    r.blobs[slot(c.pos)] = encode(c); r.dirty = true; saved[regionOf(c.pos)].set((size_t)slot(c.pos));
 }
 std::vector<I3> RegionStore::savedChunks() {
     std::vector<I3> rs;

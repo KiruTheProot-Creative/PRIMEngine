@@ -108,5 +108,18 @@ int main() {
         printf("      streaming radius 16: %zu chunks in %.0f ms\n", w.loadedCount(), ms);
     }
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
+    {   // land never changed asks nothing of the disk; saved regions are read once each, however many the view touches
+        std::string dir = "/tmp/prim_r\xC3\xA9gions"; std::filesystem::remove_all(dir); std::filesystem::create_directories(dir); const BlockId st = reg.find("stone"); int made = 0;
+        { World w(reg); flat(w, reg); w.store = std::make_unique<RegionStore>(dir); for (int x = 0; x < 100; x++) { w.set(x * 128, 40, 0, st); made++; } w.saveAll(); }
+        RegionStore s(dir); for (int x = -200; x < 200; x++) for (int z = 1; z < 60; z++) s.has({ x, 9, z }); uint64_t none = s.filesRead();
+        Chunk c; bool all = true; for (int round = 0; round < 3; round++) for (int x = 0; x < 100; x++) { c = Chunk{}; all = all && s.has({ x * 8, 2, 0 }) && s.load({ x * 8, 2, 0 }, c); }
+        CHECK(none == 0 && all && s.filesRead() == (uint64_t)made, "region files: untouched land reads none, 100 saved ones are read once each (%d)", (int)s.filesRead());
+        Chunk n; n.pos = { 3, 50, 3 }; n.b[0] = st; bool before = s.has(n.pos); s.save(n); Chunk back; CHECK(!before && s.has(n.pos) && s.load(n.pos, back) && back.b[0] == st, "a chunk just saved is known and read back");
+    }
+    {   // standing still: nothing looked at again; something let go or a wider view: filled in again
+        World w(reg); flat(w, reg); for (int i = 0; i < 200; i++) w.stream({ 0, 0, 0 }, 4, 2, 5); size_t full = w.loadedCount(); World o(reg); flat(o, reg); o.stream({ 0, 0, 0 }, 4, 2, 100000);
+        w.unloadChunk({ 1, 0, 1 }); w.stream({ 0, 0, 0 }, 4, 2, 5); bool again = w.loadedCount() == full; w.stream({ 0, 0, 0 }, 5, 2, 100000);
+        CHECK(full == o.loadedCount() && again && w.loadedCount() > full, "chunks a few at a time end up all there (%d)", (int)full);
+    }
     return fails ? 1 : 0;
 }
