@@ -25,6 +25,8 @@ struct SaveGame {
     std::string questLog;                             // QuestLog::text()
     std::string spells;                               // SpellKnowledge::text()
     std::string skills;                               // SkillProgress::text()
+    struct Frozen { int minute = 0; V3 pos{ 0, 0, 0 }; double yaw = 0; };
+    std::map<std::string, Frozen> frozen;             // the swallowed, where and when the dark took them ("npc id world")
     std::set<std::string> met;                        // the NPCs the keeper has talked to (their ids)
     std::map<std::string, WorldMemory> worlds;        // what happened in each world (events that ran, locks, doors, broken blocks)
     std::map<std::string, std::map<uint32_t, float>> taken;   // the pickups taken in each world (< 0: gone for good, else seconds until it is back)

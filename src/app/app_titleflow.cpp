@@ -39,7 +39,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
-        g.met = npcMet; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
+        g.met = npcMet; g.frozen = npcFrozen; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
         if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
         journeySavedAt = g.savedAt;
@@ -70,7 +70,7 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         if (g.hour >= 0) settings.timeOfDay = g.hour;
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
         questLog.parse(g.questLog);
-        npcMet = g.met; npcLastSaid.clear(); TalkEnd(); talk = TalkState{};   // (who he has met; a conversation in the way ends)
+        npcMet = g.met; npcFrozen = g.frozen; npcRt.clear(); npcLastMinute = -1; npcLastSaid.clear(); TalkEnd(); talk = TalkState{};   // (who he has met; a conversation in the way ends)
         {   std::string mp = saveSlotPath(projectDir, slot); mp = mp.substr(0, mp.size() - 4) + ".map";
             std::ifstream in(mp, std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); MapLoadBytes(b); }
         if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)

@@ -1362,5 +1362,9 @@ void App::DarkZoneCB(LookCB& lc) const {   // the four dark zones nearest the ca
         V3 la; bool lit = DarkLantern(la);
         if (!lit) la = playMode ? player.feet + V3{ 0, 1, 0 } : camPos;
         lc.dkLant[0] = (float)(la.x - camPos.x); lc.dkLant[1] = (float)(la.y - camPos.y); lc.dkLant[2] = (float)(la.z - camPos.z); lc.dkLant[3] = lit ? heroDarkIn : 0;
+        std::vector<std::pair<double, const NpcRt*>> sw; if (playMode) for (const NpcRt& r : npcRt) if (r.placed && r.posed && r.dark.on && !r.at.lying) { V3 d = r.pos - camPos; double q = dot(d, d); if (q < 90 * 90) sw.push_back({ q, &r }); }
+        std::sort(sw.begin(), sw.end(), [](auto& a, auto& b) { return a.first < b.first; }); const int ns = (int)std::min<size_t>(8, sw.size());
+        for (int i = 0; i < ns; i++) { V3 d = sw[i].second->pos - camPos; lc.dkSw[i][0] = (float)d.x; lc.dkSw[i][1] = (float)d.y; lc.dkSw[i][2] = (float)d.z; lc.dkSw[i][3] = (float)sw[i].second->tall; }
+        lc.dkCam[2] = (float)ns; lc.dkCam[3] = 0;
         lc.dkCam[0] = heroDarkDeep; lc.dkCam[1] = std::clamp(1 - heroDarkDeep * 1.6f, 0.f, 1.f);   // (deep inside, even the smudge is gone)
     }

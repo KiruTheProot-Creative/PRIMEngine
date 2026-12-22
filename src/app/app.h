@@ -19,6 +19,7 @@
 #include "../game/mapnotes.h"
 #include "../game/npcs.h"
 #include "../game/npcmove.h"
+#include "../game/swallowed.h"
 #include "../game/talk.h"
 #include "../game/crafting.h"
 #include "../game/spells.h"
@@ -240,7 +241,7 @@ struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
-struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
+struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4], dkSw[8][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
 struct App;
 inline App* g_app = nullptr;
@@ -464,7 +465,8 @@ struct App {
     struct NpcRt { std::string id, model; ModelGpu gpu; HeroState anim; NpcSpot at; const NpcRoutineEntry* entry = nullptr; bool placed = false; double tryIn = 0, owed = 0; int sleepClip = -1; ComPtr<ID3D11ShaderResourceView> skin;
                    bool walking = false; double waitT = 0; MapPt target{}; uint32_t seed = 0; int floorY = 0, wanderArea = 0; V3 pos{ 0, 0, 0 }; double yaw = 0, pitch = 0, roll = 0, scale = 1; bool posed = false;
                    int go = 0; NpcWay way; size_t wp = 0; NpcSpot next; V3 goal{ 0, 0, 0 }; double goalYaw = 0, goalPitch = 0, goalRoll = 0; int nextSleep = -1, nextArea = 0;   // go: 0 at their place, 1 looking for the way, 2 walking, 3 far away: on paper
-                   double tall = 1.8, speed = 0, vy = 0, stuck = 0, stepD = 0, touch = 0, headYaw = 0, headPitch = 0; int tries = 0, swing = -1; bool ground = true; V3 off{ 0, 0, 0 }, shove{ 0, 0, 0 }; };   // off: drawn this far from where they are (steps and arriving ease out)
+                   double tall = 1.8, speed = 0, vy = 0, stuck = 0, stepD = 0, touch = 0, headYaw = 0, headPitch = 0; int tries = 0, swing = -1; bool ground = true; V3 off{ 0, 0, 0 }, shove{ 0, 0, 0 }; Swallowed dark; std::vector<double> lastPose; };   // off: drawn this far from where they are (steps and arriving ease out)
+    std::map<std::string, SaveGame::Frozen> npcFrozen; std::map<int, ParticleEmitter> npcFlames; void NpcSwallow(NpcRt& r, const NpcDef& n, const MeshModel& m, int minute); void NpcSwallowed(NpcRt& r, const NpcDef& n, double dt);   // (the swallowed: saved; their violet and black flames)
     struct NpcDoor { Box3 b; uint32_t id = 0; bool locked = false, shut = true; }; std::vector<NpcDoor> npcDoors; std::map<uint32_t, double> npcDoorHold; double npcLookBudget = 0; int npcLastMinute = -1;   // (this frame's doors; the ones an NPC holds open, seconds left; ms left for finding ways)
     NpcCell NpcCellAt(int x, int y, int z) const; bool NpcSeen(V3 p) const; void NpcStepSound(V3 at); void NpcHitBy(int i, V3 from); void NpcHits(); void NpcSettle(NpcRt& r); void NpcGo(NpcRt& r);
     void NpcWalk(NpcRt& r, double dt, double h); void NpcBodies(double dt); void NpcLooksAt(NpcRt& r, const MeshModel& m, std::vector<double>& pose, double dt);   // (walking ... wanderArea: wandering inside their area)

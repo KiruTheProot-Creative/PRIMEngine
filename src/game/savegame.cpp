@@ -28,6 +28,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
       << "\nhealth " << g.health << "\nmana " << g.mana << "\nquest " << (g.questOn ? 1 : 0) << "\nquest_name " << oneLine(g.questName)
       << "\nquest_objective " << oneLine(g.questObjective) << "\nquest_marker " << oneLine(g.questMarker) << "\n";
     for (const std::string& k : g.keys) f << "key " << oneLine(k) << "\n";
+    for (auto& kv : g.frozen) f << "frozen " << kv.second.minute << " " << kv.second.pos.x << " " << kv.second.pos.y << " " << kv.second.pos.z << " " << kv.second.yaw << " " << oneLine(kv.first) << "\n";
     for (const std::string& k : g.met) f << "met " << oneLine(k) << "\n";
     for (auto& c : g.counts) f << "count " << c.second << " " << oneLine(c.first) << "\n";
     if (g.hour >= 0) f << "hour " << g.hour << "\n";
@@ -63,6 +64,7 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "quest") { int v = 0; f >> v; g.questOn = v != 0; }
         else if (k == "quest_name") g.questName = fromLine(rest()); else if (k == "quest_objective") g.questObjective = fromLine(rest()); else if (k == "quest_marker") g.questMarker = fromLine(rest());
         else if (k == "key") g.keys.insert(fromLine(rest()));
+        else if (k == "frozen") { SaveGame::Frozen z; f >> z.minute >> z.pos.x >> z.pos.y >> z.pos.z >> z.yaw; g.frozen[fromLine(rest())] = z; }
         else if (k == "met") g.met.insert(fromLine(rest()));
         else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
         else if (k == "hour") f >> g.hour; else if (k == "flag") g.flags.insert(fromLine(rest())); else if (k == "gone") g.gone.insert(fromLine(rest()));

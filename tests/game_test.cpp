@@ -24,6 +24,7 @@
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
 #include "../src/game/npcmove.h"
+#include "../src/game/swallowed.h"
 #include "../src/game/bodyshape.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
@@ -1602,6 +1603,20 @@ int main() {
         CHECK(worst < 0.01, "turning from pose to pose: evenly, the shortest way, whatever the angles (off by %.4f degrees at most)", worst);
         double same[3] = { 0, 0, 0 }, other[3] = { 180, 180, 180 }, most = 0; for (double w : { 0.2, 0.5, 0.8 }) { double c[3] = { 0, 0, 0 }; turnMix(c, other, w, 0); most = std::max(most, angle(same, c, 0)); }
         CHECK(most < 1e-6, "... two ways to write the same turn: nothing moves (no arms wheeling round: %.1f degrees)", most);
+    }
+    {   // the swallowed: held still, jerking, moving only unseen
+        MeshModel m; for (const char* n : { "torso", "head", "l_hand", "r_hand", "l_lower_arm", "r_lower_arm", "l_upper_arm", "r_upper_arm" }) { MeshPart p{}; p.name = n; for (int k = 0; k < 3; k++) p.s[k] = 1; m.parts.push_back(p); }
+        AnimClip c; c.name = "run"; c.length = 1; m.clips.push_back(c); NpcDef n; n.fear = NpcFear::Fleeing; auto flee = swallowedPose(m, n, {}); n.fear = NpcFear::LookingBack; auto back = swallowedPose(m, n, {});
+        CHECK(flee.size() == 72 && back[1 * 9 + 4] > flee[1 * 9 + 4] + 40, "the swallowed: looking back, the head over the shoulder");
+        Swallowed s; s.on = true; s.rng = 77; s.pose = flee; int still = 0, jerks = 0; bool was = false; double most = 0;
+        for (int i = 0; i < 60 * 60; i++) { auto p = swallowedStep(s, m, 1 / 60.0); double d = 0; for (size_t k = 0; k < p.size(); k++) d = std::max(d, std::fabs(p[k] - flee[k])); most = std::max(most, d); if (d < 1e-9) still++; else if (!was) jerks++; was = d > 1e-9; }
+        CHECK(still > 3600 * 0.7 && jerks > 25 && most < 73, "... still most of the time (%d of 3600 frames), %d sudden jerks a minute, back to the same pose each time", still, jerks);
+        V3 pos{ 0, 0, 0 }, st; double tn; int moved = 0; s.home = pos; for (int i = 0; i < 60 * 60; i++) if (swallowedCreep(s, true, pos, { 9, 0, 0 }, 40, 1 / 60.0, st, tn)) moved++;
+        CHECK(moved == 0, "... never while he looks"); double yaw = 0; for (int i = 0; i < 60 * 600; i++) if (swallowedCreep(s, false, pos, V3{ 9, 0, 0 } - pos, 40 - yaw, 1 / 60.0, st, tn)) { moved++; pos = pos + st; yaw += tn; }
+        CHECK(moved > 20 && pos.x > 1 && pos.x < 4.01 && std::fabs(yaw - 40) < 7, "... unseen for ten minutes: %d small moves, %.1f blocks closer, turned to him - and no farther than four blocks", moved, pos.x);
+        SaveGame g; g.frozen["old_tom My World"] = { 480, { 1.5, 64, -3 }, 90 }; NpcBook bk; NpcDef q; q.id = "x"; q.name = "X"; q.swallowed = true; q.size = 0.8f; bk.npcs = { q }; NpcBook b2; bool ok = bk.save("/tmp/npcs_sw.txt") && b2.load("/tmp/npcs_sw.txt") && b2.npcs.size() == 1 && b2.npcs[0].swallowed && std::fabs(b2.npcs[0].size - 0.8f) < 1e-5;
+        g.used = true; writeSave("/tmp/prim_save_frozen.txt", g); SaveGame h; readSave("/tmp/prim_save_frozen.txt", h); auto it = h.frozen.find("old_tom My World");
+        CHECK(ok && it != h.frozen.end() && it->second.minute == 480 && it->second.pos.z == -3 && it->second.yaw == 90, "... always swallowed, their height, where the dark took them: saved");
     }
     {   // NPCs finding their way: a little world of columns (floor heights), walls, path blocks and doors
         std::map<std::pair<int, int>, double> hi; std::set<std::pair<int, int>> wall, path, door; int asked = 0;

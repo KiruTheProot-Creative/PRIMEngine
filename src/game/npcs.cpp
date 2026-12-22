@@ -36,7 +36,7 @@ bool NpcBook::save(const std::string& path) const {
             for (const NpcAnswer& a : l.answers)
                 f << " answer " << (a.act == NpcAnswerDo::StartQuest ? "start" : a.act == NpcAnswerDo::NextStep ? "next" : "none") << " " << tok(a.quest) << " " << a.step << " " << tok(a.text) << " " << tok(a.reply) << "\n";
         }
-        f << " fear " << (int)n.fear << " " << tok(n.fearClip) << " " << n.fearAt << "\nend\n";
+        f << " fear " << (int)n.fear << " " << tok(n.fearClip) << " " << n.fearAt << "\n swallowed " << (n.swallowed ? 1 : 0) << "\nend\n";
     }
     return f.done();
 }
@@ -68,6 +68,7 @@ bool NpcBook::load(const std::string& path) {
             }
         }
         else if (k == "line") { NpcLine t; int first = 0; std::string q, tx; if (l >> t.fromMinute >> t.toMinute >> q >> t.questStep >> first >> tx) { t.quest = untok(q); t.firstMeeting = first != 0; t.text = untok(tx); n->lines.push_back(t); } }
+        else if (k == "swallowed") { int v = 0; l >> v; n->swallowed = v != 0; }
         else if (k == "fear") { int fk = 0; std::string c; if (l >> fk >> c >> n->fearAt) { n->fear = (NpcFear)std::clamp(fk, 0, (int)NpcFear::COUNT - 1); n->fearClip = untok(c); } }
     }
     for (NpcDef& d : npcs) sortDay(d.routine);

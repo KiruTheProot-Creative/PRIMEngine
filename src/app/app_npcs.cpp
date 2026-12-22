@@ -286,7 +286,9 @@ void App::NpcsWindow() {
                 int ci = bm->second.findClip(m.fearClip);
                 if (ci >= 0) { Prop("At"); ImGui::SliderFloat("##fat", &m.fearAt, 0, bm->second.clips[ci].length, "%.2f s"); done(); ImGui::SameLine(); if (ImGui::SmallButton("Show the pose")) NpcShowInViewer(m, true); }
             }
-            ImGui::TextDisabled("When the dark takes their place they freeze like this. Twitching, moving while\nunseen and the flames come with the swallowed step.");
+            if (ImGui::Checkbox("Always swallowed", &m.swallowed)) save = true;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("They stand frozen from the start, dark zone or not.");
+            ImGui::TextDisabled("A dark zone reaching them freezes them where they are, like this. They twitch, violet and black\nflames rise off them, and they move a little - but only while nobody looks. When the zone goes, they live on.");
         } else ImGui::TextDisabled("Pick an NPC on the left, or make one with New.");
         ImGui::EndChild();
         ImGui::End();
@@ -319,7 +321,7 @@ void App::NpcStepSound(V3 at) {   // the hero's footsteps, from where they walk,
         if (has) PlaySoundIn(SND_WORLD, sf->step, 0.7f * std::max(0.f, sf->volume), &at);
     }
 void App::NpcHitBy(int i, V3 from) {   // hit (no fighting, no damage): they flinch from that side and stumble a step back
-        NpcRt& r = npcRt[i]; auto mi = meshModels.find(r.model); if (!r.placed || r.at.lying || mi == meshModels.end()) return;
+        NpcRt& r = npcRt[i]; auto mi = meshModels.find(r.model); if (!r.placed || r.at.lying || r.dark.on || mi == meshModels.end()) return;
         V3 to{ from.x - r.pos.x, 0, from.z - r.pos.z }; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l < 1e-3) return;
         double f = (r.yaw - game.player.bodyTurn) * 3.14159265358979 / 180, fw = (to.x * std::sin(f) + to.z * std::cos(f)) / l, sd = (to.x * std::cos(f) - to.z * std::sin(f)) / l;
         heroHit(mi->second, heroClips, r.anim, std::fabs(fw) >= std::fabs(sd) ? (fw >= 0 ? 0 : 1) : (sd > 0 ? 3 : 2));
@@ -387,10 +389,34 @@ void App::NpcWalk(NpcRt& r, double dt, double h) {   // a bit further on the way
         if (v > 0 && went < v * dt * 0.3) { r.stuck += dt; if (r.stuck > 1.5) { r.tries++; int keep = r.tries; NpcGo(r); r.tries = keep; } } else r.stuck = std::max(0.0, r.stuck - dt);
         r.stepD += went; if (r.stepD > std::max(0.4f, playerSounds.stepEvery)) { r.stepD = 0; NpcStepSound(r.pos); }
     }
+void App::NpcSwallow(NpcRt& r, const NpcDef& n, const MeshModel& m, int minute) {   // the dark has them: held where they are, in a moment of fear
+        if (talk.on && talk.npc >= 0 && talk.npc < (int)npcRt.size() && &npcRt[talk.npc] == &r) TalkEnd();
+        uint32_t h = 2166136261u; for (char c : n.id) h = (h ^ (unsigned char)c) * 16777619u;
+        r.dark = Swallowed{}; r.dark.on = true; r.dark.rng = h | 1; r.dark.home = r.pos; r.dark.from = r.lastPose;
+        r.dark.pose = r.at.lying ? (r.lastPose.empty() ? m.pose(r.sleepClip >= 0 ? r.sleepClip : m.findClip("idle"), 0) : r.lastPose) : swallowedPose(m, n, r.lastPose);
+        r.go = 0; r.walking = false; r.speed = 0; r.shove = { 0, 0, 0 };
+        npcFrozen.emplace(n.id + " " + CurrentWorld(), SaveGame::Frozen{ minute, r.pos, r.yaw });
+    }
+void App::NpcSwallowed(NpcRt& r, const NpcDef& n, double dt) {   // they move only while out of the picture; flames rise off them
+        const int i = (int)(&r - npcRt.data()); V3 c = r.pos + V3{ 0, r.tall * 0.5, 0 } - camPos; const bool seen = dot(c, camFwdNow) > length(c) * 0.25;   // (a wide picture's corners too)
+        V3 d = player.feet - r.pos, step; double turn = 0, need = std::remainder(std::atan2(d.x, d.z) * 180 / 3.14159265358979 - (r.yaw - game.player.bodyTurn), 360.0);
+        if (!r.at.lying && swallowedCreep(r.dark, seen, r.pos, d, need, dt, step, turn)) {
+            V3 v = step; bool g = true; double y = r.pos.y; r.pos = world->moveBox(r.pos, v, 0.28, r.tall, 1, g, 0.5, 0); if (std::fabs(r.pos.y - y) > 0.6) r.pos.y = y; r.yaw += turn;
+            auto f = npcFrozen.find(n.id + " " + CurrentWorld()); if (f != npcFrozen.end()) { f->second.pos = r.pos; f->second.yaw = r.yaw; }
+        }
+        V3 far1 = r.pos - camPos; if (dot(far1, far1) > 48 * 48) { npcFlames.erase(i * 2); npcFlames.erase(i * 2 + 1); return; }
+        for (int k = 0; k < 2; k++) {   // violet ones that glow, black ones that don't
+            ParticleSettings p = particlePreset("Fire"); p.light = false; p.rate = k ? 9.f : 8.f; p.life = 1.5f; p.speed = 0.45f; p.speedVar = 0.25f; p.gravity = 0.25f; p.spread = 14; p.dir = { 0, 1, 0 }; p.collide = false; p.wobble = 0.05f;
+            p.size0 = 0.15f; p.size1 = 0.02f; p.area = PArea::Box; p.areaSize = { 0.24, r.at.lying ? 0.1 : r.tall * 0.42, 0.24 }; p.additive = k == 0; p.glow = k ? 0.f : 1.6f;
+            p.color0 = k ? 0x0A0410 : 0xA24CFF; p.color1 = k ? 0x000000 : 0x3C0C78; p.alpha0 = k ? 0.75f : 0.8f; p.alpha1 = 0;
+            auto it = npcFlames.find(i * 2 + k); if (it == npcFlames.end()) it = npcFlames.emplace(i * 2 + k, ParticleEmitter(p, (uint32_t)(i * 2 + k + 1) * 2654435761u)).first;
+            it->second.s = p; it->second.update(dt, r.pos + V3{ 0, r.at.lying ? 0.25 : r.tall * 0.52, 0 }, 0, world.get());
+        }
+    }
 void App::NpcBodies(double dt) {   // they and the hero, and they among themselves, push each other aside
         auto shift = [&](V3& at, V3 by, double w, double h) { V3 v = by, was = at; bool g = true; at = world->moveBox(at, v, w, h, 1, g, 0, 0); at.y = was.y; return V3{ at.x - was.x, 0, at.z - was.z }; };
         auto solidNpc = [](const NpcRt& r) { return r.placed && !r.at.lying && r.go != 3; };
-        auto firm = [](const NpcRt& r) { return !r.go && (r.at.act == NpcActivity::Sit || r.at.act == NpcActivity::Work); };   // (at their work or sitting: they stay)
+        auto firm = [](const NpcRt& r) { return r.dark.on || (!r.go && (r.at.act == NpcActivity::Sit || r.at.act == NpcActivity::Work)); };   // (at their work or sitting: they stay)
         for (size_t i = 0; i < npcRt.size(); i++) {
             NpcRt& r = npcRt[i]; if (!solidNpc(r)) continue; V3 d = r.pos - player.feet; if (d.x * d.x + d.z * d.z > 48 * 48) continue;
             r.touch = std::max(0.0, r.touch - dt);
@@ -407,12 +433,13 @@ void App::NpcBodies(double dt) {   // they and the hero, and they among themselv
         }
     }
 void App::NpcsStep(double dt) {
-        if (!playMode) { npcRt.clear(); return; }
+        if (!playMode) { npcRt.clear(); npcFlames.clear(); return; }
         bool same = npcRtWorld == CurrentWorld() && npcRt.size() == npcs.npcs.size();
         for (size_t i = 0; same && i < npcRt.size(); i++) same = npcRt[i].id == npcs.npcs[i].id;
-        if (!same) { npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); }   // (one sleeper a bed, as the window shows it)
+        if (!same) { npcFlames.clear(); npcRt.clear(); npcRt.resize(npcs.npcs.size()); for (size_t i = 0; i < npcRt.size(); i++) npcRt[i].id = npcs.npcs[i].id; npcRtWorld = CurrentWorld(); assignBeds(npcs, mapNotes, objects, CurrentWorld()); }   // (one sleeper a bed, as the window shows it)
         npcTick++; int minute = NpcMinuteNow(); npcLookBudget = 1.0;
         const int since = npcLastMinute < 0 ? 0 : (minute - npcLastMinute + 1440) % 1440; const bool jumped = since > 12 && since < 1430; npcLastMinute = minute;   // (rested, a save loaded, the clock set: everyone is where they belong by now)
+        const std::vector<EnvZone> zonesDark = DarkZonesNow();
         npcDoors.clear(); for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) if (FrameRef f = ModelOf(o)) { auto rt = doorRt.find(o.id); npcDoors.push_back({ objectBounds(o, *f), o.id, evLocked.count(o.id) > 0 || !o.door.key.empty(), rt == doorRt.end() || rt->second.blocks() }); }
         for (auto it = npcDoorHold.begin(); it != npcDoorHold.end();) { it->second -= dt; it = it->second <= 0 ? npcDoorHold.erase(it) : std::next(it); }
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
@@ -434,10 +461,16 @@ void App::NpcsStep(double dt) {
                 double d = std::fmod(want - r.yaw + 540.0, 360.0) - 180, stepDeg = 270 * dt; r.yaw += std::clamp(d, -stepDeg, stepDeg);
             }
             r.scale = (pr.bodyScale > 0 ? pr.bodyScale : std::max(0.3f, pr.height) / std::max(0.05, m.sy)) * n.size; r.tall = std::max(0.8, m.sy * r.scale);
-            if (jumped && e != r.entry) r.placed = false;
-            if (r.tryIn > 0 && e == r.entry && r.model == bm) r.tryIn -= dt;
+            // the dark takes them where it reaches them, and gives them back when it is gone
+            const std::string fk = n.id + " " + CurrentWorld(); auto fz = npcFrozen.find(fk);
+            if (r.dark.on) { bool still = n.swallowed; if (!still) for (const EnvZone& z : zonesDark) if (z.depthAt(r.pos + V3{ 0, 0.9, 0 }) >= 0) still = true;
+                if (!still) { r.dark = Swallowed{}; r.entry = nullptr; r.goal = r.pos; npcFlames.erase((int)i * 2); npcFlames.erase((int)i * 2 + 1); if (fz != npcFrozen.end()) npcFrozen.erase(fz); fz = npcFrozen.end(); } }
+            const bool frozen = fz != npcFrozen.end(); const int when = frozen && !r.placed ? fz->second.minute : minute; if (frozen && !r.placed) e = routineAt(n, when);   // (taken earlier: at the hour they were)
+            if (jumped && e != r.entry && !r.dark.on) r.placed = false;
+            if (r.dark.on) {}
+            else if (r.tryIn > 0 && e == r.entry && r.model == bm) r.tryIn -= dt;
             else if ((!r.placed || e != r.entry) && !(talking && r.placed)) {   // (their day moved on, or not placed yet: to the new place; not while talking)
-                r.tryIn = 0.5; NpcSpot at = npcPlaceAt(n, minute, mapNotes, objects, slot); r.skin = NpcSkin(n);   // (no place, or its floor not loaded yet: tried again twice a second - it looks at files and beds)
+                r.tryIn = 0.5; NpcSpot at = npcPlaceAt(n, when, mapNotes, objects, slot); r.skin = NpcSkin(n);   // (no place, or its floor not loaded yet: tried again twice a second - it looks at files and beds)
                 bool ok = at.ok; V3 p = at.pos; double yaw = 0, pitch = 0, roll = 0; const double bt = pr.bodyTurn; const int sleepClip = at.lying ? m.findClip("sleep_loop") : -1;
                 if (ok && std::isnan(p.y)) {   // an area: the floor there nearest its beds' height (a house's floor, not its roof), else the hero's
                     double ref = player.feet.y;
@@ -455,7 +488,7 @@ void App::NpcsStep(double dt) {
                         p = p - f * (h * 0.5); p.y += 0.12;   // (the body's middle on the line, not its back)
                     } else yaw = at.yawDeg + bt;
                     const bool walk = r.placed, wasLying = r.at.lying; r.next = at; r.goal = p; r.goalYaw = yaw; r.goalPitch = pitch; r.goalRoll = roll; r.nextSleep = sleepClip; r.nextArea = at.lying ? 0 : area;
-                    if (!walk) { r.off = { 0, 0, 0 }; r.anim = HeroState{}; r.pos = p; r.yaw = yaw; NpcSettle(r); r.off = { 0, 0, 0 }; r.placed = true; r.waitT = 1.0 + (double)(i % 4); r.seed = (uint32_t)(i * 7919 + 1); }
+                    if (!walk) { r.off = { 0, 0, 0 }; r.anim = HeroState{}; r.pos = p; r.yaw = yaw; NpcSettle(r); r.off = { 0, 0, 0 }; r.placed = true; r.waitT = 1.0 + (double)(i % 4); r.seed = (uint32_t)(i * 7919 + 1); if (frozen && !at.lying) { r.pos = fz->second.pos; r.yaw = fz->second.yaw; } }
                     else {
                         if (wasLying) {   // up, beside the bed
                             const WorldObject* bed = nullptr; for (const WorldObject& o : objects) if (o.id == n.bedId) bed = &o; V3 q = bed ? bed->pos : r.pos, s;
@@ -466,8 +499,10 @@ void App::NpcsStep(double dt) {
                     }
                 }
             }
-            if (r.placed && r.go && !talking) NpcWalk(r, std::min(dt, 0.05), r.tall); else r.speed = 0;
-            if (r.placed && !r.go) {
+            if (r.placed && !r.dark.on) { bool in = n.swallowed; if (!in) for (const EnvZone& z : zonesDark) if (z.depthAt(r.pos + V3{ 0, 0.9, 0 }) >= 0) in = true; if (in) NpcSwallow(r, n, m, when); else if (frozen) npcFrozen.erase(fk); }
+            if (r.dark.on) { NpcSwallowed(r, n, dt); r.speed = 0; }
+            else if (r.placed && r.go && !talking) NpcWalk(r, std::min(dt, 0.05), r.tall); else r.speed = 0;
+            if (r.placed && !r.go && !r.dark.on) {
                 r.sleepClip = r.at.lying ? r.nextSleep : -1; r.wanderArea = r.nextArea;
                 if (!r.at.lying && r.at.act != NpcActivity::Wander && !talking) {
                     V3 g = r.goal - r.pos;
@@ -478,7 +513,7 @@ void App::NpcsStep(double dt) {
             r.off = r.off * std::exp(-dt / 0.12);
             if (!r.placed) continue;
             V3 d = r.pos - player.feet; if (r.posed && d.x * d.x + d.z * d.z > reach * reach) continue;
-            if (!r.go && r.at.act == NpcActivity::Wander && r.wanderArea && !talking) {
+            if (!r.go && !r.dark.on && r.at.act == NpcActivity::Wander && r.wanderArea && !talking) {
                 if (!r.walking || r.touch > 0) r.floorY = (int)std::floor(r.pos.y + 0.01);   // wandering: straight strolls to spots inside their area, on their floor, waiting 2 - 6 s between
                 const MapArea* wa = nullptr; for (const MapArea& a : mapNotes.areas) if (a.id == r.wanderArea) wa = &a;
                 if (wa) {
@@ -511,9 +546,11 @@ void App::NpcsStep(double dt) {
                 if (r.posed && every > 1 && (npcTick + (int)i) % every != 0) continue; }
             const double pdt = std::min(r.owed, 0.25); r.owed = 0;
             std::vector<double> pose; int sc = r.sleepClip;
-            if (sc >= 0) { float L = std::max(0.01f, m.clips[sc].length); pose = m.pose(sc, std::fmod((float)animTime + (float)i * 0.37f, L)); }
+            if (r.dark.on) pose = swallowedStep(r.dark, m, pdt);
+            else if (sc >= 0) { float L = std::max(0.01f, m.clips[sc].length); pose = m.pose(sc, std::fmod((float)animTime + (float)i * 0.37f, L)); }
             else { HeroInput hi; hi.onGround = true; hi.dt = (float)pdt; hi.pxBlocks = r.scale / 16.0; if (r.speed > 0.1 && !talking) { hi.fwd = r.speed; hi.moveInput = true; } pose = heroPose(m, heroClips, r.anim, hi); NpcLooksAt(r, m, pose, pdt); }
             if (pose.empty()) pose = m.pose(-1, 0);
+            r.lastPose = pose;
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose), NpcLook(n, m)); r.gpu.mesh = true;
             r.gpu.tex = r.skin ? r.skin : GpuModel(r.model).tex;
             r.posed = true;

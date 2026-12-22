@@ -2431,6 +2431,7 @@ cbuffer LookCB : register(b10)
     float4 gDkCam;     // x how deep he is in his zone (0 its side .. 1 its deepest), y the pale smudge where the sun should be (0..1)
     float4 gDkLo[4];   // each zone's box (camera-relative): its low corner, w blocks from its side to its deepest
     float4 gDkHi[4];   // its high corner
+    float4 gDkSw[8];   // the swallowed nearest (gDkCam.z of them): where they stand (camera-relative), how tall
 };
 Texture2D gExposure : register(t16);   // 1x1: the eye's adaptation (stops), see PS_Adapt
 Texture2D gLumTex : register(t17);     // log brightness of the picture, with mips (PS_LumLog)
@@ -2692,6 +2693,8 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     if (sky && camIn)   // no sun: a flat violet ceiling, lighter toward the horizon (the concept's background)
         c = lerp(lerp(dkLin(float3(0.27, 0.23, 0.33)), dkLin(float3(0.11, 0.085, 0.135)), deep), lerp(dkLin(float3(0.17, 0.11, 0.25)), dkLin(float3(0.07, 0.05, 0.1)), deep), saturate(dir.y * 1.6));
     if (sky && camIn) c *= 0.82 + 0.36 * (rnoise(dir.xz / (abs(dir.y) + 0.25) * 1.3 + gDk0.w * 0.012) * 0.6 + rnoise(dir.xz / (abs(dir.y) + 0.25) * 3.4 - gDk0.w * 0.02) * 0.4);   // (barely: the ceiling hangs low and creeps)
+    float sw = 0;   // one of the swallowed: grey even in the lantern's light, a stronger rim, an outline that looms through the fog
+    if (!sky) [loop] for (int si = 0; si < (int)gDkCam.z; si++) { float3 v = P - gDkSw[si].xyz; if (v.y > 0.05 && v.y < gDkSw[si].w * 1.08 && dot(v.xz, v.xz) < 0.56) { sw = 1; inner = 0; break; } }
     float edgeOl = 0;   // (the outline: drawn after the fog, so far shapes still show through it)
     if (inside > 0.5)
     {
@@ -2711,7 +2714,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
             {
                 float3 tl = lant - P; float fl = 1 + 0.05 * sin(gDk0.w * 7.3) + 0.04 * sin(gDk0.w * 12.7), q = ld / (lr * 1.35 * fl);   // (its flame isn't still)
                 float ring = q < 0.42 ? 1 : q < 0.72 ? 0.62 : q < 1 ? 0.3 : 0; ring *= dot(n, tl) > 0 ? 1 : 0.5;
-                c = lerp(c, (c * 1.5 + 0.012) * float3(1.55, 1.08, 0.5), ring * gDkLant.w);
+                c = lerp(c, (c * 1.5 + 0.012) * float3(1.55, 1.08, 0.5), ring * gDkLant.w * (1 - 0.65 * sw));
             }
             float nv = saturate(-dot(n, dir)); c += dkLin(float3(0.549, 0.278, 0.922)) * 0.10 * pow(1 - nv, 5) * saturate(1 - lz / 30);   // a touch of violet on faces seen almost from the side
         }
@@ -2729,8 +2732,8 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
                 [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.08) rim = max(rim, 1 - (s - 1) / 4.0);
             }
             rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
-            c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), 0.3 * rim);
-            edgeOl = edge * lerp(1, 0.4, saturate((lz - 12) / 40));   // (far away: fainter, or small things are nothing but lines)
+            c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), lerp(0.3, 0.55, sw) * rim);
+            edgeOl = edge * lerp(1, sw > 0.5 ? 0.9 : 0.4, saturate((lz - 12) / 40));   // (far away: fainter, or small things are nothing but lines)
         }
     }
     {   // the fog: only the part of the view inside the zone counts; Wren's lantern keeps a bubble of it thin
@@ -2757,7 +2760,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         }
         fogC *= lerp(1, 0.55 + 0.75 * bank, sky ? 0.5 : 0.8) * lerp(1, 1.9, deep * saturate(1 - hk * 0.8));   // (thick banks paler than the gaps between them; deep inside the low fog glows faintly, or it is only dark, not fog)
         c = lerp(c, fogC, saturate(f));
-        c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edgeOl * lerp(1, 0.45, saturate(f)));
+        c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edgeOl * lerp(1, lerp(0.45, 0.85, sw), saturate(f)));
         if (sky && camIn) { float sd = dot(dir, normalize(gSunDir.xyz)); c += dkLin(float3(0.55, 0.52, 0.58)) * exp(-(1 - sd) * 90) * 0.35 * gDkCam.y; }   // a pale smudge where the sun should be
         if (gDkLant.w > 0.01)   // the lantern's glow in the fog itself: a soft ball of gold, larger where the fog is thick
         {

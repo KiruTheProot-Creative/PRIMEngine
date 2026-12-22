@@ -34,7 +34,7 @@ int App::NpcTalkInReach() const {   // the NPC in front of him (2 blocks, within
         if (!playMode || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bd = 1e9; int minute = NpcMinuteNow();
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {
-            const NpcRt& r = npcRt[i]; if (!r.placed || r.at.lying) continue;   // (asleep in bed: not now)
+            const NpcRt& r = npcRt[i]; if (!r.placed || r.at.lying || r.dark.on) continue;   // (asleep in bed: not now)
             V3 d = r.pos - player.feet; if (std::fabs(d.y) > 1.5) continue;
             double h = std::sqrt(d.x * d.x + d.z * d.z); if (h > 2.0 || h >= bd) continue;
             if (h > 0.05 && (d.x * fwd.x + d.z * fwd.z) / h < 0.5) continue;   // (cos 60)

@@ -32,7 +32,7 @@ struct NpcDef {
     std::string world;                                    // the world their home is in (set with the home; "" = any)
     std::vector<NpcRoutineEntry> routine;                 // (sorted by time)
     std::vector<NpcLine> lines;
-    NpcFear fear = NpcFear::Fleeing; std::string fearClip; float fearAt = 0;   // the clip and the moment in it holding the swallowed pose ("": a default)
+    NpcFear fear = NpcFear::Fleeing; std::string fearClip; float fearAt = 0; bool swallowed = false;   // the clip and the moment in it holding the swallowed pose ("": a default)
 };
 
 struct NpcBook {
