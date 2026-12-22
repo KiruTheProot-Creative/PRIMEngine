@@ -2668,8 +2668,10 @@ float dkBank(float3 w, float t)   // banks of fog creeping over the land: how th
 }
 float dkBillow(float2 q, float t)   // the wall's face: rolling billows, rising
 {
-    float a = rnoise(q * 0.32 + float2(t * 0.05, -t * 0.16)), b = rnoise(q * 0.8 + float2(-t * 0.07, -t * 0.27) + a * 1.6), d = rnoise(q * 2.1 + float2(t * 0.06, -t * 0.4) + b);
-    return (1 - abs(a * 2 - 1)) * 0.5 + b * 0.32 + d * 0.18;
+    q = floor(q * 16 + 0.5) / 16;   // (in the blocks' own pixels, like everything else here)
+    float a = rnoise(q * float2(0.42, 0.26) + float2(t * 0.05, -t * 0.12)), b = rnoise(q * float2(1.1, 0.7) + float2(-t * 0.07, -t * 0.26) + a * 1.8);
+    float d = rnoise(q * float2(2.9, 1.9) + float2(t * 0.06, -t * 0.55) + b * 1.4), g = rnoise(q * float2(7.0, 4.6) + float2(0, -t * 1.1) + d);
+    return (1 - abs(a * 2 - 1)) * 0.36 + b * 0.30 + d * 0.21 + g * 0.13;
 }
 float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
 {
@@ -2736,10 +2738,11 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float br = lerp(4.8, 3.3, deep), tc = dot(lant, dir), h2 = br * br - (dot(lant, lant) - tc * tc);   // (85 / 58 px)
         if (h2 > 0 && gDkLant.w > 0.01) { float s0 = tc - sqrt(h2), s1 = tc + sqrt(h2); seg -= max(min(s1, min(b, dist)) - max(s0, a), 0) * 0.88 * gDkLant.w; }
         float start = lerp(0, 4.0, deep), fall = lerp(24, 5.9, deep), fmax = lerp(0.92, 0.985, deep);   // (edge: 430 px; deep: from 70 px, 105 px, up to 98.5 %)
+        float bank = 1;
         {   // not an even haze: banks of it creep past, thicker here, thinner there
             float e = min(min(b, dist), a + 56), dt = (e - a) / 7, sum = 0, ws = 0, jt = frac(52.9829189 * frac(dot(float2(px), float2(0.06711056, 0.00583715))));
             [loop] for (int s = 0; s < 7; s++) { float ts = a + (s + jt) * dt, wt = 1 / (1 + s * 0.35); sum += dkBank(dir * ts + gCamPos.xyz, gDk0.w) * wt; ws += wt; }
-            seg *= lerp(1, sum / ws, saturate(seg / 5));
+            bank = sum / ws; seg *= lerp(1, bank, saturate(seg / 5));
         }
         float f = fmax * (1 - exp(-pow(max(seg - start, 0) / fall, 1.2)));
         float feet = lant.y - 1.0, py = sky ? 1e5 : P.y;
@@ -2750,8 +2753,9 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         if (!sky)   // things in the fog: a deeper violet than the haze behind them, and never quite gone - far shapes stay readable as silhouettes
         {
             fogC = lerp(fogC, lerp(dkLin(float3(0.27, 0.18, 0.37)), dkLin(float3(0.094, 0.05, 0.15)), deep), 0.6);
-            f = min(f, lerp(0.86, 0.9, deep));
+            f = min(f, lerp(0.86, 0.94, deep));
         }
+        fogC *= lerp(1, 0.55 + 0.75 * bank, sky ? 0.5 : 0.8) * lerp(1, 1.9, deep * saturate(1 - hk * 0.8));   // (thick banks paler than the gaps between them; deep inside the low fog glows faintly, or it is only dark, not fog)
         c = lerp(c, fogC, saturate(f));
         c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edgeOl * lerp(1, 0.45, saturate(f)));
         if (sky && camIn) { float sd = dot(dir, normalize(gSunDir.xyz)); c += dkLin(float3(0.55, 0.52, 0.58)) * exp(-(1 - sd) * 90) * 0.35 * gDkCam.y; }   // a pale smudge where the sun should be
@@ -2772,12 +2776,12 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w; float3 wc = 0; float through = 1;
         [loop] for (int s = 0; s < 4; s++)   // four sheets of it, one behind the other: the billows have depth as you walk past
         {
-            float ta = a + s * 0.55; if (ta >= min(dist, b)) break;
+            float ta = a + s * 0.8; if (ta >= min(dist, b)) break;
             float3 wp = dir * ta + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y); float2 q = float2(wp.x + wp.z + s * 7.3, wp.y);
             float nz = dkBillow(q, t), lit = saturate((nz - dkBillow(q + float2(0.25, 0.45), t)) * 2.6 + 0.5);   // (lit from above: the upper side of each billow)
             float ground = saturate(1 - (wp.y - gCamPos.y + 2) / 5);
-            float op = (0.14 + 0.42 * smoothstep(0.35, 0.8, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3);
-            float3 col = lerp(dkLin(float3(0.17, 0.13, 0.24)), dkLin(float3(0.52, 0.49, 0.57)), lit * (0.35 + 0.65 * nz)) * (1 - s * 0.1);
+            float op = (0.05 + 0.42 * smoothstep(0.42, 0.78, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3);
+            float3 col = lerp(dkLin(float3(0.16, 0.10, 0.22)), dkLin(float3(0.47, 0.41, 0.50)), lit * (0.3 + 0.7 * nz)) * (1 - s * 0.14);
             col += dkLin(float3(0.45, 0.24, 0.72)) * 0.10 * smoothstep(0.62, 0.9, nz);   // (a breath of violet on the crests)
             wc += col * op * through; through *= 1 - saturate(op);
         }
