@@ -72,7 +72,11 @@ void EnvState::update(double dt, V3 pos, const std::string& worldEnv, const std:
     int e = findEnv(zone ? zone->env : worldEnv); if (e < 0) e = 0;
     active = e;
     float k = instant ? 1.f : 1 - (float)std::exp(-dt / 1.6);   // about 5 seconds to fully change
-    now = lerp(now, envTypes()[e].look, k);
+    const EnvLook was = now, &to = envTypes()[e].look; now = lerp(now, to, k);
+    if (!instant && was.particleKind != to.particleKind) {   // what floats in the air: the old kind thins out, then the new one comes (blended bit by bit, lerp's switch at the half was never reached: the new kind never came)
+        now.particleKind = was.particleKind; now.particleAmount = was.particleAmount * (1 - std::min(1.f, 3 * k));
+        if (now.particleAmount < 0.01f) { now.particleKind = to.particleKind; now.particleAmount = 0; }
+    }
 }
 
 } // namespace mc

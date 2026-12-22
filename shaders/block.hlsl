@@ -1159,7 +1159,7 @@ RainOut particle(uint id, float kind, float amount, uint salt)
         float t = gPrecip.x, span = 3.5 + h.z * 4.5, speed = 0.3 + h.x * 0.35;
         float2 xz = (frac((h.xy * 36 * 7 - gCamPos.xz) / 36) - 0.5) * 36;                     // (a 36-block square around you, staying put in the world)
         xz += float2(sin(t * 0.7 + h.z * 40), cos(t * 0.6 + h.y * 40)) * 0.25;                // (a slight sway, no wind)
-        bool known; float g = groundBelow(float3(xz.x, 0, xz.y), known); if (!known) g = -2.5;
+        bool known; float g = groundBelow(float3(xz.x, 0, xz.y), known); if (!known || g > 4) g = -1.7;   // (not known, or a roof or treetop over you: from about your feet - they rose on top of it, unseen)
         float life = frac(t * speed / span + h.y), y = g + life * span;
         float3 rel = float3(xz.x, y, xz.y);
         // Twilight Princess's twilight squares: flat tiles tumbling slowly in 3D (seen tilted, sometimes edge-on), different sizes

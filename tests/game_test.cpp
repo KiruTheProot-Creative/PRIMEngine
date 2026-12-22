@@ -173,6 +173,11 @@ int main() {
         CHECK(st.active == findEnv("space"), "a small zone inside a big one wins (station)");
         st.update(0, { 15.5, 3, 20.1 }, "temperate", zones, true);
         CHECK(st.active == findEnv("desert"), "zone edges: both corner blocks are inside, the next block is not");
+        for (const char* from : { "temperate", "ashen", "arctic" }) for (double dt : { 1 / 30.0, 1 / 240.0 }) {   // walking into a dark zone (the air changes bit by bit): its squares come, whatever floated there before - and go again
+            EnvState w; w.update(0, { 0, 0, 0 }, from, {}, true); for (double t = 0; t < 15; t += dt) w.update(dt, { 0, 0, 0 }, "dark", {}, false);
+            bool in = w.now.particleKind == 8 && w.now.particleAmount > 0.45f; for (double t = 0; t < 15; t += dt) w.update(dt, { 0, 0, 0 }, from, {}, false);
+            CHECK(in && std::fabs(w.now.particleAmount - envTypes()[findEnv(from)].look.particleAmount) < 0.02f, "from %s into a dark zone: its squares come, and go again (%.0f fps)", from, 1 / dt);
+        }
         EnvState fade; fade.update(0, { 0, 0, 500 }, "temperate", {}, true);
         fade.update(1, { 15, 3, 15 }, "temperate", zones); float mid = fade.now.atmosphere;
         for (int k = 0; k < 600; k++) fade.update(1.0 / 60, { 15, 3, 15 }, "temperate", zones);
