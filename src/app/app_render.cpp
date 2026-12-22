@@ -361,8 +361,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
 
         GpuMark("setup: block and object copies for rays");
         // ---- shadow map: the world seen from the sun, around the camera
-        int wantShadow = settings.shadowQuality <= 0 ? 0 : std::clamp(settings.shadowRes, 512, 4096);
-        if (wantShadow != shadowSize) MakeShadowMap(wantShadow);
+        int wantShadow = settings.shadowQuality <= 0 ? 0 : std::clamp(settings.shadowRes, 512, 8192);
+        if (wantShadow != shadowWant) { shadowWant = wantShadow; MakeShadowMap(wantShadow); }   // (shadowSize: what the card had room for)
         bool shadows = shadowSize > 0 && fc.sunDir[3] > 0;
         XMMATRIX svp = XMMatrixIdentity(); XMMATRIX cvp[CASCADES]; bool cascUpd[CASCADES] = { false, false, false, false }, cascRedo[CASCADES] = { false, false, false, false };   // cascRedo: its kept still part drawn again
         if (!shadows) { for (bool& v : cascValid) v = false; for (bool& o : cascStaticOk) o = false; }

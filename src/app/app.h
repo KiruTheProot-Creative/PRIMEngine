@@ -320,7 +320,10 @@ struct App {
     void MakeDisplayTargets();
     BloomLevel blurSrc; std::vector<BloomLevel> blurLv; ComPtr<ID3D11PixelShader> psBlurComp; float blurAmt = 0;   // paused: the world blurred behind the menu
     std::vector<BloomLevel> bloomLv; ComPtr<ID3D11BlendState> bsAdd; float nightAmount = 0, nightEyeLimit = 2;
-    ComPtr<ID3D11Texture2D> shadowTex; ComPtr<ID3D11DepthStencilView> shadowDSV; ComPtr<ID3D11ShaderResourceView> shadowSRV; int shadowSize = 0;
+    ComPtr<ID3D11Texture2D> shadowTex; ComPtr<ID3D11DepthStencilView> shadowDSV; ComPtr<ID3D11ShaderResourceView> shadowSRV; int shadowSize = 0, shadowWant = 0;
+    // F3: who uses the processor - this program's threads, the busiest first, over the last second (app_ui.cpp)
+    struct CpuWho { std::unordered_map<DWORD, uint64_t> was; std::chrono::steady_clock::time_point at{}; std::vector<std::string> lines; int sunMaps = 0, meshes = 0; uint32_t seqWas = 0; } cpuWho;
+    void CpuWhoStep();
     ComPtr<ID3D11RasterizerState> rsShadow, rsNoCull, rsGhostBias, rsLightShadow; ComPtr<ID3D11SamplerState> sampShadow; std::string driverName = "graphics card";
     ComPtr<ID3D11Buffer> cbFrame, cbChunk;
     ComPtr<ID3D11RasterizerState> rsCull; ComPtr<ID3D11DepthStencilState> dsOn, dsOff, dsTestOnly; ComPtr<ID3D11BlendState> bsOff, bsAlpha;

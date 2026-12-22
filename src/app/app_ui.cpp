@@ -162,7 +162,47 @@ void App::DrawHud(ImDrawList* dl) {
         if (toastT > 0) { ImVec2 ts = ImGui::CalcTextSize(toast.c_str()); dl->AddRectFilled(ImVec2(vx + (cw - ts.x) * 0.5f - 10, vy + 60), ImVec2(vx + (cw + ts.x) * 0.5f + 10, vy + 66 + ts.y + 6), IM_COL32(0, 0, 0, 150), 4); dl->AddText(ImVec2(vx + (cw - ts.x) * 0.5f, vy + 66), IM_COL32(255, 255, 255, 240), toast.c_str()); }
     }
 
+void App::CpuWhoStep() {   // (looked at once a second while F3 shows: each thread's processor time since the last look, and the file its code started in)
+        cpuWho.sunMaps += cascDrawnShown;
+        auto t = std::chrono::steady_clock::now(); double sec = std::chrono::duration<double>(t - cpuWho.at).count(); if (sec < 1) return;
+        std::unordered_map<DWORD, uint64_t> now; std::vector<std::pair<double, std::string>> v; double all = 0; const bool first = cpuWho.was.empty() || sec > 5;
+        typedef LONG(WINAPI * QueryT)(HANDLE, LONG, PVOID, ULONG, PULONG);
+        static QueryT query = (QueryT)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
+        const DWORD pid = GetCurrentProcessId(), me = GetCurrentThreadId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); if (snap == INVALID_HANDLE_VALUE) { cpuWho.at = t; return; }
+        THREADENTRY32 te{}; te.dwSize = sizeof te;
+        for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+            if (te.th32OwnerProcessID != pid) continue;
+            HANDLE h = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID); if (!h) continue;
+            FILETIME a, b, k, u;
+            if (GetThreadTimes(h, &a, &b, &k, &u)) {
+                uint64_t used = (((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime);
+                now[te.th32ThreadID] = used; auto w = cpuWho.was.find(te.th32ThreadID);
+                double pct = (double)(used - (w == cpuWho.was.end() ? used : w->second)) * 1e-7 / sec * 100; all += pct;
+                if (pct >= 1) {
+                    std::string who = te.th32ThreadID == me ? "main thread" : "?";
+                    void* start = nullptr; HMODULE mod = nullptr; wchar_t path[MAX_PATH] = {};
+                    if (te.th32ThreadID != me && query && query(h, 9, &start, sizeof start, nullptr) >= 0
+                        && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)start, &mod) && GetModuleFileNameW(mod, path, MAX_PATH))
+                        who = std::filesystem::path(path).filename().u8string();
+                    v.push_back({ pct, who });
+                }
+            }
+            CloseHandle(h);
+        }
+        CloseHandle(snap);
+        cpuWho.lines.clear(); char s[256]; const double cores = std::max(1u, std::thread::hardware_concurrency());
+        if (!first) {
+            std::map<std::string, std::pair<int, double>> by; for (auto& x : v) { by[x.second].first++; by[x.second].second += x.first; }   // (the threads of one file together)
+            std::vector<std::pair<double, std::string>> top; for (auto& kv : by) top.push_back({ kv.second.second, kv.first }); std::sort(top.rbegin(), top.rend());
+            snprintf(s, sizeof s, "Processor: %.1f%% of all %d cores.  Each second: %.1f sun maps drawn whole, %.0f chunks meshed", all / cores, (int)cores, cpuWho.sunMaps / sec, (seqCounter - cpuWho.seqWas) / sec); cpuWho.lines.push_back(s);
+            for (size_t i = 0; i < top.size() && i < 5; i++) { snprintf(s, sizeof s, "   %5.0f%% of a core  %s  (%d busy)", top[i].first, top[i].second.c_str(), by[top[i].second].first); cpuWho.lines.push_back(s); }
+        }
+        cpuWho.was = std::move(now); cpuWho.at = t; cpuWho.sunMaps = 0; cpuWho.seqWas = seqCounter;
+    }
+
 void App::DrawF3() {
+        CpuWhoStep();
         ImGui::SetNextWindowPos(ImVec2(vx + 8, vy + 8)); ImGui::SetNextWindowBgAlpha(0.45f);   // (the 3D view's corner, not the window's: in the editor that's next to the panels)
         ImGui::Begin("##f3", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav);
         V3 p = player.feet; I3 b{ ifloor(p.x), ifloor(p.y), ifloor(p.z) }; I3 c = chunkOf(b.x, b.y, b.z);
@@ -186,6 +226,7 @@ void App::DrawF3() {
         }
         ImGui::Text("Object parts: %d drawn, %d skipped (off screen or past the fog)", partsDrawnShown, partsCulledShown);
         ImGui::Text("Meshing: %zu waiting, %zu queued", world->dirty.size(), workers->pending());
+        for (const std::string& l : cpuWho.lines) ImGui::TextUnformatted(l.c_str());
         if (hoverValid) { BlockId hv = world->get(hover.x, hover.y, hover.z);
             ImGui::Text("Looking at: %s (%s, rotation %d) at %d %d %d", reg.get(hv).name.c_str(), Shapes::get().info(resolveShape(hv, reg.get(hv))).name.c_str(), rotOf(hv), hover.x, hover.y, hover.z); }
         ImGui::Text("Render distance: %d chunks   Undo steps: %zu", settings.renderDistance, history.undoCount());

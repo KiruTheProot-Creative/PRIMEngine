@@ -410,7 +410,9 @@ void App::MakeTargets() {
 void App::MakeShadowMap(int size) {   // four shadow maps in one array: cascade 0 near you (sharp) .. 3 far out (coarse)
         shadowTex.Reset(); shadowDSV.Reset(); shadowSRV.Reset(); for (auto& d : cascDSV) d.Reset(); shadowSize = size; if (!size) return;
         D3D11_TEXTURE2D_DESC d{}; d.Width = d.Height = (UINT)size; d.MipLevels = 1; d.ArraySize = CASCADES; d.Format = DXGI_FORMAT_R32_TYPELESS; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
-        HR(dev->CreateTexture2D(&d, nullptr, &shadowTex));
+        while (FAILED(dev->CreateTexture2D(&d, nullptr, &shadowTex)) && size > 1024) { size /= 2; d.Width = d.Height = (UINT)size; shadowTex.Reset(); }   // (no room on the card: half the size)
+        if (!shadowTex) HR(dev->CreateTexture2D(&d, nullptr, &shadowTex));
+        if (size != shadowSize) { Toast("Not enough graphics memory for " + std::to_string(shadowSize) + " shadow maps: using " + std::to_string(size)); shadowSize = size; }
         for (int i = 0; i < CASCADES; i++) {
             D3D11_DEPTH_STENCIL_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY; dv.Texture2DArray.FirstArraySlice = i; dv.Texture2DArray.ArraySize = 1;
             HR(dev->CreateDepthStencilView(shadowTex.Get(), &dv, &cascDSV[i]));

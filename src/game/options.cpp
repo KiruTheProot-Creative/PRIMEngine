@@ -130,8 +130,8 @@ const std::vector<OptionDef>& optionDefs() {
 
         // ---- Shadows: the sun's and the lamps'
         v.push_back(toggle("shadows", "Sun shadows", SH, "The sun"));
-        v.push_back(needs(choice("shadow_res", "Shadow resolution", SH, "The sun", { "1024", "1536", "2048", "3072", "4096 (heavy)" }, { 1024, 1536, 2048, 3072, 4096 },
-                                 "The size of each of the four shadow maps. Higher: crisper shadows, more graphics memory."), "shadows"));
+        v.push_back(needs(choice("shadow_res", "Shadow resolution", SH, "The sun", { "1024", "1536", "2048", "3072", "4096 (heavy)", "8192 (extreme)" }, { 1024, 1536, 2048, 3072, 4096, 8192 },
+                                 "The size of each of the four shadow maps. Higher: crisper shadows, more graphics memory (4096: about 0.5 GB, 8192: about 2 GB). Too much for the card: the next smaller size that fits."), "shadows"));
         v.push_back(needs(slider("shadow_distance", "Shadow distance", SH, "The sun", 24, 512, 8, "%.0f blocks", "", "How far shadows reach. The sharpness near you stays the same."), "shadows"));
         v.push_back(needs(choice("shadow_soft", "Shadow edges", SH, "The sun", { "Sharp", "Smooth", "Soft like sunlight" }), "shadows"));
         v.push_back(needs(slider("shadow_softness", "Shadow softness", SH, "The sun", 0.25f, 3, 0.05f, "%.2f"), "shadow_soft"));

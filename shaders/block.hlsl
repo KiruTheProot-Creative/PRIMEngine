@@ -2993,6 +2993,28 @@ POut VS_Particle(PIn i)
     o.pos = mul(float4(p, 1), gViewProj); o.uv = i.corner; o.col = i.col; o.rel = p; o.shape = i.info.z; o.seed = i.info.y; o.soft = (fl & 2) != 0 ? 1 : 0;
     return o;
 }
+// the air between the camera and a particle (they are drawn after the fog): rgb what it adds, a what it lets through - the ground fog and
+// haze (the fog grid, else a short march), then the far fog into the sky's colour. Under water the view has its own murk: left alone
+float4 particleAir(float3 rel, float2 px)
+{
+    if (gEnvPart.z > 0.5) return float4(0, 0, 0, 1);
+    float dist = length(rel); float3 dir = rel / max(dist, 1e-3); float4 air = float4(0, 0, 0, 1);
+    if (gFogG.w > 0.5) air = fogGridAt(px / gDepth.zw * float2(2, -2) + float2(-1, 1), dist);
+    else if (gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0)
+    {
+        const int N = 6; float dt = min(dist, 192) / N;
+        float3 amb = gAmbient.rgb * 0.55 * (1 - gWeather.z * 0.4) + gSunColor.rgb * 0.18 * gOcc.z;
+        [unroll] for (int k = 0; k < N; k++)
+        {
+            float y = gCamPos.y + dir.y * (k + 0.5) * dt, dl = lookFogAt(y);
+            float d = gVolume.y * exp(-max(y - 1, 0) / 7) + gVolume.y * 0.06 + gEnv.w + dl, own = dl / max(d, 1e-4), a = exp(-d * dt);
+            air.rgb += air.a * (amb * lerp(float3(1, 1, 1), gLookFogCol.rgb * 1.6, own) + gLookFogCol.rgb * gLookFogCol.w * own) * (1 - a); air.a *= a;
+        }
+    }
+    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)); f *= f;
+    float3 sky = skyColor(dir) * (gOcc.x > 0.5 ? gOcc.y : 1);
+    return float4(air.rgb * (1 - f) + sky * f, air.a * (1 - f));
+}
 float4 PS_Particle(POut i) : SV_Target
 {
     float2 q = i.uv; float r = length(q), a;
@@ -3025,14 +3047,15 @@ float4 PS_Particle(POut i) : SV_Target
     float zb = gSceneDepth.Load(int3(i.pos.xy, 0));
     float scene = linDepth(zb), here = dot(i.rel, gCamF.xyz);
     a *= saturate((scene - here) * 3);
-    if (i.soft < 0.5) return float4(i.col.rgb * a, 0);                                                  // glowing: added on top
+    float4 air = particleAir(i.rel, i.pos.xy);
+    if (i.soft < 0.5) return float4(i.col.rgb * a * air.a, 0);                                          // glowing: added on top (the fog dims it)
     if (shape == 9)   // a mote: only seen where light falls on it (a sunbeam through a window, a lamp)
     {
         float sun = 0;
         if (gSunDir.w > 0.5) { float4 sp = mul(float4(i.rel, 1), gCascVP[1]); float2 su = float2(sp.x, -sp.y) * 0.5 + 0.5; if (all(su > 0) && all(su < 1) && sp.z < 1) sun = gShadow.SampleCmpLevelZero(gShadowSamp, float3(su, 1), sp.z - 0.002); }
         float3 L = gSunColor.rgb * sun * saturate(gSunDir.y * 4) * 1.6 + dynLights(i.rel, -normalize(i.rel)) * 0.8;
         float vis = saturate(dot(L, float3(0.3, 0.5, 0.2)) * 2 - 0.15);
-        return float4(i.col.rgb * (L + gAmbient.rgb * 0.2), saturate(a * i.col.a * vis));
+        return float4(i.col.rgb * (L + gAmbient.rgb * 0.2) * air.a + air.rgb, saturate(a * i.col.a * vis));
     }
     float3 lit = i.col.rgb * (gAmbient.rgb * 1.3 + gSunColor.rgb * 0.35 + dynLights(i.rel, -normalize(i.rel)) * 0.5);   // soft (smoke): lit by the sky, the sun and lights
     if (shape == 7)   // mist: a rainbow where the sun is behind you (about 42 degrees around the point straight opposite the sun; red outside)
@@ -3042,7 +3065,7 @@ float4 PS_Particle(POut i) : SV_Target
         float3 spec = float3(saturate(t * 2 - 0.6), saturate(1 - abs(t - 0.5) * 2.5), saturate(1 - t * 2.2));
         lit += spec * band * gSunColor.rgb * 1.2;
     }
-    return float4(lit, saturate(a * i.col.a));
+    return float4(lit * air.a + air.rgb, saturate(a * i.col.a));
 }
 
 // ---------------------------------------------------------------- the HUD (Player editor): bent planes in camera space, their picture premultiplied

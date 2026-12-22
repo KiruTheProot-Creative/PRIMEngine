@@ -134,7 +134,7 @@ bool Settings::load(const std::string& path) {
         if (cFree && keys.key[ci][0] == 'X' && keys.key[ci][1] == 0) keys.key[ci][0] = 'C';
     }
     if (!hadRes) shadowRes = shadowQuality == 1 ? 1536 : 2048;   // (older files: "normal" shadows were 1536, "high" 2048)
-    shadowQuality = std::max(0, std::min(2, shadowQuality)); shadowRes = std::max(512, std::min(4096, shadowRes));
+    shadowQuality = std::max(0, std::min(2, shadowQuality)); shadowRes = std::max(512, std::min(8192, shadowRes));
     brightness = std::max(0.3f, std::min(2.5f, brightness)); screenShake = std::max(0.f, std::min(2.f, screenShake)); lockMode = std::max(0, std::min(2, lockMode)); crouchMode = std::max(0, std::min(1, crouchMode));
     renderDistance = std::max(2, std::min(48, renderDistance)); verticalDistance = std::max(1, std::min(16, verticalDistance)); distantDetail = std::max(0, std::min(3, distantDetail));
     return true;

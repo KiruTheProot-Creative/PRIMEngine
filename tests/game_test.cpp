@@ -1755,7 +1755,9 @@ int main() {
         CHECK(bad == 0 && keysN == (int)Act::COUNT, "every option: a unique key, a group, reads back what it was set to, stays in range, shows a value (%d options)", (int)defs.size());
         const OptionDef& res = defs[findOption("shadow_res")];
         st.shadowRes = 2048; CHECK(optionText(st, res) == "2048" && optionGet(st, res) == 2, "shadow resolution shows as its size");
-        optionStep(st, res, 1); CHECK(st.shadowRes == 3072, "a step right: the next size up"); optionStep(st, res, 1); optionStep(st, res, 1); CHECK(st.shadowRes == 4096, "it stops at the end");
+        optionStep(st, res, 1); CHECK(st.shadowRes == 3072, "a step right: the next size up"); for (int i = 0; i < 4; i++) optionStep(st, res, 1); CHECK(st.shadowRes == 8192, "it stops at the end (8192)");
+        { Settings big; big.shadowRes = 8192; big.save("/tmp/prim_8k.txt"); Settings back; back.load("/tmp/prim_8k.txt"); CHECK(back.shadowRes == 8192, "8192 shadow maps survive saving"); }
+        st.shadowRes = 4096;
         const OptionDef& vol = defs[findOption("volume")]; st.soundVolume = 0.75f; CHECK(optionText(st, vol) == "75%", "volumes as percentages");
         st.soundVolume = 0; CHECK(optionText(st, vol) == "silent", "...and at the bottom: silent");
         const OptionDef& rd = defs[findOption("render_distance")]; st.renderDistance = 10; optionStep(st, rd, 1); CHECK(st.renderDistance == 11 && optionText(st, rd) == "11 chunks", "whole numbers stay whole");
