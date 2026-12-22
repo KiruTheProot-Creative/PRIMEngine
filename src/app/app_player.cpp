@@ -149,12 +149,12 @@ void App::BodyTab() {
                 for (auto& w : want) { bool ok = m.findClip(*w.second) >= 0; ImGui::TextColored(ok ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s", ok ? "ok" : "--", w.first); ImGui::SameLine(); ImGui::TextDisabled("\"%s\"", w.second->c_str()); }
                 Hint("A missing one: that move plays the nearest clip it has (or the plain pose). Name them like this in Blockbench.");
                 ImGui::SeparatorText("Moving with weapons drawn");   // (Lorey's v26: ss_ and sw_ + each base name, and walk_guard)
-                for (const char* pre : { "ss_", "sw_" }) {
+                for (const char* pre : { "ss_", "sw_", "gs_", "st_", "wd_", "bow_" }) {
                     int n = 0, total = 0; std::string missing;
                     for (auto& w : want) { if (w.second->rfind("ledge", 0) == 0) continue; total++; if (m.findClip(pre + *w.second) >= 0) n++; else if (missing.size() < 80) missing += (missing.empty() ? "" : ", ") + std::string(pre) + *w.second; }
                     total++; if (m.findClip(std::string(pre) + "walk_guard") >= 0) n++; else if (missing.size() < 80) missing += (missing.empty() ? "" : ", ") + std::string(pre) + "walk_guard";
                     bool used = heroHasWeaponMoves(m, pre);
-                    ImGui::TextColored(used ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s: %d of %d%s", used ? "ok" : "--", std::strcmp(pre, "ss_") == 0 ? "Sword and shield (ss_)" : "Sword alone (sw_)", n, total, used ? "" : " - the base clips play");
+                    ImGui::TextColored(used ? ImVec4(0.5f, 0.9f, 0.55f, 1) : ImVec4(0.95f, 0.5f, 0.4f, 1), "%s  %s: %d of %d%s", used ? "ok" : "--", std::strcmp(pre, "ss_") == 0 ? "Sword and shield (ss_)" : std::strcmp(pre, "sw_") == 0 ? "Sword alone (sw_)" : std::strcmp(pre, "gs_") == 0 ? "Greatsword (gs_)" : std::strcmp(pre, "st_") == 0 ? "Staff (st_)" : std::strcmp(pre, "wd_") == 0 ? "Wand (wd_)" : "Bow (bow_)", n, total, used ? "" : " - the base clips play");
                     if (!missing.empty() && n > 0) { ImGui::SameLine(); ImGui::TextDisabled("missing: %s", missing.c_str()); }
                 }
                 Hint("With the weapons drawn each move plays its ss_ / sw_ clip (Lorey's v26). Not locked on he carries them relaxed (ss_idle); locked on: ss_guard, ss_walk_guard, ss_walk_back, ss_strafe_*.");

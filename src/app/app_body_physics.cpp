@@ -19,7 +19,7 @@ void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& us
     }
 float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised shield, a hit from in front: the shield's block % kept off it, paid for in stamina; what gets through
         if (!heroCombat.blocking || dmg <= 0 || !hasFrom) return dmg;   // (from nowhere - a trap, an event: a shield can't be in its way)
-        const ItemDef* sh = items.find(bag.eq[EquipSlot::Support]); float pct = sh ? sh->st.block : 50.f;   // (a shield from the Player window, not an item: half)
+        const ItemDef* sh = items.find(bag.eq[EquipSlot::Support]); float pct = sh && !HeroTwoHanded() ? sh->st.block : 50.f;   // (a shield from the Player window, not an item: half)
         { V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l > 1e-3 && (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l < -0.2) return dmg; }   // (from behind: not blocked)
         float kept = dmg * (1 - blockTakes(pct)), cost = kept * 0.8f + 4;
         if (stam.value < cost) { float part = std::max(0.f, stam.value) / std::max(1.f, cost); kept *= part; stam.spend(stam.value); combatCancel(heroCombat); heroCombat.guard = CombatState::Off; Toast("Guard broken"); }   // (out of breath: the guard breaks, the rest of the blow gets through)
@@ -102,16 +102,23 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         else { heroFallTop = std::max(heroFallTop, player.feet.y); hi.fallBlocks = heroFallTop - player.feet.y; }
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
         // the clips for what he has drawn (Lorey's v26): sword and shield ss_, the sword alone sw_, else the base ones; a change crossfades
-        std::string set = HeroArmed(WeaponKind::Sword) ? (HeroArmed(WeaponKind::Shield) ? "ss_" : "sw_") : "";
+        const bool two = HeroTwoHanded();
+        std::string set = HeroArmed(WeaponKind::Sword) ? (two ? "gs_" : HeroArmed(WeaponKind::Shield) ? "ss_" : "sw_") : "";
         {   // (v27: the staff, the wand and the bow have a guard and its locked-on moves; not locked on, their guard rides on his upper body)
             std::string g = HeroArmed(WeaponKind::Staff) ? "st_" : HeroArmed(WeaponKind::Wand) ? "wd_" : HeroArmed(WeaponKind::Bow) ? "bow_" : "";
             if (!g.empty() && m.findClip(g + "guard") < 0) g.clear();
+            const bool carry = !g.empty() && m.findClip(g + "walk") >= 0;   // (v34: they have their own relaxed idle, walk, run and sprint - nothing to lay over)
             if (!g.empty()) heroGuardSet = g;
-            if (!g.empty() && heroLocked) set = g;
-            heroGuardW = std::clamp(heroGuardW + (float)dt * (!g.empty() && !heroLocked ? 7.f : -7.f), 0.f, 1.f);
+            if (!g.empty() && (heroLocked || carry)) set = g;
+            heroGuardW = std::clamp(heroGuardW + (float)dt * (!g.empty() && !heroLocked && !carry ? 7.f : -7.f), 0.f, 1.f);
         }
         bool weaponMoves = heroHasWeaponMoves(m, set); if (!weaponMoves) set.clear();
         heroClipsNow = heroClipSet(m, heroClips, set, heroLocked);
+        {   // (v34) nothing drawn and nobody to fight: he looks around after a while; out of stamina and standing still: hands on his knees until some of it is back
+            hi.relaxed = playMode && set.empty() && heroDraw.stage == WeaponDraw::Away && !heroLocked && !heroResting && heroFin.which < 0 && !heroCast.busy() && !talk.on;
+            if (stam.value <= 1) heroWinded = true; else if (stam.value >= stam.max * 0.6f) heroWinded = false;
+            hi.winded = playMode && heroWinded;
+        }
         if (set != heroSetNow) { heroSetFrom = heroPoseLast; heroSetXf = 0; heroSetNow = set; }
         std::vector<double> pose = heroPose(m, heroClipsNow, heroSt, hi);
         if (heroSetXf < 1 && heroSetFrom.size() == pose.size()) {
@@ -139,9 +146,12 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSwim || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge && !heroSwim; }
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
-            CombatClips cc = combatClips;   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
+            if (two && HeroArmed(WeaponKind::Sword)) { ci.shield = true; ci.parry = ci.bash = false; }   // (a greatsword blocks with its blade)
+            static const CombatClips greatClips = greatswordClips(); CombatClips cc = two ? greatClips : combatClips;   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
             if (weaponMoves && !set.empty() && m.findClip(set + "guard") >= 0) cc.guard = set + "guard";
             if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
+            heroStepOn = playMode && heroCombat.move != Move::None && combatSteps(m) && !heroLedge && heroFin.which < 0;   // (v30: the attack's own steps - the clips play in place)
+            heroStepVel = heroStepOn && dt > 1e-5 ? HeroStepLimit(heroCombat.stepPx * k / 16.0) / dt : 0;
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
                 bool newSwing = heroCombat.swing != heroSwingSeen; const PlayerRules& pr = playRules;
                 float light = pr.costLight, heavy = pr.costHeavy;   // (the worn weapon's stamina per swing, if it has one: heavy swings take 1.8 times it)
@@ -154,6 +164,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         }
         if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
             BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSwim && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
+            bi.guard = heroLocked && m.findClip("bow_guard") >= 0; bi.letDown = heroKeyLower;
             bi.canShoot = !HeroAmmo().empty() || !playMode; bi.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
             if (bi.attack && !heroBow.attackPrev && bi.armed && !bi.canShoot) Toast("No arrows in the pack");
@@ -493,6 +504,19 @@ int App::HeroLook(const MeshModel& m) const {
         if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Helmet])) { (void)d; return 0; }   // (a helmet on: no hair - its mask doesn't cover the hair)
         int k = game.player.hairStyle.empty() ? 0 : m.findLook(game.player.hairStyle);
         return k ? k : m.lookOn;
+    }
+double App::HeroStepLimit(double want) const {
+        if (want == 0) return 0;
+        const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }; const double px = HeroBodyScale() / 16.0;
+        if (want > 0) for (const WorldObject& o : objects) {   // a target in the way: up to sword range (Lorey's test: 22 px ahead), not into it
+            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto it = dummyRt.find(o.id); if (it != dummyRt.end() && it->second.d.down > 0) continue;
+            V3 d = (it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos) - player.feet; if (std::fabs(d.y) > 1.5) continue;
+            double ahead = d.x * fw.x + d.z * fw.z, side = std::fabs(d.x * fw.z - d.z * fw.x);
+            if (ahead > 0 && side < 0.8) want = std::min(want, std::max(0.0, ahead - 20 * px));
+        }
+        V3 at = player.feet + fw * (want + (want > 0 ? 1 : -1) * player.halfW);   // an edge: he stays on it (a step down is fine)
+        if (want != 0 && world && world->boxFree(at + V3{ 0, -0.62, 0 }, player.halfW * 0.5, 0.6)) return 0;
+        return want;
     }
 bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, and it is in his hand
         const std::string& nm = k == WeaponKind::Shield ? HeroShield() : HeroSword(); if (nm.empty() || heroDraw.stage != WeaponDraw::Out) return false;

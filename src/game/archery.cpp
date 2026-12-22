@@ -30,32 +30,41 @@ static std::vector<char> upperB(const MeshModel& m) {
 }
 
 bool bowHasClips(const MeshModel& m, const BowClips& c) { return m.findClip(c.draw) >= 0 && m.findClip(c.aim) >= 0 && m.findClip(c.release) >= 0; }
-void bowCancel(BowState& s) { if (s.stage == BowState::Draw || s.stage == BowState::Aim) { s.stage = BowState::Idle; s.t = 0; s.held = 0; } }
+void bowCancel(BowState& s) { if (s.stage == BowState::Draw || s.stage == BowState::Aim || s.stage == BowState::Nock || s.stage == BowState::LetDown) { s.stage = BowState::Idle; s.t = 0; s.held = 0; } }
 
 void bowUpdate(const MeshModel& m, const BowClips& c, BowState& s, const BowInput& in, std::vector<double>& pose) {
     const float dt = std::max(0.f, in.dt);
     bool press = in.attack && (!s.attackPrev || (in.armed && !s.armedPrev)); s.attackPrev = in.attack; s.armedPrev = in.armed;
     s.loosed = false; s.started = false;
     const int cDraw = m.findClip(c.draw), cQuick = m.findClip(c.quick), cAim = m.findClip(c.aim), cUp = m.findClip(c.up), cDown = m.findClip(c.down),
-              cRel = m.findClip(c.release), cRec = m.findClip(c.recover), cIdle = m.findClip(c.idle);
+              cRel = m.findClip(c.release), cRec = m.findClip(c.recover), cIdle = m.findClip(c.idle),
+              cNock = m.findClip(c.nock), cDrawG = m.findClip(c.drawGuard), cLet = m.findClip(c.letDown);
+    auto drawClip = [&]() { return s.quick ? cQuick : s.fromGuard && cDrawG >= 0 ? cDrawG : cDraw; };
     if (!in.armed || !bowHasClips(m, c)) { s.stage = BowState::Idle; s.t = 0; }
     else {
         if (press && in.canShoot && (s.stage == BowState::Idle || (s.stage == BowState::Recover && s.t > 0.12f))) {   // a draw (again during the recover: the quick one)
-            s.quick = s.stage == BowState::Recover && cQuick >= 0; s.stage = BowState::Draw; s.t = 0; s.held = 0; s.letGo = false; s.started = true;
+            s.quick = s.stage == BowState::Recover && cQuick >= 0; s.stage = BowState::Draw; s.t = 0; s.held = 0; s.letGo = false; s.started = true; s.fromGuard = !s.quick && in.guard;
         }
+        if (press && in.canShoot && s.stage == BowState::Release && cNock >= 0 && cDrawG >= 0) s.again = true;
+        if (in.letDown && s.stage == BowState::Aim && cLet >= 0) { s.stage = BowState::LetDown; s.t = 0; s.held = 0; }
         s.t += dt;
         for (int guard = 0; guard < 4; guard++) {
             if (s.stage == BowState::Draw) {
                 if (!in.attack) s.letGo = true;
-                float L = lenB(m, s.quick ? cQuick : cDraw); if (s.t < L) break;
+                float L = lenB(m, drawClip()); if (s.t < L) break;
                 s.t -= L; if (s.letGo) { s.stage = BowState::Release; s.loosed = true; s.power = s.quick ? 0.75f : 0.6f; } else { s.stage = BowState::Aim; s.held = 0; }
             } else if (s.stage == BowState::Aim) {
                 s.held += dt; if (in.attack) break;
                 s.stage = BowState::Release; s.t = 0; s.loosed = true; s.power = std::clamp(0.6f + 0.4f * s.held / std::max(0.05f, c.fullDraw), 0.6f, 1.f);
             } else if (s.stage == BowState::Release) {
-                float L = lenB(m, cRel); if (s.t < L) break; s.t -= L; s.stage = cRec >= 0 ? BowState::Recover : BowState::Idle;
+                float L = lenB(m, cRel); if (s.t < L) break; s.t -= L;
+                if (s.again) { s.again = false; s.stage = BowState::Nock; s.letGo = false; } else s.stage = cRec >= 0 ? BowState::Recover : BowState::Idle;
             } else if (s.stage == BowState::Recover) {
                 float L = lenB(m, cRec); if (s.t < L) break; s.stage = BowState::Idle; s.t = 0;
+            } else if (s.stage == BowState::Nock) {   // (the next arrow, then straight to full draw)
+                float L = lenB(m, cNock); if (s.t < L) break; s.t -= L; s.stage = BowState::Draw; s.held = 0; s.quick = false; s.fromGuard = true; s.letGo = false; s.started = true;
+            } else if (s.stage == BowState::LetDown) {
+                float L = lenB(m, cLet); if (s.t < L) break; s.stage = BowState::Idle; s.t = 0;
             } else break;
         }
     }
@@ -66,7 +75,9 @@ void bowUpdate(const MeshModel& m, const BowClips& c, BowState& s, const BowInpu
     if (s.wIdle > 0 && cIdle >= 0) { s.tIdle += dt; mixB(out, atB(m, cIdle, s.tIdle, true), s.wIdle, s.wIdle * (1 - mv), up); }
     std::vector<double> act; float pitchW = 0;
     switch (s.stage) {
-        case BowState::Draw: act = atB(m, s.quick ? cQuick : cDraw, s.t, false); pitchW = std::clamp(s.t / std::max(0.01f, lenB(m, s.quick ? cQuick : cDraw)), 0.f, 1.f); break;
+        case BowState::Draw: act = atB(m, drawClip(), s.t, false); pitchW = std::clamp(s.t / std::max(0.01f, lenB(m, drawClip())), 0.f, 1.f); break;
+        case BowState::Nock: act = atB(m, cNock, s.t, false); pitchW = 1 - std::clamp(s.t / std::max(0.01f, lenB(m, cNock)), 0.f, 1.f); break;
+        case BowState::LetDown: act = atB(m, cLet, s.t, false); pitchW = 1 - std::clamp(s.t / std::max(0.01f, lenB(m, cLet)), 0.f, 1.f); break;
         case BowState::Aim: act = atB(m, cAim, s.held, true); pitchW = 1; break;
         case BowState::Release: act = atB(m, cRel, s.t, false); pitchW = 1; break;
         case BowState::Recover: act = atB(m, cRec, s.t, false); pitchW = 1 - std::clamp(s.t / std::max(0.01f, lenB(m, cRec)), 0.f, 1.f); break;

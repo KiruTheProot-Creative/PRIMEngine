@@ -226,7 +226,7 @@ std::vector<ItemLine> itemLines(const ItemDef& d, const ItemDef* worn) {
 
 const char* scaleGrade(float s) { return s <= 0.001f ? "-" : s < 0.25f ? "E" : s < 0.5f ? "D" : s < 0.75f ? "C" : s < 1.0f ? "B" : s < 1.3f ? "A" : "S"; }
 float armorTakes(float armor) { return 100.f / (100.f + std::max(0.f, armor)); }
-float moveFactor(int move) { switch (move) { case 1: case 2: return 1.f; case 3: return 1.25f; case 4: return 1.7f; default: return 1.f; } }   // (Move::Light1, Light2, Light3, Heavy)
+float moveFactor(int move) { switch (move) { case 1: case 2: return 1.f; case 3: return 1.25f; case 4: return 1.7f; case 6: return 1.1f; case 7: return 1.6f; default: return 1.f; } }   // (Move::Light1, Light2, Light3, Heavy)
 float blockTakes(float blockPct) { return 1.f - std::clamp(blockPct, 0.f, 100.f) / 100.f; }
 
 // ---------------------------------------------------------------- the bag

@@ -1,6 +1,6 @@
 // combat.h : ZS-Engine's sword and shield (Lorey's ss_* clips) - a layer over the hero animator's pose.
 // Drawn, he stands in ss_guard (only his upper body while he walks). Attacks are pieces: windup -> strike -> recover. Attack pressed during a
-// strike or early in its recover queues the next hit (light 1 -> 2 -> 3), which starts where the strike ended (the recover is skipped);
+// strike or early in its recover queues the next hit (light 1 -> 2 -> 3, and -> 4 -> 5 if the model has them), which starts where the strike ended (the recover is skipped);
 // Attack still held when a light windup ends turns it into the heavy attack. Block (held), parry and the shield bash have their own keys.
 #pragma once
 #include "meshmodel.h"
@@ -11,7 +11,7 @@
 
 namespace mc {
 
-enum class Move { None, Light1, Light2, Light3, Heavy, Bash, COUNT };
+enum class Move { None, Light1, Light2, Light3, Heavy, Bash, Light4, Light5, COUNT };   // (4 and 5: Lorey's v31, after the others so saved numbers keep their meaning)
 enum class Piece { Windup, Strike, Recover };
 struct MoveClips { std::string windup, strike, recover; int activeFrom = 1, activeTo = 4; };   // active: the strike's frames that hit (1 = its first, inclusive, 24 fps)
 struct CombatClips {
@@ -22,6 +22,7 @@ struct CombatClips {
     float queueUntil = 0.5f;          // Attack pressed until this far into a recover (0..1) still chains the next hit
     CombatClips();
 };
+CombatClips greatswordClips();        // (v34) gs_*: three lights and a heavy, a block with the blade; no parry, no bash
 const char* moveName(Move m);
 
 struct CombatInput {
@@ -46,6 +47,7 @@ struct CombatState {
     bool active = false;              // the strike's hitting frames: the blade (or the shield, bashing) hurts
     int swing = 0;                    // counts strikes: a target is hit once per swing
     bool blocking = false, parryWindow = false;
+    double stepPx = 0;                // (v30) how far the attack carries him this frame (model pixels, ahead +): the clips play in place
     bool canCancel = true;            // nothing playing, or a recover past its hold: a roll may cut it
 };
 // a roll (or anything else) cuts what is playing
@@ -110,6 +112,9 @@ struct LoosePiece {
 MeshModel bloodDropModel();   // a drop of blood: a dark red cube one model pixel across
 // one step: gravity, the spin, bouncing off solid ground (solid: is this point inside something solid), coming to rest
 void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gravity, const std::function<bool(V3)>& solid);
+// how far a clip has carried him, a time into it (Lorey's v30, v31 and v34 tables; model pixels, ahead +; 0: a clip that stays where it is)
+double combatTravel(const std::string& clip, float t);
+bool combatSteps(const MeshModel& m);   // the model's attacks step (v30 or newer: made to be moved by the tables; older ones stand)
 float moveDamage(Move m);
 float moveStun(Move m);
 

@@ -27,6 +27,12 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     // swimming and diving (v27): on the surface, under it, going between them, diving in, falling in, climbing out (posed from the bank's edge)
     std::string swimIdle = "swim_idle", swim = "swim", swimFast = "swim_fast", underIdle = "swim_under_idle", under = "swim_under", underFast = "swim_under_fast";
     std::string diveDown = "swim_dive_down", surfaceUp = "swim_surface", diveStart = "dive_start", diveFall = "dive_fall", diveEnter = "dive_enter", waterLand = "water_land", waterExit = "water_exit";
+    // v34 (Lorey): locked on in eight directions (all 18 frames, their feet in step), livelier standing, out of breath
+    std::string walkFL = "walk_fl", walkFR = "walk_fr", walkBL = "walk_bl", walkBR = "walk_br", walkGuard = "walk_guard";
+    bool eight = false;               // the model has them (heroClipSet finds out): the two nearest are blended by the stick's angle
+    float guardPx = 36, guardBackPx = 28;   // how fast their feet go: ahead and sideways, the three backward ones
+    std::string idleLook = "idle_look", idleShoulder = "idle_shoulder"; float idleAfter = 10;   // standing this long: one of them now and then
+    std::string windedEnter = "winded_enter", windedLoop = "winded_loop", windedExit = "winded_exit";
     float swimPx = 18, swimFastPx = 34, underPx = 16, underFastPx = 30;   // (Lorey's proposed speeds, model pixels a second)
     float diveLeaves = 9 / 24.f, diveRunFrom = 4 / 24.f;   // dive_start: the feet leave the ground; from a run it starts here (skipping the crouch)
     float exitWater = 24 / 24.f;      // water_exit: a move can leave it from here
@@ -61,13 +67,17 @@ struct HeroInput {
     bool anyInput = false;            // any key at all (a knocked-down hero gets up)
     double fallBlocks = 0;            // in the air: how far he has come down from the top of the fall
     double pxBlocks = 1 / 16.0;       // one model pixel, in blocks (the model's scale)
+    bool relaxed = false;             // nothing in his hands, nobody to fight: he may look around after a while (idle_look, idle_shoulder)
+    bool winded = false;              // out of stamina: standing still he bends over to breathe (winded_*) until this goes off or a key is pressed
     float dt = 0;
 };
 enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit, Turn, RunStop, LandRun, LandHard, Stagger, Knockdown, Lying, GetUp, RestEnter, Rest, RestExit, LedgeDrop,
-                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp, Bonk };
+                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp, Bonk, IdleAct, WindedEnter, Winded, WindedExit };
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
+    float w8[8] = {}, wEight = 0, phase8 = 0;   // locked on in eight directions (ahead, then round to his right): each clip's share, how much they show, their stride
+    float tStill = 0; int idleActs = 0;   // standing still for this long; how many times he looked around
     float tIdle = 0, tCrouch = 0, tAir = 0;
     float wMove = 0, wRun = 0, wSprint = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;
     float air = 0;                    // how long in the air

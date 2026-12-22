@@ -176,7 +176,7 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     if (c.left) mv = mv - rt;
     double stickAmt = 1;
     if (c.stick) { mv = fw * (double)c.stickY + rt * (double)c.stickX; stickAmt = std::min(1.0, length(mv)); }
-    double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : c.targeting ? std::max(0.05f, r.targetSpeed) : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
+    double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : c.targeting ? std::max(0.05f, r.targetSpeed) * c.targetMul : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
     bool jumpEdge = c.jump && !jumpPrev; jumpPrev = c.jump;
     jumpedOut = false;
     if (length(mv) > 0) mv = normalize(mv) * speed * (c.stick ? std::clamp(stickAmt * 1.25, 0.3, 1.0) : 1.0);   // (a stick pushed a little: slower)

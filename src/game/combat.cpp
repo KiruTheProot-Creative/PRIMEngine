@@ -4,6 +4,7 @@
 #include "../core/json.h"
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace mc {
 
@@ -14,9 +15,17 @@ CombatClips::CombatClips() {
     };
     set(Move::Light1, "ss_light_1", 1, 4); set(Move::Light2, "ss_light_2", 1, 4); set(Move::Light3, "ss_light_3", 2, 4);
     set(Move::Heavy, "ss_heavy", 1, 4); set(Move::Bash, "ss_bash", 1, 3);
+    set(Move::Light4, "ss_light_4", 2, 4); set(Move::Light5, "ss_light_5", 1, 5);   // (v31: the thrust; the spin, cutting all the way round)
+}
+CombatClips greatswordClips() {
+    CombatClips c; for (MoveClips& k : c.move) k = MoveClips{};
+    auto set = [&](Move mv, const std::string& s, int a, int b) { MoveClips& k = c.move[(int)mv]; k.windup = s + "_windup"; k.strike = s + "_strike"; k.recover = s + "_recover"; k.activeFrom = a; k.activeTo = b; };
+    set(Move::Light1, "gs_light_1", 2, 5); set(Move::Light2, "gs_light_2", 2, 5); set(Move::Light3, "gs_light_3", 2, 5); set(Move::Heavy, "gs_heavy", 2, 6);   // (contact on frames 3, 3, 3 to 4, 4)
+    c.guard = "gs_guard"; c.block = "gs_block"; c.blockHit = "gs_block_hit"; c.parry = c.parryRecover = "";
+    return c;
 }
 const char* moveName(Move m) {
-    static const char* n[] = { "-", "Light 1", "Light 2", "Light 3", "Heavy", "Shield bash" };
+    static const char* n[] = { "-", "Light 1", "Light 2", "Light 3", "Heavy", "Shield bash", "Light 4", "Light 5" };
     int i = (int)m; return i >= 0 && i < (int)Move::COUNT ? n[i] : "?";
 }
 
@@ -56,15 +65,16 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     bool aPress = in.attack && !s.attackPrev, pPress = in.parry && !s.parryPrev, bPress = in.bash && !s.bashPrev;
     s.attackPrev = in.attack; s.parryPrev = in.parry; s.bashPrev = in.bash;
     if (!in.attack) s.holding = false;
-    s.active = false; s.busy = false; s.blocking = false; s.parryWindow = false;
+    s.active = false; s.busy = false; s.blocking = false; s.parryWindow = false; s.stepPx = 0;
 
     auto clipOf = [&](Move mv, Piece pc) { const MoveClips& k = c.move[(int)mv]; return m.findClip(pc == Piece::Windup ? k.windup : pc == Piece::Strike ? k.strike : k.recover); };
     auto has = [&](Move mv) { return mv != Move::None && clipOf(mv, Piece::Windup) >= 0 && clipOf(mv, Piece::Strike) >= 0 && clipOf(mv, Piece::Recover) >= 0; };
     auto cut = [&]() { if (!s.last.empty()) { s.from = s.last; s.xf = 0; } };   // (a sudden change: crossfade from what was shown)
     auto start = [&](Move mv) { if (!has(mv)) return false; s.move = mv; s.piece = Piece::Windup; s.t = 0; s.next = Move::None; return true; };
-    auto chain = [](Move mv) { return mv == Move::Light1 ? Move::Light2 : mv == Move::Light2 ? Move::Light3 : Move::Light1; };
+    auto after = [&](Move mv) { Move n = mv == Move::Light1 ? Move::Light2 : mv == Move::Light2 ? Move::Light3 : mv == Move::Light3 ? Move::Light4 : mv == Move::Light4 ? Move::Light5 : Move::None; return has(n) ? n : Move::None; };   // (None: the combo ends here)
+    auto chain = [&](Move mv) { Move n = after(mv); return n == Move::None ? Move::Light1 : n; };
     bool parrying = s.guard == CombatState::Parry || s.guard == CombatState::ParryRecover;
-    bool light = s.move == Move::Light1 || s.move == Move::Light2 || s.move == Move::Light3;
+    bool light = s.move == Move::Light1 || s.move == Move::Light2 || s.move == Move::Light3 || s.move == Move::Light4 || s.move == Move::Light5;
     s.canCancel = s.move == Move::None ? !parrying : s.piece == Piece::Recover && s.t >= c.cancelAfter;
 
     // the keys
@@ -74,7 +84,7 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
         else if (s.move == Move::None && !parrying) { if (s.guard != CombatState::Off) { s.guard = CombatState::Off; cut(); } start(Move::Light1); s.holding = true; }
         else if (s.move != Move::None) {
             float lr = lenOf(m, clipOf(s.move, Piece::Recover));
-            if ((s.move == Move::Light1 || s.move == Move::Light2) && (s.piece == Piece::Strike || (s.piece == Piece::Recover && s.t < c.queueUntil * lr))) s.next = chain(s.move);   // (chained: starts where the strike ends)
+            if (after(s.move) != Move::None && (s.piece == Piece::Strike || (s.piece == Piece::Recover && s.t < c.queueUntil * lr))) s.next = chain(s.move);   // (chained: starts where the strike ends)
             else if (s.piece == Piece::Recover && s.t >= c.cancelAfter) { Move n = light ? chain(s.move) : Move::Light1; cut(); start(n); s.holding = true; }   // (later: cuts the recover)
         }
     }
@@ -86,12 +96,15 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     // the attack plays on, piece after piece
     std::vector<double> act;
     if (s.move != Move::None) {
-        s.t += dt;
+        const bool steps = combatSteps(m); float from = s.t; s.t += dt;
+        auto pieceName = [&]() -> const std::string& { const MoveClips& k = c.move[(int)s.move]; return s.piece == Piece::Windup ? k.windup : s.piece == Piece::Strike ? k.strike : k.recover; };
+        auto carry = [&](float to) { if (steps) s.stepPx += combatTravel(pieceName(), to) - combatTravel(pieceName(), from); from = 0; };   // (how far this piece took him since `from`)
         for (int guard = 0; guard < 4 && s.move != Move::None; guard++) {
             float L = lenOf(m, clipOf(s.move, s.piece));
             if (s.t < L) break;
+            carry(L);
             if (s.piece == Piece::Windup) {
-                if (s.holding && (s.move == Move::Light1 || s.move == Move::Light2 || s.move == Move::Light3) && has(Move::Heavy)) { cut(); start(Move::Heavy); s.holding = false; }   // (held through the windup: the heavy attack)
+                if (s.holding && s.move != Move::Heavy && s.move != Move::Bash && s.move != Move::Light5 && has(Move::Heavy)) { cut(); start(Move::Heavy); s.holding = false; }   // (held through the windup: the heavy attack)
                 else { s.piece = Piece::Strike; s.t -= L; s.swing++; }
             } else if (s.piece == Piece::Strike) {
                 if (s.next != Move::None && has(s.next)) { Move n = s.next; float over = s.t - L; start(n); s.t = over; }   // (the next windup begins where this strike ends)
@@ -99,6 +112,7 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
             } else s.move = Move::None;
         }
         if (s.move != Move::None) {
+            carry(s.t);
             const MoveClips& k = c.move[(int)s.move];
             int cl = clipOf(s.move, s.piece);
             act = at(m, cl, s.t, false);
@@ -229,8 +243,46 @@ bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std:
     }
     return true;
 }
-float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; default: return 0; } }
-float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; default: return 0; } }
+double combatTravel(const std::string& clip, float t) {
+    static const std::unordered_map<std::string, std::vector<float>> k = {   // (cumulative, a number a frame at 24 fps; past the end: the last)
+        { "ss_light_1_windup", { 0, 0, 0, 0.57f, 2.02f, 3.97f } },
+        { "ss_light_1_strike", { 0, 2.07f, 3.87f, 5.01f, 5.23f } },
+        { "ss_light_1_recover", { 0, 0, 0, 0, 0, 0, -0.17f, -0.59f, -1.18f, -1.82f, -2.41f, -2.83f, -3, -3, -3 } },
+        { "ss_light_2_windup", { 0, 0, 0.57f, 2.02f, 3.97f } },
+        { "ss_light_2_strike", { 0, 2.07f, 3.87f, 5.01f, 5.23f } },
+        { "ss_light_3_windup", { 0, 0, 0, 0, 0, 0.48f, 1.72f } },
+        { "ss_light_3_strike", { 0, 1.65f, 3.38f, 4.86f, 5.76f } },
+        { "ss_light_3_recover", { 0, 0.13f, 0.13f, 0.13f, 0.13f, 0.13f, 0.13f, 0.13f, 0.13f, 0.17f, 0.28f, 0.44f, 0.63f, 0.83f, 1.02f, 1.18f, 1.29f, 1.33f, 1.33f } },
+        { "ss_heavy_windup", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.61f, 2.18f } },
+        { "ss_heavy_strike", { 0, 2.15f, 4.49f, 6.64f, 8.21f } },
+        { "ss_heavy_recover", { 0, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.61f, 0.67f, 0.84f, 1.08f, 1.36f, 1.66f, 1.94f, 2.18f, 2.35f, 2.41f, 2.41f, 2.41f } },
+        { "ss_bash_windup", { 0, 0, 0, 0.56f, 1.92f } },
+        { "ss_bash_strike", { 0, 1.71f, 3.31f, 4.33f } },
+        { "ss_bash_recover", { 0, 0.15f, 0.15f, 0.15f, 0.15f, 0.15f, 0.17f, 0.21f, 0.28f, 0.35f, 0.42f, 0.49f, 0.53f, 0.55f, 0.55f } },
+        { "ss_light_4_windup", { 0, 0, 0.15f, 1.21f, 3, 5.15f } },
+        { "ss_light_4_strike", { 0, 2.17f, 4.01f, 5.16f, 5.38f } },
+        { "ss_light_4_recover", { 0, 0, 0, 0, 0, 0, -0.17f, -0.59f, -1.18f, -1.82f, -2.41f, -2.83f, -3, -3, -3 } },
+        { "ss_light_5_windup", { 0, 0.19f, 0.73f, 1.53f, 2.54f, 3.69f, 4.9f, 6.11f, 7.26f } },
+        { "ss_light_5_strike", { 0, 1.01f, 1.81f, 2.35f, 2.54f, 2.54f } },
+        { "gs_light_1_windup", { 0, 0, 0, 0, 0, 0.38f, 1.37f, 2.8f, 4.47f, 6.18f } },
+        { "gs_light_1_strike", { 0, 1.57f, 2.81f, 3.52f, 3.62f, 3.62f } },
+        { "gs_light_1_recover", { 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.07f, -0.25f, -0.52f, -0.84f, -1.2f, -1.56f, -1.88f, -2.15f, -2.33f, -2.4f, -2.4f, -2.4f } },
+        { "gs_light_2_windup", { 0, 0, 0, 0.32f, 1.16f, 2.39f, 3.84f, 5.36f, 6.81f } },
+        { "gs_light_2_strike", { 0, 1.22f, 2.07f, 2.39f, 2.39f, 2.39f } },
+        { "gs_light_3_windup", { 0, 0, 0, 0, 0, 0, 0.28f, 1.03f, 2.13f, 3.44f, 4.85f, 6.24f } },
+        { "gs_light_3_strike", { 0, 1.22f, 2.16f, 2.69f, 2.76f, 2.76f } },
+        { "gs_light_3_recover", { 0, 0.6f } },
+        { "gs_heavy_windup", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.49f, 1.78f, 3.61f } },
+        { "gs_heavy_strike", { 0, 2.09f, 4.19f, 6.01f, 7.3f, 7.79f, 7.79f } },
+        { "gs_heavy_recover", { 0, 0.3f, 0.6f } },
+    };
+    auto it = k.find(clip); if (it == k.end()) return 0;
+    const std::vector<float>& v = it->second; float f = std::max(0.f, t) * 24; size_t i = (size_t)f; if (i + 1 >= v.size()) return v.back();
+    return v[i] + (v[i + 1] - v[i]) * (f - (float)i);
+}
+bool combatSteps(const MeshModel& m) { return m.findClip("ss_light_4_windup") >= 0; }
+float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; case Move::Light4: return 10; case Move::Light5: return 22; default: return 0; } }
+float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; case Move::Light4: return 25; case Move::Light5: return 50; default: return 0; } }
 
 bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg, float dmgMul, float stunMul) {
     if (swing == lastSwing || down > 0) return false;

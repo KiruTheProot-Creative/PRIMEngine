@@ -498,7 +498,15 @@ const std::string& App::HeroSword() const {   // the worn Weapon item's weapon (
         if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon])) if (!d->weapon.empty()) return d->weapon;
         return game.equipSword;
     }
+bool App::HeroTwoHanded() const {   // the worn weapon's kind says "Two-handed": Lorey's greatsword clips (gs_*, v34), if his model has them
+        if (!playMode) return false;
+        const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon]); if (!d || d->weapon.empty()) return false;
+        std::string ln = Lower(d->line); if (ln.find("two-handed") == std::string::npos && ln.find("two handed") == std::string::npos) return false;
+        auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == d->weapon; }); if (wd == game.weapons.end() || wd->kind != WeaponKind::Sword) return false;
+        auto mi = meshModels.find(game.player.bodyModel); return mi != meshModels.end() && mi->second.findClip("gs_guard") >= 0 && mi->second.findClip("gs_light_1_strike") >= 0;
+    }
 const std::string& App::HeroShield() const {
+        static const std::string none; if (HeroTwoHanded()) return none;   // (both hands on the sword: the shield stays out of it)
         if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Support])) if (!d->weapon.empty()) return d->weapon;
         return game.equipShield;
     }

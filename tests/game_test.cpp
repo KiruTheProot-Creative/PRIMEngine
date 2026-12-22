@@ -2407,6 +2407,42 @@ int main() {
         M.put(2, 3, c); bool once = !M.needsColour(2, 3); WorldMapData old; old.fromBytes(M.bytes());
         CHECK(once && old.needsColour(2, 3), "the map: a colourless chunk is read again after loading, but only once");
     }
+    {   // Lorey's v30 to v34: attacks that step, the five-strike combo, eight directions, standing about, the bow's next arrow
+        MeshModel m; m.name = "v34"; m.unitScale = 1.0 / 16;
+        for (int i = 0; i < 2; i++) { MeshPart pt{}; pt.name = i ? "torso" : "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; pt.parentPart = i - 1; m.parts.push_back(pt); }
+        auto clip = [&](const std::string& n, int frames, float val) { AnimClip c; c.name = n; c.length = frames / 24.f; for (int part = 0; part < 2; part++) { AnimTrack t; t.part = part; t.prop = 1; t.axis = 0; t.time = { 0, c.length }; t.value = { val, val }; c.tracks.push_back(t); } m.clips.push_back(c); };
+        const int fr[7][3] = { { 5, 4, 14 }, { 4, 4, 14 }, { 6, 4, 18 }, { 5, 4, 14 }, { 8, 5, 20 }, { 13, 4, 22 }, { 4, 3, 14 } }; const char* mv[] = { "ss_light_1", "ss_light_2", "ss_light_3", "ss_light_4", "ss_light_5", "ss_heavy", "ss_bash" };
+        for (int i = 0; i < 7; i++) { int k = 0; for (const char* q : { "_windup", "_strike", "_recover" }) clip(std::string(mv[i]) + q, fr[i][k++], 10.f + i); }
+        clip("ss_guard", 48, 1); CombatClips cc; std::vector<double> rest = m.pose(-1, 0);
+        for (float dt : { 1 / 30.f, 1 / 144.f }) {   // how far they carry him: the tables' totals, at any frame rate
+            CombatState s; CombatInput in; in.armed = true; in.dt = dt; auto step = [&](bool press) { std::vector<double> p = rest; in.attack = press; combatUpdate(m, cc, s, in, p); return s.stepPx; };
+            double one = step(true); for (float t = 0; t < 1.5f; t += dt) one += step(false);
+            CombatState f; s = f; double all = step(true); bool was = true; int swings = 0; for (float t = 0; t < 5; t += dt) { bool press = s.piece == Piece::Strike && s.move != Move::Light5 && !was; was = press; all += step(press); swings = s.swing; }
+            CHECK(std::fabs(one - (3.97 + 5.23 - 3)) < 0.01, "light 1 carries him 6.2 px (its step, and a small one back) at %.0f fps: %.2f", 1 / dt, one);
+            CHECK(swings == 5 && std::fabs(all - (3.97 + 5.23 + 3.97 + 5.23 + 1.72 + 5.76 + 5.15 + 5.38 + 7.26 + 2.54)) < 0.01, "five strikes, about 46 px (%d, %.2f)", swings, all);
+        }
+        MeshModel old = m; old.clips.erase(std::remove_if(old.clips.begin(), old.clips.end(), [](const AnimClip& c) { return c.name.find("light_4") != std::string::npos || c.name.find("light_5") != std::string::npos; }), old.clips.end());
+        { CombatState s; CombatInput in; in.armed = true; in.dt = 1 / 60.f; double sum = 0; int sw = 0; bool was = true; for (int i = 0; i < 240; i++) { std::vector<double> p = rest; in.attack = i == 0 || (s.piece == Piece::Strike && !was); was = in.attack; combatUpdate(old, cc, s, in, p); sum += std::fabs(s.stepPx); sw = s.swing; }
+          CHECK(sum == 0 && sw == 3, "an older model: three strikes, and he stands (%d, %.2f)", sw, sum); }
+        // eight directions
+        const char* n8[8] = { "walk_guard", "walk_fr", "strafe_right", "walk_br", "walk_back", "walk_bl", "strafe_left", "walk_fl" };
+        clip("idle", 144, 0); clip("walk", 24, 5); clip("run", 18, 6); for (int i = 0; i < 8; i++) clip(n8[i], 18, 100.f + i * 10); clip("idle_look", 90, 40); clip("idle_shoulder", 60, 41); clip("winded_enter", 14, 50); clip("winded_loop", 48, 51); clip("winded_exit", 20, 52);
+        HeroClips hc = heroClipSet(m, HeroClips{}, "", true); bool right = true;
+        for (int i = 0; i < 8; i++) { HeroState s; HeroInput in; in.dt = 1 / 60.f; in.pxBlocks = 1 / 16.0; in.lockedOn = true; double a = i * 3.14159265358979 / 4; in.fwd = 2.2 * std::cos(a); in.side = 2.2 * std::sin(a); std::vector<double> p; for (int k = 0; k < 90; k++) p = heroPose(m, hc, s, in); right = right && std::fabs(p[3] - (100 + i * 10)) < 0.1; }
+        HeroState h; HeroInput hi; hi.dt = 1 / 60.f; hi.pxBlocks = 1 / 16.0; hi.lockedOn = true; hi.fwd = 2.2 * std::cos(0.3927); hi.side = 2.2 * std::sin(0.3927); std::vector<double> p; for (int k = 0; k < 90; k++) p = heroPose(m, hc, h, hi);
+        CHECK(hc.eight && right && std::fabs(p[3] - 105) < 0.2, "locked on: each of the eight ways its own clip, between two of them half of each (%.1f)", p[3]);
+        // standing about, out of breath
+        HeroState st; HeroInput si; si.dt = 1 / 60.f; si.relaxed = true; bool looked = false, early = false; for (int k = 0; k < 60 * 13; k++) { p = heroPose(m, hc, st, si); if (std::fabs(p[3] - 40) < 0.1) { looked = true; early |= k < 60 * 10; } }
+        si.moveInput = si.anyInput = true; for (int k = 0; k < 20; k++) heroPose(m, hc, st, si); bool let = st.shot == HeroShot::None;
+        HeroState w; HeroInput wi; wi.dt = 1 / 60.f; wi.relaxed = wi.winded = true; bool loop = false, out = false; for (int k = 0; k < 120; k++) { p = heroPose(m, hc, w, wi); loop |= std::fabs(p[3] - 51) < 0.1; } wi.winded = false; for (int k = 0; k < 90; k++) { p = heroPose(m, hc, w, wi); out |= std::fabs(p[3] - 52) < 0.1; }
+        CHECK(looked && !early && let, "after 10 seconds of standing he looks around; a key ends it"); CHECK(loop && out && w.shot == HeroShot::None, "out of stamina: bent over until it is back, then up again");
+        // the bow: pressed again as the arrow leaves - the next one without lowering it; let down keeps the arrow
+        clip("bow_draw", 13, 1); clip("bow_aim", 48, 2); clip("bow_release", 6, 3); clip("bow_recover", 13, 4); clip("bow_nock", 18, 5); clip("bow_draw_guard", 9, 6); clip("bow_let_down", 10, 7);
+        BowClips bc; BowState b; BowInput bi; bi.armed = true; bi.dt = 1 / 60.f; int shots = 0; bool nocked = false, recovered = false; auto run = [&](float secs) { for (float t = 0; t < secs; t += bi.dt) { p = rest; bowUpdate(m, bc, b, bi, p); shots += b.loosed; nocked |= b.stage == BowState::Nock; recovered |= b.stage == BowState::Recover; } };
+        bi.attack = true; run(1); bi.attack = false; run(0.05f); bi.attack = true; run(1.4f); bool again = shots == 1 && nocked && !recovered && b.stage == BowState::Aim; bi.letDown = true; run(0.05f); bool down = b.stage == BowState::LetDown; bi.letDown = false; run(1);
+        CHECK(again && down && shots == 1 && b.stage == BowState::Idle, "the bow: the next arrow straight after the shot; lowered again without shooting (%d shot)", shots);
+        CombatClips g = greatswordClips(); CHECK(g.guard == "gs_guard" && g.move[(int)Move::Heavy].strike == "gs_heavy_strike" && g.move[(int)Move::Bash].windup.empty() && combatTravel("gs_heavy_strike", 1) == 7.79f, "a greatsword has its own attacks and block");
+    }
     {   // the day: 2 hours long unless set, the same however fast the picture is drawn, and it wraps at midnight
         CHECK(Settings{}.dayMinutes == 120, "a whole day lasts 2 hours by default");
         float slow = 10, fast = 10; double cs = 0, cf = 0; for (int i = 0; i < 30 * 600; i++) dayAdvance(slow, cs, 1 / 30.0, 120); for (int i = 0; i < 240 * 600; i++) dayAdvance(fast, cf, 1 / 240.0, 120);

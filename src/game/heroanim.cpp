@@ -115,6 +115,19 @@ bool heroIntoWater(const MeshModel& m, const HeroClips& c, HeroState& s, int how
 bool heroSwimDown(const MeshModel& m, const HeroClips& c, HeroState& s) { if (s.shot == HeroShot::SwimDown || s.shot == HeroShot::SwimUp) return false; return startShot(m, s, HeroShot::SwimDown, c.diveDown); }
 bool heroSwimUp(const MeshModel& m, const HeroClips& c, HeroState& s) { if (s.shot == HeroShot::SwimDown || s.shot == HeroShot::SwimUp) return false; return startShot(m, s, HeroShot::SwimUp, c.surfaceUp); }
 
+// locked on (v34): the shares of the eight clips for the way he goes (the two nearest), and the speed their feet go together
+static float eightWays(const HeroClips& c, HeroState& s, const HeroInput& in, float sp, float dt) {
+    float want[8] = {};
+    if (sp > 0.3f) { float a = (float)(std::atan2(in.side, in.fwd) / (3.14159265358979 / 4)); if (a < 0) a += 8; int i = (int)a % 8; float k = a - std::floor(a);
+        if (i == 2 || i == 5) k = std::clamp((k - 0.35f) / 0.3f, 0.f, 1.f);   // (sideways to backward: the hips turn the other way there, half of each slides - a quicker change-over)
+        want[i] = 1 - k; want[(i + 1) % 8] = k; }
+    else for (int i = 0; i < 8; i++) want[i] = s.w8[i];   // (stopping: the last way fades out)
+    float sum = 0; for (int i = 0; i < 8; i++) { s.w8[i] = s.wMove < 0.1f ? want[i] : approach(s.w8[i], want[i], 8, dt); sum += s.w8[i]; }
+    if (sum < 1e-4f) return c.guardPx;
+    float px = 0; for (int i = 0; i < 8; i++) px += s.w8[i] / sum * (i >= 3 && i <= 5 ? c.guardBackPx : c.guardPx);
+    return px;
+}
+
 std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& s, const HeroInput& in) {
     const float dt = std::max(0.f, in.dt);
     const int ci = m.findClip(c.idle), cw = m.findClip(c.walk), cr = m.findClip(c.run), cs = m.findClip(c.sprint), cb = m.findClip(c.walkBack), csl = m.findClip(c.strafeLeft), csr = m.findClip(c.strafeRight);
@@ -159,7 +172,9 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.tIdle += dt;
     // locked on: backwards and sideways have their own clips (otherwise he always faces where he goes)
     float wantB = 0, wantL = 0, wantR = 0;
-    if (in.lockedOn && sp > 0.3f) {
+    const bool eight = c.eight && in.lockedOn; const float eightPx = eight ? eightWays(c, s, in, sp, dt) : c.guardPx;
+    s.wEight = approach(s.wEight, eight ? 1.f : 0.f, 8, dt); if (eight) s.phase8 = std::fmod(s.phase8 + sp * dt / std::max(1.f, eightPx * 0.75f), 1.f);   // (18 frames a stride, all of them)
+    if (in.lockedOn && !eight && sp > 0.3f) {
         double a = std::atan2(in.side, in.fwd), co = std::cos(a), si = std::sin(a);
         if (cb >= 0) wantB = (float)std::max(0.0, -co);
         if (si > 0 && csr >= 0) wantR = (float)si; if (si < 0 && csl >= 0) wantL = (float)-si;
@@ -168,6 +183,7 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.wCrouch = approach(s.wCrouch, in.crouch && cci >= 0 ? 1.f : 0.f, 7, dt);
     float dirW = std::min(1.f, s.wBack + s.wSideL + s.wSideR), slowPx = (s.wBack * c.backPx + (s.wSideL + s.wSideR) * c.strafePx) / std::max(1e-3f, s.wBack + s.wSideL + s.wSideR);
     float refPx = c.walkPx + ((s.wBack + s.wSideL + s.wSideR > 0 ? slowPx : c.walkPx) - c.walkPx) * dirW;   // (backwards and sideways are slower clips: fully moving sooner)
+    if (eight) refPx = eightPx;
     if (s.wCrouch > 0.5f) refPx = std::min(refPx, c.crouchPx);
     s.wMove = approach(s.wMove, std::clamp(sp / (refPx * 0.5f), 0.f, 1.f), 8, dt);
     s.tCrouch += dt;
@@ -183,6 +199,12 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         if (s.wSideL > 0) { mix(mv, at(m, csl, s.phaseSide * lenOf(m, csl), true), s.wSideL); sideK += s.wSideL; }
         if (s.wSideR > 0) { mix(mv, at(m, csr, s.phaseSide * lenOf(m, csr), true), s.wSideR); sideK += s.wSideR; }
         (void)sideK;
+        if (s.wEight > 0 && c.eight) {
+            const std::string* n8[8] = { &c.walkGuard, &c.walkFR, &c.strafeRight, &c.walkBR, &c.walkBack, &c.walkBL, &c.strafeLeft, &c.walkFL };
+            std::vector<double> e; float sum = 0;
+            for (int i = 0; i < 8; i++) if (s.w8[i] > 1e-3f) { int k8 = m.findClip(*n8[i]); if (k8 < 0) continue; sum += s.w8[i]; std::vector<double> q = at(m, k8, s.phase8 * lenOf(m, k8), true); if (e.empty()) e = q; else mix(e, q, s.w8[i] / sum); }
+            if (!e.empty()) mix(mv, e, s.wEight);
+        }
         mix(p, mv, s.wMove);
     }
     if (s.wCrouch > 0) {
@@ -230,6 +252,12 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         s.crouchPrev = in.crouch;
     }
 
+    // standing about (v34): out of breath he bends over; with nothing to do for a while he looks around or rolls his shoulders
+    const bool still = in.onGround && !in.swim && !in.ledge && !in.crouch && !in.lockedOn && sp < 0.3f && s.over < 0 && s.wMove < 0.05f;
+    s.tStill = still && in.relaxed && !in.anyInput && s.shot == HeroShot::None ? s.tStill + dt : 0;
+    if (still && in.winded && in.relaxed && !in.anyInput && (s.shot == HeroShot::None || s.shot == HeroShot::IdleAct) && m.findClip(c.windedLoop) >= 0) { s.shotW = 0; if (!startShot(m, s, HeroShot::WindedEnter, c.windedEnter)) startShot(m, s, HeroShot::Winded, c.windedLoop); }
+    else if (s.tStill >= c.idleAfter) { s.tStill = 0; startShot(m, s, HeroShot::IdleAct, s.idleActs++ % 3 == 1 ? c.idleShoulder : c.idleLook); }
+
     // a one-off clip over everything: the jump's wind-up, a landing, a roll, crouching, a turn, stopping, a stagger, lying and getting up, resting
     if (s.shot != HeroShot::None) {
         if (s.shot == HeroShot::Lying) {   // knocked down: he lies in knockdown's last pose until a key (or a moment) gets him up
@@ -275,12 +303,19 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
             if (!s.pushed && s.shotT >= c.diveLeaves) { s.pushed = true; s.pushOffNow = true; }
             s.locked = true; ending = s.shotT >= L || in.swim; break;
         case HeroShot::DiveEnter: case HeroShot::WaterLand: case HeroShot::SwimDown: case HeroShot::SwimUp: ending = s.shotT >= L - 0.05f; break;
+        case HeroShot::IdleAct: ending = s.shotT >= L - 0.1f || in.anyInput || in.moveInput || !still || !in.relaxed; break;
+        case HeroShot::WindedEnter: case HeroShot::Winded:
+            if (in.anyInput || in.moveInput || !still || !in.relaxed) ending = true;   // (any key: straight out of it)
+            else if (!in.winded && s.shot == HeroShot::Winded) startShot(m, s, HeroShot::WindedExit, c.windedExit);
+            else if (s.shot == HeroShot::WindedEnter && s.shotT >= L) startShot(m, s, HeroShot::Winded, c.windedLoop);
+            break;
+        case HeroShot::WindedExit: ending = s.shotT >= L - 0.1f || in.anyInput || in.moveInput || !still; break;
         default: ending = true; break;
         }
         if (in.moveInput && s.shotT >= exitAt) ending = true;
         if (s.shot != HeroShot::None) {
             L = lenOf(m, s.shotClip);
-            bool loop = s.shot == HeroShot::Rest;
+            bool loop = s.shot == HeroShot::Rest || s.shot == HeroShot::Winded;
             float tt = s.shot == HeroShot::Lying ? L : s.shotT;
             std::vector<double> sp2 = at(m, s.shotClip, tt, loop);
             int r = heroRootPart(m);
@@ -350,9 +385,14 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
 }
 
 HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::string& prefix, bool lockedOn) {
-    HeroClips c = base; if (prefix.empty()) return c;
+    HeroClips c = base;
+    auto pick = [&](const std::string& n) { return !prefix.empty() && m.findClip(prefix + n) >= 0 ? prefix + n : n; };
+    c.walkGuard = pick(c.walkGuard); c.walkFL = pick(c.walkFL); c.walkFR = pick(c.walkFR); c.walkBL = pick(c.walkBL); c.walkBR = pick(c.walkBR);
+    c.eight = true; for (const std::string* n : { &c.walkGuard, &c.walkFL, &c.walkFR, &c.walkBL, &c.walkBR }) c.eight = c.eight && m.findClip(*n) >= 0;
+    if (prefix.empty()) return c;
     std::string* names[] = { &c.idle, &c.walk, &c.run, &c.sprint, &c.walkBack, &c.strafeLeft, &c.strafeRight, &c.crouchIdle, &c.crouchWalk, &c.crouchEnter, &c.crouchExit,
-                             &c.jumpStart, &c.jumpRise, &c.jumpFall, &c.jumpLand, &c.rollForward, &c.rollLeft, &c.rollRight, &c.dodgeBack };
+                             &c.jumpStart, &c.jumpRise, &c.jumpFall, &c.jumpLand, &c.rollForward, &c.rollLeft, &c.rollRight, &c.dodgeBack,
+                             &c.hitFront, &c.hitBack, &c.hitLeft, &c.hitRight };
     for (std::string* n : names) if (m.findClip(prefix + *n) >= 0) *n = prefix + *n;
     if (lockedOn) {
         if (m.findClip(prefix + "guard") >= 0) c.idle = prefix + "guard"; else if (m.findClip("ss_guard") >= 0) c.idle = "ss_guard";

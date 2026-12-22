@@ -106,10 +106,16 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             if (heroTargetOn && !heroLedge && !heroSwim && !player.flying) lockedOn = true;
         }
         heroLocked = lockedOn;
-        if (lockedOn) { c.targeting = true; c.sprint = false; }   // (no sprinting while targeting)
+        if (lockedOn) {   // (no sprinting while targeting)
+            c.targeting = true; c.sprint = false;
+            if (heroClipsNow.eight && heroAnimOn) {   // (v34: 36 px a second ahead and sideways, 28 backward, at the usual targeting speed of 1.3)
+                double fx = c.stick ? c.stickX : (c.right ? 1 : 0) - (c.left ? 1 : 0), fy = c.stick ? c.stickY : (c.forward ? 1 : 0) - (c.back ? 1 : 0), a = player.yaw + std::atan2(fx, fy) - heroYaw;   // (the way the keys point, from where he faces)
+                bool back = (fx != 0 || fy != 0) && std::cos(a) < -0.38; c.targetMul = (back ? heroClipsNow.guardBackPx : heroClipsNow.guardPx) * HeroBodyScale() / 16.0 / 1.3;
+            }
+        }
         {   // his weapons: Attack, the target button or a shield key draws them (his hand reaches back for the grip); with nothing to fight he puts them away
             bool carries = !HeroSword().empty() || !HeroShield().empty();
-            heroKeyAttack = act && ActDown(Act::Attack) && !HeroSword().empty(); heroKeyBlock = act && ActDown(Act::Block) && !HeroShield().empty();
+            heroKeyAttack = act && ActDown(Act::Attack) && !HeroSword().empty(); heroKeyBlock = act && ActDown(Act::Block) && (!HeroShield().empty() || HeroTwoHanded()); heroKeyLower = act && ActDown(Act::Block);
             heroKeyParry = act && ActDown(Act::Parry) && !HeroShield().empty(); heroKeyBash = act && ActDown(Act::Bash) && !HeroShield().empty();
             bool fighting = heroKeyAttack || heroKeyBlock || heroKeyParry || heroKeyBash || heroCombat.busy || heroCombat.blocking;
             if (!carries || heroLedge || heroSwim || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
@@ -130,7 +136,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; dodgeDown = false; crouchPress = false;
             heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false;
         }
-        if (heroSt.over >= 0 && heroSt.overDrink) { c.targeting = true; c.sprint = false; c.jump = false; jumpEdge = false; dodgeDown = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (drinking: a slow walk, as in the Souls games)
+        if (heroSt.over >= 0 && heroSt.overDrink) { c.targeting = true; c.targetMul = 1; c.sprint = false; c.jump = false; jumpEdge = false; dodgeDown = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (drinking: a slow walk, as in the Souls games)
         if (m && act && player.onGround && !heroLedge && !lockedOn && !heroCrouch && !heroCombat.busy && !heroBow.busy() && heroFin.which < 0 && !heroSt.locked && !player.flying) {
             double sp = std::hypot(player.vel.x, player.vel.z);
             // turning on the spot: standing still, the keys ask for a turn past 60 degrees (past 135: turn_180)
@@ -351,6 +357,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 }
             }
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
+            else if (heroStepOn && player.onGround && heroCombat.move != Move::None && (heroStepVel != 0 || heroCombat.piece != Piece::Windup)) { c.push = true; c.pushVel = V3{ std::sin(heroYaw), 0, std::cos(heroYaw) } * heroStepVel; }   // (stepping into the swing)
         }
         heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown; heroCrouchKeyPrev = crouchKey;
         if (playMode) HudStaminaStep((float)dt, heroSprint && std::hypot(player.vel.x, player.vel.z) > 1.0);   // (stamina: sprinting drains it, a pause brings it back)
