@@ -1396,7 +1396,7 @@ struct App {
     float CatVolume(int cat) const;
     // the dark zones (Lorey's): how far he is in one (0 out .. 1 in, quick to change at the wall), how deep (0 its side .. 1 its deepest);
     // Wren's lantern there (true: lit, at); the zones for the final picture
-    float heroDarkIn = 0, heroDarkDeep = 0;
+    float heroDarkIn = 0, heroDarkDeep = 0; bool shotLantern = false; V3 shotLanternAt{ 0, 0, 0 };   // (shot...: the test pictures' lantern)
     void DarkZoneStep(double dt);
     bool DarkLantern(V3& at) const;
     void DarkZoneCB(LookCB& lc) const;

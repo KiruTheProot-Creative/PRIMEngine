@@ -1339,6 +1339,7 @@ void App::DarkZoneStep(double dt) {   // how far he is in one, and how deep (the
         if (in <= 0 && heroDarkIn < 0.01f) heroDarkIn = 0;
     }
 bool App::DarkLantern(V3& at) const {   // Wren carries it in the dark zones: at his right hip, a little ahead
+        if (shotLantern) { at = shotLanternAt; return true; }
         if (!playMode || heroDarkIn <= 0.01f) return false;
         V3 f{ std::sin(heroYaw), 0, std::cos(heroYaw) }, r{ f.z, 0, -f.x };
         at = player.feet + V3{ 0, std::max(0.3f, playRules.height) * 0.55, 0 } + f * 0.25 + r * 0.3;

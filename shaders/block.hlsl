@@ -622,8 +622,8 @@ float shadowAt(float3 rel, float3 n, float ndl, float2 screen)
     [loop] while (cs < 3 && rB / gCascTexel[cs] > 4) cs++;
     float sh = shadowPCF(cs, rel, n, ndl, rB, screen);
     if (edge > 0 && cs == c && c < 3) sh = lerp(sh, shadowPCF(c + 1, rel, n, ndl, rB, screen), edge);   // where two maps meet: a smooth blend
-    float fade = saturate(length(rel.xz) / gCascR.w * 1.25 - 0.25);      // fade out where the last map ends
-    return lerp(sh, 1, fade * fade);
+    float fade = saturate((length(rel.xz) / gCascR.w - 0.8) / 0.14);     // full strength until near the end of the last map, then gone over its last bit (the map itself ends at 0.94)
+    return lerp(sh, 1, fade * fade * (3 - 2 * fade));
 }
 
 float lumOf(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
@@ -2661,6 +2661,16 @@ float dkFar(int2 q, float lz)   // the distance at another pixel (the sky: far)
     q = clamp(q, int2(0, 0), int2(gDepth.zw) - 1); float z = gSceneDepth.Load(int3(q, 0));
     return z >= 0.99999 ? 1e5 : linDepth(z);
 }
+float dkBank(float3 w, float t)   // banks of fog creeping over the land: how thick here (about 0.35 .. 1.65, 1 in the middle)
+{
+    float n = rnoise(w.xz * 0.085 + float2(t * 0.035, t * 0.02) + w.y * 0.05) * 0.62 + rnoise(w.xz * 0.27 + float2(-t * 0.06, t * 0.045) + w.y * 0.21) * 0.38;
+    return 0.35 + 1.3 * smoothstep(0.22, 0.78, n);
+}
+float dkBillow(float2 q, float t)   // the wall's face: rolling billows, rising
+{
+    float a = rnoise(q * 0.32 + float2(t * 0.05, -t * 0.16)), b = rnoise(q * 0.8 + float2(-t * 0.07, -t * 0.27) + a * 1.6), d = rnoise(q * 2.1 + float2(t * 0.06, -t * 0.4) + b);
+    return (1 - abs(a * 2 - 1)) * 0.5 + b * 0.32 + d * 0.18;
+}
 float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
 {
     if (gDk0.x < 0.5) return c;
@@ -2679,6 +2689,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
     if (sky && camIn)   // no sun: a flat violet ceiling, lighter toward the horizon (the concept's background)
         c = lerp(lerp(dkLin(float3(0.27, 0.23, 0.33)), dkLin(float3(0.11, 0.085, 0.135)), deep), lerp(dkLin(float3(0.17, 0.11, 0.25)), dkLin(float3(0.07, 0.05, 0.1)), deep), saturate(dir.y * 1.6));
+    if (sky && camIn) c *= 0.82 + 0.36 * (rnoise(dir.xz / (abs(dir.y) + 0.25) * 1.3 + gDk0.w * 0.012) * 0.6 + rnoise(dir.xz / (abs(dir.y) + 0.25) * 3.4 - gDk0.w * 0.02) * 0.4);   // (barely: the ceiling hangs low and creeps)
     float edgeOl = 0;   // (the outline: drawn after the fog, so far shapes still show through it)
     if (inside > 0.5)
     {
@@ -2689,6 +2700,19 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float sh = 1 - smoothstep(0.0, 0.08, l);                               // the dark parts: toward violet-black (#120819)
         g = lerp(g, dkLin(float3(0.071, 0.031, 0.098)) + l * float3(0.8, 0.65, 1.1), sh * 0.75);
         c = g;
+        if (!sky)   // cel light: three flat steps, from where the pale smudge is (there is no sun to shade things), and the lantern's three rings of gold
+        {
+            float3 n = gSurface.Load(int3(px, 0)).xyz * 2 - 1; n /= max(length(n), 1e-3);
+            float3 sm = normalize(float3(gSunDir.x, max(abs(gSunDir.y), 0.55), gSunDir.z)); float nl = dot(n, sm);
+            c *= lerp(0.5, 0.78, smoothstep(-0.02, 0.02, nl)) + 0.62 * smoothstep(0.36, 0.40, nl);
+            if (gDkLant.w > 0.01)
+            {
+                float3 tl = lant - P; float fl = 1 + 0.05 * sin(gDk0.w * 7.3) + 0.04 * sin(gDk0.w * 12.7), q = ld / (lr * 1.35 * fl);   // (its flame isn't still)
+                float ring = q < 0.42 ? 1 : q < 0.72 ? 0.62 : q < 1 ? 0.3 : 0; ring *= dot(n, tl) > 0 ? 1 : 0.5;
+                c = lerp(c, (c * 1.5 + 0.012) * float3(1.55, 1.08, 0.5), ring * gDkLant.w);
+            }
+            float nv = saturate(-dot(n, dir)); c += dkLin(float3(0.549, 0.278, 0.922)) * 0.10 * pow(1 - nv, 5) * saturate(1 - lz / 30);   // a touch of violet on faces seen almost from the side
+        }
         if (!sky)   // outlines on every edge, a violet rim just inside every silhouette
         {
             float sc = max(1, gDepth.w / 720); int w = max(1, (int)round(gDk0.z * sc * 0.5));
@@ -2704,7 +2728,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
             }
             rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
             c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), 0.3 * rim);
-            edgeOl = edge;
+            edgeOl = edge * lerp(1, 0.4, saturate((lz - 12) / 40));   // (far away: fainter, or small things are nothing but lines)
         }
     }
     {   // the fog: only the part of the view inside the zone counts; Wren's lantern keeps a bubble of it thin
@@ -2712,9 +2736,14 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         float br = lerp(4.8, 3.3, deep), tc = dot(lant, dir), h2 = br * br - (dot(lant, lant) - tc * tc);   // (85 / 58 px)
         if (h2 > 0 && gDkLant.w > 0.01) { float s0 = tc - sqrt(h2), s1 = tc + sqrt(h2); seg -= max(min(s1, min(b, dist)) - max(s0, a), 0) * 0.88 * gDkLant.w; }
         float start = lerp(0, 4.0, deep), fall = lerp(24, 5.9, deep), fmax = lerp(0.92, 0.985, deep);   // (edge: 430 px; deep: from 70 px, 105 px, up to 98.5 %)
+        {   // not an even haze: banks of it creep past, thicker here, thinner there
+            float e = min(min(b, dist), a + 56), dt = (e - a) / 7, sum = 0, ws = 0, jt = frac(52.9829189 * frac(dot(float2(px), float2(0.06711056, 0.00583715))));
+            [loop] for (int s = 0; s < 7; s++) { float ts = a + (s + jt) * dt, wt = 1 / (1 + s * 0.35); sum += dkBank(dir * ts + gCamPos.xyz, gDk0.w) * wt; ws += wt; }
+            seg *= lerp(1, sum / ws, saturate(seg / 5));
+        }
         float f = fmax * (1 - exp(-pow(max(seg - start, 0) / fall, 1.2)));
         float feet = lant.y - 1.0, py = sky ? 1e5 : P.y;
-        f = 1 - (1 - f) * (1 - fmax * 0.45 * (1 - saturate((py - feet) / 2.5)) * saturate(seg / 6));   // thicker on the ground
+        f = 1 - (1 - f) * (1 - fmax * 0.45 * (1 - saturate((py - feet) / (sky ? 2.5 : 1.2 + 2.2 * rnoise((P.xz + gCamPos.xz) * 0.22 + gDk0.w * 0.05)))) * saturate(seg / 6));   // thicker on the ground, its top uneven
         float hk = sky ? saturate(dir.y * 2) : saturate((py - feet) / 14);
         float3 lo = lerp(dkLin(float3(0.26, 0.22, 0.34)), dkLin(float3(0.114, 0.094, 0.145)), deep), hi = lerp(dkLin(float3(0.17, 0.12, 0.24)), dkLin(float3(0.071, 0.055, 0.094)), deep);
         float3 fogC = lerp(lo, hi, hk);
@@ -2726,14 +2755,33 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         c = lerp(c, fogC, saturate(f));
         c = lerp(c, gDk0.y > 0.5 ? dkLin(float3(0.02, 0.012, 0.031)) : dkLin(float3(0.169, 0.051, 0.259)), 0.85 * edgeOl * lerp(1, 0.45, saturate(f)));
         if (sky && camIn) { float sd = dot(dir, normalize(gSunDir.xyz)); c += dkLin(float3(0.55, 0.52, 0.58)) * exp(-(1 - sd) * 90) * 0.35 * gDkCam.y; }   // a pale smudge where the sun should be
+        if (gDkLant.w > 0.01)   // the lantern's glow in the fog itself: a soft ball of gold, larger where the fog is thick
+        {
+            float hh = sqrt(max(dot(lant, lant) - tc * tc, 0) + 0.09), e2 = min(min(b, dist), 1e4), gl = (atan((e2 - tc) / hh) - atan((a - tc) / hh)) / hh;
+            c += float3(1.0, 0.62, 0.22) * gl * lerp(0.006, 0.013, deep) * gDkLant.w * exp(-hh * 0.45);
+        }
+        if (camIn)   // the dark closes in from the sides of the picture, the deeper the more (never still)
+        {
+            float2 e = float2(ndc.x, ndc.y * 0.9); float r = length(e); float2 u = e / max(r, 1e-3);
+            float ink = smoothstep(0.95, 1.5, r + (rnoise(u * 2.6 + float2(gDk0.w * 0.09, -gDk0.w * 0.06)) - 0.35) * 0.5) * lerp(0.25, 0.85, deep);
+            c = lerp(c, dkLin(float3(0.055, 0.025, 0.085)), saturate(ink));
+        }
     }
     if (!camIn)   // seen from outside: the wall of fog where it starts (billowing, thicker low, a soft top, lit from outside)
     {
-        float3 wp = dir * a + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y), top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w;
-        float2 q = float2(wp.x + wp.z, wp.y);
-        float nz = rnoise(q * 0.35 + float2(t * 0.05, -t * 0.22)) * 0.6 + rnoise(q * 1.1 + float2(-t * 0.08, -t * 0.4)) * 0.4;
-        float op = (0.5 + 0.3 * saturate(1 - wy / 3)) * (0.75 + 0.5 * nz) * saturate((top - wy - nz * 3) / 2.5);
-        c = lerp(c, lerp(dkLin(float3(0.44, 0.41, 0.48)), dkLin(float3(0.29, 0.26, 0.34)), saturate(wy / max(top, 1))) * (0.85 + 0.3 * nz), saturate(op));
+        float top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w; float3 wc = 0; float through = 1;
+        [loop] for (int s = 0; s < 4; s++)   // four sheets of it, one behind the other: the billows have depth as you walk past
+        {
+            float ta = a + s * 0.55; if (ta >= min(dist, b)) break;
+            float3 wp = dir * ta + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y); float2 q = float2(wp.x + wp.z + s * 7.3, wp.y);
+            float nz = dkBillow(q, t), lit = saturate((nz - dkBillow(q + float2(0.25, 0.45), t)) * 2.6 + 0.5);   // (lit from above: the upper side of each billow)
+            float ground = saturate(1 - (wp.y - gCamPos.y + 2) / 5);
+            float op = (0.14 + 0.42 * smoothstep(0.35, 0.8, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3);
+            float3 col = lerp(dkLin(float3(0.17, 0.13, 0.24)), dkLin(float3(0.52, 0.49, 0.57)), lit * (0.35 + 0.65 * nz)) * (1 - s * 0.1);
+            col += dkLin(float3(0.45, 0.24, 0.72)) * 0.10 * smoothstep(0.62, 0.9, nz);   // (a breath of violet on the crests)
+            wc += col * op * through; through *= 1 - saturate(op);
+        }
+        c = c * through + wc;
     }
     return c;
 }

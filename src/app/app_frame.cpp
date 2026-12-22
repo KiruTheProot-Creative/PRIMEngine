@@ -206,7 +206,7 @@ int App::RunQuickLook() {
                     for (int y = 0; y < 13; y++) for (int dx = 0; dx < 3; dx++) for (int dz = 0; dz < 3; dz++) if ((dx != 1 || dz != 1) && !(y > 9 && (dx + dz + y) % 3 == 0)) world->set(x0 + dx, g + y, z0 + dz, T); }
                 waitLoaded();
             }
-            EnvZone z; z.name = "Ellen's Rest"; z.env = "dark"; z.look = "Dark zone"; z.dark = true;
+            EnvZone z; z.name = "A swallowed place"; z.env = "dark"; z.look = "Dark zone"; z.dark = true;
             z.lo = { ifloor(e.x) - 60, ifloor(e.y) - 24, ifloor(e.z) - 60 }; z.hi = { ifloor(e.x) + 60, ifloor(e.y) + 40, ifloor(e.z) + 60 };
             z.deep = 240; shotZones = { z }; ash.hour = 14.5f;
             take(ash, "dark_zone_edge", LightStyle::Classic, false); pics.back().loose = true;
@@ -216,6 +216,8 @@ int App::RunQuickLook() {
             else { int s = d.z > 0 ? 1 : -1; int nearZ = ifloor(e.z) + 6 * s; w.lo.z = s > 0 ? nearZ : nearZ - 120; w.hi.z = s > 0 ? nearZ + 120 : nearZ; }
             w.hi.y = ifloor(e.y) + 10; shotZones = { w };
             take(ash, "dark_zone_wall", LightStyle::Classic, false); pics.back().loose = true;
+            shotZones = { z }; shotZones[0].deep = 30; { double hl = std::sqrt(d.x * d.x + d.z * d.z); shotLantern = true; shotLanternAt = ash.eye + V3{ d.x / hl, 0, d.z / hl } * 3.2 + V3{ d.z / hl, 0, -d.x / hl } * 1.6 + V3{ 0, -0.6, 0 }; }   // (the light at his side, as in play)
+            take(ash, "dark_zone_lantern", LightStyle::Classic, false); pics.back().loose = true; shotLantern = false;
             shotZones.clear(); shotLook.clear(); UpdateLook(0, true);
         }
         std::string titleProblem;
