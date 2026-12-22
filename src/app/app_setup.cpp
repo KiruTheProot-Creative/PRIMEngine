@@ -658,7 +658,7 @@ void App::ModelMaterialUI(const std::string& model, bool openFirst) {
         if (ImGui::TreeNode("mat", "Material of %s%s%s", model.c_str(), own ? "" : "  (plain)", emits ? "  (glows)" : "")) {
             TexMaterial m = materials.of(key);
             if (MaterialSliders(m, key)) { materials.put(key, m); SaveMaterials(); }
-            ImGui::SeparatorText("Light"); {
+            ImGui::SeparatorText("Light"); { ImGui::PushID("modellight");   // (its own names: "Glows" above is ##mgl too)
                 bool ch = false; Prop("Gives light"); if (ImGui::Checkbox("##mgl", &m.givesLight)) ch = true;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every placed object of this model is a light source: it lights the blocks, objects and people around it.\nIts glow animation (above) moves the light too. One object can have a light of its own: pick it, \"Gives light\".");
                 if (m.givesLight) {
@@ -670,7 +670,7 @@ void App::ModelMaterialUI(const std::string& model, bool openFirst) {
                     Prop("Shines from"); ch |= ImGui::DragFloat3("##mla", m.lightAt, 0.02f, -8, 8, "%.2f");
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("0, 0, 0 is the middle of the object. Blocks to its right, up, and to its front.");
                 } else Hint("\"Glows\" only makes the model itself bright. Tick this and it lights up what is around it.");
-                if (ch) { materials.put(key, m); SaveMaterials(); }
+                ImGui::PopID(); if (ch) { materials.put(key, m); SaveMaterials(); }
             }
             ImGui::BeginDisabled(!own); if (ImGui::SmallButton("Back to plain")) { materials.reset(key); SaveMaterials(); } ImGui::EndDisabled();
             Hint("For the whole model, everywhere it is used (imported FBX and built-in models; models built from blocks use their textures' materials). Bumps and coat come from its own picture's pixels, best on pixel-art models.");
