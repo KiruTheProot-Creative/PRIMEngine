@@ -9,7 +9,7 @@
 #include "../src/game/mapnotes.h"
 #include "../src/game/npcs.h"
 #include "../src/game/talk.h"
-#include "../src/game/crafting.h"
+#include "../src/game/heropicture.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
 #include "../src/game/archery.h"
@@ -2674,19 +2674,16 @@ int main() {
         bool drawn = P.w == 96 && P.h == 96 && a(8, 3) == 255 && a(-10, 10) == 0 && r(16, 2) > r(16, 13);   // (land paler than water)
         CHECK(kinds && b && at && rt && drawn, "world map: blocks sorted into kinds, chunks recorded and saved, parchment (paper over land, darker water, see-through where unexplored)");
     }
-    {   // crafting: the most batches the pack allows, crafting takes the ingredients and adds the results (+skill, +XP), stations, room, saved
-        ItemLibrary L = ItemLibrary::examples(); RecipeBook R = RecipeBook::examples(); Bag b; std::string why;
-        b.pack.add(L, "wood", 9); b.pack.add(L, "feathers", 4); b.pack.add(L, "iron_ore", 7);
-        const Recipe* ar = R.find("arrows"); int most = craftMost(R, *ar, L, b);
-        bool made = most == 4 && craft(*ar, 3, L, b, why) && b.pack.countOf("arrows") == 30 && b.pack.countOf("wood") == 3 && b.pack.countOf("feathers") == 1 && b.craftSkill == 3 && b.xp == 15;
-        bool tooMany = !craft(*ar, 2, L, b, why) && why == "Not enough to make that many" && b.pack.countOf("arrows") == 30;
-        const Recipe* sw = R.find("steel_longsword"); bool station = !craft(*sw, 1, L, b, why) && why == "Needs a Forge";
-        b.pack.add(L, "iron_ore", 10); bool skill = craftMost(R, *sw, L, b) == 0 && !craft(*sw, 1, L, b, why, true) && why == "Needs crafting 20";
-        Bag full; full.pack.cols = 1; full.pack.rows = 1; full.pack.add(L, "linen", 1); bool room = craft(*R.find("bandages"), 1, L, full, why) && full.pack.countOf("bandage") == 2;   // (the linen's space is free again)
-        Bag tight; tight.pack.cols = 1; tight.pack.rows = 2; tight.pack.add(L, "wood", 2); tight.pack.add(L, "feathers", 1); tight.pack.items[1].count = 1; tight.pack.add(L, "iron_ore", 1);
-        RecipeBook R2; R2.parse(R.text()); bool saved = R2.text() == R.text() && R2.find("health_draught")->station == "Alchemy table" && R2.find("arrows")->needs.size() == 3;
-        Bag b2; b2.parse(b.text()); bool bagSaved = b2.craftSkill == 3 && b2.xp == 15;
-        CHECK(made && tooMany && station && skill && room && saved && bagSaved, "crafting: 4 batches possible, 3 made (30 arrows, skill 3, 15 XP), not more than there is, stations, skill, room counted after the ingredients go, saved");
+    {   // the hero in the Inventory tab: whole in the picture, facing out of it; the clips for what he holds; an old save's crafting line is passed over
+        const double H = 1.8; PictureCamera c = heroPictureCamera(H, 0.8); double u, v0, v1, uf, un, vv;
+        heroPicturePoint(c, 1.28, { 0, H, 0 }, u, v0); heroPicturePoint(c, 1.28, { 0, 0, 0 }, u, v1); bool whole = std::fabs(v0 - 0.1) < 1e-6 && std::fabs(v1 - 0.9) < 1e-6 && std::fabs(u - 0.5) < 1e-9;
+        heroPicturePoint(c, 1.28, { 0.4, 1, 0.5 }, un, vv); heroPicturePoint(c, 1.28, { 0.4, 1, -0.5 }, uf, vv); bool front = un < uf && uf < 0.5;   // (+z is nearer; +x on the left)
+        auto clip = [](const char* n) { AnimClip a; a.name = n; a.length = 1; return a; };
+        MeshModel m; for (const char* n : { "idle", "sw_idle", "sw_walk", "sw_run", "ss_idle", "ss_walk", "ss_run", "st_guard" }) m.clips.push_back(clip(n));
+        HeroClips b; auto idle = [&](int k, bool sh, bool two) { return heroPictureClips(m, b, k, sh, two).idle; };
+        bool clips = idle(-1, false, false) == "idle" && idle((int)WeaponKind::Sword, false, false) == "sw_idle" && idle((int)WeaponKind::Sword, true, false) == "ss_idle" && idle((int)WeaponKind::Staff, false, false) == "st_guard" && idle((int)WeaponKind::Bow, false, false) == "idle";
+        Bag o; o.parse("gold 7\nlevel 2\nxp 30\ncraft 12\nattrs 10 10 10 10 10 10\npack 12 6\n"); bool old = o.gold == 7 && o.level == 2 && o.xp == 30 && o.pack.cols == 12 && o.pack.rows == 6;
+        CHECK(whole && front && clips && old, "the hero in the Inventory tab: whole in his picture, seen from the front, standing with what he holds; old saves still read");
     }
     {   // spells: the book saved and read back; learning fills the wheel's empty slots; the sorcerer's start; saved; a spell hit on the dummy
         SpellBook B = SpellBook::examples(); SpellBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("lantern")->effect == SpellEffect::Light && B2.find("frost_shard")->stun == 45;

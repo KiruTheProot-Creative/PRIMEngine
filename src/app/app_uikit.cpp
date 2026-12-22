@@ -119,7 +119,6 @@ void App::UiIcon(ImDrawList* dl, int icon, ImVec2 c, float size, ImU32 cl, float
         case 1: L({ 50, 16, 50, 84 }); for (auto r : { std::array<float, 4>{ 40, 32, 26, 0 }, std::array<float, 4>{ 58, 30, 46, 0 }, std::array<float, 4>{ 74, 36, 66, 0 } }) { L({ 50, r[0], r[1], r[2] }); L({ 50, r[0], 100 - r[1], r[2] }); } break;   // tree
         case 2: L({ 22, 26, 40, 20, 60, 28, 78, 22, 78, 74, 60, 80, 40, 72, 22, 78 }, true); L({ 40, 20, 40, 72 }); L({ 60, 28, 60, 80 }); break;   // map
         case 3: L({ 36, 78, 74, 78, 74, 32 }); Q(74, 32, 74, 22, 64, 22); L({ 64, 22, 26, 22, 26, 68 }); Q(26, 68, 26, 78, 36, 78); L({ 36, 36, 62, 36 }); L({ 36, 48, 62, 48 }); L({ 36, 60, 54, 60 }); break;   // book
-        case 4: L({ 24, 70, 76, 70, 70, 60, 30, 60 }, true); L({ 40, 60, 40, 52, 60, 52, 60, 60 }); L({ 58, 22, 74, 38 }); L({ 54, 26, 36, 44, 42, 50, 60, 32 }); break;   // anvil
         default: dl->AddCircle(P(50, 50), 20 * size / 100, cl, 32, th); for (int k = 0; k < 8; k++) { float an = k * 3.14159265f / 4; dl->AddLine(P(50 + std::cos(an) * 26, 50 + std::sin(an) * 26), P(50 + std::cos(an) * 32, 50 + std::sin(an) * 32), cl, th); } break;   // gear
         }
     }

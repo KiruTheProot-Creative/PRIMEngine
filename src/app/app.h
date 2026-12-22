@@ -21,7 +21,7 @@
 #include "../game/npcmove.h"
 #include "../game/swallowed.h"
 #include "../game/talk.h"
-#include "../game/crafting.h"
+#include "../game/heropicture.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -499,8 +499,10 @@ struct App {
     bool MapColumnAt(int x, int z, MapColumn& c); void MapExploreStep(); void MapBuildPicture(); void MapPictureStep(); void MapUploadPicture(); ParchmentJob mapJob; std::string mapPicWorld, mapJobWorld;   // (whose map is shown, whose is being drawn)
     void MenuMap(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick);
     std::vector<uint8_t> MapSaveBytes() const; void MapLoadBytes(const std::vector<uint8_t>& b);
-    // crafting (app_crafting.cpp): the recipes (Game > Crafting, crafting.txt), the Crafting tab
-    RecipeBook recipes; bool craftWin = false, craftHeldDone = false; int craftSel = 0, menuRecipe = 0, menuBatches = 1;
+    // the hero in the Inventory tab (app_menuhero.cpp): his picture, asked for this frame, its size; how he is turned; what he wore when it was last drawn
+    ComPtr<ID3D11RenderTargetView> menuHeroRTV; ComPtr<ID3D11ShaderResourceView> menuHeroSRV; ComPtr<ID3D11DepthStencilView> menuHeroDSV; int menuHeroPxW = 0, menuHeroPxH = 0; ImVec2 menuHeroWant{ 0, 0 };
+    bool menuHeroOn = false, menuHeroDrag = false; float menuHeroYaw = 0.35f; std::string menuHeroWorn; HeroState menuHeroSt; ModelGpu menuHeroGpu;
+    bool MenuHeroDraw(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse); void RenderMenuHero(float dt);
     // spells and the magic wheel (app_spells.cpp)
     SpellBook spellBook; SpellKnowledge spellsKnown; bool spellsWin = false, wheelOn = false, castPrev = false, wheelForce = false; int spellSel = 0, wheelSel = -1;
     float wheelAmt = 0, spellCool = 0, wardLeft = 0, lightLeft = 0, manaWait = 0; uint32_t lightTint = 0xF6E3B0; ImVec2 wheelAim{ 0, 0 };
@@ -515,8 +517,6 @@ struct App {
     // the menu's System tab (app_system.cpp)
     enum class SysBtn { Save, Options, Title, Quit }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
     std::vector<SysBtn> MenuSystemButtons() const; void MenuSystemChoose(int i); bool MenuSystemKey(WPARAM k, bool repeat); void MenuSystem(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
-    void LoadRecipes(); void SaveRecipes(); std::vector<int> MenuRecipeOrder() const; void CraftNow(bool most); void CraftingWindow();
-    void MenuCrafting(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);

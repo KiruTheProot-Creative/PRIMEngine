@@ -122,7 +122,7 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
             std::string xp = grp(bag.xp) + " / " + grp(need) + " XP"; SpacedText(dl, 20 * s, m.P(353, 656), col(pal::textMuted), xp.c_str(), 0.01f, 1);
             dl->AddRectFilled(m.P(91, 681), m.P(353, 687), col(0x080808, 0.6f)); dl->AddRect(m.P(91, 681), m.P(353, 687), col(0xA9A9A9, 0.32f), 0.f, 0, 1.f);
             dl->AddRectFilled(m.P(92, 682), m.P(92 + 260 * std::clamp((float)bag.xp / std::max(1, need), 0.f, 1.f), 686), col(0xACACAC));
-            float ly = 714; for (const std::string& l : skillWrap(this, "XP comes from quests, kills, discoveries and crafting. Each level gives skill points and a little health, stamina or mana.", 18 * s, 262 * s)) { SpacedText(dl, 18 * s, m.P(91, ly), col(pal::textMuted), l.c_str(), 0.01f, 0); ly += 24.3f; }
+            float ly = 714; for (const std::string& l : skillWrap(this, "XP comes from quests, kills and discoveries. Each level gives skill points and a little health, stamina or mana.", 18 * s, 262 * s)) { SpacedText(dl, 18 * s, m.P(91, ly), col(pal::textMuted), l.c_str(), 0.01f, 0); ly += 24.3f; }
         }
         // ---- the tree
         UiPanel(dl, m.P(404, 148), m.P(1404, 1008), s);

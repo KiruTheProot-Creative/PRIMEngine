@@ -331,7 +331,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests(); LoadRecipes(); LoadSpells(); LoadSkillTrees(); LoadNpcs();
+        LoadItems(); LoadQuests(); LoadSpells(); LoadSkillTrees(); LoadNpcs();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -1063,7 +1063,6 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
             if (ImGui::MenuItem("Item maker (weapons, armor, everything he carries)")) itemsWin = true;
             if (ImGui::MenuItem("Quests (stories, objectives, rewards)")) questsWin = true;
-            if (ImGui::MenuItem("Crafting (recipes)")) craftWin = true;
             if (ImGui::MenuItem("Spells (the magic wheel)")) spellsWin = true;
             if (ImGui::MenuItem("Skill trees")) skillsWin = true;
             if (ImGui::MenuItem("Set the spawn point here")) { info.hasSpawn = true; info.spawn = player.feet; info.spawnYaw = player.yaw; Select(Sel::Spawn); }
@@ -1095,7 +1094,6 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");
             ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
-            ImGui::SameLine(); if (ImGui::Button("Crafting")) craftWin = !craftWin;
             ImGui::SameLine(); if (ImGui::Button("Spells")) spellsWin = !spellsWin;
             ImGui::SameLine(); if (ImGui::Button("Skill trees")) skillsWin = !skillsWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with");

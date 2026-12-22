@@ -1,5 +1,5 @@
 // app_menu.cpp : part of App (app.h) - the game menu (Lorey's menus, 2026-12-15, grayscale 2026-12-16): Tab opens it, Q / E switch
-// the tabs (INVENTORY, SKILLS, MAP, QUESTS, CRAFTING, SYSTEM). Inventory: the equipment around the hero, the stats, the pack grid
+// the tabs (INVENTORY, SKILLS, MAP, QUESTS, SYSTEM). Inventory: the equipment around the hero, the stats, the pack grid
 // (Path of Exile: items take the spaces of their shape, R turns the held one), tooltips comparing with what is worn, the quick items.
 #include "app.h"
 #include "uikit.h"
@@ -7,7 +7,8 @@
 #include <filesystem>
 using namespace uik;
 
-static const char* kTabs[6] = { "INVENTORY", "SKILLS", "MAP", "QUESTS", "CRAFTING", "SYSTEM" };
+static const int kTabCount = 5;
+static const char* kTabs[kTabCount] = { "INVENTORY", "SKILLS", "MAP", "QUESTS", "SYSTEM" };
 
 static MenuSpace menuSpace(int rw, int rh, float vx, float vy) { MenuSpace m; m.s = rh / 1080.f; m.ox = vx + (rw - 1920 * m.s) * 0.5f; m.oy = vy; return m; }
 static bool inRect(ImVec2 p, float x, float y, float w, float h) { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
@@ -83,7 +84,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
 // ---------------------------------------------------------------- opening, closing, keys
 void App::OpenGameMenu(int tab) {
         if (!playMode || menuOn) return;
-        menuOn = true; menuTab = std::clamp(tab, 0, 5); menuTabWas = -1; menuSysAsk = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{};
+        menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
         paused = true; Capture(false); GameSnd(&PlayerSounds::menuOpen);
     }
 void App::CloseGameMenu() {
@@ -110,25 +111,16 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         auto tabSnd = [&]() { UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); };
         if (k == VK_ESCAPE || (!repeat && settings.keys.uses(Act::Menu, (int)k))) { if (menuHeld.on) { MenuReturnHeld(); return true; } CloseGameMenu(); return true; }
         if ((k == 'Q' || k == VK_PRIOR || k == 'E' || k == VK_NEXT) && menuTab == 1) MenuSkillsLeave();   // (leaving the Skills tab: points not confirmed go back)
-        if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + 5) % 6; menuDropAsk = -1; tabSnd(); return true; }
-        if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % 6; menuDropAsk = -1; tabSnd(); return true; }
+        if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + kTabCount - 1) % kTabCount; menuDropAsk = -1; tabSnd(); return true; }
+        if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % kTabCount; menuDropAsk = -1; tabSnd(); return true; }
         if (menuTab == 1) return MenuSkillsKey(k, repeat);
-        if (menuTab == 5) return MenuSystemKey(k, repeat);   // System: up / down, Enter   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
+        if (menuTab == 4) return MenuSystemKey(k, repeat);   // System: up / down, Enter   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
         if (menuTab == 3) {   // Quests: up / down picks, F tracks, M shows it on the map
             std::vector<std::string> order = MenuQuestOrder(); int n = (int)order.size();
             if ((k == VK_UP || k == 'W') && n) { menuQuest = (menuQuest + n - 1) % n; tabSnd(); }
             else if ((k == VK_DOWN || k == 'S') && n) { menuQuest = (menuQuest + 1) % n; tabSnd(); }
             else if (k == 'F' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); } }
             else if (k == 'M' && !repeat && n) { const QuestState* q = questLog.find(order[std::clamp(menuQuest, 0, n - 1)]); if (q && !q->done) { questLog.tracked = q->id; QuestSync(); } menuTab = 2; mapFocusQuest = true; tabSnd(); }
-            return true;
-        }
-        if (menuTab == 4) {   // Crafting: up / down picks, A / D the batches, F crafts (held: the most you can)
-            std::vector<int> order = MenuRecipeOrder(); int n = (int)order.size();
-            if ((k == VK_UP || k == 'W') && n) { menuRecipe = (menuRecipe + n - 1) % n; menuBatches = 1; tabSnd(); }
-            else if ((k == VK_DOWN || k == 'S') && n) { menuRecipe = (menuRecipe + 1) % n; menuBatches = 1; tabSnd(); }
-            else if (k == VK_LEFT || k == 'A') { menuBatches = std::max(1, menuBatches - 1); tabSnd(); }
-            else if (k == VK_RIGHT || k == 'D') { menuBatches++; tabSnd(); }
-            else if (k == 'F' || k == VK_RETURN) { if (!repeat) { craftHeldDone = false; CraftNow(false); } else if (!craftHeldDone) { craftHeldDone = true; CraftNow(true); } }
             return true;
         }
         if (menuTab == 2) {   // Map: the keys move it, + / - zoom, C back to him
@@ -251,12 +243,12 @@ void App::GameMenu(float dt) {
         bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !optOn, rclick = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !optOn;
         float fa = menuFade;
         dl->AddRectFilled(m.P(-2000, -10), m.P(4000, 1100), col(0x0A0A0A, 0.62f * fa));
-        // ---- the tab bar: a dark band, Q, the six medallions, E; level and gold on the right
+        // ---- the tab bar: a dark band, Q, the medallions, E; level and gold on the right
         dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + rw, m.P(0, 124).y), col(0x060606, 0.85f * fa), col(0x060606, 0.85f * fa), col(0x060606, 0.35f * fa), col(0x060606, 0.35f * fa));
         dl->AddLine(ImVec2(vx, m.P(0, 124).y), ImVec2(vx + rw, m.P(0, 124).y), col(pal::line, 0.25f * fa), 1);
-        const float tabsW = 6 * 96 + 5 * 22.f, x0 = (1920 - (30 + 28 + tabsW + 28 + 30)) * 0.5f;
+        const float tabsW = kTabCount * 96 + (kTabCount - 1) * 22.f, x0 = (1920 - (30 + 28 + tabsW + 28 + 30)) * 0.5f;
         UiKeyCap(dl, m.P(x0, 62), "Q", s); UiKeyCap(dl, m.P(x0 + 30 + 28 + tabsW + 28, 62), "E", s);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < kTabCount; i++) {
             float cx = x0 + 58 + i * 118 + 48; bool open = i == menuTab;
             UiMedallion(dl, m.P(cx, 50), open, i, s);
             SpacedText(dl, 14 * s, m.P(cx, 98), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i], 0.16f);
@@ -266,13 +258,6 @@ void App::GameMenu(float dt) {
             std::string n = std::to_string(skillProg.available(skillTrees)); float nw = SpacedWidth(24 * s, n.c_str(), 0.02f) / s;
             SpacedText(dl, 24 * s, m.P(1920 - 64, 51), col(pal::textBright, fa), n.c_str(), 0.02f, 1);
             SpacedText(dl, 21 * s, m.P(1920 - 64 - nw - 8, 52), col(pal::text, fa), "Skill points", 0.02f, 1);
-        } else if (menuTab == 4) {   // Crafting: the crafting skill instead of level and gold
-            float x0b = 1920 - 64 - 260; char v[8]; std::snprintf(v, sizeof v, "%d ", bag.craftSkill);
-            SpacedText(dl, 20 * s, m.P(x0b, 46), col(pal::metalHi, fa), "Crafting", 0.01f, 0);
-            float w100 = SpacedWidth(16 * s, "/ 100", 0.02f) / s; SpacedText(dl, 16 * s, m.P(1920 - 64, 47), col(pal::textMuted, fa), "/ 100", 0.02f, 1);
-            SpacedText(dl, 20 * s, m.P(1920 - 64 - w100 - 4, 46), col(pal::textBright, fa), v, 0.02f, 1);
-            dl->AddRectFilled(m.P(x0b, 62), m.P(x0b + 260, 69), col(0x080808, 0.6f * fa)); dl->AddRect(m.P(x0b, 62), m.P(x0b + 260, 69), col(0xA9A9A9, 0.32f * fa), 0.f, 0, 1.f);
-            dl->AddRectFilled(m.P(x0b + 1, 63), m.P(x0b + 1 + 258 * bag.craftSkill / 100.f, 68), col(0xBCA86E, fa));
         } else {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", bag.level);
             float x = 1920 - 64; float gw = SpacedWidth(21 * s, "gold", 0.02f) / s, nw = SpacedWidth(21 * s, g, 0.02f) / s;
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), "gold", 0.02f, 1); x -= gw + 8;
@@ -285,11 +270,10 @@ void App::GameMenu(float dt) {
         if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
         menuTabWas = menuTab;
         std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" }, { "Q / E", "Switch tab" } };
-        if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); }
+        if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); keys.push_back({ "DRAG", "Turn the hero" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
-        else if (menuTab == 4) { MenuCrafting(dl, m, mouse, click); keys.push_back({ "HOLD F", "Craft the most you can" }); }
         else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); keys.push_back({ "1 - 6", "Switch tree" }); }
-        else if (menuTab == 5) { MenuSystem(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); }
+        else if (menuTab == 4) { MenuSystem(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }
@@ -326,7 +310,8 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         UiPanel(dl, m.P(72, 148), m.P(772, 1008), s);
         UiPlate(dl, m.P(102, 194), "EQUIPMENT", s);
         UiArtLoad();
-        if (uiHero.srv) { float k = std::min(216.f / uiHero.w, 316.f / uiHero.h); float w = uiHero.w * k, h = uiHero.h * k; dl->AddImage((ImTextureID)(intptr_t)uiHero.srv.Get(), m.P(102 + 320 - w * 0.5f, 224 + 292 - h * 0.5f), m.P(102 + 320 + w * 0.5f, 224 + 292 + h * 0.5f)); }
+        if (MenuHeroDraw(dl, m, mouse)) {}   // (him, live; no body model: the still picture, or the crest)
+        else if (uiHero.srv) { float k = std::min(216.f / uiHero.w, 316.f / uiHero.h); float w = uiHero.w * k, h = uiHero.h * k; dl->AddImage((ImTextureID)(intptr_t)uiHero.srv.Get(), m.P(102 + 320 - w * 0.5f, 224 + 292 - h * 0.5f), m.P(102 + 320 + w * 0.5f, 224 + 292 + h * 0.5f)); }
         else { UiGlow(dl, m.P(422, 516), 150 * s, pal::glow, 0.18f); UiCrest(dl, m.P(422, 516), 190 * s, col(pal::crest, 0.16f)); }
         for (int i = 0; i < (int)EquipSlot::Count; i++) MenuSlot(dl, m, (EquipSlot)i, mouse, click);
         auto nameOf = [&](EquipSlot sl) { const ItemDef* d = items.find(bag.eq[sl]); return d ? d->name : std::string(); };

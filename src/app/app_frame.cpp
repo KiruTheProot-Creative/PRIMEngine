@@ -227,7 +227,7 @@ int App::RunQuickLook() {
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
                 if (titleOn) TitleFrame(dt);
                 else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); GameMenu(dt); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
-                TitleBlackFade(dt); ImGui::Render();
+                TitleBlackFade(dt); ImGui::Render(); RenderMenuHero(dt);
                 const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
                 ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -265,11 +265,35 @@ int App::RunQuickLook() {
                 if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(projectDir, journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
                 if (playMode) {   // the game menu: open, every tab drawn, an item picked up and put back, closed
                     OpenGameMenu(0); int drawn = 0;
-                    for (int t = 0; t < 6; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }
+                    for (int t = 0; t < 5; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }
                     menuTab = 0; menuMouse = false; menuCurX = menuCurY = 0; size_t before = bag.pack.items.size(); MenuGridClick(0, 0); bool held = menuHeld.on; MenuGridClick(0, 0); bool back = !menuHeld.on && bag.pack.items.size() == before;
                     uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
-                    Log("game menu: " + std::to_string(drawn) + " of 6 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
-                    if (drawn < 6 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
+                    Log("game menu: " + std::to_string(drawn) + " of 5 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
+                    if (drawn < 5 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
+                    {   // the hero in the Inventory tab: a stand-in of plain boxes (the test world has no body model), a sword and a shield in his hands
+                        struct Bx { float lo[3], hi[3]; int part; int col; };
+                        auto boxes = [](const std::vector<Bx>& bs, const std::vector<std::pair<std::string, std::array<double, 3>>>& parts) {
+                            MeshModel m; m.unitScale = 1.0 / 16; m.tw = 4; m.th = 1; m.tex = { 206, 164, 130, 255, 70, 84, 112, 255, 176, 182, 190, 255, 112, 74, 46, 255 };
+                            for (auto& p : parts) { MeshPart q{}; q.name = p.first; for (int k = 0; k < 4; k++) q.parent[k * 5] = 1; for (int k = 0; k < 3; k++) { q.s[k] = 1; q.pivot[k] = p.second[k]; } m.parts.push_back(q); }
+                            for (const Bx& b : bs) for (int f = 0; f < 6; f++) {
+                                int a = f / 2, u = (a + 1) % 3, w = (a + 2) % 3; bool out = f % 2 == 0; uint32_t base = (uint32_t)m.raw.size(); const int q[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+                                for (auto& c : q) { MeshVert v{}; v.p[a] = out ? b.hi[a] : b.lo[a]; v.p[u] = c[0] ? b.hi[u] : b.lo[u]; v.p[w] = c[1] ? b.hi[w] : b.lo[w]; v.uv[0] = (b.col + 0.5f) / 4; v.uv[1] = 0.5f; v.n[a] = out ? 1.f : -1.f; m.raw.push_back(v); if (!parts.empty()) m.vpart.push_back((uint16_t)b.part); }
+                                if (out) m.idx.insert(m.idx.end(), { base, base + 1, base + 2, base, base + 2, base + 3 }); else m.idx.insert(m.idx.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
+                            }
+                            m.update(); return m;
+                        };
+                        MeshModel fig = boxes({ { { -4, 24, -4 }, { 4, 32, 4 }, 0, 0 }, { { -4, 12, -2 }, { 4, 24, 2 }, 0, 1 }, { { -4, 0, -2 }, { -0.2f, 12, 2 }, 0, 3 }, { { 0.2f, 0, -2 }, { 4, 12, 2 }, 0, 3 }, { { -2, 27, -4.4f }, { 2, 28, -4 }, 0, 3 }, { { -8, 12, -2 }, { -4, 24, 2 }, 1, 0 }, { { 4, 12, -2 }, { 8, 24, 2 }, 2, 0 } },
+                                              { { "torso", { 0, 12, 0 } }, { "l_hand", { -6, 14, 0 } }, { "r_lower_arm", { 6, 18, 0 } } });
+                        MeshModel sw = boxes({ { { -0.5f, 0, -20 }, { 0.5f, 1.5f, -2 }, 0, 2 }, { { -2.5f, 0, -2 }, { 2.5f, 1.5f, -1 }, 0, 3 }, { { -0.5f, 0, -1 }, { 0.5f, 1.5f, 4 }, 0, 3 } }, {}), sh = boxes({ { { -5, -6, 0 }, { 5, 6, 1 }, 0, 3 }, { { -1.5f, -1.5f, -1 }, { 1.5f, 1.5f, 0 }, 0, 2 } }, {});
+                        for (auto* p : { &fig, &sw, &sh }) { p->name = p == &fig ? "@shot:figure" : p == &sw ? "@shot:sword" : "@shot:shield"; meshModels[p->name] = *p; }
+                        const auto wasW = game.weapons; const std::string wasB = game.player.bodyModel, wasS = game.equipSword, wasH = game.equipShield;
+                        game.weapons = { defaultWeapon(WeaponKind::Sword, "Shot sword", sw.name), defaultWeapon(WeaponKind::Shield, "Shot shield", sh.name) }; game.weapons[0].grip = { 0, 0.75, 18 }; game.weapons[1].grip = { 5, 6, 1 };
+                        game.player.bodyModel = fig.name; game.equipSword = "Shot sword"; game.equipShield = "Shot shield";
+                        OpenGameMenu(0); for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                        uiFrame(1 / 60.f); char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "inventory"); Pic p2; p2.name = "inventory"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p2)); Log(shot);
+                        if (!menuHeroSRV) titleProblem = "the hero wasn't drawn in the Inventory tab";
+                        CloseGameMenu(); game.weapons = wasW; game.player.bodyModel = wasB; game.equipSword = wasS; game.equipShield = wasH;
+                    }
                 }
                 if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
                     spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;
@@ -890,7 +914,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); CraftingWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList());
@@ -914,6 +938,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         }
         else if (screen == Screen::Game && rw > 0 && !titleOn) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());   // (the title screen covers it all: no world behind it)
         if (ev) RenderViewer();
+        RenderMenuHero((float)dt);   // (the hero in the Inventory tab)
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
         if (screen != Screen::Game || ev || titleOn) ctx->ClearRenderTargetView(backRTV.Get(), bg);
         else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
