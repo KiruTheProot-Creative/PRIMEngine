@@ -1301,6 +1301,11 @@ int main() {
         saveMaterials("/tmp/prim_mats.txt", mats); Materials back; loadMaterials("/tmp/prim_mats.txt", back);
         CHECK(back.isSet("dirt") && back.of("dirt") == gold && !back.isSet("iron_block"), "materials save and load");
         mats.reset("dirt"); CHECK(!mats.isSet("dirt") && mats.of("dirt") == TexMaterial{}, "reset: back to the guess");
+        {   // a model that gives light: saved, with and without a glow animation after it
+            Materials gl; TexMaterial t; t.givesLight = true; t.lightColor = 0x80C0FF; t.lightPower = 3.5f; t.lightReach = 14; t.lightShadows = false; t.lightAt[1] = 0.25f; gl.put("model:lantern a", t);
+            t.anim.kind = GlowAnim::Candle; t.anim.speed = 0.5f; gl.put("model:lantern b", t); saveMaterials("/tmp/prim_matsgl.txt", gl); Materials b; loadMaterials("/tmp/prim_matsgl.txt", b);
+            CHECK(b.of("model:lantern a") == gl.of("model:lantern a") && b.of("model:lantern b") == t && b.of("model:lantern b").anim.on() && !b.of("model:other").givesLight, "a model that gives light is saved with its light and its glow animation");
+        }
         { Materials em; TexMaterial t; t.emitMap = "panel lights_e.png"; t.emit = 2.5f; t.lights = 9; em.put("panel lights", t); saveMaterials("/tmp/prim_mats3.txt", em); Materials eb; loadMaterials("/tmp/prim_mats3.txt", eb);
           CHECK(eb.of("panel lights").emitMap == "panel lights_e.png" && eb.of("panel lights").emit == 2.5f && eb.of("panel lights").lights == 9 && eb.of("panel lights") == t, "an emission map, its brightness and its light save and load"); }
         { Materials sp; TexMaterial a; a.glow = 0.5f; sp.put("my texture 2", a); saveMaterials("/tmp/prim_mats2.txt", sp); Materials b; loadMaterials("/tmp/prim_mats2.txt", b); CHECK(b.of("my texture 2").glow == 0.5f, "names with spaces save too"); }

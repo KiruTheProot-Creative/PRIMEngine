@@ -38,6 +38,9 @@ struct TexMaterial {
     float lights = 6;       // it lights up what is around it: blocks built from it shine this far (0 none .. 15 like a lamp), models a light this far
     GlowAnimSettings anim;  // its glow (emission map, glowing pixels) and the light it gives: steady, pulsing, blinking, flickering ...
     bool realLight = true;  // blocks built from it: a real-time light (by direction, with shadows, when the game's "Lamp blocks" says so); off: the classic spreading light
+    // a model that gives light: every placed object of it is a light source, with its glow animation (an object's own light, "Gives light" on it, goes first)
+    bool givesLight = false; uint32_t lightColor = 0xFFC27A; float lightPower = 2, lightReach = 10; bool lightShadows = true;
+    float lightAt[3] = { 0, 0, 0 };     // from the object's middle: blocks to its right, up, to its front
     // fake shine (models)
     FakeShine fake = FakeShine::Off;
     float fakeStrength = 1; uint32_t fakeTint = 0xFFFFFF; bool fakeBeam = false;   // tint: a colour, or the current beam's colour
@@ -48,7 +51,9 @@ struct TexMaterial {
     bool operator==(const TexMaterial& o) const {
         return shine == o.shine && metal == o.metal && glow == o.glow && glowFrom == o.glowFrom && bumps == o.bumps && coat == o.coat && emitMap == o.emitMap && emit == o.emit && lights == o.lights && rough == o.rough && realLight == o.realLight
             && fake == o.fake && fakeStrength == o.fakeStrength && fakeTint == o.fakeTint && fakeBeam == o.fakeBeam && fakeWorld == o.fakeWorld && fakePreset == o.fakePreset && fakeMap == o.fakeMap && fakeMask == o.fakeMask
-            && glints[0] == o.glints[0] && glints[1] == o.glints[1] && glints[2] == o.glints[2] && anim == o.anim;
+            && glints[0] == o.glints[0] && glints[1] == o.glints[1] && glints[2] == o.glints[2] && anim == o.anim
+            && givesLight == o.givesLight && lightColor == o.lightColor && lightPower == o.lightPower && lightReach == o.lightReach && lightShadows == o.lightShadows
+            && lightAt[0] == o.lightAt[0] && lightAt[1] == o.lightAt[1] && lightAt[2] == o.lightAt[2];
     }
     bool operator!=(const TexMaterial& o) const { return !(*this == o); }
 };

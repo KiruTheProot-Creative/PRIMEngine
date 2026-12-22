@@ -524,6 +524,8 @@ void App::CollectLights() {
         // walls stop every light: one that stays where it is gets a shadow map like the lamps', the rest are checked block by block (the shader)
         auto keep = [&](const WorldObject& o, V3 facing, bool map) { L& l = all.back(); V3 p = openSpot(*world, l.p, facing); if (l.type != 2) { l.p = p; l.dist = dist(p); } l.owner = o.id; l.shadow = map; };
         auto still = [&](const WorldObject& o) { if (!playMode) return true; if (o.kind == ObjKind::Platform) return false; auto it = physRt.find(o.id); return o.phys.mode != 1 || it == physRt.end() || it->second.b.asleep; };
+        std::unordered_map<std::string, const TexMaterial*> litModels;   // the models that give light (their material says so)
+        for (auto& kv : materials.set) if (kv.second.givesLight && kv.first.rfind("model:", 0) == 0) litModels[kv.first.substr(6)] = &kv.second;
         for (const WorldObject& o : objects) {
             if (SwitchedOff(o)) continue;
             const bool lit = o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && o.kind != ObjKind::Trigger && o.kind != ObjKind::Ambient && !(o.kind == ObjKind::Pickup && playMode && inv.has(o.id));
@@ -537,6 +539,12 @@ void App::CollectLights() {
                 if (type == 2) c = c * std::max(1.0, std::sqrt((double)s.length) * 0.8);   // a long tube gives more light
                 all.push_back({ p, std::max(0.5f, s.range), c, type, d, std::cos(s.cone * 3.14159265358979 / 180), half, false, s.shadows, dist(p) });
                 keep(o, lit ? V3{ std::sin(o.yaw * 3.14159265358979 / 180), 0, std::cos(o.yaw * 3.14159265358979 / 180) } : V3{ 0, 0, 0 }, s.shadows && still(o)); all.back().own = o.kind == ObjKind::Light;
+            } else if (auto lm = litModels.empty() ? litModels.end() : litModels.find(o.model); lm != litModels.end()) {   // every object of this model gives light
+                if (Hid(o.id) || o.kind == ObjKind::Particles || o.kind == ObjKind::Trigger || o.kind == ObjKind::Ambient || (o.kind == ObjKind::Pickup && playMode && inv.has(o.id))) continue;
+                const TexMaterial& m = *lm->second; double k = m.lightPower * ObjGlow(o); if (k <= 0.001) continue;   // (its glow animation: the light goes with it)
+                V3 c = ColorOf(m.lightColor); WorldObject at = o; at.litAt = { m.lightAt[0], m.lightAt[1], m.lightAt[2] };
+                simple(LightAt(at), std::max(0.5f, m.lightReach), V3{ std::pow(c.x, 2.2), std::pow(c.y, 2.2), std::pow(c.z, 2.2) } * k);
+                keep(o, { std::sin(o.yaw * 3.14159265358979 / 180), 0, std::cos(o.yaw * 3.14159265358979 / 180) }, m.lightShadows && still(o));
             } else if (!o.model.empty() && o.model[0] != '@' && !Hid(o.id)) {   // a model with an emission map: a light at its middle
                 const ModelEmit& me = ModelEmitOf(o.model); if (!me.on) continue;
                 TexMaterial m = materials.of(ModelMatKey(o.model)); if (m.lights <= 0 || m.emit <= 0) continue;
@@ -809,7 +817,7 @@ void App::GivesLightInspector(WorldObject& o) {   // any object can be a light s
         if (o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Trigger || o.kind == ObjKind::Ambient || o.kind == ObjKind::Spot) return;
         Prop("Gives light"); if (ImGui::Checkbox("##lit", &o.lit) && o.lit) o.light.shadows = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("This object is a light source: it lights the blocks, objects and people around it.");
-        if (!o.lit) return;
+        if (!o.lit) { if (materials.of(ModelMatKey(o.model)).givesLight) Hint("Its model already gives light (Material, \"Gives light\"). Tick this for a light of its own instead."); return; }
         LightInspector(o);
         Prop("Where it shines from"); ImGui::PushID("litat"); ImGui::InputScalarN("##v", ImGuiDataType_Double, &o.litAt.x, 3, nullptr, nullptr, "%.2f"); ImGui::PopID();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("0, 0, 0 is the middle of the object. Blocks to its right, up, and to its front (a torch: a little up, to its flame).");

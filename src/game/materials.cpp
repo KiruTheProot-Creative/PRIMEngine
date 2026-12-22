@@ -70,6 +70,7 @@ bool saveMaterials(const std::string& path, const Materials& m) {
       << " " << (int)t.fake << " " << t.fakeStrength << " " << t.fakeTint << " " << t.fakeBeam << " " << t.fakeWorld << " " << t.fakePreset << " " << esc(t.fakeMap) << " " << esc(t.fakeMask);
       for (const Glint& g : t.glints) f << " " << g.on << " " << g.yaw << " " << g.pitch << " " << g.color << " " << g.sharp << " " << g.power;
       f << " rough " << t.rough << " real " << (t.realLight ? 1 : 0);
+      if (t.givesLight) f << " light " << t.lightColor << " " << t.lightPower << " " << t.lightReach << " " << (t.lightShadows ? 1 : 0) << " " << t.lightAt[0] << " " << t.lightAt[1] << " " << t.lightAt[2];
       if (t.anim.on()) f << " anim " << glowAnimText(t.anim);
       f << "\n"; }
     return f.done();
@@ -89,7 +90,12 @@ bool loadMaterials(const std::string& path, Materials& m) {
           } }
         { std::string rk; float rv; if (l >> rk >> rv && rk == "rough") t.rough = std::clamp(rv, 0.f, 1.f); }   // (newer files)
         { std::string rk; int rv; if (l >> rk >> rv && rk == "real") t.realLight = rv != 0; }
-        { std::string ak, rest; if (l >> ak && ak == "anim") { std::getline(l, rest); glowAnimFrom(rest, t.anim); } }
+        { std::string ak, rest; l >> ak;
+          if (ak == "light") {   // (newer files) the model gives light
+              int sh = 1; if (l >> t.lightColor >> t.lightPower >> t.lightReach >> sh >> t.lightAt[0] >> t.lightAt[1] >> t.lightAt[2]) { t.givesLight = true; t.lightShadows = sh != 0; }
+              ak.clear(); l >> ak;
+          }
+          if (ak == "anim") { std::getline(l, rest); glowAnimFrom(rest, t.anim); } }
         m.set[unesc(n)] = t;
     }
     return true;
