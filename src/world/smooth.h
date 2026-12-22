@@ -14,7 +14,7 @@ namespace mc {
 
 enum SmoothCls : uint8_t { SC_OPEN = 0, SC_SMOOTH = 1, SC_FIXED = 2, SC_CUBE = 3 };
 // SC_CUBE: a plain opaque cube that isn't smooth (a wall, a floor): it shares its corners with smooth ground - such a corner only slides up or down
-// (the ground follows the wall; the block's faces stay flat, its foot meets the ground, no gaps). SC_FIXED (glass, slabs, shapes, not loaded): corners touching it stay put
+// (the ground goes on into the wall as if it weren't there; the block stays square, its side only reaches further down where the ground sinks below its foot: no gaps). SC_FIXED (glass, slabs, shapes, not loaded): corners touching it stay put
 constexpr BlockId SMOOTH_UNKNOWN = 0xFFFFFFFFu;   // (not loaded: like a solid block, nothing moves)
 
 // open: air, liquids, plants, ladders...; smooth: a plain opaque cube ticked Smooth; cube: a plain opaque cube; fixed: anything else solid

@@ -417,10 +417,13 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 }
                 continue;
             }
-            if (cubeShare) for (int k = 0; k < 4; k++) {   // a plain cube by smooth ground: the corners it shares with it go up or down with the ground
-                int L2[3] = { x, y, z }; L2[a] += sgn > 0 ? 1 : 0; L2[ua] += du[k]; L2[va] += dv[k];
+            if (cubeShare && a != 1 && (clsAt(x, y - 1, z) == SC_SMOOTH || clsAt(L[0], L[1] - 1, L[2]) == SC_SMOOTH)) for (int k = 0; k < 4; k++) {
+                // a plain cube by smooth ground stays square; where the ground sinks below its foot, its side reaches down to it (its texture going on, not stretched)
+                int L2[3] = { x, y, z }; L2[a] += sgn > 0 ? 1 : 0; L2[ua] += du[k]; L2[va] += dv[k]; if (L2[1] != y) continue;
                 float off[3] = { 0, 0, 0 }, nn[3];
-                if (smoothCorner(clsAt, L2[0], L2[1], L2[2], off, nn)) { q[k].x += off[0]; q[k].y += off[1]; q[k].z += off[2]; }
+                if (!smoothCorner(clsAt, L2[0], L2[1], L2[2], off, nn) || off[1] >= 0) continue;
+                int up = 0; for (int j = 0; j < 4; j++) if (j != k && (ua == 1 ? dv[j] == dv[k] : du[j] == du[k])) up = j;   // (the corner right above)
+                q[k].y += off[1]; q[k].u += (q[k].u - q[up].u) * -off[1]; q[k].v += (q[k].v - q[up].v) * -off[1];
             }
             // split along the brighter diagonal, and wind each triangle clockwise when seen from outside
             uint32_t base = (uint32_t)md.v.size();

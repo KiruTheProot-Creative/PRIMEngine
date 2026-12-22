@@ -5,6 +5,7 @@
 #include "../src/world/smooth.h"
 #include "../src/world/lod.h"
 #include <map>
+#include <random>
 #include <tuple>
 #include "../src/game/game.h"
 #include "../src/game/demo.h"
@@ -351,6 +352,47 @@ int main() {
             CHECK(stoneV >= 16 && square && smoothMoved, "a square block on smooth ground: corners never pushed sideways, its top stays put (%d corners); the smooth block beside it rounds off", stoneV);
         }
         w->set(4, 0, 4, AIR); w->set(5, 0, 4, AIR);
+
+        {   // a house on smooth ground: flat ground stays flat up to its walls, the walls' blocks stay square (their foot may only reach further down)
+            for (int x = 4; x <= 10; x++) for (int z = 4; z <= 10; z++) for (int y = 0; y < 3; y++) if (x == 4 || x == 10 || z == 4 || z == 10) w->set(x, y, z, stone);
+            ChunkMesh m = meshChunk({ 0, 0, 0 }); const float sl = (float)reg.get(stone).tex[0]; int bent = 0, n2 = 0; float swell = 0;
+            for (const Vtx& v : m.opaque.v) { bool st = std::fabs(v.layer - sl) < 0.5f; if (st) { n2++; if (std::fabs(v.y - std::round(v.y)) > 1e-4) bent++; } }
+            { ChunkMesh g = meshChunk({ 0, -1, 0 }); for (const Vtx& v : g.opaque.v) if (v.y > 14) swell = std::max(swell, std::fabs(v.y - 16)); }   // (the ground: the chunk below)
+            CHECK(n2 > 100 && bent == 0 && swell < 0.01f, "a house on flat smooth ground: the ground doesn't swell up its walls (%.2f), its blocks aren't bent (%d of %d corners)", swell, bent, n2);
+            for (int x = 4; x <= 10; x++) for (int z = 4; z <= 10; z++) for (int y = 0; y < 3; y++) w->set(x, y, z, AIR);
+        }
+        {   // plain blocks in and on hilly smooth ground, at random: from the air every look at the ground or a wall ends on its outside - no gaps to see through
+            std::mt19937 rng(77); auto R = [&](int n) { return (int)(rng() % (unsigned)n); }; int holes = 0, looks = 0, bent = 0; const float sl = (float)reg.get(stone).tex[0];
+            for (int scene = 0; scene < 40; scene++) {
+                int h0[16][16]; double fx = 0.3 + R(5) * 0.12, fz = 0.3 + R(5) * 0.12, ph = R(60) / 10.0;
+                for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) { h0[x][z] = 3 + (int)std::lround(1.6 * std::sin(x * fx + ph) * std::cos(z * fz)) + (R(12) == 0); for (int y = 0; y < 14; y++) w->set(x, y, z, y <= h0[x][z] ? dirt : AIR); }
+                for (int k = 0; k < 4; k++) {   // walls: standing on the ground, set into it, or one level all along (a foundation)
+                    int x = 2 + R(9), z = 2 + R(9), len = 2 + R(5), along = R(2), mode = R(3), y1 = 2 + R(5), up = 1 + R(3);
+                    for (int i = 0; i < len; i++) { int X = std::min(13, x + (along ? i : 0)), Z = std::min(13, z + (along ? 0 : i)); int lo = mode == 0 ? h0[X][Z] + 1 : mode == 1 ? h0[X][Z] - 1 : y1; for (int y = lo; y < lo + up; y++) w->set(X, y, Z, stone); }
+                }
+                ChunkMesh m = meshChunk({ 0, 0, 0 });
+                for (const Vtx& v : m.opaque.v) if (std::fabs(v.layer - sl) < 0.5f && std::fabs(v.y - std::round(v.y)) > 1e-4 && v.y - std::floor(v.y) < 0.45f) bent++;
+                auto open = [&](int x, int y, int z) { return w->get(x, y, z) == AIR; };
+                std::vector<V3> from, to;
+                for (int x = 2; x < 14; x++) for (int z = 2; z < 14; z++) for (int y = 1; y < 13; y++) {
+                    int o = 0; for (int d = 0; d < 6; d++) o += open(x + (d == 0) - (d == 1), y + (d == 2) - (d == 3), z + (d == 4) - (d == 5));
+                    if (open(x, y, z) && o == 6) from.push_back({ x + 0.5, y + 0.5, z + 0.5 }); if (!open(x, y, z) && o == 0) to.push_back({ x + 0.5, y + 0.5, z + 0.5 });
+                }
+                if (from.empty() || to.empty()) continue;
+                for (int r = 0; r < 700; r++) {
+                    V3 a = from[R((int)from.size())], b = to[R((int)to.size())], d = b - a; double best = 1; int side = 0;
+                    for (size_t i = 0; i < m.opaque.i.size(); i += 3) {
+                        const Vtx &A = m.opaque.v[m.opaque.i[i]], &B = m.opaque.v[m.opaque.i[i + 1]], &C = m.opaque.v[m.opaque.i[i + 2]]; V3 p{ A.x, A.y, A.z }, q{ B.x, B.y, B.z }, s{ C.x, C.y, C.z };
+                        double t; if (!rayTri(a, d, p, q, s, t) || t > best + 1e-9) continue;
+                        int sd = dot(cross(q - p, s - p), d) < 0 ? 1 : -1; if (t > best - 1e-6 && side == 1) continue;   // (two faces at one place: the outside one shows)
+                        best = std::min(best, t); side = sd;
+                    }
+                    looks++; if (side != 1) { holes++; if (getenv("SMDBG") && holes < 12) printf("  hole: scene %d from %.1f %.1f %.1f to %.1f %.1f %.1f at %.2f %.2f %.2f side %d\n", scene, a.x, a.y, a.z, b.x, b.y, b.z, a.x + d.x * best, a.y + d.y * best, a.z + d.z * best, side); }
+                }
+            }
+            CHECK(looks > 10000 && holes == 0, "plain blocks in smooth hills: no gaps between them and the ground (%d looks, %d through a gap)", looks, holes);
+            for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) for (int y = 0; y < 14; y++) w->set(x, y, z, AIR);
+        }
 
         // a slope: one block higher every block along +z (a staircase of smooth blocks: a ramp to walk on)
         for (int z = 10; z < 16; z++) for (int x = -3; x <= 3; x++) for (int y = 0; y <= z - 10; y++) w->set(x, y, z, dirt);
