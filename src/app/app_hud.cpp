@@ -255,6 +255,10 @@ void App::HudCombat(ImDrawList* dl) {
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
             HudFinisherPrompt(dl, key.c_str(), "REST");
+        } else if (playMode && !talk.on && !heroResting && !heroLedge && heroClimbDown) {   // at an edge with a ladder or a climbable wall below: Use climbs down
+            hudPromptNow = true;
+            std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
+            HudFinisherPrompt(dl, key.c_str(), "CLIMB DOWN");
         }
         hudFinisherNow = false;
     }

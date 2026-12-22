@@ -93,6 +93,13 @@ static bool waterTop(const World& w, V3 p, double& top) {   // the water's surfa
     top = lo; return true;
 }
 
+void App::ClimbDownGo() {   // over the edge in front of him, onto the ladder or the climbable wall below it
+        auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end() || heroLedge || heroSwim || !player.onGround || play.dead()) return;
+        const ClimbSize cz = HeroClimbSize(mi->second); ClimbSpot s; LedgeSpot l;
+        if (!findClimbDown(*world, player.feet, { std::sin(heroYaw), 0, std::cos(heroYaw) }, cz, s, l) || !climbHasClips(mi->second, s.kind)) return;
+        climbStartDown(heroClimb, mi->second, s, l, player.feet, heroYaw, heroPoseLast);
+        heroLedge = 4; heroClimbKeys = false; heroClimbDown = false; player.vel = { 0, 0, 0 };
+    }
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
         bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on;
@@ -191,6 +198,42 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             LedgeReach lr; lr.standBack = 6 * k / 16.0;   // (the climb ends 6 px back from the edge)
             LedgeSpot sp = findLedge(*world, player.feet, keys, player.halfW, player.height, lr);
             if (sp.found) { heroLedge = 1; heroLedgeUpReady = false; heroLedgeAt = sp; player.feet = sp.hangFeet; player.vel = { 0, 0, 0 }; heroYaw = sp.yaw; heroYawSet = true; heroCrouchOn = false; }
+        }
+        // ---- climbing: a ladder, or a wall of climbable blocks he walks into or jumps at (climb.h); from above: Use at the edge (ClimbDownGo)
+        heroClimbDown = false;
+        if (m && !heroSwim && !player.flying && (climbHasClips(*m, 1) || climbHasClips(*m, 2))) {
+            const ClimbSize cz = HeroClimbSize(*m);
+            const bool hold = act && !heroRollOn && !play.dead() && heroFin.which < 0 && !heroResting && !talk.on && !heroSt.locked && !heroSt.diving;
+            if (!heroLedge) {
+                ClimbSpot sp; const bool to = hold && heroMoveHeld && !lockedOn && !heroCrouch && !heroCombat.busy && !heroCombat.blocking && !heroBow.busy() && !heroCast.busy() && heroLedgeCool <= 0 && (player.onGround || player.vel.y < 4.5);
+                if (to) sp = findClimb(*world, player.feet, keys, cz, player.onGround ? 0.12 : 0.3);
+                if (sp.kind && !climbHasClips(*m, sp.kind)) sp.kind = 0;
+                heroClimbPush = sp.kind ? heroClimbPush + dt : 0;
+                if (sp.kind && (!player.onGround || heroClimbPush > 0.15)) {   // (on the ground: walking against it for a moment)
+                    climbStart(heroClimb, *world, *m, sp, player.feet, player.onGround, heroPoseLast, cz);
+                    if (heroClimb.on()) { heroLedge = 4; heroClimbKeys = false; heroClimbPush = 0; heroCrouchOn = false; player.vel = { 0, 0, 0 }; }
+                } else if (hold && player.onGround && !heroCrouch && !lockedOn && !heroCombat.busy) {
+                    ClimbSpot ds; LedgeSpot dl; heroClimbDown = findClimbDown(*world, player.feet, { std::sin(heroYaw), 0, std::cos(heroYaw) }, cz, ds, dl) && climbHasClips(*m, ds.kind);
+                }
+            } else if (heroLedge == 4) {
+                ClimbInput ci; ci.dt = dt; ci.jump = jumpEdge; ci.letGo = crouchPress || play.dead(); ci.fast = heroSprint; ci.canLeap = stam.can(playRules.costJump, playRules.staminaLimits);
+                V3 n = heroClimb.normal, along{ -n.z, 0, n.x };
+                if (!heroMoveHeld) heroClimbKeys = true;   // (until the keys that brought him here are let go, they mean "at the wall": up)
+                if (heroClimbKeys) {   // forward is up, back is down; left and right as seen by the camera
+                    double seen = cr.x * along.x + cr.z * along.z;
+                    ci.up = keys.x * cf.x + keys.z * cf.z; ci.side = (keys.x * cr.x + keys.z * cr.z) * (seen < -0.3 ? -1 : 1);
+                } else { ci.up = std::max(0.0, -(keys.x * n.x + keys.z * n.z)); if (ci.up < 0.5) ci.up = 0; }
+                ClimbEvent ev = climbStep(heroClimb, *world, *m, ci, cz);
+                if (heroClimb.leapt) stam.spend(playRules.costJump);
+                player.feet = heroClimb.feet; player.vel = { 0, 0, 0 }; heroYaw = heroClimb.drawYaw; heroYawSet = true;
+                if (ev == ClimbEvent::Ledge) { heroLedge = 2; heroLedgeAt = heroClimb.ledge; }
+                else if (ev != ClimbEvent::None) {
+                    heroLedge = 0; heroLedgeCool = 0.5;
+                    if (ev == ClimbEvent::Off) player.onGround = true;
+                    if (ev == ClimbEvent::LetGo) { player.vel = heroClimb.normal * 1.0; heroLedgeDrop(*m, heroClipsNow, heroSt); }
+                    if (ev == ClimbEvent::JumpOff) player.vel = heroClimb.normal * 3.5 + V3{ 0, 4.5, 0 };
+                }
+            }
         }
         heroShimmy = 0;
         if (heroLedge == 1) {

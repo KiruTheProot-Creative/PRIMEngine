@@ -360,6 +360,7 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         s.ledgeT += dt; s.shot = HeroShot::None; s.shotClip = -1; s.shotW = 0; s.air = 0; s.wAir = 0;
         const int cg = m.findClip(c.ledgeGrab), ch = m.findClip(c.ledgeHang), cc = m.findClip(c.ledgeClimb);
         std::vector<double> lp;
+        if (in.ledge == 4 && in.own && in.own->size() == p.size()) { s.ledgeEnd = *in.own; s.ledgeFade = 1; return *in.own; }
         if (in.ledge == 1) {
             float gl = cg >= 0 ? lenOf(m, cg) : 0.f;
             lp = cg >= 0 && s.ledgeT < gl ? at(m, cg, s.ledgeT, false) : ch >= 0 ? at(m, ch, s.ledgeT - gl, true) : p;

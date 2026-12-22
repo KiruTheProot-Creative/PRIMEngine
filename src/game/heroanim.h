@@ -60,6 +60,7 @@ struct HeroInput {
     bool crouch = false, lockedOn = false;
     bool sprinting = false;           // Sprint held: the sprint clip takes over from the run (from about run speed)
     int ledge = 0;                    // on a ledge: 1 hanging (ledge_grab, then ledge_hang), 2 climbing up (ledge_climb) - the pose is then from the edge
+    const std::vector<double>* own = nullptr;   // ledge 4: climbing a ladder or a wall - that pose (climb.h)
     int shimmy = 0;                   // hanging: moving along the ledge (-1 his left, 1 his right)
     int swim = 0;                     // in deep water: 1 on the surface, 2 under it (ledge 3: climbing out, water_exit)
     bool swimFast = false;            // Sprint held while swimming (the crawl / the dolphin kick)

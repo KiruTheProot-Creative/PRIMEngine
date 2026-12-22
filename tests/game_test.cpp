@@ -22,6 +22,8 @@
 #include "../src/game/meshmodel.h"
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
+#include "../src/game/climb.h"
+#include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
 #include "../src/core/json.h"
@@ -1582,6 +1584,60 @@ int main() {
         V3 ta = weaponPoint(sw, mid, { 0.5, 0, -16 });
         CHECK(length(gm - (ga + gh) * 0.5) < 1e-6 && std::fabs(length(ta - gm) - 18 / 16.0) < 1e-6 && length(blendWeapon(sw, away, inHand, w.grip, 0).pos - away.pos) < 1e-12,
               "half way between: the grip half way, the blade its own length (turning, not stretching)");
+    }
+    {   // climbing: ladders and climbable walls, from below, from above, and off again (a model with the clips only: where he goes is what counts)
+        MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);
+        auto clip = [&](const char* n, float len) { AnimClip c; c.name = n; c.length = len; m.clips.push_back(c); };
+        clip("ledge_climb", 1);
+        CHECK(!climbHasClips(m, 1) && !climbHasClips(m, 2), "climbing: a model without the clips doesn't climb");
+        for (const char* n : { "ladder_enter", "ladder_exit", "climb_enter", "climb_exit" }) clip(n, 0.583f);
+        for (const char* n : { "ladder_idle", "climb_idle" }) clip(n, 3);
+        for (const char* n : { "ladder_up", "ladder_down" }) clip(n, 0.75f);
+        for (const char* n : { "climb_up", "climb_down", "climb_left", "climb_right" }) clip(n, 1);
+        for (const char* n : { "ladder_to_ledge", "climb_to_ledge", "ledge_to_ladder", "ledge_to_climb", "ladder_slide" }) clip(n, 0.5f);
+        clip("climb_leap", 0.833f);
+        BlockRegistry lr; registerBuiltinBlocks(lr); World lw(lr); lw.gen.layers = { { lr.find("stone"), 3 } }; lw.stream({ 0, 0, 0 }, 3, 3, 100000);
+        BlockId st = lr.find("stone"); double gy = 0; { Hit g; if (lw.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, g)) gy = g.py; }
+        BlockDef vd = lr.get(st); vd.name = "vines"; vd.climbable = true; BlockId vines = lr.add(vd);
+        const int LAD = Shapes::get().find("ladder"); const ClimbSize z; const std::vector<double> stand = m.pose(0, 0);
+        for (int x = -3; x <= 3; x++) for (int y = 0; y < 6; y++) for (int d = 5; d < 8; d++) lw.set(x, (int)gy + y, d, x >= 1 ? vines : st);
+        for (int y = 0; y < 6; y++) lw.set(-2, (int)gy + y, 4, makeBlock(st, LAD, Shapes::rotFor(F_PX, F_NZ, F_PY, F_PY)));
+        Climber c; auto run = [&](double secs, double up, double side = 0, bool fast = false, bool jump = false) {
+            ClimbEvent e = ClimbEvent::None;
+            for (double t = 0; t < secs && e == ClimbEvent::None; t += 1 / 60.0) { ClimbInput in; in.dt = 1 / 60.0; in.up = up; in.side = side; in.fast = fast; in.jump = jump && t == 0; e = climbStep(c, lw, m, in, z); }
+            return e;
+        };
+        V3 f{ -1.7, gy, 4.4 }, in{ 0, 0, 1 }; ClimbSpot s = findClimb(lw, f, in, z);
+        CHECK(s.kind == 1 && std::fabs(s.feet.x + 1.5) < 1e-9 && s.normal.z == -1, "climbing: a ladder in front of him, he goes to its middle (%.2f)", s.feet.x);
+        CHECK(!findClimb(lw, f, in * -1, z).kind && !findClimb(lw, { -0.5, gy, 4.6 }, in, z).kind && !findClimb(lw, { 2, gy, 3.5 }, in, z).kind, "... not behind him, not a plain wall, not from afar");
+        climbStart(c, lw, m, s, f, true, stand, z);
+        run(2.0, 1); run(1.0, 0); double rung = std::fmod(c.feet.y - gy + 7.6 * z.px - 1 / 6.0 + 1, 1 / 3.0); double at = c.feet.y;
+        CHECK(at > gy + 0.8 && std::min(rung, 1 / 3.0 - rung) < 1e-3, "... up it; the keys let go: he stops with his hands on rungs (%.2f up)", at - gy);
+        run(1, 0); CHECK(c.feet.y == at, "... and stays there");
+        ClimbEvent e = run(12, 1);
+        CHECK(e == ClimbEvent::Ledge && std::fabs(c.ledge.edge.y - gy - 6) < 1e-6 && std::fabs(c.ledge.edge.z - 5) < 1e-6 && c.ledge.topFeet.y == gy + 6, "... at the top he takes hold of the edge (%.2f)", c.ledge.edge.y - gy);
+        LedgeSpot l; V3 top{ -1.4, gy + 6, 5.4 };
+        bool down = findClimbDown(lw, top, in * -1, z, s, l); climbStartDown(c, m, s, l, top, 3.14159265358979, stand); run(2.5, 0);
+        CHECK(down && s.kind == 1 && c.stage == Climber::On && std::fabs(c.feet.x + 1.5) < 1e-6 && c.feet.y < gy + 5 && c.feet.z < 5, "... from above: over the edge and onto the ladder (%.2f up)", c.feet.y - gy);
+        double t0 = c.feet.y; run(0.5, -1); double slow = t0 - c.feet.y; t0 = c.feet.y; run(0.5, -1, 0, true); double quick = t0 - c.feet.y; e = run(5, -1);
+        CHECK(quick > slow * 3 && e == ClimbEvent::Off && c.feet.y == gy, "... down, sliding (%.2f against %.2f blocks), and off at the bottom", quick, slow);
+        CHECK(!findClimbDown(lw, { -0.4, gy + 6, 5.4 }, in * -1, z, s, l) && !findClimbDown(lw, { -1.5, gy + 6, 6.5 }, in, z, s, l), "... nothing to climb down over a plain wall, or on the flat");
+        // walls
+        s = findClimb(lw, { 2.5, gy, 4.6 }, in, z); climbStart(c, lw, m, s, { 2.5, gy, 4.6 }, true, stand, z); run(2, 1); double y1 = c.feet.y;
+        CHECK(s.kind == 2 && y1 > gy + 0.7, "climbing: a climbable wall (%.2f up)", y1 - gy);
+        run(5, 0, -1); double lx = c.feet.x; run(5, 0, 1); double rx = c.feet.x;
+        CHECK(rx > lx && rx < 4.01 && lx > 0.99 && rx - lx > 1.5 && std::fabs(c.feet.y - y1) < 1e-9, "... to the left and right as far as it goes (%.2f to %.2f)", lx, rx);
+        double y2 = c.feet.y; run(1.2, 0, 0, false, true); CHECK(c.feet.y > y2 + 0.9 && c.stage == Climber::On, "... a leap (%.2f)", c.feet.y - y2);
+        CHECK(run(12, 1) == ClimbEvent::Ledge && std::fabs(c.ledge.edge.y - gy - 6) < 1e-6, "... and over the top");
+        climbStart(c, lw, m, s, { 2.5, gy, 4.6 }, true, stand, z); run(2, 1); CHECK(run(1, -1, 0, false, true) == ClimbEvent::JumpOff && !c.on(), "... pulling away and jumping: off it");
+        // blocks in other shapes: a diagonal wall
+        const int RAMP = Shapes::get().find("ramp"); int rr = -1;
+        for (int a = 0; a < 24 && rr < 0; a++) { lw.set(20, (int)gy, 20, makeBlock(vines, RAMP, a)); Hit h; if (lw.raycast({ 20.5, gy + 0.5, 19 }, in, 3, h) && std::fabs(h.fy) < 0.01 && std::fabs(h.fx) > 0.5) rr = a; }
+        for (int y = 0; y < 5; y++) lw.set(20, (int)gy + y, 20, makeBlock(vines, RAMP, rr));
+        Hit h; bool hit = rr >= 0 && lw.raycast({ 20.5, gy + 1.5, 19 }, in, 3, h); V3 n = hit ? hitNormal(h) : V3{ 0, 0, 1 }, g{ h.px + n.x * 0.45, gy, h.pz + n.z * 0.45 };
+        s = findClimb(lw, g, n * -1, z); climbStart(c, lw, m, s, g, true, stand, z); e = run(12, 1);
+        CHECK(hit && s.kind == 2 && std::fabs(s.normal.x) > 0.7 && e == ClimbEvent::Ledge && std::fabs(c.ledge.edge.y - gy - 5) < 1e-6, "climbing: a diagonal wall, along its real surface, up to its top (%.2f)", c.ledge.edge.y - gy);
+        CHECK(climbPlanted("ladder_idle", 0, 1) && !climbPlanted("ladder_up", 0, 0) && climbPlanted("ladder_up", 0, 0.2f) && !climbPlanted("climb_leap", 3, 0.5f) && !climbPlanted("walk", 0, 0), "climbing: when each hand and foot holds on");
     }
     {   // ZS-Engine's hero animator: a one-bone model whose clips each turn the bone a different amount (so the pose says which clip plays)
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) { pt.s[k] = 1; } pt.parent[0] = pt.parent[5] = pt.parent[10] = pt.parent[15] = 1; m.parts.push_back(pt);

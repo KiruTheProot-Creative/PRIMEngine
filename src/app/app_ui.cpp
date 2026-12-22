@@ -822,6 +822,8 @@ void App::BlockEditorBody() {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("What it is made of: Samus's steps, jumps, landings and rolling on it sound like it (Player > Surfaces).");
         Prop("Sways in the wind"); ImGui::Checkbox("##waves", &draft.waves);
+        Prop("Climbable"); ImGui::Checkbox("##climbable", &draft.climbable);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The hero can climb its sides, in any shape (vines, rough rock): walk into it or jump at it, two blocks high or more.\nBlocks in the Ladder shape can always be climbed.");
         Prop("Smooth"); ImGui::Checkbox("##smooth", &draft.smooth);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Smooth terrain: next to each other these melt into slopes and hills (like 7 Days to Die), and you walk and roll on the real slopes.\nOther blocks next to them stay square, so buildings still look built. For ground: dirt, grass, rock, sand, snow...\nThe look (faceted or rounded) is per world: in its Air (environment) settings, under the lighting style.");
         { Prop("Show on map"); bool on = shownOnMap(draft); if (ImGui::Checkbox("##onmap", &on)) draft.onMap = on ? 1 : 0;

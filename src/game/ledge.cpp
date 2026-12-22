@@ -26,7 +26,7 @@ LedgeSpot findLedge(const World& w, V3 feet, V3 dir, double halfW, double height
         for (int i = 0; i <= 12 && !room; i++) { topFeet.y = topY + i * 0.05; room = w.boxFree(topFeet, halfW, height); }
         if (!room) return s;
         V3 hangFeet = edge + n * (fit + 0.02); hangFeet.y = topY - height;
-        if (!w.boxFree(hangFeet, halfW * 0.9, height * 0.98)) return s;
+        if (r.hang && !w.boxFree(hangFeet, halfW * 0.9, height * 0.98)) return s;
         s.found = true; s.edge = edge; s.normal = n; s.yaw = std::atan2(-n.x, -n.z); s.hangFeet = hangFeet; s.topFeet = topFeet;
         return s;
     }

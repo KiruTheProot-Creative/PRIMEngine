@@ -961,6 +961,7 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
             else if (pressed(Act::Use) && !menuOn && HeroDoorInReach() >= 0) HeroOpenDoor(HeroDoorInReach());   // a door in front of him (before a shrine)
             else if (pressed(Act::Use) && !menuOn && NpcTalkInReach() >= 0) TalkStart(NpcTalkInReach());   // someone in front of him: talk
+            else if (pressed(Act::Use) && !menuOn && playMode && heroClimbDown && !HeroNearCheckpoint()) ClimbDownGo();   // over the edge, onto the ladder or the wall below
             else if (pressed(Act::Use) && !menuOn && HeroNearCheckpoint()) HeroStartRest();   // a shrine: kneel and rest (healed, saved)
         }
         std::memcpy(actPrev, now, sizeof now);

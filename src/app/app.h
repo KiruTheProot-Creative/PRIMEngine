@@ -34,6 +34,7 @@
 #include "../game/replay.h"
 #include "../game/heroanim.h"
 #include "../game/ledge.h"
+#include "../game/climb.h"
 #include "../game/combat.h"
 #include "../game/titlescreen.h"
 #include "../game/optionsmenu.h"
@@ -1503,6 +1504,9 @@ struct App {
     bool heroJumpPrev = false, heroDodgePrev = false, heroCrouch = false, heroLocked = false, heroSprint = false;
     bool heroCrouchOn = false, heroCrouchKeyPrev = false;
     bool heroTargetOn = false, heroLockKeyPrev = false;   // the target button's state (held, or toggled - Options > Controls > Lock-on button)   // the Crouch key's state (held, or toggled by presses - Options > Controls)
+    Climber heroClimb; double heroClimbPush = 0; bool heroClimbKeys = false, heroClimbDown = false;   // climbing (heroLedge 4): how long he has walked against it, the keys were let go since, something to climb down at his feet
+    ClimbSize HeroClimbSize(const MeshModel& m) const { double k = game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, m.sy); return { k / 16.0, player.halfW, player.height }; }
+    void ClimbDownGo();
     int heroLedge = 0; LedgeSpot heroLedgeAt; double heroLedgeCool = 0; bool heroLedgeUpReady = false;   // on a ledge: 1 hanging, 2 climbing up, 3 climbing out of the water (ledge.h); after letting go, a moment before the next grab
     int heroSwim = 0; double heroSwimLift = 0; float heroSwimPitch = 0; V3 heroDiveVel{ 0, 0, 0 };   // in deep water (v27): 1 on the surface, 2 under it; his swimming box sits this far above the model's origin; tilted up or down under water (degrees); a dive's speed through the air
     V3 heroRollDir{ 0, 0, 1 }, heroRollVel{ 0, 0, 0 }; bool heroRollOn = false;

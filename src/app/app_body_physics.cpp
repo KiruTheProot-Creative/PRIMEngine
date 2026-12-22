@@ -97,7 +97,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x };
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
         HeroInput hi; hi.fwd = dot(player.vel, fw); hi.side = dot(player.vel, rt); hi.vy = player.vel.y; hi.onGround = player.onGround; hi.crouch = heroCrouch; hi.lockedOn = heroLocked; hi.sprinting = heroSprint; hi.ledge = heroLedge;
-        hi.moveInput = heroMoveHeld; hi.anyInput = heroAnyHeld; hi.shimmy = heroShimmy; hi.swim = heroSwim; hi.swimFast = heroSprint && heroSwim;
+        hi.moveInput = heroMoveHeld; hi.anyInput = heroAnyHeld; hi.shimmy = heroShimmy; hi.own = heroLedge == 4 ? &heroClimb.pose : nullptr; hi.swim = heroSwim; hi.swimFast = heroSprint && heroSwim;
         if (player.onGround || heroLedge) { hi.fallBlocks = std::max(0.0, heroFallTop - player.feet.y); heroFallTop = player.feet.y; }   // (how far he came down: a long fall lands hard)
         else { heroFallTop = std::max(heroFallTop, player.feet.y); hi.fallBlocks = heroFallTop - player.feet.y; }
         hi.pxBlocks = k / 16.0; hi.dt = (float)dt;   // (his speed counted in model pixels, so each clip's feet keep up)
@@ -213,6 +213,10 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             carried.push_back({ &*wd, &wm->second }); GpuModel(wd->model);
             MeshReach rr; if (heroDraw.reachWeight() > 0 && weaponReach(m, pose, *wd, heroDraw.reachWeight(), rr, &ikOn)) reach.push_back(rr);
         }
+        if (heroLedge == 4) {   // his hands and feet on their holds
+            WorldObject on; on.model = r.bodyModel; on.kind = ObjKind::Prop; on.scale = k; on.pos = heroClimb.drawAt; on.yaw = heroClimb.drawYaw * 180 / 3.14159265358979 + r.bodyTurn;
+            climbReach(heroClimb, *world, m, on, &ikOn, dt, HeroClimbSize(m), reach);
+        }
         std::vector<MeshVert> v = m.posedFrom(pose, &ikOn, &reach);
         WorldObject at; at.model = r.bodyModel; at.kind = ObjKind::Prop; at.yaw = heroYaw * 180 / 3.14159265358979 + r.bodyTurn;
         at.pos = player.feet; at.scale = k;
@@ -223,7 +227,8 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
             heroSink += (want - heroSink) * std::min(1.0, dt * 20); at.pos.y -= heroSink;
         }
-        if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
+        if (heroLedge == 4) { at.pos = heroClimb.drawAt; at.yaw = heroClimb.drawYaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (climbing)
+        else if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
         {   // swimming: the model's origin sits below his swimming box; under water he tilts up and down about his hips (Lorey: origin + 29.6 px)
             float want = 0;
             if (heroSwim) {

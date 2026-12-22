@@ -10,6 +10,7 @@ struct LedgeReach {
     double below = 0.6;       // ... or this far below it (he is already a little past it)
     double reach = 0.55;      // how far in front of his body the wall may be (blocks, past his half width)
     double standBack = 0.34;  // where he stands after climbing: this far back from the edge (blocks; the climb clip's 6 px)
+    bool hang = true;         // there must be room to hang below it, in front of the wall (false: a ladder is there)
 };
 
 struct LedgeSpot {
