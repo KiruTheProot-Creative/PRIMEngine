@@ -91,7 +91,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -120,7 +120,7 @@ void turnAxes(double yawDeg, double pitchDeg, double rollDeg, V3& ax, V3& ay, V3
     ax = turn({ cr, -sr, 0 }); ay = turn({ sr, cr, 0 }); az = turn({ 0, 0, 1 });   // (rolled first)
 }
 V3 objectStretch(const WorldObject& o, const ModelFrame& m) {
-    if (o.kind == ObjKind::Trigger && m.sx > 0 && m.sy > 0 && m.sz > 0) return { o.size.x / m.sx, o.size.y / m.sy, o.size.z / m.sz };   // a zone: exactly its box
+    if (isZoneKind(o.kind) && m.sx > 0 && m.sy > 0 && m.sz > 0) return { o.size.x / m.sx, o.size.y / m.sy, o.size.z / m.sz };   // a zone: exactly its box
     if (o.kind != ObjKind::Door || m.sx <= 0 || m.sy <= 0) return { o.scale, o.scale, o.scale };
     double x = o.door.w / m.sx, y = o.door.h / m.sy;
     return { x, y, std::min(x, y) };   // depth: as thick as the narrower stretch keeps it
@@ -341,6 +341,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             for (const ChestItem& c : U.items) f << " " << c.what << " " << escText(c.name) << " " << c.amount; }
         if (o.door.hand || o.door.heavy || o.door.keep) f << " hand " << o.door.hand << " " << (o.door.heavy ? 1 : 0) << " " << (o.door.keep ? 1 : 0);
         if (o.pickup.byHand) f << " byhand";
+        if (o.kind == ObjKind::LoadZone) f << " spill " << o.spill;
         if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
         f << "\n";
     }
@@ -388,6 +389,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
             if (t == "shipturn" || t == "coords") { std::string a; l >> a; continue; }   // (no longer used)
+            if (t == "spill") { float v; if (l >> v) o.spill = std::clamp(v, 0.f, 8.f); continue; }
             if (t == "byhand") { o.pickup.byHand = true; continue; }
             if (t == "hand") { int h = 0, hv = 0, kp = 0; if (l >> h >> hv >> kp) { o.door.hand = std::clamp(h, 0, 3); o.door.heavy = hv != 0; o.door.keep = kp != 0; } continue; }
             if (t == "use") { UseSettings& U = o.use; std::string ky, op, sn; int st = 0; size_t n = 0;

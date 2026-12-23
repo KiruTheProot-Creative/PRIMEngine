@@ -280,7 +280,7 @@ void App::UpdateObjectVoxels() {   // the nearest objects and things that move (
         auto consider = [&](V3 p, int what, size_t i) { double dist = length(p - camPos); if (dist < 72) nearList.push_back({ dist, what, i }); };
         for (size_t i = 0; i < objects.size(); i++) {
             const WorldObject& o = objects[i];
-            if (o.kind == ObjKind::Trigger || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || Gone(o) || IsBuiltin(o.model)) continue;
+            if (isZoneKind(o.kind) || o.kind == ObjKind::Light || o.kind == ObjKind::Particles || Gone(o) || IsBuiltin(o.model)) continue;
             if (o.kind == ObjKind::Pickup && playMode && inv.has(o.id)) continue;
             consider(o.pos, 0, i);
         }
@@ -528,7 +528,7 @@ void App::CollectLights() {
         for (auto& kv : materials.set) if (kv.second.givesLight && kv.first.rfind("model:", 0) == 0) litModels[kv.first.substr(6)] = &kv.second;
         for (const WorldObject& o : objects) {
             if (SwitchedOff(o)) continue;
-            const bool lit = o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && o.kind != ObjKind::Trigger && o.kind != ObjKind::Ambient && !(o.kind == ObjKind::Pickup && playMode && inv.has(o.id));
+            const bool lit = o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && !isZoneKind(o.kind) && o.kind != ObjKind::Ambient && !(o.kind == ObjKind::Pickup && playMode && inv.has(o.id));
             if (o.kind == ObjKind::Light || lit) {
                 const LightSettings& s = o.light; double k = s.intensity * (s.matchGlow && !o.model.empty() && o.model[0] != '@' ? ObjGlow(o) : glowAt(s.anim, GlowTime(), o.id));   // (its animation, or its model's glow)
                 V3 c = ColorOf(s.color); c = { std::pow(c.x, 2.2) * k, std::pow(c.y, 2.2) * k, std::pow(c.z, 2.2) * k };
@@ -540,7 +540,7 @@ void App::CollectLights() {
                 all.push_back({ p, std::max(0.5f, s.range), c, type, d, std::cos(s.cone * 3.14159265358979 / 180), half, false, s.shadows, dist(p) });
                 keep(o, lit ? V3{ std::sin(o.yaw * 3.14159265358979 / 180), 0, std::cos(o.yaw * 3.14159265358979 / 180) } : V3{ 0, 0, 0 }, s.shadows && still(o)); all.back().own = o.kind == ObjKind::Light;
             } else if (auto lm = litModels.empty() ? litModels.end() : litModels.find(o.model); lm != litModels.end()) {   // every object of this model gives light
-                if (Hid(o.id) || o.kind == ObjKind::Particles || o.kind == ObjKind::Trigger || o.kind == ObjKind::Ambient || (o.kind == ObjKind::Pickup && playMode && inv.has(o.id))) continue;
+                if (Hid(o.id) || o.kind == ObjKind::Particles || isZoneKind(o.kind) || o.kind == ObjKind::Ambient || (o.kind == ObjKind::Pickup && playMode && inv.has(o.id))) continue;
                 const TexMaterial& m = *lm->second; double k = m.lightPower * ObjGlow(o); if (k <= 0.001) continue;   // (its glow animation: the light goes with it)
                 V3 c = ColorOf(m.lightColor); WorldObject at = o; at.litAt = { m.lightAt[0], m.lightAt[1], m.lightAt[2] };
                 simple(LightAt(at), std::max(0.5f, m.lightReach), V3{ std::pow(c.x, 2.2), std::pow(c.y, 2.2), std::pow(c.z, 2.2) } * k);
@@ -815,7 +815,7 @@ void App::DrawParticles() {
     }
 
 void App::GivesLightInspector(WorldObject& o) {   // any object can be a light source: a torch, a lantern, a window
-        if (o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Trigger || o.kind == ObjKind::Ambient || o.kind == ObjKind::Spot) return;
+        if (o.kind == ObjKind::Light || o.kind == ObjKind::Particles || isZoneKind(o.kind) || o.kind == ObjKind::Ambient || o.kind == ObjKind::Spot) return;
         Prop("Gives light"); if (ImGui::Checkbox("##lit", &o.lit) && o.lit) o.light.shadows = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("This object is a light source: it lights the blocks, objects and people around it.");
         if (!o.lit) { if (materials.of(ModelMatKey(o.model)).givesLight) Hint("Its model already gives light (Material, \"Gives light\"). Tick this for a light of its own instead."); return; }

@@ -62,6 +62,7 @@
 #include <functional>
 #include <fstream>
 #include "../src/game/weather.h"
+#include "../src/game/loadzone.h"
 #include "../src/game/titlescreen.h"
 #include "../src/game/optionsmenu.h"
 #include "../src/game/hud.h"
@@ -2714,6 +2715,25 @@ int main() {
         saveObjects("/tmp/prim_use.txt", { c, v, dr, pk }); std::vector<WorldObject> B; loadObjects("/tmp/prim_use.txt", B);
         CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
               && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
+    }
+    {   // loading zones: in from its front, out of its front, whichever way it is turned; the way back finds itself; one trip's black; saved
+        bool geo = true; for (double yaw : { 0.0, 90.0, 215.0 }) {
+            WorldObject z; z.id = 5; z.kind = ObjKind::LoadZone; z.model = "@loadzone"; z.pos = { 10, 4, -7 }; z.size = { 3, 4, 3 }; z.yaw = yaw; V3 f = zoneFront(z);
+            V3 ahead = z.pos + f * 2.0, in = z.pos + f * 1.0, side = z.pos + f * 1.0 + V3{ f.z, 0, -f.x } * 1.8;
+            geo = geo && !zoneEntered(z, ahead) && zoneEntered(z, in) && !zoneEntered(z, side) && !zoneEntered(z, in + V3{ 0, 5, 0 }) && dot(zoneWayIn(z, in), f) < -0.99 && !zoneDeep(z, in, f * -1.0) && zoneDeep(z, z.pos - f * 1.2, f * -1.0);
+            geo = geo && !zoneEntered(z, zoneDoorstep(z)) && dot(zoneOut(z) - zoneDoorstep(z), f) > 1.5 && std::fabs(zoneSight(z, z.pos + f * 3.5 + V3{ 0, 1.5, 0 }, f * -1.0, 5) - 2) < 1e-6 && zoneSight(z, z.pos + f * 3.5 + V3{ 0, 1.5, 0 }, f, 5) == 5 && zoneSight(z, z.pos + f * 3.5 + V3{ 0, 1.5, 0 }, f * -1.0, 1) == 1;
+        }
+        CHECK(geo, "loading zones: he goes in at the front, comes out in front of it, the camera stops at the black - turned any way");
+        auto zone = [](uint32_t id, const char* n, const char* w, const char* t) { WorldObject z; z.id = id; z.kind = ObjKind::LoadZone; z.name = n; z.model = "@loadzone"; z.teleport.world = w; z.teleport.target = t; z.spill = 3.5f; return z; };
+        WorldObject pr; pr.id = 1; pr.name = "Gate"; std::vector<WorldObject> B{ pr, zone(2, "East", "Other", ""), zone(3, "Any", "Castle", ""), zone(4, "Gate", "Castle", "Cellar door") };
+        bool way = zoneArrive(B, "", "Castle", "Cellar door", 0) == 3 && zoneArrive(B, "", "Castle", "Roof", 0) == 2 && zoneArrive(B, "Gate", "Castle", "x", 0) == 3 && zoneArrive(B, "", "Nowhere", "x", 0) == -1 && zoneArrive(B, "No such", "Castle", "x", 0) == -1 && zoneArrive(B, "Any", "Castle", "x", 3) == -1;
+        CHECK(way, "loading zones: he comes out of the one named, else of the one that leads back to where he came from");
+        ZoneRun r; r.stage = ZoneRun::In; r.walk = true; float last = -1; bool grows = true; int fr = 0; for (; fr < 200 && r.stage == ZoneRun::In; fr++) { r.step(1 / 60.0, false); grows = grows && r.black >= last; last = r.black; }
+        bool waits = r.leaves() && r.black == 1; for (int i = 0; i < 60; i++) r.step(1 / 60.0, false); waits = waits && r.stage == ZoneRun::Away && r.black == 1; r.arrived = true; for (int i = 0; i < 60; i++) r.step(1 / 60.0, true); waits = waits && r.stage == ZoneRun::Away; r.step(5, false); r.step(5, false); bool slow = r.stage == ZoneRun::Out && r.black > 0.9f;
+        for (int i = 0; i < 200 && r.stage; i++) { r.step(1 / 60.0, false); slow = slow && r.black <= last; last = r.black; }
+        CHECK(grows && waits && slow && r.stage == ZoneRun::None && r.black == 0 && fr > 80 && fr < 95, "loading zones: black by the time he leaves (%d frames), black while it loads, then the picture back", fr);
+        saveObjects("/tmp/prim_lz.txt", B); std::vector<WorldObject> C; loadObjects("/tmp/prim_lz.txt", C);
+        CHECK(C.size() == 4 && C[3].kind == ObjKind::LoadZone && C[3].teleport.world == "Castle" && C[3].teleport.target == "Cellar door" && C[3].spill == 3.5f && C[3].size.x == B[3].size.x, "loading zones are saved with the map");
     }
     {   // spells: the book saved and read back; learning fills the wheel's empty slots; the sorcerer's start; saved; a spell hit on the dummy
         SpellBook B = SpellBook::examples(); SpellBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("lantern")->effect == SpellEffect::Light && B2.find("frost_shard")->stun == 45;

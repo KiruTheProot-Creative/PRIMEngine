@@ -23,6 +23,7 @@
 #include "../game/talk.h"
 #include "../game/heropicture.h"
 #include "../game/interact.h"
+#include "../game/loadzone.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -242,7 +243,7 @@ struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
-struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4], dkSw[8][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
+struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4], dkSw[8][4], lz0[4], lzPos[4][4], lzSize[4][4], lzTurn[4][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
 struct App;
 inline App* g_app = nullptr;
@@ -876,6 +877,11 @@ struct App {
     // to another place: an object (by name) in this world or in another world of this game
     void TravelTo(const std::string& worldName, const std::string& target);
     void HelperGuides(ImDrawList* dl);
+    // loading zones (app_loadzone.cpp): a doorway of black to another map
+    ZoneRun zoneRun; uint32_t zoneTold = 0; V3 zoneEye{ 0, 0, 0 }; float zoneNear = 1; std::vector<WorldObject> zonePeek; std::string zonePeekWorld; double zonePeekAt = -1e9;
+    bool ZoneLeads(const WorldObject& o) const; void ZoneStep(double dt); bool ZoneArriveNow(const std::string& worldName, const std::string& target, V3& to, double& yaw);
+    void ZoneControls(Controls& c, V3& keys, V3 camFwd, V3 camRight); double ZoneCamera(V3 from, V3 dir, double len) const; void ZoneCover(ImDrawList* dl); void ZoneCB(LookCB& lc);
+    const std::vector<WorldObject>& ZoneObjectsOf(const std::string& w); void ZoneInspector(WorldObject& o); void ZoneGuide(ImDrawList* dl, const WorldObject& o, bool picked);
     void HelperInspector(WorldObject& o);
 
     // ================================================================== platforms and elevators (G2 attempt 3b)

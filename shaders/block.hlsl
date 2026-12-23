@@ -2410,6 +2410,10 @@ cbuffer LookCB : register(b10)
     float4 gDkLo[4];   // each zone's box (camera-relative): its low corner, w blocks from its side to its deepest
     float4 gDkHi[4];   // its high corner
     float4 gDkSw[8];   // the swallowed nearest (gDkCam.z of them): where they stand (camera-relative), how tall
+    float4 gLz0;       // loading zones: x how many (0..4), y the clock (s), z how far away the hero is: black nearer than him doesn't count, w how much of that
+    float4 gLzPos[4];  // each one's bottom middle (camera-relative), w how far it spills out (blocks)
+    float4 gLzSize[4]; // half its width, its height, half its depth
+    float4 gLzTurn[4]; // which way its front looks: x, z
 };
 Texture2D gExposure : register(t16);   // 1x1: the eye's adaptation (stops), see PS_Adapt
 Texture2D gLumTex : register(t17);     // log brightness of the picture, with mips (PS_LumLog)
@@ -2780,6 +2784,41 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     return c;
 }
 
+// ---------------------------------------------------------------- loading zones: a doorway full of black, spilling out of its front along the ground
+float lzThick(float3 q, float3 h, float spill, float t)   // how thick the black is at a place in the zone (x sideways, y up, z from its middle to its front)
+{
+    float3 w = floor(q * 16 + 0.5) / 16;   // (in the blocks' own pixels)
+    float n = rnoise(float2(w.x * 0.9 + w.z * 0.5 + 5.3, w.y * 0.8 - w.z * 0.6 + t * 0.32)) * 0.6 + rnoise(float2(w.x * 2.3 - t * 0.17, w.z * 2.0 + w.y * 1.7 - t * 0.45)) * 0.4;
+    float z = q.z - h.z;
+    if (z <= 0) { float e = min(min(h.x - abs(q.x), h.y - q.y), min(q.y + 0.4, q.z + h.z)); return 11 * smoothstep(-0.35, 0.05, e + (n - 0.5) * 0.25); }
+    float s = z / spill; if (s >= 1) return 0;
+    float side = h.x + 0.8 * s - abs(q.x), top = h.y * lerp(1, 0.16, smoothstep(0, 0.75, s)) - q.y;   // (it sinks as it comes out, and spreads)
+    return 6 * smoothstep(0, 0.6, side + (n - 0.5) * 0.8) * smoothstep(0, 0.7, top + (n - 0.5) * 1.1) * pow(1 - s, 1.5) * smoothstep(0.1, 0.8, n + (1 - s) * 0.75);
+}
+float loadZones(int2 px, float2 ndc, float zb)   // how much of the picture gets through them (0: black)
+{
+    if (gLz0.x < 0.5) return 1;
+    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (ndc.x * gProj.x * gProj.y) + gCamU.xyz * (ndc.y * gProj.x));
+    float dist = zb >= 0.99999 ? 1e5 : linDepth(zb) / max(dot(dir, gCamF.xyz), 1e-3), sum = 0;
+    float jt = frac(52.9829189 * frac(dot(float2(px), float2(0.06711056, 0.00583715))));
+    [loop] for (int k = 0; k < 4; k++)
+    {
+        if (k >= (int)gLz0.x || sum > 7) break;
+        float2 f = gLzTurn[k].xy; float3 h = gLzSize[k].xyz, o = -gLzPos[k].xyz; float spill = gLzPos[k].w;
+        float3 ro = float3(o.x * f.y - o.z * f.x, o.y, o.x * f.x + o.z * f.y), rd = float3(dir.x * f.y - dir.z * f.x, dir.y, dir.x * f.x + dir.z * f.y);
+        float3 inv = 1 / (abs(rd) > 1e-6 ? rd : 1e-6), ta = (float3(-h.x - 1.2, -0.4, -h.z - 0.5) - ro) * inv, tb = (float3(h.x + 1.2, h.y + 0.6, h.z + spill) - ro) * inv, mn = min(ta, tb), mx = max(ta, tb);
+        float t0 = max(max(max(mn.x, mn.y), mn.z), 0), t1 = min(min(min(mx.x, mx.y), mx.z), dist); if (t1 <= t0) continue;
+        float dt = (t1 - t0) / 32;
+        [loop] for (int s = 0; s < 32; s++)
+        {
+            float ts = t0 + (s + jt) * dt, near_ = lerp(1, smoothstep(0.55, 0.95, ts / max(gLz0.z, 0.1)), gLz0.w);   // (the camera may stand in it while the hero doesn't)
+            if (near_ > 0.001) sum += lzThick(ro + rd * ts, h, spill, gLz0.y) * near_ * dt;
+            if (sum > 7) break;
+        }
+    }
+    return saturate(exp(-sum) * 1.006 - 0.006);   // (really black, not nearly)
+}
+
 float4 PS_Post(SkyOut i) : SV_Target
 {
     float tvBoost = 1;
@@ -2917,6 +2956,7 @@ float4 PS_Post(SkyOut i) : SV_Target
     c *= 1 - gVGrade.w * dot(v, v) * 0.5;                               // ... and the visor's own
     c = lerp(c, float3(1, 1, 1), saturate(gVMisc.w) * 0.6);             // switching visors: a flash
     if (gBoot.w > 0.5) c = bootFx(c, int2(i.pos.xy), i.ndc, dz);        // the boot-up
+    c = max(c, 0) * loadZones(px, i.ndc, dz);                           // loading zones: black, whatever the look does
     return float4(pow(max(deathFx(c, px, tvBoost), 0), 1 / 2.2), 1);
 }
 

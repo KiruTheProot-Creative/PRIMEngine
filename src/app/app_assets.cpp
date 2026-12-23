@@ -236,7 +236,7 @@ std::vector<std::string> App::AssetUsages(const AssetId& a) {   // where it is u
         switch (a.type) {
         case AssetType::World:
             if (game.startWorld == a.key) out.push_back("The game starts in it");
-            eachWorld([&](const std::string& w, const std::vector<WorldObject>& objs) { for (const WorldObject& o : objs) if (o.kind == ObjKind::Teleporter && o.teleport.world == a.key) out.push_back("World " + w + ": the teleporter " + o.name); });
+            eachWorld([&](const std::string& w, const std::vector<WorldObject>& objs) { for (const WorldObject& o : objs) if ((o.kind == ObjKind::Teleporter || o.kind == ObjKind::LoadZone) && o.teleport.world == a.key) out.push_back("World " + w + (o.kind == ObjKind::LoadZone ? ": the loading zone " : ": the teleporter ") + o.name); });
             break;
         case AssetType::Block: out.push_back("(Blocks built into worlds are not counted here.)"); break;
         case AssetType::Prefab: out.push_back("(Placed prefabs are copies: changing it does not change them.)"); break;
@@ -466,7 +466,7 @@ void App::AssetCreateMenu(const std::string& folder) {
         ImGui::Separator();
         if (ImGui::BeginMenu("Object in the world")) {   // like Unity's GameObject menu: picked, then click in the viewport to put it down
             const std::pair<const char*, const char*> objs[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Energy (health)", "@health" }, { "Key", "@key" }, { "Gem (a collectible)", "@gem" },
-                { "Chest", "@chest" }, { "Lever", "@lever" }, { "Checkpoint", "@checkpoint" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Ambient light", "@ambient" }, { "Training dummy", "@dummy" }, { "NPC spot", "@spot" } };
+                { "Chest", "@chest" }, { "Lever", "@lever" }, { "Checkpoint", "@checkpoint" }, { "Loading zone", "@loadzone" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Ambient light", "@ambient" }, { "Training dummy", "@dummy" }, { "NPC spot", "@spot" } };
             for (auto& o : objs) if (ImGui::MenuItem(o.first)) { StartPlacing(o.second); focusView = true; }
             if (ImGui::BeginMenu("Door")) {
                 bool any = false;
@@ -929,7 +929,7 @@ void App::Viewport() {
         bool viewHov = ImGui::IsItemHovered();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(p, ImVec2(p.x + avail.x, p.y + avail.y), true);
-        DrawHud(dl);
+        DrawHud(dl); ZoneCover(dl);
         bool gizUses = Gizmo(dl, viewHov);   // (a selected object's move / turn handles)
         if (viewHov && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !captured && !gizUses) captureNext = true;
         dl->PopClipRect();

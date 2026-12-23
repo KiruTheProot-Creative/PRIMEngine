@@ -673,7 +673,7 @@ void App::UpdatePhysics(double dt) {
             Box3 area{ { 1e30, 1e30, 1e30 }, { -1e30, -1e30, -1e30 } };
             for (RigidBody* b : bodies) { if (b->asleep) continue; double r = length(b->half) + 3; area.lo = { std::min(area.lo.x, b->pos.x - r), std::min(area.lo.y, b->pos.y - r), std::min(area.lo.z, b->pos.z - r) }; area.hi = { std::max(area.hi.x, b->pos.x + r), std::max(area.hi.y, b->pos.y + r), std::max(area.hi.z, b->pos.z + r) }; }
             for (const WorldObject& o : objects) {
-                if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || o.kind == ObjKind::Trigger) continue;
+                if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || isZoneKind(o.kind)) continue;
                 if (o.kind == ObjKind::Door && !DoorNow(o).blocks()) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; WorldObject wo = o; if (o.kind == ObjKind::Platform) wo.pos = o.pos + PlatformOffsets(o)[0];
                 if (!BoxesTouch(objectBounds(wo, *f), area)) continue;

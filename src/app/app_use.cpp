@@ -6,7 +6,7 @@
 using namespace uik;
 
 int App::UseInReach(const char** label) const {   // the chest, lever or thing on the ground he reaches and faces best (its object id), or -1
-        if (!playMode || heroUse.kind || heroLedge || heroSwim || heroResting || talk.on || !player.onGround || player.flying || play.dead() || heroSt.locked || heroCombat.busy || heroFin.which >= 0 || heroRollOn) return -1;
+        if (!playMode || zoneRun.stage || heroUse.kind || heroLedge || heroSwim || heroResting || talk.on || !player.onGround || player.flying || play.dead() || heroSt.locked || heroCombat.busy || heroFin.which >= 0 || heroRollOn) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bs = -1;
         for (const WorldObject& o : objects) {
             const bool chest = o.kind == ObjKind::Chest, lever = o.kind == ObjKind::Lever, pick = o.kind == ObjKind::Pickup && o.pickup.byHand; if (!chest && !lever && !pick) continue;

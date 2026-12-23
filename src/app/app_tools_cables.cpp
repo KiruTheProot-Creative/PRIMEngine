@@ -102,7 +102,7 @@ void App::ClimbDownGo() {   // over the edge in front of him, onto the ladder or
     }
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on;
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on && !zoneRun.stage;
         if (talkClickHold && !ActDown(Act::Attack)) talkClickHold = false;   // (an answer was clicked: the click isn't an attack)
         act = act && !talkClickHold;   // (the magic wheel open: his hands are busy)
         {   // the target button (Zelda style): held, he faces where the camera looks and strafes, walks back and side-rolls; with enemies later it locks onto them
@@ -138,6 +138,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
         heroMoveHeld = act && (keys.x != 0 || keys.z != 0);
         heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack) || ActDown(Act::Use)));
+        ZoneControls(c, keys, cf, cr);   // (a loading zone: it moves him)
         HeroRestStep(dt);
         if (heroSt.locked || heroResting || heroUse.kind) {   // (staggered, lying, getting up, a hard landing, resting, the start of a turn: the keys can't move him)
             c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; dodgeDown = false; crouchPress = false;
@@ -419,11 +420,13 @@ void App::HeroCamera(V3& eye, V3& fwd) {   // behind and above the hero's head, 
         V3 e = want - head; double L = std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z); e = e * (1 / std::max(1e-6, L));
         Hit h; if (world->raycast(head, e, L, h)) want = head + e * std::max(0.3, h.t - 0.3);
         if (!heroCamSet) { heroCamEye = want; heroCamSet = true; }
+        if (zoneRun.stage == ZoneRun::In) { eye = heroCamEye = zoneEye; fwd = Norm(d); return; }   // (running into a loading zone: the camera stays behind)
+        { V3 q = want - head; double ql = length(q); if (ql > 1e-3) want = head + q * (ZoneCamera(head, q * (1 / ql), ql) / ql); }
         V3 dv = want - heroCamEye; double dd = std::sqrt(dv.x * dv.x + dv.y * dv.y + dv.z * dv.z);
         if (dd > 6) heroCamEye = want;                                        // (a teleport, a respawn: straight there)
         else heroCamEye = heroCamEye + dv * std::min(1.0, dt * 16);           // (follows quickly, never jerky)
         { V3 c = heroCamEye - head; double cl = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z);   // (and never stays behind a wall it slid past)
-          if (cl > 1e-3) { Hit h2; V3 cd = c * (1 / cl); if (world->raycast(head, cd, cl, h2)) heroCamEye = head + cd * std::max(0.3, h2.t - 0.3); } }
+          if (cl > 1e-3) { Hit h2; V3 cd = c * (1 / cl); if (world->raycast(head, cd, cl, h2)) heroCamEye = head + cd * std::max(0.3, h2.t - 0.3); heroCamEye = head + cd * std::min(length(heroCamEye - head), ZoneCamera(head, cd, cl)); } }
         eye = heroCamEye; fwd = Norm(d);
     }
 

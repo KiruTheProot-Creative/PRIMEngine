@@ -247,13 +247,21 @@ int App::RunQuickLook() {
             RebuildSolids(); waitLoaded(); s.eye = { gx + 0.3, gy + 1.7, gz - 2.9 }; s.target = { gx + 0.4, gy + 0.45, gz + 0.5 }; take(s, "chest_and_lever", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); doorGpu.clear(); RebuildSolids();
         }
+        {   // a loading zone: a doorway in a wall, the black spilling out - from the front, from the side
+            DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) - 40, gz = ifloor(s.eye.z) + 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone");
+            for (int x = -7; x <= 7; x++) for (int z = -9; z <= 4; z++) { world->set(gx + x, gy - 1, gz + z, fl); if (z >= 0) for (int y = 0; y < 7; y++) if (std::abs(x) > 1 || y > 3 || z > 3) world->set(gx + x, gy + y, gz + z, wl); }
+            WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.pos = { gx + 0.5, (double)gy, gz + 2.0 }; o.yaw = 180; objects.push_back(o); RebuildSolids(); waitLoaded();
+            s.eye = { gx + 0.5, gy + 2.0, gz - 7.0 }; s.target = { gx + 0.5, gy + 1.8, gz + 0.0 }; take(s, "loading_zone", LightStyle::Classic, false); pics.back().loose = true;
+            s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
+            objects.resize(n0); RebuildSolids();
+        }
         std::string titleProblem;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
             auto uiFrame = [&](float dt) {
                 titleOld.clear();
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
                 if (titleOn) TitleFrame(dt);
-                else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); GameMenu(dt); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
+                else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); GameMenu(dt); ZoneCover(ImGui::GetForegroundDrawList()); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
                 TitleBlackFade(dt); ImGui::Render(); RenderMenuHero(dt);
                 const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
@@ -327,6 +335,24 @@ int App::RunQuickLook() {
                     uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
                     Log("skills: " + std::to_string(skillTrees.skills.size()) + " skills in skills.txt, " + (first.empty() ? std::string("none to pick") : first) + (added && back && conf ? ": a point added, taken back, added and confirmed" : ": buying FAILED"));
                     if (!first.empty() && !(added && back && conf)) titleProblem = "the Skills tab didn't work";
+                }
+                if (playMode) {   // through a loading zone into another map: in, black, loaded, out of the zone that leads back
+                    const std::string from = CurrentWorld(), other = "Zone test"; { WorldInfo wi; wi.name = other; wi.layers = { { "grass", 1 }, { "stone", 3 } }; std::string dir = WorldsDir() + "/" + other; wi.save(dir);
+                        WorldObject z; z.id = 1; z.model = "@loadzone"; ApplyPreset(z); z.name = "Way back"; z.pos = { 8.5, 0, 8.5 }; z.yaw = 90; z.teleport.world = from; saveObjects(dir + "/objects.txt", { z }); }
+                    RefreshWorlds(); const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                    WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.name = "Way in"; o.pos = player.feet - fw * 1.0; o.yaw = heroYaw * 180 / 3.14159265358979; o.teleport.world = other; objects.push_back(o); const uint32_t lz = o.id; player.flying = false;
+                    std::string seen; int was = -1, f = 0; float most = 0; const bool drive = demoDrive; demoDrive = true; demoCtl = Controls{};
+                    for (; f < 4000; f++) {
+                        const double step = loadingOn ? 0.1 : 1 / 60.0; UpdateGame(step); if (pending) { auto p = pending; pending = nullptr; p(); }
+                        if (zoneRun.stage != was) { was = zoneRun.stage; seen += std::to_string(was); } most = std::max(most, zoneRun.black);
+                        if (f % 10 == 0) { uiFrame((float)step); swap->Present(0, 0); retired.clear(); } if (loadingOn) Sleep(2);
+                        if (!zoneRun.stage && f > 5) break;
+                    }
+                    demoDrive = drive; V3 want{ 0, 0, 0 }; for (const WorldObject& q : objects) if (q.name == "Way back") want = zoneOut(q);
+                    SaveGame sg; const bool saved = journeySlot >= 0 && readSave(saveSlotPath(projectDir, journeySlot), sg) && sg.world == other; const double off = length(player.feet - want);
+                    const bool ok = seen == "1230" && CurrentWorld() == other && most == 1 && off < 1.5 && saved;
+                    Log("loading zone: stages " + seen + " in " + std::to_string(f) + " frames, now in " + CurrentWorld() + ", " + std::to_string(off) + " blocks from where he should come out" + (saved ? ", saved there" : ", NOT saved") + (ok ? "" : " - FAILED"));
+                    if (!ok) titleProblem = "the loading zone didn't work"; (void)lz;
                 }
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
@@ -933,7 +959,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
-            DrawHud(ImGui::GetForegroundDrawList());
+            DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
             PauseMenu((float)dt);   // (paused in play: the pause menu; Options opens over it)
             GameMenu((float)dt);    // (Tab in play: the game menu)

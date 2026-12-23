@@ -100,7 +100,7 @@ void App::BreakableInspector(WorldObject& o, bool& ch_) {   // crates, rocks ...
         Hint("Energy, missiles, Power Bombs - each by its chance. Nothing the player can't use yet (no missiles before the launcher).");
         Prop("Hides"); if (ImGui::BeginCombo("##brkhd", B.hides.empty() ? "(nothing)" : B.hides.c_str())) {
             if (ImGui::Selectable("(nothing)", B.hides.empty())) { B.hides.clear(); ch_ = true; }
-            std::vector<std::string> names; for (const WorldObject& q : objects) if (!q.name.empty() && q.id != o.id && q.kind != ObjKind::Trigger && std::find(names.begin(), names.end(), q.name) == names.end()) names.push_back(q.name);
+            std::vector<std::string> names; for (const WorldObject& q : objects) if (!q.name.empty() && q.id != o.id && !isZoneKind(q.kind) && std::find(names.begin(), names.end(), q.name) == names.end()) names.push_back(q.name);
             std::sort(names.begin(), names.end());
             for (const std::string& n : names) if (ImGui::Selectable(n.c_str(), B.hides == n)) { B.hides = n; ch_ = true; }
             ImGui::EndCombo();
