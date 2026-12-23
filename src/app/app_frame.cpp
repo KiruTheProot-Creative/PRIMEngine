@@ -226,6 +226,15 @@ int App::RunQuickLook() {
             take(ash, "dark_zone_lantern", LightStyle::Classic, false); pics.back().loose = true; shotLantern = false;
             shotZones.clear(); shotLook.clear(); UpdateLook(0, true);
         }
+        {   // the built-in chest and lever: shut, half open, open; up, down
+            DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) + 30, gz = ifloor(s.eye.z) + 30, gy = 60; const BlockId fl = reg.find("cobblestone");
+            for (int x = -5; x <= 5; x++) for (int z = -4; z <= 5; z++) world->set(gx + x, gy - 1, gz + z, fl);
+            const float at[5] = { 0, 0.5f, 1, 0, 1 }; const float off[5] = { -2.4f, -1.2f, 0, 1.2f, 2.1f };
+            for (int k = 0; k < 5; k++) { WorldObject o; o.id = nextObjId++; o.model = k < 3 ? "@chest" : "@lever"; ApplyPreset(o); o.pos = { gx + 0.5 + off[k], (double)gy, gz + 0.5 }; o.yaw = 155; objects.push_back(o);
+                const MeshModel& m = meshModels[o.model]; if (at[k] > 0 && !m.clips.empty()) { ModelGpu& g = doorGpu[o.id]; UploadMeshVerts(g, m, m.posed(0, at[k] * m.clips[0].length)); g.mesh = true; g.tex = GpuModel(o.model).tex; } }
+            RebuildSolids(); waitLoaded(); s.eye = { gx + 0.3, gy + 1.7, gz - 2.9 }; s.target = { gx + 0.4, gy + 0.45, gz + 0.5 }; take(s, "chest_and_lever", LightStyle::Classic, false); pics.back().loose = true;
+            objects.resize(n0); doorGpu.clear(); RebuildSolids();
+        }
         std::string titleProblem;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
             auto uiFrame = [&](float dt) {
@@ -276,6 +285,19 @@ int App::RunQuickLook() {
                     uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
                     Log("game menu: " + std::to_string(drawn) + " of 5 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
                     if (drawn < 5 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
+                }
+                if (playMode) {   // a chest in front of him: found, opened, what was in it shown; a lever works a door
+                    const size_t n0 = objects.size(); const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
+                    auto add = [&](const char* model, const char* name, V3 at, double yaw) { WorldObject o; o.id = nextObjId++; o.model = model; ApplyPreset(o); o.name = name; o.pos = at; o.yaw = yaw; objects.push_back(o); return o.id; };
+                    const double back = heroYaw * 180 / 3.14159265358979 + 180; const uint32_t chest = add("@chest", "Test chest", player.feet + fw * 1.2, back); objects.back().use.items = { { 0, items.defs.empty() ? "" : items.defs[0].id, 2 }, { 1, "Tower key", 1 }, { 2, "", 35 } };
+                    player.onGround = true; const int gold = bag.gold, reach = UseInReach(); const bool gone = reach == (int)chest && UseGo(reach); const bool got = gone && inv.keys.count("Tower key") && bag.gold == gold + 35 && inv.has(chest) && UseInReach() != (int)chest;
+                    for (int f = 0; f < 6; f++) { UpdateUsables(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } uiFrame(0);
+                    char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "found_plate"); Pic p2; p2.name = "found_plate"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p2)); Log(shot);
+                    const uint32_t door = add("@lever", "Test door", player.feet + fw * 9, back); objects.back().kind = ObjKind::Door; objects.back().door.hand = 3; const uint32_t lever = add("@lever", "Test lever", player.feet + fw * 1.0, back); objects.back().use.opens = "Test door"; objects.erase(objects.begin() + n0);
+                    const int r2 = UseInReach(); const bool pulled = r2 == (int)lever && UseGo(r2) && inv.has(lever) && evHeld.count(door); const bool again = pulled && UseGo(r2) && !inv.has(lever) && !evHeld.count(door) && !HeroOpenDoor((int)door);
+                    Log(std::string("using things: ") + (got ? "a chest opened, its key, gold and items his" : "the chest FAILED") + (again ? "; a lever opened a door and shut it again, by hand it stays shut" : "; the lever FAILED"));
+                    if (!got || !again) titleProblem = "using things (a chest, a lever) didn't work";
+                    objects.resize(n0); found.clear(); foundT = 0; useAnim.clear(); doorGpu.clear(); doorRt.clear(); evHeld.clear();
                 }
                 if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
                     spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;

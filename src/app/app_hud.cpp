@@ -243,6 +243,11 @@ void App::HudCombat(ImDrawList* dl) {
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Finisher)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Finisher][0]);
             HudFinisherPrompt(dl, key.c_str());
+        } else if (heroUse.kind) {   // (his hands are on something: no prompt)
+        } else if (const char* what = nullptr; UseInReach(&what) >= 0) {   // a chest, a lever, something to pick up
+            hudPromptNow = true;
+            std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
+            HudFinisherPrompt(dl, key.c_str(), what);
         } else if (playMode && !talk.on && !heroResting && player.onGround && HeroDoorInReach() >= 0) {   // a door in front of him: Use opens it
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
@@ -260,7 +265,7 @@ void App::HudCombat(ImDrawList* dl) {
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
             HudFinisherPrompt(dl, key.c_str(), "CLIMB DOWN");
         }
-        hudFinisherNow = false;
+        hudFinisherNow = false; HudFound(dl);
     }
 
 // the lock-on: bronze corner brackets, each with a thin inner line, two curls and a pale diamond at its point; a diamond in a ring in the middle

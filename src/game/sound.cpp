@@ -117,6 +117,8 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
         { "talk_choose", "Choice confirm (an answer picked)", &PlayerSounds::talkChoose, "Dialogue", ScreenDialogue },
         { "door_open", "A door opens", &PlayerSounds::doorOpen, "Doors" }, { "door_close", "A door closes", &PlayerSounds::doorClose, "Doors" },
         { "door_locked", "It won't open (locked, no key)", &PlayerSounds::doorLocked, "Doors" },
+        { "chest_open", "A chest opens (none: as a door)", &PlayerSounds::chestOpen, "Doors" }, { "lever_pull", "A lever is pulled (none: as a door)", &PlayerSounds::leverPull, "Doors" },
+        { "item_taken", "Something picked up or found in a chest", &PlayerSounds::itemTaken, "Doors" },
         { "water_in", "Into the water", &PlayerSounds::waterIn, "Water" }, { "water_out", "Out of the water", &PlayerSounds::waterOut, "Water" },
         { "underwater", "Under water (a loop)", &PlayerSounds::underwater, "Water" },
     };

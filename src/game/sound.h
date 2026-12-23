@@ -58,7 +58,8 @@ struct PlayerSounds {
     SoundSet pickHealth, message, hurt, death;          // health picked up, a message, getting hurt, dying
     SoundSet waterIn, waterOut, underwater;             // water: jumping in, climbing out, a loop while your head is under
     float muffleHz = 700;                               // under water every sound (but menus and music) is muffled down to this (Hz; 20000: not at all)
-    SoundSet doorOpen, doorClose, doorLocked;           // doors (each door can have its own open / close): opening, closing, won't open
+    SoundSet doorOpen, doorClose, doorLocked, chestOpen, leverPull, itemTaken;   // (a chest opening, a lever, something picked up)
+                                                        // doors (each door can have its own open / close): opening, closing, won't open
     // the screens (the Screens window): each screen's own sounds; an empty one: every menu's (uiHover / uiClick / uiBack)
     SoundSet titleMove, titleConfirm, titleBack, titleBurn;                  // the title screen (titleBurn: New Game burning the screen away)
     SoundSet pauseMove, pauseConfirm, pauseBack;                             // the pause menu (it opening and closing: menuOpen / menuClose)

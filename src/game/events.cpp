@@ -29,6 +29,9 @@ const Need& needOf(When w) {
         { "the countdown runs out" },
         { "the player scans", true, false, false, false, "scannable" },
         { "something breaks:", true, false, false, false, "breakable" },
+        { "a chest is opened:", true, false, false, false, "chest" },
+        { "a lever is pulled:", true, false, false, false, "lever" },
+        { "a lever is put back:", true, false, false, false, "lever" },
     };
     return n[std::clamp((int)w, 0, (int)When::COUNT - 1)];
 }
@@ -99,6 +102,9 @@ std::string describe(const EventCard& c) {
     case When::CountdownOver: s = "When the countdown runs out"; break;
     case When::Scanned: s = "When the player scans " + orAny(w.target, "anything"); break;
     case When::Broken: s = "When " + orAny(w.target, "anything breakable") + " breaks"; break;
+    case When::ChestOpened: s = "When " + orAny(w.target, "a chest") + " is opened"; break;
+    case When::LeverPulled: s = "When " + orAny(w.target, "a lever") + " is pulled"; break;
+    case When::LeverBack: s = "When " + orAny(w.target, "a lever") + " is put back"; break;
     default: break;
     }
     for (size_t k = 0; k < c.ifs.size(); k++) {

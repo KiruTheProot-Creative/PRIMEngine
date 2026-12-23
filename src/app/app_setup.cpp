@@ -973,6 +973,8 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         if (!paused) {
             if (talk.on) { if (pressed(Act::Use)) TalkUse(); }   // talking: Use goes on (or finishes the typing, or picks the answer)
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
+            else if (pressed(Act::Use) && !menuOn && heroUse.kind) {}   // (his hands are on something)
+            else if (pressed(Act::Use) && !menuOn && UseInReach() >= 0) UseGo(UseInReach());   // a chest, a lever, something on the ground
             else if (pressed(Act::Use) && !menuOn && HeroDoorInReach() >= 0) HeroOpenDoor(HeroDoorInReach());   // a door in front of him (before a shrine)
             else if (pressed(Act::Use) && !menuOn && NpcTalkInReach() >= 0) TalkStart(NpcTalkInReach());   // someone in front of him: talk
             else if (pressed(Act::Use) && !menuOn && playMode && heroClimbDown && !HeroNearCheckpoint()) ClimbDownGo();   // over the edge, onto the ladder or the wall below

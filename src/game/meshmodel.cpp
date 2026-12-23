@@ -862,7 +862,7 @@ std::vector<Box3> meshBoxes(const MeshModel& m, int maxCells, bool stillOnly) {
 }
 
 // ------------------------------------------------------------------ built-in looks for helper objects
-std::vector<std::string> builtinShapeNames() { return { "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
+std::vector<std::string> builtinShapeNames() { return { "@chest", "@lever", "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
 bool builtinShape(const std::string& name, MeshModel& m) {
     Builder B;
     auto colour = [&](uint32_t c) { Img im = solid(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, 1); int id = (int)B.imgs.size(); B.imgs.push_back(im); return id; };
@@ -897,7 +897,29 @@ bool builtinShape(const std::string& name, MeshModel& m) {
             float rf[3] = { nn[k][0], nn[k][1], nn[k][2] }; B.tri(v[0], v[1], v[2], img, rf); B.tri(v[0], v[2], v[3], img, rf);
         }
     };
-    if (name == "@visor-strut") {   // a helmet strut for the HUD (not in the object list)
+    size_t moves = (size_t)-1; V3 turnAt{ 0, 0, 0 }; std::vector<std::pair<float, float>> keys;   // a part that moves: its corners from here on, what it turns about (its x), when and how far (its "open")
+    if (name == "@chest") {   // a chest, 0.9 wide, its front to +Z: its lid's front edge where the hero's hands take it
+        int w = colour(0x5A3E26), d = colour(0x3E2A19), i = colour(0x55585E), l = colour(0x8E9197), k = colour(0x120C08);
+        slab({ -0.45, 0.0, -0.36 }, { 0.45, 0.06, 0.36 }, d);
+        slab({ -0.45, 0.06, 0.31 }, { 0.45, 0.38, 0.36 }, w); slab({ -0.45, 0.06, -0.36 }, { 0.45, 0.38, -0.31 }, w);
+        slab({ -0.45, 0.06, -0.31 }, { -0.40, 0.38, 0.31 }, w); slab({ 0.40, 0.06, -0.31 }, { 0.45, 0.38, 0.31 }, w);
+        slab({ -0.40, 0.06, -0.31 }, { 0.40, 0.075, 0.31 }, k);
+        for (double x : { -0.33, 0.27 }) slab({ x, 0.0, 0.36 }, { x + 0.06, 0.38, 0.375 }, i);
+        moves = B.v.size(); turnAt = { 0, 0.38, -0.36 }; keys = { { 0.f, 0.f }, { 0.12f, 8.f }, { 0.46f, 52.f }, { 0.8f, 100.f }, { 0.95f, 104.f } };
+        slab({ -0.45, 0.38, -0.36 }, { 0.45, 0.46, 0.36 }, w); slab({ -0.45, 0.46, -0.29 }, { 0.45, 0.54, 0.29 }, w); slab({ -0.45, 0.54, -0.18 }, { 0.45, 0.58, 0.18 }, d);
+        for (double x : { -0.33, 0.27 }) { slab({ x, 0.38, 0.36 }, { x + 0.06, 0.47, 0.375 }, i); slab({ x, 0.54, -0.3 }, { x + 0.06, 0.595, 0.3 }, i); }
+        slab({ -0.07, 0.30, 0.36 }, { 0.07, 0.45, 0.39 }, l);
+    }
+    else if (name == "@lever") {   // a lever, its front to +Z: the handle leans toward whoever stands there, and comes down to them
+        int s = colour(0x54565A), d = colour(0x3A3C40), i = colour(0x74777D), g = colour(0x4A3322);
+        slab({ -0.2, 0.0, -0.2 }, { 0.2, 0.1, 0.2 }, d); slab({ -0.11, 0.1, -0.11 }, { 0.11, 0.8, 0.11 }, s); slab({ -0.14, 0.8, -0.14 }, { 0.14, 0.94, 0.14 }, d);
+        moves = B.v.size(); turnAt = { 0, 0.868, 0 }; keys = { { 0.f, 0.f }, { 0.08f, 8.f }, { 0.3f, 66.f }, { 0.375f, 72.f } };
+        slab({ -0.025, 0.86, -0.025 }, { 0.025, 1.2, 0.025 }, i); slab({ -0.04, 1.16, -0.04 }, { 0.04, 1.36, 0.04 }, g); slab({ -0.045, 1.36, -0.045 }, { 0.045, 1.4, 0.045 }, i);
+        const double a = 29 * 3.14159265358979 / 180, c = std::cos(a), sn = std::sin(a);   // (it leans from the start)
+        for (size_t q = moves; q < B.v.size(); q++) { float* p = B.v[q].p; float* n = B.v[q].n; double y = p[1] - turnAt.y, z = p[2]; p[1] = (float)(turnAt.y + y * c - z * sn); p[2] = (float)(y * sn + z * c);
+            double ny = n[1], nz = n[2]; n[1] = (float)(ny * c - nz * sn); n[2] = (float)(ny * sn + nz * c); }
+    }
+    else if (name == "@visor-strut") {   // a helmet strut for the HUD (not in the object list)
         int d = colour(0x3A4352), m = colour(0x5A6578), c = colour(0x6CF0FF);
         slab({ -0.12, 0, -0.08 }, { 0.12, 0.08, 0.08 }, m);
         slab({ -0.06, 0.08, -0.05 }, { 0.06, 0.55, 0.05 }, d);
@@ -1027,7 +1049,15 @@ bool builtinShape(const std::string& name, MeshModel& m) {
     }
     else if (name == "@emitter") { int o = colour(0xFF8040), d = colour(0x404048); prism(6, 0.22, 0, 0.08, d); prism(6, 0.08, 0.08, 0.3, o); }
     else return false;
-    B.finish(m); m.name = name; m.source = "built in"; m.unitScale = 1; m.update();
+    B.finish(m); m.name = name; m.source = "built in"; m.unitScale = 1;
+    m.parts.clear(); m.vpart.clear(); m.clips.clear();
+    if (moves != (size_t)-1) {
+        MeshPart p{}; p.name = "moving"; for (int k = 0; k < 4; k++) p.parent[k * 5] = 1; for (int k = 0; k < 3; k++) p.s[k] = 1; p.pivot[0] = turnAt.x; p.pivot[1] = turnAt.y; p.pivot[2] = turnAt.z; m.parts.push_back(p);
+        m.vpart.assign(m.raw.size(), 0xFFFF); for (size_t q = moves; q < m.raw.size(); q++) m.vpart[q] = 0;
+        AnimClip c; c.name = "open"; c.length = keys.back().first; AnimTrack t; t.part = 0; t.prop = 1; t.axis = 0; const float sgn = name == "@chest" ? -1.f : 1.f;
+        for (auto& k : keys) { t.time.push_back(k.first); t.value.push_back(k.second * sgn); } c.tracks.push_back(t); m.clips.push_back(c);
+    }
+    m.update();
     return true;
 }
 

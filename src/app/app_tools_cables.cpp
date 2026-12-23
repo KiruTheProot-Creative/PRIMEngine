@@ -126,7 +126,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             heroKeyParry = act && ActDown(Act::Parry) && !HeroShield().empty(); heroKeyBash = act && ActDown(Act::Bash) && !HeroShield().empty();
             bool fighting = heroKeyAttack || heroKeyBlock || heroKeyParry || heroKeyBash || heroCombat.busy || heroCombat.blocking;
             if (!carries || heroLedge || heroSwim || player.flying) { heroDraw = WeaponDraw{}; heroDrawIdle = 0; combatCancel(heroCombat); heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (hanging on a ledge: hands free)
-            else if ((fighting || lockedOn) && !heroRollOn) { heroDraw.draw(); heroDrawIdle = 0; }
+            else if ((fighting || lockedOn) && !heroRollOn && !heroUse.kind) { heroDraw.draw(); heroDrawIdle = 0; }
             else if (heroDraw.out() && heroDraw.stage == WeaponDraw::Out && game.sheatheAfter > 0 && (heroDrawIdle += dt) >= game.sheatheAfter) { heroDraw.putAway(); heroDrawIdle = 0; }
         }
         bool jumpDown = c.jump, dodgeDown = act && ActDown(Act::Dodge), crouchKey = act && ActDown(Act::Crouch);
@@ -139,10 +139,11 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroMoveHeld = act && (keys.x != 0 || keys.z != 0);
         heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack) || ActDown(Act::Use)));
         HeroRestStep(dt);
-        if (heroSt.locked || heroResting) {   // (staggered, lying, getting up, a hard landing, resting, the start of a turn: the keys can't move him)
+        if (heroSt.locked || heroResting || heroUse.kind) {   // (staggered, lying, getting up, a hard landing, resting, the start of a turn: the keys can't move him)
             c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; dodgeDown = false; crouchPress = false;
             heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false;
         }
+        UseStep(c, cf, cr, dt);   // (his hands on something: it moves him)
         if (heroSt.over >= 0 && heroSt.overDrink) { c.targeting = true; c.targetMul = 1; c.sprint = false; c.jump = false; jumpEdge = false; dodgeDown = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (drinking: a slow walk, as in the Souls games)
         if (m && act && player.onGround && !heroLedge && !lockedOn && !heroCrouch && !heroCombat.busy && !heroBow.busy() && heroFin.which < 0 && !heroSt.locked && !player.flying) {
             double sp = std::hypot(player.vel.x, player.vel.z);
@@ -809,6 +810,8 @@ bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "platform") return o.kind == ObjKind::Platform;
         if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.lit;
         if (k == "breakable") return o.brk.on;
+        if (k == "chest") return o.kind == ObjKind::Chest;
+        if (k == "lever") return o.kind == ObjKind::Lever;
         return true;
     }
 
@@ -821,7 +824,7 @@ std::vector<std::string> App::NamesOf(const std::string& kind) const {
 std::vector<std::string> App::KnownNames(char what) const {
         std::vector<std::string> v; auto add = [&](const std::string& n) { if (!n.empty() && std::find(v.begin(), v.end(), n) == v.end()) v.push_back(n); };
         for (const WorldObject& o : objects) {
-            if (what == 'k') { if (o.kind == ObjKind::Pickup && o.pickup.type == PickupType::Key) add(o.pickup.name); if (o.kind == ObjKind::Door) add(o.door.key); }
+            if (what == 'k') { if (o.kind == ObjKind::Pickup && o.pickup.type == PickupType::Key) add(o.pickup.name); if (o.kind == ObjKind::Door) add(o.door.key); if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever) { add(o.use.key); for (const ChestItem& c : o.use.items) if (c.what == 1) add(c.name); } }
             if (what == 'c' && o.kind == ObjKind::Pickup && o.pickup.type != PickupType::Health) add(o.pickup.name);
             if (what == 'p' && o.kind == ObjKind::Pickup) add(o.pickup.type == PickupType::Health ? "Health" : o.pickup.name);
         }

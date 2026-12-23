@@ -10,6 +10,7 @@
 #include "../src/game/npcs.h"
 #include "../src/game/talk.h"
 #include "../src/game/heropicture.h"
+#include "../src/game/interact.h"
 #include "../src/game/spells.h"
 #include "../src/game/skills.h"
 #include "../src/game/archery.h"
@@ -854,7 +855,7 @@ int main() {
         CHECK(v2.size() == 1 && v2[0].kind == ObjKind::Trigger && v2[0].size.x == 4 && v2[0].trigger.action == TriggerAction::Kill && v2[0].trigger.text == "Watch out!"
               && v2[0].teleport.world == "Level 2" && v2[0].teleport.target == "Arrival pad" && v2[0].door.key == "Red key" && v2[0].pickup.name == "Big gem", "helpers save and load (names with spaces too)");
         int shapes = 0; for (auto& n : builtinShapeNames()) { MeshModel m; shapes += builtinShape(n, m) && m.triangles() > 0; }
-        CHECK(shapes == 19, "all built-in looks build (%d)", shapes);
+        CHECK(shapes == (int)builtinShapeNames().size() && shapes >= 21, "all built-in looks build (%d)", shapes);
         {   // an ambient light's settings are kept
             WorldObject a; a.kind = ObjKind::Ambient; a.model = "@ambient"; a.ambient = ambientPreset(2); a.ambient.look = "Hot haze"; a.ambient.blend = 5;
             std::vector<WorldObject> av{ a }, av2; saveObjects("/tmp/prim_amb.txt", av); loadObjects("/tmp/prim_amb.txt", av2);
@@ -2689,6 +2690,30 @@ int main() {
         bool clips = idle(-1, false, false) == "idle" && idle((int)WeaponKind::Sword, false, false) == "sw_idle" && idle((int)WeaponKind::Sword, true, false) == "ss_idle" && idle((int)WeaponKind::Staff, false, false) == "st_guard" && idle((int)WeaponKind::Bow, false, false) == "idle";
         Bag o; o.parse("gold 7\nlevel 2\nxp 30\ncraft 12\nattrs 10 10 10 10 10 10\npack 12 6\n"); bool old = o.gold == 7 && o.level == 2 && o.xp == 30 && o.pack.cols == 12 && o.pack.rows == 6;
         CHECK(whole && front && clips && old, "the hero in the Inventory tab: whole in his picture, seen from the front, standing with what he holds; old saves still read");
+    }
+    {   // chests, levers, picking up, heavy doors: where he stands, the built-in chest and lever, what a chest gives, saved
+        const double px = 1.8 / 2.269 / 16; MeshModel ch, lv; bool made = builtinShape("@chest", ch) && builtinShape("@lever", lv) && ch.clips.size() == 1 && lv.findClip("open") == 0;
+        auto top = [](const MeshModel& m, float t, int axis) { double b = -1e9; auto v = m.posedFrom(m.pose(0, t)); for (size_t i = 0; i < v.size(); i++) if (m.vpart[i] == 0) b = std::max(b, m.blockPos(v[i]).y * (axis == 1) + (v[i].p[2]) * (axis == 2)); return b; };
+        bool lid = made && top(ch, 0, 1) < 0.65 && top(ch, 0.46f, 1) > 0.85 && top(ch, 0.95f, 2) < top(ch, 0, 2) - 0.4;   // (the lid goes up and back)
+        bool handle = made && top(lv, 0, 1) > 1.25 && top(lv, 0.375f, 1) < 1.0 && top(lv, 0.375f, 2) > top(lv, 0, 2) + 0.15;   // (the handle comes down, toward him)
+        CHECK(made && lid && handle, "the built-in chest and lever: the lid opens upward (%.2f, %.2f), the handle comes down toward the hero (%.2f, %.2f)", made ? top(ch, 0, 1) : 0, made ? top(ch, 0.46f, 1) : 0, made ? top(lv, 0, 1) : 0, made ? top(lv, 0.375f, 1) : 0);
+        bool spots = true; for (double yaw : { 0.0, 90.0, 37.0, -120.0 }) {
+            WorldObject o; o.kind = ObjKind::Chest; o.pos = { 10, 4, 20 }; o.yaw = yaw; UseSpot s = chestSpot(o, ch.frame(), px); V3 n = useFront(o), f{ std::sin(s.yaw), 0, std::cos(s.yaw) };
+            double d = dot(s.feet - o.pos, n); spots = spots && std::fabs(dot(f, n) + 1) < 1e-6 && d > 0.7 && d < 1.0 && useInFront(o, ch.frame(), s.feet) && !useInFront(o, ch.frame(), o.pos - n);   // (in front of it, looking at it)
+            UseSpot l = leverSpot(o, lv.frame(), px); V3 lf{ std::sin(l.yaw), 0, std::cos(l.yaw) }, r{ lf.z, 0, -lf.x }; V3 to = o.pos - l.feet; spots = spots && std::fabs(dot(to, r) - 7 * px) < 0.05 && dot(to, lf) > 0.4;   // (the lever to his right)
+            V3 thing{ 3, 0, 5 }; UseSpot p = pickSpot(thing, thing + V3{ 1, 0, 0.5 }, 0, px); V3 pf{ std::sin(p.yaw), 0, std::cos(p.yaw) }, pr{ pf.z, 0, -pf.x }, hand = p.feet + pf * (8.6 * px) + pr * (4.4 * px); spots = spots && length(hand - thing) < 1e-6 && dot(pf, V3{ -1, 0, -0.5 }) > 0; }
+        CHECK(spots, "using things: he stands in front of a chest facing it, with the lever at his right hand, his hand over a thing on the ground");
+        DoorSettings D; bool door = doorOpensHere(D, -1, false); D.hand = 1; door = door && doorOpensHere(D, 1, false) && !doorOpensHere(D, -1, false) && doorOpensHere(D, -1, true); D.hand = 2; door = door && doorOpensHere(D, -1, false) && !doorOpensHere(D, 1, false); D.hand = 3; door = door && !doorOpensHere(D, 1, true);
+        bool push = pushTravel(0.4f) == 0 && std::fabs(pushTravel(kPushDone) - 22) < 0.1 && pushTravel(3) == 22 && pushTravel(1.f) > pushTravel(0.8f);
+        CHECK(door && push, "doors: only from one side (then for good from both), not by hand; a heavy one takes him 22 px along");
+        ItemLibrary L = ItemLibrary::examples(); Bag b; b.pack.cols = 1; b.pack.rows = 1; PlayInventory inv; WorldObject c; c.id = 7; c.kind = ObjKind::Chest; c.name = "Old chest"; c.model = "@chest";
+        c.use.items = { { 0, "health_draught", 2 }, { 0, "linen", 3 }, { 1, "Tower key", 1 }, { 2, "", 40 }, { 0, "no_such_thing", 1 } }; c.use.key = "Rusty key"; c.use.faceYaw = 90;
+        auto got = chestGive(c.use, inv, b, L); int have = 0; for (auto& p : b.pack.items) have += p.count; for (auto& o : b.owed) have += o.second;
+        CHECK(got.size() == 4 && inv.keys.count("Tower key") && b.gold == 40 && have == 5 && !b.owed.empty(), "a chest gives its items, key and gold; what the pack has no room for is kept for later (%d things, %d in all)", (int)got.size(), have);
+        WorldObject v = c, dr, pk; v.id = 8; v.kind = ObjKind::Lever; v.use = UseSettings{}; v.use.opens = "Barred door"; v.use.stays = true; dr.id = 9; dr.kind = ObjKind::Door; dr.door.hand = 2; dr.door.heavy = true; dr.door.keep = true; pk.id = 10; pk.kind = ObjKind::Pickup; pk.pickup.byHand = true;
+        saveObjects("/tmp/prim_use.txt", { c, v, dr, pk }); std::vector<WorldObject> B; loadObjects("/tmp/prim_use.txt", B);
+        CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
+              && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
     }
     {   // spells: the book saved and read back; learning fills the wheel's empty slots; the sorcerer's start; saved; a spell hit on the dummy
         SpellBook B = SpellBook::examples(); SpellBook B2; B2.parse(B.text()); bool book = B2.text() == B.text() && B2.find("lantern")->effect == SpellEffect::Light && B2.find("frost_shard")->stun == 45;

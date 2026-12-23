@@ -440,7 +440,7 @@ void App::NpcsStep(double dt) {
         npcTick++; int minute = NpcMinuteNow(); npcLookBudget = 1.0;
         const int since = npcLastMinute < 0 ? 0 : (minute - npcLastMinute + 1440) % 1440; const bool jumped = since > 12 && since < 1430; npcLastMinute = minute;   // (rested, a save loaded, the clock set: everyone is where they belong by now)
         const std::vector<EnvZone> zonesDark = DarkZonesNow();
-        npcDoors.clear(); for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) if (FrameRef f = ModelOf(o)) { auto rt = doorRt.find(o.id); npcDoors.push_back({ objectBounds(o, *f), o.id, evLocked.count(o.id) > 0 || !o.door.key.empty(), rt == doorRt.end() || rt->second.blocks() }); }
+        npcDoors.clear(); for (const WorldObject& o : objects) if (o.kind == ObjKind::Door) if (FrameRef f = ModelOf(o)) { auto rt = doorRt.find(o.id); npcDoors.push_back({ objectBounds(o, *f), o.id, evLocked.count(o.id) > 0 || !o.door.key.empty() || o.door.hand == 3 || (o.door.hand && !inv.has(o.id)), rt == doorRt.end() || rt->second.blocks() }); }
         for (auto it = npcDoorHold.begin(); it != npcDoorHold.end();) { it->second -= dt; it = it->second <= 0 ? npcDoorHold.erase(it) : std::next(it); }
         double reach = std::max(48.0, (double)settings.renderDistance * CS);   // (posed within the view distance; farther ones keep their last pose)
         const PlayerRules& pr = game.player;

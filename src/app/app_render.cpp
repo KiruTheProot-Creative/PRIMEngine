@@ -631,13 +631,14 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 const WorldObject& o = objects[oi];
                 if (o.kind == ObjKind::Trigger || Gone(o)) continue;   // zones: invisible (the editor shows their box)
                 if (o.kind == ObjKind::Spot && (playMode || plainView)) continue;   // NPC spots: editor only
-                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
+                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if (lightShadowPass && AroundLight(o)) continue;
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
                 if (o.kind == ObjKind::Dummy && playMode) { DrawDummy(o, pass); continue; }   // (posed, wobbling, knocked over)
                 if (o.kind == ObjKind::Pickup) {   // pickups turn and bob; gone once taken
                     if (playMode && inv.has(o.id)) continue;
+                    if (o.pickup.byHand) { DrawObject(o, pass); continue; }   // (something to bend down for: it lies there)
                     WorldObject at = o; at.yaw += animTime * 90; at.pos.y += 0.12 + 0.1 * std::sin(animTime * 2.5 + o.id); DrawObject(at, pass); continue;
                 }
                 if (o.kind != ObjKind::Platform) {

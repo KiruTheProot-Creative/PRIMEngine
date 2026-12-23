@@ -39,7 +39,8 @@ void App::UpdateGame(double dt) {
             float target = playMode && paused ? 1.f : 0.f;
             blurAmt += (target - blurAmt) * (float)(1 - std::exp(-dt * 10)); if (std::fabs(target - blurAmt) < 0.003f) blurAmt = target;
         }
-        if (playMode && !paused && !frozen) UpdateDoors(std::min(dt, 0.05)); else if (frozen) {} else if (!playMode && !doorRt.empty()) { doorRt.clear(); doorGpu.clear(); RebuildSolids(); }
+        if (!playMode && !useAnim.empty()) { useAnim.clear(); doorGpu.clear(); found.clear(); foundT = 0; }
+        if (playMode && !paused && !frozen) { UpdateDoors(std::min(dt, 0.05)); UpdateUsables(std::min(dt, 0.05)); } else if (frozen) {} else if (!playMode && !doorRt.empty()) { doorRt.clear(); doorGpu.clear(); RebuildSolids(); }
         if (playMode && !paused && !frozen) {   // health, lava, falling out of the world, respawning
             PlayState::Event e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));
             if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); }

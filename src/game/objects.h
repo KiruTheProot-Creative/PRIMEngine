@@ -39,12 +39,22 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, COUNT = 18 };
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 17); }
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, COUNT = 20 };
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 19); }
 // a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
 // do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
 struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
 struct SpotSettings { int act = 2; float faceYaw = 0; };
+// a chest (Use: he opens it, what is inside is his, it stays open) and a lever (Use: he pulls it, again: back) - see interact.h
+struct ChestItem { int what = 0; std::string name; int amount = 1; };   // what: 0 an item (name: its id), 1 a key, 2 gold, 3 something counted
+struct UseSettings {
+    float faceYaw = 0;                                // where its front is, added to its turn (degrees): he stands there
+    std::vector<ChestItem> items;                     // a chest: what is inside
+    std::string key;                                  // needs this key ("": none)
+    std::string opens;                                // a lever: what it works, by name - a door opens (and shuts again), a platform goes, a light goes on
+    bool stays = false;                               // a lever: pulled once and for all
+    SoundUse sound;                                   // its own sound (none: the game's)
+};
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
 // own base light - a colour from each direction - its own fog, and its own colour look while you are in it
 struct AmbientSettings {
@@ -77,6 +87,9 @@ struct DoorSettings {
     bool fieldOnParts = false;                        // the field shimmers on the door's moving parts instead of a flat sheet
     std::string fieldParts;                           // which moving parts (names, comma separated); empty: all of them
     SoundUse openSound, closeSound;                   // its own sounds (none: the game's door sounds, Player > Sounds)
+    int hand = 0;                                     // by hand: 0 from both sides, 1 only from its front (then for good from both), 2 only from its back, 3 not at all (a lever, an event)
+    bool heavy = false;                               // he pushes it open with both hands (door_push)
+    bool keep = false;                                // once open it stays open (remembered in the save)
 };
 
 enum class PickupType { Health, Key, Collectible, Item };   // Item: an item of the game's items (name: its id, amount: how many)
@@ -85,6 +98,7 @@ struct PickupSettings {
     float amount = 25;                                // health it gives
     std::string name = "Gem";                         // keys and collectibles: what it is ("Red key", "Gem" ...)
     float respawn = 0;                                // seconds until it comes back (0: never)
+    bool byHand = false;                              // he bends down and takes it (Use); off: walking into it is enough
 };
 struct TeleportSettings {
     std::string world;                                // empty: this world; else a world folder of this game
@@ -151,6 +165,7 @@ struct WorldObject {
     BreakSettings brk;                                // breakable: what breaks it, what is in it
     PhysSettings phys;                                // physics: static or dynamic
     BedSettings bed; SpotSettings spot;               // beds and NPC spots
+    UseSettings use;                                  // chests and levers
 };
 V3 bedLieWorld(const WorldObject& bed);               // where its sleeper lies, in the world
 double bedLieYawDeg(const WorldObject& bed);          // (and which way, degrees)

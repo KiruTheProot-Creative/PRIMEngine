@@ -73,7 +73,7 @@ struct HeroInput {
     float dt = 0;
 };
 enum class HeroShot { None, JumpStart, Land, Roll, CrouchEnter, CrouchExit, Turn, RunStop, LandRun, LandHard, Stagger, Knockdown, Lying, GetUp, RestEnter, Rest, RestExit, LedgeDrop,
-                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp, Bonk, IdleAct, WindedEnter, Winded, WindedExit };
+                      DiveStart, DiveEnter, WaterLand, SwimDown, SwimUp, Bonk, IdleAct, WindedEnter, Winded, WindedExit, Use };   // Use: his hands on something (a chest, a lever, a thing on the ground, a heavy door)
 struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
@@ -87,6 +87,7 @@ struct HeroState {
     bool runJump = false;             // this jump is a running one (run_jump_start, run_jump_air, land_run)
     float speedPx = 0;                // his speed last frame (model pixels a second)
     float shotSpeed = 1;              // the one-off clip's playback speed
+    float useLeave = 0;               // using something: from here on a move key ends it
     int over = -1; float overT = 0, overW = 0; bool overDrink = false;   // a clip over his upper body (a light hit, drinking)
     bool restWant = false;            // resting at a shrine (rest_enter, rest_loop until this goes off, rest_exit)
     float wSwim = 0, wUnder = 0, wSwimMove = 0, wSwimFast = 0, tSwim = 0;   // the swim blend: in the water, under it, moving, fast
@@ -117,6 +118,7 @@ bool heroTurn(const MeshModel& m, const HeroClips& c, HeroState& s, const std::s
 bool heroRunStop(const MeshModel& m, const HeroClips& c, HeroState& s);
 bool heroHit(const MeshModel& m, const HeroClips& c, HeroState& s, int kind);
 bool heroDrink(const MeshModel& m, const HeroClips& c, HeroState& s);
+bool heroUseClip(const MeshModel& m, HeroState& s, const std::string& clip, float leave);   // his hands on something: the clip, once (the keys wait until `leave`)
 bool heroRest(const MeshModel& m, const HeroClips& c, HeroState& s, bool on);
 bool heroLedgeDrop(const MeshModel& m, const HeroClips& c, HeroState& s);
 // swimming (v27): a dive from the edge (pushOffNow at its frame 9; from a run it skips the crouch), into the water (0 head-first: dive_enter,

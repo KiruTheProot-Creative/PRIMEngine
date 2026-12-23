@@ -74,7 +74,7 @@ static bool startShot(const MeshModel& m, HeroState& s, HeroShot k, const std::s
     int c = m.findClip(clip); if (c < 0) return false;
     s.shot = k; s.shotClip = c; s.shotT = 0; s.shotSpeed = speed; return true;
 }
-static bool busyShot(const HeroState& s) { return s.shot == HeroShot::Roll || s.shot == HeroShot::Stagger || s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying || s.shot == HeroShot::GetUp || s.shot == HeroShot::RestEnter || s.shot == HeroShot::Rest || s.shot == HeroShot::RestExit || s.shot == HeroShot::Bonk; }
+static bool busyShot(const HeroState& s) { return s.shot == HeroShot::Roll || s.shot == HeroShot::Stagger || s.shot == HeroShot::Knockdown || s.shot == HeroShot::Lying || s.shot == HeroShot::GetUp || s.shot == HeroShot::RestEnter || s.shot == HeroShot::Rest || s.shot == HeroShot::RestExit || s.shot == HeroShot::Bonk || s.shot == HeroShot::Use; }
 bool heroTurn(const MeshModel& m, const HeroClips& c, HeroState& s, const std::string& clip) {
     if (busyShot(s) || s.shot == HeroShot::Turn || s.air > 0.1f || s.ledgeMode) return false;
     return startShot(m, s, HeroShot::Turn, clip, c.turnSpeed);
@@ -99,6 +99,10 @@ bool heroDrink(const MeshModel& m, const HeroClips& c, HeroState& s) {
     if (busyShot(s) || s.ledgeMode || s.over >= 0) return false;
     int ci = m.findClip(c.drink); if (ci < 0) return false;
     s.over = ci; s.overT = 0; s.overDrink = true; return true;
+}
+bool heroUseClip(const MeshModel& m, HeroState& s, const std::string& clip, float leave) {
+    if (busyShot(s) || s.ledgeMode || s.air > 0.1f || s.over >= 0 || !startShot(m, s, HeroShot::Use, clip)) return false;
+    s.shotW = 0; s.useLeave = leave; return true;
 }
 bool heroRest(const MeshModel& m, const HeroClips& c, HeroState& s, bool on) {
     if (on) { if (busyShot(s) || s.air > 0.1f || s.ledgeMode || m.findClip(c.restLoop) < 0) return false; s.restWant = true; if (!startShot(m, s, HeroShot::RestEnter, c.restEnter)) startShot(m, s, HeroShot::Rest, c.restLoop); return true; }
@@ -306,6 +310,7 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         case HeroShot::RestEnter: s.locked = true; if (s.shotT >= L) { if (!startShot(m, s, HeroShot::Rest, c.restLoop)) s.shot = HeroShot::None; } break;
         case HeroShot::Rest: s.locked = true; break;
         case HeroShot::RestExit: exitAt = c.exitRest; s.locked = s.shotT < exitAt; ending = s.shotT >= L - 0.05f; break;
+        case HeroShot::Use: exitAt = s.useLeave; s.locked = s.shotT < exitAt; ending = s.shotT >= L - 0.08f; break;
         case HeroShot::LedgeDrop: ending = s.shotT >= L; break;
         case HeroShot::Bonk: rootMotion = true; cutAtEnd = true; exitAt = c.exitBonk; s.locked = s.shotT < exitAt; ending = s.shotT >= L; break;   // (dazed: the keys wait until frame 30; it ends 8 px back)
         case HeroShot::DiveStart:

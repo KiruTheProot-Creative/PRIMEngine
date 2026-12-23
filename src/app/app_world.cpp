@@ -10,6 +10,8 @@ void App::ApplyPreset(WorldObject& o) {
             o.pickup.type = m == "@health" ? PickupType::Health : m == "@key" ? PickupType::Key : PickupType::Collectible;
             o.pickup.name = m == "@key" ? "Red key" : "Gem";
         } else if (m == "@checkpoint") { o.kind = ObjKind::Checkpoint; o.folder = "Checkpoints"; }
+        else if (m == "@chest") { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
+        else if (m == "@lever") { o.kind = ObjKind::Lever; o.folder = "Levers"; o.use = UseSettings{}; }
         else if (m == "@teleporter") { o.kind = ObjKind::Teleporter; o.folder = "Teleporters"; }
         else if (m == "@dummy") {   // a training dummy: his own body (so his finishers can be done on it)
             o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None;
@@ -26,7 +28,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
-        case ObjKind::Spot: return "NPC spot";
+        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever";
         default: return o.model;
         }
     }
@@ -133,7 +135,7 @@ void App::UpdateHelpers(double dt) {
         std::string travelWorld, travelTarget; bool travel = false; uint32_t from = 0;
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Pickup && o.kind != ObjKind::Checkpoint && o.kind != ObjKind::Teleporter && o.kind != ObjKind::Trigger) continue;
-            if (Gone(o)) continue;
+            if (Gone(o) || (o.kind == ObjKind::Pickup && o.pickup.byHand)) continue;   // (taken by hand: app_use.cpp)
             FrameRef f = ModelOf(o); if (!f) continue;
             Box3 b = objectBounds(o, *f);
             if (!HeroTouches(b, (o.kind == ObjKind::Trigger ? 0.0 : 0.15) + (insideNow.count(o.id) ? 0.2 : 0))) continue;   // (once in, a swinging arm doesn't take him out again)
@@ -196,7 +198,7 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
             travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
             heroLedge = 0;
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
             BeginLoading();   // (another world: the loading screen)
@@ -269,7 +271,7 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::Pickup: {
             ImGui::SeparatorText("Pickup");
             int t = (int)o.pickup.type; const char* tn[] = { pickupName(PickupType::Health), pickupName(PickupType::Key), pickupName(PickupType::Collectible), pickupName(PickupType::Item) };
-            Prop("Gives"); if (ImGui::Combo("##ptype", &t, tn, 4)) { o.pickup.type = (PickupType)t; if (o.pickup.type == PickupType::Item) { if (!items.find(o.pickup.name) && !items.defs.empty()) o.pickup.name = items.defs[0].id; o.pickup.amount = 1; } }
+            Prop("Gives"); if (ImGui::Combo("##ptype", &t, tn, 4)) { o.pickup.type = (PickupType)t; if (o.pickup.type == PickupType::Item) { o.pickup.byHand = true; if (!items.find(o.pickup.name) && !items.defs.empty()) o.pickup.name = items.defs[0].id; o.pickup.amount = 1; } }
             if (o.pickup.type == PickupType::Health) { Prop("Health"); ImGui::SliderFloat("##pamt", &o.pickup.amount, 1, 200, "+%.0f"); }
             else if (o.pickup.type == PickupType::Item) {
                 const ItemDef* cur = items.find(o.pickup.name);
@@ -280,9 +282,11 @@ void App::HelperInspector(WorldObject& o) {
             else {
                 Prop(o.pickup.type == PickupType::Key ? "Key name" : "Counted as"); ImGui::InputText("##pname", &o.pickup.name);
             }
+            Prop("Picked up"); { int bh = o.pickup.byHand; const char* hn[] = { "By walking into it (it turns in the air)", "By hand (E: he bends down for it)" }; if (ImGui::Combo("##pbyhand", &bh, hn, 2)) o.pickup.byHand = bh != 0; }
             if (o.pickup.type == PickupType::Key) Hint("Doors that need \"%s\" open once you have it (Door > Needs key).", o.pickup.name.c_str());
             Prop("Comes back after"); ImGui::SliderFloat("##presp", &o.pickup.respawn, 0, 120, o.pickup.respawn <= 0 ? "never" : "%.0f s");
             break; }
+        case ObjKind::Chest: case ObjKind::Lever: UseInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
         case ObjKind::Bed: {
@@ -581,12 +585,13 @@ int App::HeroDoorInReach() const {   // the closed door in front of him (within 
     }
 bool App::HeroOpenDoor(int id) {
         for (const WorldObject& o : objects) if (o.id == id && o.kind == ObjKind::Door) {
-            if (evLocked.count(id)) { Toast("Locked"); return false; }
-            if (!o.door.key.empty() && !inv.keys.count(o.door.key)) { Toast("Locked"); return false; }
+            auto no = [&](const char* why) { Toast(why); GameSnd(&PlayerSounds::doorLocked, SND_WORLD); return false; };
+            if (evLocked.count(id)) return no("Locked");
+            if (!o.door.key.empty() && !inv.keys.count(o.door.key)) return no("Locked");
             FrameRef f = ModelOf(o); if (!f) return false;
-            Box3 b = objectBounds(o, *f); V3 c = (b.lo + b.hi) * 0.5;
-            int s = doorSide(player.feet - c, doorNormal(o)); doorOpenerSide[id] = s ? s : 1;
-            doorRt[id].open(); return true;
+            if (!doorOpensHere(o.door, doorSide(player.feet - useMiddle(o, *f), doorNormal(o)), inv.has(o.id))) return no(o.door.hand == 3 ? "It won't open by hand" : "It doesn't open from this side");
+            if (o.door.heavy) return UseGo(id);   // (with both hands)
+            DoorOpens(o); return true;
         }
         return false;
     }
@@ -604,8 +609,8 @@ void App::UpdateDoors(double dt) {
             auto os = doorOpenerSide.find(o.id); int opener = os != doorOpenerSide.end() ? os->second : 0;
             bool inWay = level && doorInDoorway(d, n, o.door.w * 0.5), through = opener != 0 && doorPassedThrough(opener, d, n);
             bool hold = inWay || (opener != 0 && !through && level && std::sqrt(d.x * d.x + d.z * d.z) < std::max(o.door.w, o.door.h) * 0.5 + 2.5);
-            DoorRuntime::State was = r.state;
-            r.tick((float)dt, hold || evHeld.count(o.id) || npcDoorHold.count(o.id), ClipLen(o.model, 0), ClipLen(o.model, 1), through && !inWay ? 0.25f : o.door.stayOpen);
+            DoorRuntime::State was = r.state; const float slow = o.door.heavy && ClipLen(o.model, 0) > 0.01f ? std::max(1.f, (kPushDone - kPushOpens) / ClipLen(o.model, 0)) : 1.f;   // (a heavy one: as slowly as he pushes)
+            r.tick((float)dt, hold || evHeld.count(o.id) || npcDoorHold.count(o.id), ClipLen(o.model, 0) * slow, ClipLen(o.model, 1), through && !inWay ? 0.25f : o.door.stayOpen);
             if (r.state == DoorRuntime::Closing && was != DoorRuntime::Closing) doorOpenerSide.erase(o.id);
             if (r.state != was) {   // its sounds, from where the door is: opening, closing
                 if (r.state == DoorRuntime::Opening) { if (!o.door.openSound.empty()) PlaySoundIn(SND_WORLD, o.door.openSound, 1, &c); else PlaySoundIn(SND_WORLD, playerSounds.doorOpen, 1, &c); }
@@ -618,7 +623,7 @@ void App::UpdateDoors(double dt) {
             if (mi != meshModels.end() && !mi->second.parts.empty()) {   // blended smoothly when opening turns into closing (or the other way)
                 int clip = -1; float t = 0;
                 if (r.clip >= 0) {
-                    clip = ClipOf(o.model, r.clip); t = r.clipTime;
+                    clip = ClipOf(o.model, r.clip); t = r.clipTime / (r.clip == 0 ? slow : 1.f);
                     if (r.clip == 1 && clip < 0 && CloseIsReversed(o.model)) { clip = ClipOf(o.model, 0); t = std::max(0.f, ClipLen(o.model, 0) - r.clipTime); }
                     t *= ClipSpeed(o.model, clip);   // real seconds -> the clip's own time
                 }
@@ -644,6 +649,11 @@ void App::DoorInspector(WorldObject& o, bool& ch_) {
         Prop("Opening sound"); ch_ |= SoundEdit("dso", o.door.openSound, true);
         Prop("Closing sound"); ch_ |= SoundEdit("dsc", o.door.closeSound, true);
         Hint("None: the game's door sounds (Player > Sounds > Doors). They come from where the door is.");
+        { const char* hn[] = { "From both sides", "Only from its front", "Only from its back", "Not at all (a lever, an event)" }; Prop("Opened by hand"); ImGui::Combo("##dhand", &o.door.hand, hn, 4);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only from one side: a shortcut. Once he has opened it from there, it opens from both sides.\nThe stick figure stands on the side that opens."); }
+        Prop("Heavy"); if (ImGui::Checkbox("##dheavy", &o.door.heavy) && o.door.heavy) o.door.keep = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("He pushes it open with both hands and walks with it.");
+        Prop("Stays open for good"); ImGui::Checkbox("##dkeep", &o.door.keep);
         Prop("Needs key"); ImGui::InputTextWithHint("##dkey", "no key needed", &o.door.key);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The name of a key pickup, like \"Red key\".");
         int op = ClipOf(o.model, 0), cl = ClipOf(o.model, 1);
@@ -908,6 +918,7 @@ void App::DrawObjectGuides(ImDrawList* dl) {   // selection box, object outlines
         }
         for (const WorldObject& o : objects) {   // beds: where their sleeper lies; NPC spots: who stands there, and which way
             if (o.kind == ObjKind::Bed) DrawFigure(dl, bedLieWorld(o), bedLieYawDeg(o), true, IM_COL32(200, 170, 255, 220));
+            if (sel == Sel::Object && selIndex >= 0 && selIndex < (int)objects.size() && objects[selIndex].id == o.id) UseGuide(dl, o);   // (where he stands to use it)
             if (o.kind == ObjKind::Spot) DrawFigure(dl, o.pos, o.yaw + o.spot.faceYaw, false, IM_COL32(255, 200, 120, 220));
         }
         if (toolMode && toolSel == 2 && !placing.empty()) {
@@ -937,11 +948,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)" };
-          int k = 0; for (int i = 0; i < 13; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)" };
+          int k = 0; for (int i = 0; i < 15; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 13)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 15)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || nk == ObjKind::Trigger || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
