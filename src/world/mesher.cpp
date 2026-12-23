@@ -306,7 +306,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 }
             };
             uint32_t conn[3]; connFor(f, conn);
-            if (f == F_PY && d.grass && d.grassDensity > 0 && !smoothHere) {   // grass blades on its top (drawn by the app, near you)
+            const bool blades = f == F_PY && d.grass && d.grassDensity > 0 && !smoothHere; if (blades) {   // grass blades on its top (drawn by the app, near you)
                 GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.layer = (uint16_t)faceLayer(id, d, F_PY, x, y, z);
                 gt.height = (uint8_t)std::lround(std::min(1.5f, std::max(0.f, d.grassHeight)) / 1.5f * 255); gt.density = (uint8_t)std::lround(std::min(1.f, d.grassDensity) * 255);
                 const int side[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
@@ -348,6 +348,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 if (d.lightOf()) d.lightLevels(bl);
                 q[k] = { p[0], p[1], p[2], u, v, (float)layer + (d.waves ? 16384.f : 0.f), packLit(shade, bl, d.light > 0, d.mirror ? 1.f : d.shine, d.mirror, d.roughness), packNormal((float)n[0], (float)n[1], (float)n[2], f), { conn[0], conn[1], conn[2] }, over };
             }
+            if (blades) { GrassTop& gt = out.grass.back(); gt.layer = (uint16_t)std::fmod(q[0].layer, 16384.f); for (int k = 0; k < 4; k++) { gt.uv[0] |= grassQuadByte(q[k].u, k); gt.uv[1] |= grassQuadByte(q[k].v, k); } }   // (coloured like this block's own top: varied and turned as it is)
             if (smoothHere) {   // smooth ground: corners moved (smooth.h); textures picked and laid on by which way it really faces
                 float sn[4][3]; bool moved[4];
                 for (int k = 0; k < 4; k++) {
@@ -388,7 +389,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
                 }
                 if (d.grass && d.grassDensity > 0 && N[1] > 0.3f) {   // grass blades where the ground shows grass: on every side that lies flat enough, as thick as the grass is there; none on the dirt of a steep one
-                    GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.face = (uint8_t)f; gt.layer = (uint16_t)faceLayer(id, d, F_PY, x, y, z); float most = 0;
+                    GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.face = (uint8_t)f; gt.layer = (uint16_t)(d.tex[F_PY] != d.tex[F_NY] ? q[0].over & 0xFFFF : (uint32_t)std::fmod(q[0].layer, 16384.f)); float most = 0;
                     for (int k = 0; k < 4; k++) {
                         float ny = sn[k][1];
                         if (faceted || !moved[k]) {   // (its flat triangles: the way they face at this corner)
@@ -397,7 +398,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                             ny = cl > 1e-5f ? (cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2] < 0 ? -cr[1] : cr[1]) / cl : N[1];
                         }
                         const float fl = grassFlat(ny); most = std::max(most, fl); gt.flat |= (uint32_t)std::lround(fl * 255) << (k * 8);
-                        gt.quad[0] |= grassQuadByte(q[k].x - c[0], k); gt.quad[1] |= grassQuadByte(q[k].y - c[1], k); gt.quad[2] |= grassQuadByte(q[k].z - c[2], k);
+                        gt.uv[0] |= grassQuadByte(q[k].u, k); gt.uv[1] |= grassQuadByte(q[k].v, k); gt.quad[0] |= grassQuadByte(q[k].x - c[0], k); gt.quad[1] |= grassQuadByte(q[k].y - c[1], k); gt.quad[2] |= grassQuadByte(q[k].z - c[2], k);
                     }
                     gt.height = (uint8_t)std::lround(std::min(1.5f, std::max(0.f, d.grassHeight)) / 1.5f * 255); gt.density = (uint8_t)std::lround(std::min(1.f, d.grassDensity * std::min(1.f, nl * 0.5f)) * 255);   // (a smaller side: fewer)
                     int bl[3] = { 0, 0, 0 }; if (lit) for (int cc = 0; cc < 3; cc++) bl[cc] = lightAt(cc, L[0], L[1], L[2]);

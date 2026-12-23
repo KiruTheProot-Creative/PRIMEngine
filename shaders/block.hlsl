@@ -3841,7 +3841,7 @@ float4 PS_MotionBlur(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- grass blades: on grass tops near you (the mesher lists them), a 16 x 16
 // patch of pixel-wide blades each - most pixels of the top grow one, coloured like that pixel of the top texture, of its own height;
 // turned to face you, swaying in the wind, the ones at an open edge leaning out over it. Drawn without vertex buffers (vertex / instance id)
-struct GrassInst { float4 pos; uint4 info; uint4 quad; };   // (quad: on smooth ground the four corners' x, y, z in the block, -0.5..1.5, and how much grass shows at each: a byte a corner; pos.w which side)
+struct GrassInst { float4 pos; uint4 info; uint4 quad; uint4 tex; };   // tex: the top texture's u and v at the four corners (as this block's is turned)   (quad: on smooth ground the four corners' x, y, z in the block, -0.5..1.5, and how much grass shows at each: a byte a corner; pos.w which side)
 float4 grassBytes(uint v) { return float4(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255) / 255.0; }
 float grassAcross(float4 c, float2 s) { return lerp(lerp(c.x, c.y, s.x), lerp(c.w, c.z, s.x), s.y); }   // pos.xyz the block's corner (camera-relative); info.x the top texture's layer, y height | density << 8 | open sides << 16, z its lamp light (lit), w smooth ground's top corner heights (0: flat)
 StructuredBuffer<GrassInst> gGrass : register(t56);
@@ -3876,7 +3876,8 @@ GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     float3 p = base + right * (q.x / 16) + float3(0, q.y * bh, 0) + (lean * 0.35 * bh + sway * bh) * q.y;
     if (any(lean != 0)) p += lean * (0.5 / 16);
     o.rel = p; o.pos = mul(float4(p, 1), gViewProj); o.h = q.y;
-    o.uvl = float3((bx + 0.5) / 16, (bz + 0.5) / 16, g.info.x);   // (its colour: read in the pixel shader - the block textures are bound there)
+    float2 tc = (g.info.w != 0 ? float2(bx, bz) + 0.5 : float2(bz, bx) + 0.5) / 16;           // (a plain block's corners go round along z first)
+    o.uvl = float3(float2(grassAcross(grassBytes(g.tex.x), tc), grassAcross(grassBytes(g.tex.y), tc)) * 2 - 0.5, g.info.x);   // (its colour: read in the pixel shader - the block textures are bound there)
     return o;
 }
 PSOut PS_Grass(GOut i)

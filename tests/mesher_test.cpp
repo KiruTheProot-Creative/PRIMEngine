@@ -3,6 +3,7 @@
 #include "../src/world/visibility.h"
 #include "../src/world/lod.h"
 #include "../src/world/storage.h"
+#include "../src/world/smooth.h"
 #include <set>
 #include <map>
 #include <unordered_map>
@@ -363,6 +364,24 @@ int main() {
         const GrassTop* g = nullptr; for (const GrassTop& q : m.grass) if (q.x == 6 && q.y == 5 && q.z == 5) g = &q;
         CHECK(m.grass.size() == 3 && g && g->layer == grassTop && (g->edges & 1) && !(g->edges & 2) && (g->edges & 4) && (g->edges & 8) && std::abs(g->height - (int)std::lround(0.6 / 1.5 * 255)) <= 1,
               "grass tops: listed with their texture, height and open sides (grass beside: no lean)");
+    }
+    {   // grass blades take the texture their block really shows: varied (another one now and then) and turned, plain and smooth ground
+        const bool facetedWas = smoothFaceted(); setSmoothFaceted(false);   // (four corners a face)
+        for (bool smooth : { false, true }) {
+            BlockRegistry r4; registerBuiltinBlocks(r4); BlockId gr = r4.find("grass");
+            { BlockDef d = r4.get(gr); d.grass = true; d.grassDensity = 1; d.smooth = smooth; d.vary[F_PY].turns = 2; d.vary[F_PY].others = { "sand" }; d.vary[F_PY].weights = { 1 }; r4.resolveVary(d); r4.put(gr, d); }
+            World t(r4); t.gen.kind = Generator::Void; for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) t.loadChunk({ x, y, z });
+            for (int x = -3; x < 19; x++) for (int z = -3; z < 19; z++) t.set(x, 5, z, gr);
+            ChunkMesh m = meshOf(t, r4, { 0, 0, 0 }); std::set<int> layers; std::set<uint32_t> ways; int right = 0, n = 0;
+            for (const GrassTop& g : m.grass) {   // (its corners in the order of its top's: the same texture there)
+                if (g.y != 5 || (smooth && g.face != F_PY)) continue; n++; layers.insert(g.layer); ways.insert(g.uv[0] ^ (g.uv[1] * 31));
+                for (size_t i = 0; i + 3 < m.opaque.v.size(); i += 4) { const Vtx* q = &m.opaque.v[i]; if (faceOf(q[0]) != F_PY || std::lround(q[0].x) != g.x || std::lround(q[0].z) != g.z || q[0].y < 5.3f) continue;
+                    bool same = (int)(smooth ? q[0].over & 0xFFFF : (uint32_t)std::lround(q[0].layer)) == g.layer; for (int k = 0; k < 4; k++) same = same && std::fabs(((g.uv[0] >> (k * 8)) & 255) / 255.f * 2 - 0.5f - q[k].u) < 0.01f && std::fabs(((g.uv[1] >> (k * 8)) & 255) / 255.f * 2 - 0.5f - q[k].v) < 0.01f;
+                    right += same; break; }
+            }
+            CHECK(n == 256 && right == 256 && layers.size() == 2 && ways.size() >= 3, "grass blades take their block's own texture, varied and turned (%s: %d of %d the same as the top, %d textures, %d ways)", smooth ? "smooth" : "plain", right, n, (int)layers.size(), (int)ways.size());
+        }
+        setSmoothFaceted(facetedWas);
     }
     {   // an overlay: a texture laid over a varying face - the vertices carry its layer and how the face below was turned (to turn it back)
         BlockRegistry r3; registerBuiltinBlocks(r3);
