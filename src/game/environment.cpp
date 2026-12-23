@@ -51,12 +51,40 @@ EnvLook lerp(const EnvLook& a, const EnvLook& b, float t) {
     return o;
 }
 
+std::vector<MapPt> EnvZone::outline() const {
+    if (drawn()) return pts; const double x0 = lo.x, z0 = lo.z, x1 = hi.x + 1.0, z1 = hi.z + 1.0; return { { x0, z0 }, { x1, z0 }, { x1, z1 }, { x0, z1 } };
+}
+void EnvZone::fit() {
+    if (!drawn()) return; double x0 = 1e300, z0 = 1e300, x1 = -1e300, z1 = -1e300;
+    for (const MapPt& p : pts) { x0 = std::min(x0, p.x); z0 = std::min(z0, p.z); x1 = std::max(x1, p.x); z1 = std::max(z1, p.z); }
+    lo.x = (int)std::floor(x0); lo.z = (int)std::floor(z0); hi.x = std::max(lo.x, (int)std::ceil(x1) - 1); hi.z = std::max(lo.z, (int)std::ceil(z1) - 1);
+}
+void EnvZone::lift(V3 at, double secs) {   // slowly at first, then faster: 4 seconds for a small one, 14 for a very large one
+    from = at; double r = 0; for (int i = 0; i < 8; i++) { V3 d{ (i & 1 ? hi.x + 1.0 : lo.x) - at.x, (i & 2 ? hi.y + 1.0 : lo.y) - at.y, (i & 4 ? hi.z + 1.0 : lo.z) - at.z }; r = std::max(r, std::sqrt(dot(d, d))); }
+    reach = (float)r + 8; const double T = std::clamp(reach / 12.0, 4.0, 14.0), u = std::clamp(secs / T, 0.0, 1.0); front = u >= 1 ? reach : (float)(reach * std::pow(u, 1.5));
+}
+static double cross2(const MapPt& a, const MapPt& b, const MapPt& c) { return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x); }
+bool outlineCrosses(const std::vector<MapPt>& v) {
+    const size_t n = v.size();
+    for (size_t i = 0; i < n; i++) for (size_t j = i + 2; j < n; j++) {
+        if (i == 0 && j == n - 1) continue; const MapPt& a = v[i], & b = v[i + 1], & c = v[j], & d = v[(j + 1) % n];
+        if (cross2(a, b, c) * cross2(a, b, d) < 0 && cross2(c, d, a) * cross2(c, d, b) < 0) return true;
+    }
+    return false;
+}
+void outlineTidy(std::vector<MapPt>& v) {
+    for (size_t i = 0; i < v.size() && v.size() > 1;) { const MapPt& q = v[(i + 1) % v.size()]; if (std::hypot(v[i].x - q.x, v[i].z - q.z) < 0.25) v.erase(v.begin() + i); else i++; }
+    while (v.size() > (size_t)kZoneCorners) { size_t best = 0; double least = 1e300; const size_t n = v.size(); for (size_t i = 0; i < n; i++) { double a = std::fabs(cross2(v[(i + n - 1) % n], v[i], v[(i + 1) % n])); if (a < least) { least = a; best = i; } } v.erase(v.begin() + best); }
+}
 bool EnvZone::contains(V3 p) const {
-    return p.x >= lo.x && p.x < hi.x + 1 && p.y >= lo.y && p.y < hi.y + 1 && p.z >= lo.z && p.z < hi.z + 1;
+    if (!(p.x >= lo.x && p.x < hi.x + 1 && p.y >= lo.y && p.y < hi.y + 1 && p.z >= lo.z && p.z < hi.z + 1)) return false;
+    if (front >= 0) { V3 d = p - from; if (gone() || dot(d, d) < (double)front * front) return false; }
+    return !drawn() || outlineContains(pts, p.x, p.z);
 }
 float EnvZone::depthAt(V3 p) const {   // how far in from its nearest side (not the ground or the top: a valley floor is no edge)
     if (!contains(p)) return -1;
     double m = std::min({ p.x - lo.x, hi.x + 1 - p.x, p.z - lo.z, hi.z + 1 - p.z });
+    if (drawn()) { m = 1e300; for (size_t i = 0; i < pts.size(); i++) { const MapPt& a = pts[i], & b = pts[(i + 1) % pts.size()]; const double ex = b.x - a.x, ez = b.z - a.z, L = ex * ex + ez * ez, t = L > 0 ? std::clamp(((p.x - a.x) * ex + (p.z - a.z) * ez) / L, 0.0, 1.0) : 0; m = std::min(m, std::hypot(p.x - a.x - ex * t, p.z - a.z - ez * t)); } }
     return (float)std::clamp(m / std::max(1.0, (double)deep), 0.0, 1.0);
 }
 

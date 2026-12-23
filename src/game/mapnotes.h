@@ -25,6 +25,7 @@ struct MapNotes {
     bool load(const std::string& path);         // (no file: empty, true)
 };
 
+bool outlineContains(const std::vector<MapPt>& pts, double x, double z);
 bool areaContains(const MapArea& a, double x, double z);   // (even-odd: a point in the outline)
 
 }

@@ -379,7 +379,7 @@ bool WorldInfo::save(const std::string& dir) const {
     f << "min_light " << minLight << " " << minLightColor << "\nstart_hour " << startHour << " " << (keepClock ? 1 : 0) << "\n";
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
-    for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; if (z.dark) f << "zonedark " << z.deep << "\n"; }
+    for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; if (z.dark) f << "zonedark " << z.deep << "\n"; if (z.drawn()) { f << "zonepts " << z.pts.size(); for (const MapPt& p : z.pts) f << " " << p.x << " " << p.z; f << "\n"; } if (z.beacon) f << "zonebeacon " << z.beacon << "\n"; }
     return f.done();
 }
 bool WorldInfo::load(const std::string& dir) {
@@ -404,6 +404,8 @@ bool WorldInfo::load(const std::string& dir) {
         else if (k == "start_hour") { int kc = 0; f >> startHour >> kc; keepClock = kc != 0; startHour = std::clamp(startHour, 0.f, 23.99f); }
         else if (k == "look") { std::string l; f >> l; look = unescLook(l); }
         else if (k == "zonedark") { float d = 24; f >> d; if (!zones.empty()) { zones.back().dark = true; zones.back().deep = std::clamp(d, 1.f, 1000.f); } }
+        else if (k == "zonepts") { std::string rest; std::getline(f, rest); std::istringstream in(rest); size_t n = 0; std::vector<MapPt> v; in >> n; for (MapPt p; v.size() < n && v.size() < 4096 && in >> p.x >> p.z;) v.push_back(p); outlineTidy(v); if (!zones.empty() && v.size() >= 3) { zones.back().pts = v; zones.back().fit(); } }
+        else if (k == "zonebeacon") { uint32_t b = 0; f >> b; if (!zones.empty()) zones.back().beacon = b; }
         else if (k == "zonelook") { std::string l; f >> l; if (!zones.empty()) zones.back().look = unescLook(l); }
         else if (k == "spawn") { f >> spawn.x >> spawn.y >> spawn.z >> spawnYaw; hasSpawn = true; }
         else if (k == "zone") { EnvZone z; f >> z.env >> z.lo.x >> z.lo.y >> z.lo.z >> z.hi.x >> z.hi.y >> z.hi.z >> std::ws; std::getline(f, z.name); zones.push_back(z); }

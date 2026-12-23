@@ -3,6 +3,11 @@
 
 void App::AddBuiltins() { for (const std::string& n : builtinShapeNames()) { MeshModel m; if (builtinShape(n, m)) meshModels[n] = m; } MeshModel st; if (builtinShape("@visor-strut", st)) meshModels["@visor-strut"] = st; MeshModel ac; if (builtinShape("@arm-cannon", ac)) meshModels["@arm-cannon"] = ac; MeshModel mb; if (builtinShape("@morph-ball", mb)) meshModels["@morph-ball"] = mb; MeshModel ms; if (builtinShape("@missile", ms)) meshModels["@missile"] = ms; }
 
+void App::MakeBeacon(WorldObject& o) {   // its fire and its light, above its middle (the built-in one: in the bowl)
+        o.kind = ObjKind::Beacon; o.folder = "Beacons"; o.use = UseSettings{}; o.particles = particlePreset("Fire"); o.particles.light = false; o.particles.color0 = 0xFFF6DC; o.particles.color1 = 0xFFB040; o.particles.rate *= 1.6f; o.particles.size0 *= 1.7f; o.particles.size1 *= 1.7f;
+        o.lit = true; o.light = LightSettings{}; o.light.color = 0xFFDC9A; o.light.range = 26; o.light.intensity = 5; o.light.shadows = true; FrameRef f = ModelOf(o); o.litAt = { 0, f ? f->sy * o.scale * 0.5 + (o.model == "@beacon" ? 0.3 : 0.4) : 1.0, 0 };
+    }
+
 void App::ApplyPreset(WorldObject& o) {
         const std::string& m = o.model;
         if (m == "@health" || m == "@key" || m == "@gem") {
@@ -12,6 +17,7 @@ void App::ApplyPreset(WorldObject& o) {
         } else if (m == "@checkpoint") { o.kind = ObjKind::Checkpoint; o.folder = "Checkpoints"; }
         else if (m == "@chest") { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
         else if (m == "@lever") { o.kind = ObjKind::Lever; o.folder = "Levers"; o.use = UseSettings{}; }
+        else if (m == "@beacon") MakeBeacon(o);
         else if (m == "@teleporter") { o.kind = ObjKind::Teleporter; o.folder = "Teleporters"; }
         else if (m == "@dummy") {   // a training dummy: his own body (so his finishers can be done on it)
             o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None;
@@ -29,7 +35,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
-        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy";
+        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon";
         default: return o.model;
         }
     }
@@ -57,7 +63,7 @@ WorldMemory App::CaptureMemory() const {
 
 void App::EvStart(bool keepFlags) {
         std::set<std::string> fl = evRun.flags;
-        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evSlain.clear(); touchNow.clear(); evSeen.clear(); evFlash.clear(); firedOnce.clear();
+        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evSlain.clear(); touchNow.clear(); evSeen.clear(); evFlash.clear(); firedOnce.clear(); beaconLit.clear();
         EvHost h(*this);
         auto mi = playMode ? worldMem.find(CurrentWorld()) : worldMem.end();
         if (mi != worldMem.end()) {   // been here before: what ran stays done, what was switched stays switched, broken walls stay broken
@@ -238,6 +244,7 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
                 label = std::string("Zone: ") + triggerName(o.trigger.action) + (o.trigger.action == TriggerAction::Message ? " \"" + o.trigger.text + "\"" : ""); break;
             case ObjKind::LoadZone: ZoneGuide(dl, o, sel == Sel::Object && selIndex == i); label = ZoneLeads(o) ? "To " + (o.teleport.world.empty() ? o.teleport.target : o.teleport.world) : std::string("Loading zone: leads nowhere yet"); break;
             case ObjKind::Teleporter: col = IM_COL32(200, 140, 255, 230); label = "To " + (o.teleport.world.empty() ? std::string("here") : o.teleport.world) + (o.teleport.target.empty() ? "" : ": " + o.teleport.target); break;
+            case ObjKind::Beacon: { col = IM_COL32(255, 220, 140, 230); std::string zs; for (const EnvZone& z : info.zones) if (z.beacon == o.id) zs += (zs.empty() ? "" : ", ") + z.name; label = "Beacon: " + (zs.empty() ? std::string("no dark zone yet") : zs); break; }
             case ObjKind::Checkpoint: col = IM_COL32(110, 240, 255, 230); label = "Checkpoint"; break;
             case ObjKind::Pickup: col = IM_COL32(255, 230, 120, 230); label = o.pickup.type == PickupType::Health ? "+" + std::to_string((int)o.pickup.amount) + " health" : o.pickup.name; break;
             case ObjKind::Door: if (!o.door.key.empty()) { col = IM_COL32(255, 210, 80, 230); label = "Needs: " + o.door.key; } break;
@@ -293,7 +300,7 @@ void App::HelperInspector(WorldObject& o) {
             if (o.pickup.type == PickupType::Key) Hint("Doors that need \"%s\" open once you have it (Door > Needs key).", o.pickup.name.c_str());
             Prop("Comes back after"); ImGui::SliderFloat("##presp", &o.pickup.respawn, 0, 120, o.pickup.respawn <= 0 ? "never" : "%.0f s");
             break; }
-        case ObjKind::Chest: case ObjKind::Lever: UseInspector(o); break;
+        case ObjKind::Chest: case ObjKind::Lever: case ObjKind::Beacon: UseInspector(o); break;
         case ObjKind::LoadZone: ZoneInspector(o); break;
         case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Enemy: EnemyInspector(o); break;
@@ -966,11 +973,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)", "Enemy (the Enemies window)" };
-          int k = 0; for (int i = 0; i < 18; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)" };
+          int k = 0; for (int i = 0; i < 19; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 18)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 19)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
@@ -979,7 +986,7 @@ void App::ObjectInspector() {
         HelperInspector(o);
         GivesLightInspector(o);
         if (o.kind == ObjKind::Light) LightInspector(o);
-        if (o.kind == ObjKind::Particles) ParticleInspector(o);
+        if (o.kind == ObjKind::Particles || o.kind == ObjKind::Beacon) ParticleInspector(o);
         if (o.kind == ObjKind::Ambient) AmbientInspector(o);
         if (o.kind == ObjKind::Prop || o.kind == ObjKind::Platform || o.kind == ObjKind::Pickup) BreakableInspector(o, ch_);
         if (o.kind == ObjKind::Prop) PhysicsInspector(o, ch_);

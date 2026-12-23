@@ -17,10 +17,11 @@ uint32_t areaKindColor(AreaKind k) {   // ochre, rust, wine, stone, wheat, moss,
     int i = (int)k; return i >= 0 && i < (int)AreaKind::COUNT ? c[i] : c[7];
 }
 
-bool areaContains(const MapArea& a, double x, double z) {
-    bool in = false; size_t n = a.pts.size(); if (n < 3) return false;
+bool areaContains(const MapArea& a, double x, double z) { return outlineContains(a.pts, x, z); }
+bool outlineContains(const std::vector<MapPt>& pts, double x, double z) {
+    bool in = false; size_t n = pts.size(); if (n < 3) return false;
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
-        const MapPt& p = a.pts[i]; const MapPt& q = a.pts[j];
+        const MapPt& p = pts[i]; const MapPt& q = pts[j];
         if ((p.z > z) != (q.z > z) && x < (q.x - p.x) * (z - p.z) / (q.z - p.z) + p.x) in = !in;
     }
     return in;

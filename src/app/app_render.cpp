@@ -639,7 +639,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 const WorldObject& o = objects[oi];
                 if (isZoneKind(o.kind) || Gone(o)) continue;   // zones: invisible (the editor shows their box)
                 if (o.kind == ObjKind::Spot && (playMode || plainView)) continue;   // NPC spots: editor only
-                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Contraption || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
+                if (shadowPart) { bool moves = playMode && (o.kind == ObjKind::Platform || o.kind == ObjKind::Contraption || o.kind == ObjKind::Pickup || o.kind == ObjKind::Door || o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Beacon || o.brk.on || o.phys.mode == 1); if (moves != (shadowPart == 2)) continue; }   // (the editor: everything stands still - what you change gets its shadows drawn again: TrackEditorChanges)   // (a lamp's baked map: what stays; its copy: what moves)
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if (lightShadowPass && AroundLight(o)) continue;
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
@@ -1337,12 +1337,21 @@ void App::Line3D(ImDrawList* dl, V3 a, V3 b, ImU32 col) {
 
 // ---------------------------------------------------------------- the dark zones (Lorey's concept: the swallowed lands)
 std::vector<EnvZone> App::DarkZonesNow() const {
-        std::vector<EnvZone> v; for (const EnvZone& z : info.zones) if (z.dark) v.push_back(z);
+        std::vector<EnvZone> v; for (const EnvZone& z : info.zones) if (z.dark && !z.gone()) v.push_back(z);
         if (info.environment == "dark") {   // the world's own air: one zone around everything (its middle never reached: the edge's far-seeing fog)
             EnvZone w; w.name = "(the world)"; w.env = "dark"; w.dark = true; w.deep = 1e7f; I3 c{ ifloor(camPos.x), ifloor(camPos.y), ifloor(camPos.z) };
             w.lo = { c.x - 50000, c.y - 50000, c.z - 50000 }; w.hi = { c.x + 50000, c.y + 50000, c.z + 50000 }; v.push_back(w);
         }
         return v;
+    }
+void App::BeaconsStep(double dt) {   // a lit beacon's zones lift, from it outward (lit before: they are gone)
+        if (!playMode) { if (!beaconLit.empty() || std::any_of(info.zones.begin(), info.zones.end(), [](const EnvZone& z) { return z.front >= 0; })) { beaconLit.clear(); if (shotDir.empty()) for (EnvZone& z : info.zones) z.front = -1; } return; }
+        for (EnvZone& z : info.zones) {
+            if (!z.beacon) continue; const WorldObject* b = nullptr; for (const WorldObject& o : objects) if (o.id == z.beacon && o.kind == ObjKind::Beacon) b = &o;
+            if (!b || !inv.has(z.beacon)) { z.front = -1; continue; }
+            auto it = beaconLit.emplace(z.beacon, 1e6).first; z.lift(LightAt(*b), it->second);
+        }
+        for (auto& kv : beaconLit) kv.second += dt;
     }
 void App::DarkZoneStep(double dt) {   // how far he is in one, and how deep (the camera in the editor)
         V3 at = playMode ? player.feet + V3{ 0, 0.9, 0 } : camPos; float in = 0, deep = 0;
@@ -1371,6 +1380,9 @@ void App::DarkZoneCB(LookCB& lc) const {   // the four dark zones nearest the ca
             const EnvZone& z = *zs[i].second;
             lc.dkLo[i][0] = (float)(z.lo.x - camPos.x); lc.dkLo[i][1] = (float)(z.lo.y - camPos.y); lc.dkLo[i][2] = (float)(z.lo.z - camPos.z); lc.dkLo[i][3] = std::max(1.f, z.deep);
             lc.dkHi[i][0] = (float)(z.hi.x + 1 - camPos.x); lc.dkHi[i][1] = (float)(z.hi.y + 1 - camPos.y); lc.dkHi[i][2] = (float)(z.hi.z + 1 - camPos.z); lc.dkHi[i][3] = 0;
+            V3 fr = z.from - camPos; lc.dkFront[i][0] = (float)fr.x; lc.dkFront[i][1] = (float)fr.y; lc.dkFront[i][2] = (float)fr.z; lc.dkFront[i][3] = z.front;
+            const int nc = z.drawn() ? (int)std::min<size_t>(z.pts.size(), kZoneCorners) : 0; lc.dkN[i] = (float)nc; double turn = 0; for (int q = 0; q < nc; q++) { const MapPt& p = z.pts[q], & r = z.pts[(q + 1) % nc]; turn += p.x * r.z - p.z * r.x; }
+            for (int q = 0; q < nc; q++) { const MapPt& p = z.pts[turn >= 0 ? q : nc - 1 - q]; lc.dkEdge[i * 16 + q / 2][(q & 1) * 2] = (float)(p.x - camPos.x); lc.dkEdge[i * 16 + q / 2][(q & 1) * 2 + 1] = (float)(p.z - camPos.z); }   // (the inside always on the left)
         }
         V3 la; bool lit = DarkLantern(la);
         if (!lit) la = playMode ? player.feet + V3{ 0, 1, 0 } : camPos;

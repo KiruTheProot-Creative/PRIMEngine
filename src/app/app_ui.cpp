@@ -80,6 +80,10 @@ void App::DrawHud(ImDrawList* dl) {
             static const ImU32 cols[] = { IM_COL32(120, 220, 120, 255), IM_COL32(255, 200, 90, 255), IM_COL32(150, 220, 255, 255), IM_COL32(200, 160, 255, 255), IM_COL32(255, 90, 50, 255), IM_COL32(120, 255, 170, 255), IM_COL32(230, 140, 90, 255) };
             for (const EnvZone& z : info.zones) {
                 ImU32 col = cols[std::max(0, findEnv(z.env)) % 7];
+                if (z.drawn()) {   // (drawn on the map: its own outline, below and above, a line up at each corner)
+                    for (size_t i = 0; i < z.pts.size(); i++) { const MapPt& a = z.pts[i], & b = z.pts[(i + 1) % z.pts.size()]; const double y0 = z.lo.y, y1 = z.hi.y + 1; Line3D(dl, { a.x, y0, a.z }, { b.x, y0, b.z }, col); Line3D(dl, { a.x, y1, a.z }, { b.x, y1, b.z }, col); Line3D(dl, { a.x, y0, a.z }, { a.x, y1, a.z }, col); }
+                    continue;
+                }
                 V3 c[8]; for (int i = 0; i < 8; i++) c[i] = { (double)((i & 1) ? z.hi.x + 1 : z.lo.x), (double)((i & 2) ? z.hi.y + 1 : z.lo.y), (double)((i & 4) ? z.hi.z + 1 : z.lo.z) };
                 const int e[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
                 for (auto& k : e) Line3D(dl, c[k[0]], c[k[1]], col);
@@ -575,10 +579,18 @@ bool App::ZoneFields(EnvZone& z) {   // returns true when "Delete" was clicked
             Prop("Outlines"); { const char* oc[2] = { "Purple", "Black" }; ImGui::SetNextItemWidth(160 * ui); ImGui::Combo("##dkol", &info.darkOutline, oc, 2); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every dark zone's outline colour (Lorey's two pictures).");
         }
-        Prop("From"); ImGui::InputInt3("##from", &z.lo.x);
-        Prop("To"); ImGui::InputInt3("##to", &z.hi.x);
-        if (ImGui::SmallButton("From = here")) z.lo = here;
-        if (FlowButton("To = here", true)) z.hi = here;
+        if (z.dark) { Prop("Its beacon"); BeaconField(z); }
+        if (z.drawn()) {
+            Prop("From height"); ImGui::InputInt("##fromy", &z.lo.y); Prop("Up to height"); ImGui::InputInt("##toy", &z.hi.y);
+            Hint("Its outline is drawn on the map (%d corners).", (int)z.pts.size());
+            if (ImGui::SmallButton("Open the Map editor")) { mapEdWin = true; mapEdTool = 0; mapEdSelKind = 4; mapEdSel = (int)(&z - info.zones.data()); }
+            if (FlowButton("Back to a box", true)) z.pts.clear();
+        } else {
+            Prop("From"); ImGui::InputInt3("##from", &z.lo.x);
+            Prop("To"); ImGui::InputInt3("##to", &z.hi.x);
+            if (ImGui::SmallButton("From = here")) z.lo = here;
+            if (FlowButton("To = here", true)) z.hi = here;
+        }
         if (FlowButton("Go there", true)) { player.feet = { (z.lo.x + z.hi.x) * 0.5 + 0.5, (double)std::min(z.lo.y, z.hi.y), (z.lo.z + z.hi.z) * 0.5 + 0.5 }; player.flying = true; }
         if (FlowButton("Delete", true)) del = true;
         if (!z.look.empty()) { ImGui::Separator(); LookEditor(z.look); }
@@ -1427,7 +1439,7 @@ void App::Inspector() {
             }
             else if (toolSel == 2) {
                 ImGui::SeparatorText("Add");
-                const std::pair<const char*, const char*> add[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Health", "@health" }, { "Key", "@key" }, { "Gem", "@gem" }, { "Chest", "@chest" }, { "Lever", "@lever" }, { "Checkpoint", "@checkpoint" }, { "Loading zone", "@loadzone" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Map Station", "@map-station" }, { "Enemy", "@enemy-walker" }, { "Save Station", "@save-station" }, { "Ambient light", "@ambient" }, { "Grapple point", "@grapple-point" }, { "Training dummy", "@dummy" } };
+                const std::pair<const char*, const char*> add[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Health", "@health" }, { "Key", "@key" }, { "Gem", "@gem" }, { "Chest", "@chest" }, { "Lever", "@lever" }, { "Beacon", "@beacon" }, { "Checkpoint", "@checkpoint" }, { "Loading zone", "@loadzone" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Map Station", "@map-station" }, { "Enemy", "@enemy-walker" }, { "Save Station", "@save-station" }, { "Ambient light", "@ambient" }, { "Grapple point", "@grapple-point" }, { "Training dummy", "@dummy" } };
                 for (int a = 0; a < (int)(sizeof add / sizeof add[0]); a++) { if (a) Flow(ButtonW(add[a].first)); if (ImGui::Button(add[a].first)) StartPlacing(add[a].second); }
                 Hint("Click an object in the viewport to pick it. To place a model (props, doors: a model with an \"open\" animation), drag it from the Assets into the viewport, or right-click it there > Place it. A placed object's Kind (Inspector) makes it a door, a platform, a pickup ..."); if (!placing.empty()) Hint("Placing: %s. R turns it, Alt puts it off the grid, right click stops.", placing.c_str()); }
             else Hint("More tools are coming to this slot.");

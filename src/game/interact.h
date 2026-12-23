@@ -16,6 +16,7 @@ double useHalf(const WorldObject& o, const ModelFrame& m, V3 dir);  // from its 
 V3 useMiddle(const WorldObject& o, const ModelFrame& m);            // its middle on the ground
 UseSpot chestSpot(const WorldObject& o, const ModelFrame& m, double px);   // both hands on the lid's front edge
 UseSpot leverSpot(const WorldObject& o, const ModelFrame& m, double px);   // his right hand on the handle
+UseSpot beaconSpot(const WorldObject& o, const ModelFrame& m, V3 feet, double px);   // on the side he is on, a step away
 UseSpot pickSpot(V3 thing, V3 feet, double yaw, double px);         // from where he is now: his right hand comes down on it
 UseSpot pushSpot(const WorldObject& door, const ModelFrame& m, V3 feet, double px);   // both hands on the door, on the side he is on
 bool useInFront(const WorldObject& o, const ModelFrame& m, V3 feet);   // he is on its front side
@@ -26,6 +27,7 @@ bool doorOpensHere(const DoorSettings& d, int side, bool unlocked);
 // when things happen in the clips (seconds in, at 24 frames a second)
 constexpr float kChestLid = 15 / 24.f, kChestGive = 30 / 24.f, kChestLeave = 34 / 24.f;      // the lid goes up; he has what is inside; he can walk off
 constexpr float kLeverMoves = 11 / 24.f, kLeverDone = 20 / 24.f, kLeverLeave = 26 / 24.f;    // the handle starts to move; it is down
+constexpr float kBeaconLit = 30 / 24.f, kBeaconLeave = 62 / 24.f;                            // the light goes up; he lowers his arm
 constexpr float kPickHand = 9 / 24.f, kPickLeave = 15 / 24.f;                                // his hand closes
 constexpr float kPushOpens = 12 / 24.f, kPushDone = 44 / 24.f, kPushLeave = 48 / 24.f;       // the door starts to move
 double pushTravel(float t);                                         // how far he has walked with the door by then (pixels, 22 in all)

@@ -877,7 +877,7 @@ std::vector<Box3> meshBoxes(const MeshModel& m, int maxCells, bool stillOnly) {
 }
 
 // ------------------------------------------------------------------ built-in looks for helper objects
-std::vector<std::string> builtinShapeNames() { return { "@chest", "@lever", "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@loadzone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
+std::vector<std::string> builtinShapeNames() { return { "@chest", "@lever", "@beacon", "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@loadzone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
 bool builtinShape(const std::string& name, MeshModel& m) {
     Builder B;
     auto colour = [&](uint32_t c) { Img im = solid(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, 1); int id = (int)B.imgs.size(); B.imgs.push_back(im); return id; };
@@ -933,6 +933,13 @@ bool builtinShape(const std::string& name, MeshModel& m) {
         const double a = 29 * 3.14159265358979 / 180, c = std::cos(a), sn = std::sin(a);   // (it leans from the start)
         for (size_t q = moves; q < B.v.size(); q++) { float* p = B.v[q].p; float* n = B.v[q].n; double y = p[1] - turnAt.y, z = p[2]; p[1] = (float)(turnAt.y + y * c - z * sn); p[2] = (float)(y * sn + z * c);
             double ny = n[1], nz = n[2]; n[1] = (float)(ny * c - nz * sn); n[2] = (float)(ny * sn + nz * c); }
+    }
+    else if (name == "@beacon") {   // a beacon: three steps, a pillar, an iron bowl for its fire (2 blocks to the rim)
+        int s = colour(0x5C5E62), d = colour(0x44464A), i = colour(0x2E2F33), l = colour(0x6E7076), c = colour(0x17120F);
+        slab({ -0.75, 0.0, -0.75 }, { 0.75, 0.15, 0.75 }, d); slab({ -0.58, 0.15, -0.58 }, { 0.58, 0.32, 0.58 }, s); slab({ -0.42, 0.32, -0.42 }, { 0.42, 0.46, 0.42 }, d);
+        slab({ -0.26, 0.46, -0.26 }, { 0.26, 1.45, 0.26 }, s); slab({ -0.34, 1.45, -0.34 }, { 0.34, 1.56, 0.34 }, l); slab({ -0.5, 1.56, -0.5 }, { 0.5, 1.68, 0.5 }, i);
+        slab({ -0.6, 1.68, 0.5 }, { 0.6, 2.0, 0.6 }, i); slab({ -0.6, 1.68, -0.6 }, { 0.6, 2.0, -0.5 }, i); slab({ -0.6, 1.68, -0.5 }, { -0.5, 2.0, 0.5 }, i); slab({ 0.5, 1.68, -0.5 }, { 0.6, 2.0, 0.5 }, i);
+        slab({ -0.5, 1.68, -0.5 }, { 0.5, 1.86, 0.5 }, c);
     }
     else if (name == "@visor-strut") {   // a helmet strut for the HUD (not in the object list)
         int d = colour(0x3A4352), m = colour(0x5A6578), c = colour(0x6CF0FF);

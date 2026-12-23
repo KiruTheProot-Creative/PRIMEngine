@@ -53,7 +53,7 @@ void App::UpdateGame(double dt) {
         world->liquidTimer += dt;   // water and lava flow 10 steps a second
         for (int k = 0; k < 3 && world->liquidTimer >= 0.1; k++) { world->liquidTimer -= 0.1; world->tickLiquids(); }
         if (world->liquidTimer > 0.3) world->liquidTimer = 0;
-        envState.update(dt, player.eye(), info.environment, info.zones, false);   // the air around you
+        BeaconsStep(playMode && (paused || frozen) ? 0 : std::min(dt, 0.05)); envState.update(dt, player.eye(), info.environment, info.zones, false);   // the air around you
         UpdateLook(dt, false); UpdateCamOpen(dt);
         CpuMark("game: lamp lights"); UpdateLampProxies(dt);
         bgLeft = 3.0;   // this frame's time for background work (rooms, meshing, uploads, far copies) - shared, so they don't all pile up in one frame

@@ -39,13 +39,14 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, COUNT = 23 };
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, Beacon = 23, COUNT = 24 };
 inline bool isZoneKind(ObjKind k) { return k == ObjKind::Trigger || k == ObjKind::LoadZone; }   // a box, not a model: its own size, nothing to bump into
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 22); }
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 23); }
 // a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
 // do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
 struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
 struct SpotSettings { int act = 2; float faceYaw = 0; };
+// a beacon (Use: he lights it, for good): its flame (its particles), its light and the dark zones tied to it (EnvZone::beacon) follow
 // a chest (Use: he opens it, what is inside is his, it stays open) and a lever (Use: he pulls it, again: back) - see interact.h
 struct ChestItem { int what = 0; std::string name; int amount = 1; };   // what: 0 an item (name: its id), 1 a key, 2 gold, 3 something counted
 struct UseSettings {

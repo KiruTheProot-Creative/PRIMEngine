@@ -236,6 +236,14 @@ int App::RunQuickLook() {
             take(ash, "dark_zone_wall", LightStyle::Classic, false); pics.back().loose = true;
             shotZones = { z }; shotZones[0].deep = 30; { double hl = std::sqrt(d.x * d.x + d.z * d.z); shotLantern = true; shotLanternAt = ash.eye + V3{ d.x / hl, 0, d.z / hl } * 3.2 + V3{ d.z / hl, 0, -d.x / hl } * 1.6 + V3{ 0, -0.6, 0 }; }   // (the light at his side, as in play)
             take(ash, "dark_zone_lantern", LightStyle::Classic, false); pics.back().loose = true; shotLantern = false;
+            {   // a drawn outline (an L), its corner ahead, seen from outside; then its beacon lit: the light half way through it
+                const double hl = std::sqrt(d.x * d.x + d.z * d.z); const V3 f{ d.x / hl, 0, d.z / hl }, r{ f.z, 0, -f.x }; EnvZone o = z; o.deep = 20; o.pts.clear();
+                for (auto& q : { std::pair<double, double>{ 7, 2 }, { 7, 60 }, { 60, 60 }, { 60, -60 }, { 24, -60 }, { 24, 2 } }) { V3 p = e + f * q.first + r * q.second; o.pts.push_back({ p.x, p.z }); } o.fit(); o.hi.y = ifloor(e.y) + 14;
+                shotZones = { o }; take(ash, "dark_zone_drawn", LightStyle::Classic, false); pics.back().loose = true;
+                EnvZone l = z; l.deep = 30; const V3 bq = e + f * 9 + r * 2.4; I3 g{ ifloor(bq.x), ifloor(e.y) + 6, ifloor(bq.z) }; while (g.y > e.y - 14 && !SolidAt(g.x, g.y - 1, g.z)) g.y--;
+                WorldObject b; b.id = nextObjId++; b.model = "@beacon"; ApplyPreset(b); b.pos = { g.x + 0.5, (double)g.y, g.z + 0.5 }; objects.push_back(b); RebuildSolids(); l.lift(LightAt(b), 1e6); l.front = 26; shotZones = { l };
+                take(ash, "dark_zone_lifting", LightStyle::Classic, false); pics.back().loose = true; objects.pop_back(); RebuildSolids();
+            }
             shotZones.clear(); shotLook.clear(); UpdateLook(0, true);
         }
         {   // the built-in chest and lever: shut, half open, open; up, down
@@ -280,6 +288,19 @@ int App::RunQuickLook() {
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
                 ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             };
+            {   // the map editor: a dark zone drawn as its tool does it, a new beacon tied to it
+                const std::vector<EnvZone> keepZones = info.zones; const size_t n0 = objects.size(); const float keepUi = settings.uiScale; info.zones.clear(); mapEdWin = true; mapEdZoom = 3; mapEdQueued = 0; mapEdQueue.clear();
+                auto mapFrame = [&]() { titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize); MapEditorWindow(); ImGui::Render(); const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); };
+                for (int f = 0; f < 700 && (f < 4 || !mapEdQueue.empty()); f++) { mapFrame(); swap->Present(0, 0); retired.clear(); }
+                const double x = mapEdCX, y = mapEdCZ; WorldObject b; b.id = nextObjId++; b.model = "@beacon"; ApplyPreset(b); b.name = "Hill beacon"; b.pos = { x + 6, 40, y - 4 }; objects.push_back(b); ZoneFromMap({ { x - 40, y - 24 }, { x - 6, y - 34 }, { x + 30, y - 20 }, { x + 22, y + 10 }, { x - 4, y + 4 }, { x - 20, y + 26 }, { x - 44, y + 12 } });
+                const bool good = info.zones.size() == 1 && info.zones[0].drawn() && info.zones[0].beacon == b.id && mapEdSelKind == 4 && info.zones[0].hi.y - info.zones[0].lo.y >= 64; Log(std::string("map editor: a dark zone drawn, ") + (good ? "tied to the beacon inside it, heights " + std::to_string(info.zones[0].lo.y) + " to " + std::to_string(info.zones[0].hi.y) : "FAILED")); if (!good) titleProblem = "drawing a dark zone on the map didn't work";
+                for (int f = 0; f < 3; f++) { mapFrame(); if (f < 2) { swap->Present(0, 0); retired.clear(); } }
+                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "map_editor_dark_zone"); SaveShot(std::string(path)); swap->Present(0, 0); retired.clear(); Log(path);
+                mapEdWin = false; if (world) { world->trackColumns = false; world->columnsChanged.clear(); } objects.resize(n0); info.zones = keepZones; ZonesSave(); mapEdSel = -1; mapEdSelKind = 0; settings.uiScale = keepUi;
+            }
+            const std::vector<EnemyDef> keepFoes = enemyBook.list; if (!DifficultyFoe()) {   // (no enemy here: a stand-in for the difficulty screen)
+                MeshModel mm = meshModels["@chest"]; for (const char* c : { "s_idle", "s_guard" }) { AnimClip a; a.name = c; a.length = 1; mm.clips.push_back(a); } mm.name = "Stand-in"; meshModels["Stand-in"] = mm; EnemyDef d; d.id = "standin"; d.name = "Stand-in"; d.model = "Stand-in"; d.prefix = "s_"; enemyBook.list = { d };
+            }
             OpenTitle(true);
             if (!titleOn) titleProblem = "the title screen didn't open";
             else {
@@ -309,6 +330,7 @@ int App::RunQuickLook() {
                         }
                         OnKey(VK_RETURN, false);
                     }
+                    enemyBook.list = keepFoes; steps += foeFor >= 0 ? ", an enemy stood there" : ", NO enemy";
                     Log("title flow: " + steps + (flowLeaving ? " - burning into the game as " + flowName + ", look " + flowLook.text() + (menuHeroSRV ? ", drawn live" : ", NOT drawn") : " - DIDN'T reach the burn"));
                     if (!flowLeaving) titleProblem = "New Game's screens didn't lead into the game"; if (flowLook.hair != 5 || flowLook.eyes != 6 || !menuHeroSRV) titleProblem = "the character creator didn't work"; game.player.bodyModel = bodyWas;
                 }
@@ -316,7 +338,7 @@ int App::RunQuickLook() {
                 bool played = playMode;
                 if (played && journeySlot >= 0) {   // one life: dying ends the journey in its save, and nothing writes over it
                     const int slot = journeySlot; const bool hard = journeyHard == 3 && std::fabs(playRules.damageTaken / std::max(1e-3f, difficulty(3).damage)) < 5; journeyHard = kOneLife; SaveJourney(nullptr); play.cause = "tested it"; JourneyFell(); SaveGame g; const bool read = readSave(saveSlotPath(projectDir, slot), g);
-                    const bool good = hard && read && g.fallen && g.fell == "tested it" && g.difficulty == kOneLife && journeySlot < 0 && journeyFell; Log(std::string("one life: ") + (good ? "the journey is over in its save, nothing writes to it any more" : "FAILED")); if (!good) titleProblem = "one life didn't end the journey"; journeyFell = false; journeyHard = kNormal; deleteSave(projectDir, slot);
+                    const bool good = hard && read && g.fallen && g.fell == "tested it" && g.difficulty == kOneLife && journeySlot < 0 && journeyFell; Log(std::string("one life: ") + (good ? "the journey is over in its save, nothing writes to it any more" : "FAILED")); if (!good) titleProblem = "one life didn't end the journey"; journeyFell = false; journeyHard = kNormal; journeySlot = slot; SaveJourney(nullptr);   // (the journey back, for what is tested next)
                 }
                 if (playMode) { loadingOn = false; questLog.set(questBook, "Quick look", "Draw the HUD"); QuestSync(); }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
@@ -342,6 +364,15 @@ int App::RunQuickLook() {
                     Log(std::string("using things: ") + (got ? "a chest opened, its key, gold and items his" : "the chest FAILED") + (again ? "; a lever opened a door and shut it again, by hand it stays shut" : "; the lever FAILED"));
                     if (!got || !again) titleProblem = "using things (a chest, a lever) didn't work";
                     objects.resize(n0); found.clear(); foundT = 0; useAnim.clear(); doorGpu.clear(); doorRt.clear(); evHeld.clear();
+                }
+                if (playMode) {   // a drawn dark zone around him and its beacon: dark, lit, the dark goes from the beacon outward and stays gone
+                    const size_t n0 = objects.size(); const std::vector<EnvZone> keepZones = info.zones; const V3 c = player.feet, fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }; const float in0 = heroDarkIn;
+                    WorldObject o; o.id = nextObjId++; o.model = "@beacon"; ApplyPreset(o); o.name = "Test beacon"; o.pos = c + fw * 1.9; objects.push_back(o); EnvZone z; z.name = "Test dark"; z.env = "dark"; z.dark = true; z.deep = 6; z.pts = { { c.x - 20, c.z - 20 }, { c.x + 20, c.z - 14 }, { c.x + 24, c.z + 20 }, { c.x, c.z + 9 }, { c.x - 20, c.z + 20 } }; z.lo.y = ifloor(c.y) - 20; z.hi.y = ifloor(c.y) + 20; z.fit(); z.beacon = o.id; info.zones = { z };
+                    auto run = [&](double secs) { for (double t = 0; t < secs; t += 0.05) { BeaconsStep(0.05); DarkZoneStep(0.05); } }; const V3 far1{ c.x - 17, c.y + 1, c.z - 17 };
+                    run(1); const bool dark = heroDarkIn > 0.9f && info.zones[0].front < 0 && SwitchedOff(objects.back()); player.onGround = true; const char* say = ""; const int r = UseInReach(&say); const bool lit = r == (int)o.id && UseGo(r) && inv.has(o.id) && !SwitchedOff(objects.back()) && UseInReach() != r;
+                    run(1.6); const bool half = info.zones[0].front > 0 && !info.zones[0].contains(c) && info.zones[0].contains(far1); run(16); const bool over = info.zones[0].gone() && DarkZonesNow().empty() && heroDarkIn < 0.02f; beaconLit.clear(); run(0.1); const bool stays = info.zones[0].gone();
+                    Log(std::string("beacon: ") + (dark ? "dark around him" : "NOT dark") + (lit ? ", lit (" + std::string(say) + ")" : ", lighting it FAILED") + (half ? ", near it free first" : ", the dark didn't go from it outward") + (over && stays ? ", then all of it, and it stays gone" : ", it did NOT go")); if (!(dark && lit && half && over && stays)) titleProblem = "the beacon didn't lift its dark zone";
+                    inv.taken.erase(o.id); objects.resize(n0); info.zones = keepZones; beaconLit.clear(); heroDarkIn = in0; heroDarkDeep = 0; useAnim.clear(); doorGpu.clear(); emitters.clear();
                 }
                 if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
                     spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;

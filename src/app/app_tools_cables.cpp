@@ -815,6 +815,7 @@ bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "breakable") return o.brk.on;
         if (k == "chest") return o.kind == ObjKind::Chest;
         if (k == "lever") return o.kind == ObjKind::Lever;
+        if (k == "beacon") return o.kind == ObjKind::Beacon;
         if (k == "enemy") return o.kind == ObjKind::Enemy;
         return true;
     }

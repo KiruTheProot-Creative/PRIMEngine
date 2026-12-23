@@ -492,11 +492,11 @@ void App::UpdateParticles(double dt) {
         // emitters placed in the world (they run in the editor too, so you see what you make)
         std::set<uint32_t> seen;
         for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Particles) continue;
+            if (o.kind != ObjKind::Particles && o.kind != ObjKind::Beacon) continue;
             seen.insert(o.id);
             auto it = emitters.find(o.id); if (it == emitters.end()) it = emitters.emplace(o.id, ParticleEmitter(o.particles, o.id * 2654435761u)).first;
             it->second.s = o.particles;   // edits show at once
-            it->second.pitch = o.pitch; it->second.roll = o.roll; it->second.update(dt, EmitterOrigin(o), o.yaw, world.get(), !SwitchedOff(o));
+            it->second.pitch = o.pitch; it->second.roll = o.roll; it->second.update(dt, o.kind == ObjKind::Beacon ? LightAt(o) - V3{ 0, 0.35, 0 } : EmitterOrigin(o), o.yaw, world.get(), !SwitchedOff(o));
         }
         for (auto it = emitters.begin(); it != emitters.end();) { if (!seen.count(it->first)) it = emitters.erase(it); else ++it; }
         for (ParticleEmitter& e : fx) e.update(dt, { 0, 0, 0 }, 0, world.get(), false);

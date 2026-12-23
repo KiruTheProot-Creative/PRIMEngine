@@ -2414,6 +2414,9 @@ cbuffer LookCB : register(b10)
     float4 gLzPos[4];  // each one's bottom middle (camera-relative), w how far it spills out (blocks)
     float4 gLzSize[4]; // half its width, its height, half its depth
     float4 gLzTurn[4]; // which way its front looks: x, z
+    float4 gDkN;       // the dark zones once more: how many corners each one's outline has (0: a plain box)
+    float4 gDkFront[4];   // a zone whose beacon is lit: where the beacon is (camera-relative), w how far its light has pushed the dark back (below 0: not lit)
+    float4 gDkEdge[64];   // the outlines from above, 32 corners each, two in a row: x z x z (camera-relative)
 };
 Texture2D gExposure : register(t16);   // 1x1: the eye's adaptation (stops), see PS_Adapt
 Texture2D gLumTex : register(t17);     // log brightness of the picture, with mips (PS_LumLog)
@@ -2633,11 +2636,48 @@ bool dkRay(float3 d, int k, out float t0, out float t1)   // where the view ray 
     t0 = max(max(mn.x, mn.y), mn.z); t1 = min(min(mx.x, mx.y), mx.z);
     return t1 > max(t0, 0);
 }
+float2 dkCorner(int k, int i) { float4 e = gDkEdge[k * 16 + i / 2]; return (i & 1) ? e.zw : e.xy; }
+// the same for its real outline: a where the ray first enters it, b where it leaves it for good, gap how much of the way up to there (or to far) is outside
+bool dkHit(float3 d, int k, float far1, out float a, out float b, out float gap)
+{
+    float t0, t1; gap = 0; bool hit = dkRay(d, k, t0, t1); a = max(t0, 0); b = t1; int n = (int)gDkN[k];
+    if (!hit || n < 3) return hit;
+    float2 v = d.xz; if (dot(v, v) < 1e-10) v = float2(1e-5, 0);
+    float S = a, F = max(min(t1, far1), S), len = 0, first = 1e9, last = -1e9; int in0 = 0;
+    float2 p = dkCorner(k, n - 1); float sp = p.x * v.y - p.y * v.x;
+    [loop] for (int i = 0; i < n; i++)   // (corners run so that the inside is on the left; each corner is on one side of the ray or the other: no gaps between edges)
+    {
+        float2 q = dkCorner(k, i); float sq = q.x * v.y - q.y * v.x;
+        if ((sp >= 0) != (sq >= 0))
+        {
+            float2 e = q - p; float den = v.x * e.y - v.y * e.x, t = (p.x * e.y - p.y * e.x) / (abs(den) > 1e-12 ? den : 1e-12); bool into = sq > sp;
+            if (t < S) in0 += into ? 1 : -1; else if (into) first = min(first, t);
+            if (!into) last = max(last, t);
+            len += (into ? -1 : 1) * clamp(t, S, F);
+        }
+        p = q; sp = sq;
+    }
+    a = in0 > 0 ? S : first; if (a >= t1) return false;
+    b = min(t1, last); gap = max(max(min(b, far1), a) - a - len, 0);
+    return b > a;
+}
 float dkDepth(float3 p, int k)   // -1 outside zone k; 0 at its side .. 1 its deepest (the ground and the top are no edge)
 {
     float3 a = p - gDkLo[k].xyz, b = gDkHi[k].xyz - p;
     if (any(a < 0) || any(b < 0)) return -1;
-    return saturate(min(min(a.x, a.z), min(b.x, b.z)) / max(gDkLo[k].w, 1));
+    int n = (int)gDkN[k]; float m = min(min(a.x, a.z), min(b.x, b.z));
+    if (n >= 3)
+    {
+        bool ins = false; m = 1e9; float2 u = dkCorner(k, n - 1);
+        [loop] for (int i = 0; i < n; i++)
+        {
+            float2 w = dkCorner(k, i), e = w - u, r = p.xz - u;
+            if ((u.y > p.z) != (w.y > p.z) && r.x < e.x * r.y / e.y) ins = !ins;
+            r -= e * saturate(dot(r, e) / max(dot(e, e), 1e-6)); m = min(m, dot(r, r)); u = w;
+        }
+        if (!ins) return -1; m = sqrt(m);
+    }
+    return saturate(m / max(gDkLo[k].w, 1));
 }
 float dkFar(int2 q, float lz)   // the distance at another pixel (the sky: far)
 {
@@ -2663,8 +2703,8 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     bool sky = zb >= 0.99999;
     float lz = sky ? 1e5 : linDepth(zb), dist = sky ? 1e5 : lz / max(dot(dir, gCamF.xyz), 1e-3);
     float3 P = dir * dist;
-    int zk = -1; float a = 1e9, b = 0;   // the nearest zone along this pixel's ray
-    [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float t0, t1; if (dkRay(dir, k, t0, t1) && max(t0, 0) < a) { a = max(t0, 0); b = t1; zk = k; } }
+    const float3 c0 = c; int zk = -1; float a = 1e9, b = 0, gap = 0;   // the nearest zone along this pixel's ray
+    [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float ta, tb, g; if (dkHit(dir, k, dist, ta, tb, g) && ta < a) { a = ta; b = tb; gap = g; zk = k; } }
     if (zk < 0) return c;
     const float nudge = 0.06 + dist * dist * 2e-6;   // (far off, distances are less exact)
     if (a >= dist + nudge * 2) return c;             // (what this pixel shows is in front of the zone)
@@ -2727,7 +2767,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         }
     }
     {   // the fog: only the part of the view inside the zone counts; Wren's lantern keeps a bubble of it thin
-        float seg = max(min(b, dist) - a, 0);
+        float seg = max(min(b, dist) - a - gap, 0);
         float br = lerp(4.8, 3.3, deep), tc = dot(lant, dir), h2 = br * br - (dot(lant, lant) - tc * tc);   // (85 / 58 px)
         if (h2 > 0 && gDkLant.w > 0.01) { float s0 = tc - sqrt(h2), s1 = tc + sqrt(h2); seg -= max(min(s1, min(b, dist)) - max(s0, a), 0) * 0.88 * gDkLant.w; }
         float start = lerp(0, 4.0, deep), fall = lerp(24, 5.9, deep), fmax = lerp(0.92, 0.985, deep);   // (edge: 430 px; deep: from 70 px, 105 px, up to 98.5 %)
@@ -2780,6 +2820,13 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
             wc += col * op * through; through *= 1 - saturate(op);
         }
         c = c * through + wc;
+    }
+    if (gDkFront[zk].w >= 0)   // its beacon is lit: the light runs out from there and the dark burns off before it (what this pixel shows goes by where its ray ends in the zone)
+    {
+        float3 e = dir * min(min(b, dist), 1e4), wp = e + gCamPos.xyz; float r = length(e - gDkFront[zk].xyz), fr = gDkFront[zk].w;
+        float n = rnoise(wp.xz * 0.21 + wp.y * 0.13 + gDk0.w * 0.25) * 0.65 + rnoise(wp.xz * 0.7 - wp.y * 0.4 - gDk0.w * 0.6) * 0.35, x = r - fr + (n - 0.5) * 9;
+        c = lerp(c0, c, smoothstep(-1, 5, x));
+        c += float3(1.0, 0.78, 0.42) * (0.55 * exp(-abs(x) * 0.8) + 0.10 * exp(-abs(x) * 0.18)) * saturate(fr / 6);   // the edge of the light, gold
     }
     return c;
 }

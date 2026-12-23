@@ -21,6 +21,9 @@ UseSpot chestSpot(const WorldObject& o, const ModelFrame& m, double px) {
 UseSpot leverSpot(const WorldObject& o, const ModelFrame& m, double px) {   // (the handle to his right: 7 px)
     V3 n = useFront(o), f = n * -1.0, right{ f.z, 0, -f.x }; return facing(useMiddle(o, m) + n * (useHalf(o, m, n) + 7.8 * px) - right * (7 * px), n);
 }
+UseSpot beaconSpot(const WorldObject& o, const ModelFrame& m, V3 feet, double px) {
+    V3 c = useMiddle(o, m), n = feet - c; n.y = 0; const double l = std::sqrt(n.x * n.x + n.z * n.z); n = l > 0.05 ? n * (1 / l) : useFront(o); return facing(c + n * (useHalf(o, m, n) + 14 * px), n);
+}
 UseSpot pickSpot(V3 thing, V3 feet, double yaw, double px) {
     V3 f{ thing.x - feet.x, 0, thing.z - feet.z }; double l = std::sqrt(f.x * f.x + f.z * f.z);
     f = l > 0.05 ? f * (1 / l) : V3{ std::sin(yaw), 0, std::cos(yaw) };

@@ -32,6 +32,7 @@ const Need& needOf(When w) {
         { "a chest is opened:", true, false, false, false, "chest" },
         { "a lever is pulled:", true, false, false, false, "lever" },
         { "a lever is put back:", true, false, false, false, "lever" },
+        { "a beacon is lit:", true, false, false, false, "beacon" },
     };
     return n[std::clamp((int)w, 0, (int)When::COUNT - 1)];
 }
@@ -105,6 +106,7 @@ std::string describe(const EventCard& c) {
     case When::ChestOpened: s = "When " + orAny(w.target, "a chest") + " is opened"; break;
     case When::LeverPulled: s = "When " + orAny(w.target, "a lever") + " is pulled"; break;
     case When::LeverBack: s = "When " + orAny(w.target, "a lever") + " is put back"; break;
+    case When::BeaconLit: s = "When " + orAny(w.target, "a beacon") + " is lit"; break;
     default: break;
     }
     for (size_t k = 0; k < c.ifs.size(); k++) {

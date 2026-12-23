@@ -248,7 +248,7 @@ struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
 struct alignas(16) VisorCB { float tint[4], grade[4], lines[4], edge[4], misc[4], hud[4], outline[4]; };
-struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4], dkSw[8][4], lz0[4], lzPos[4][4], lzSize[4][4], lzTurn[4][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
+struct alignas(16) LookCB { float k0[4], k1[4], shadow[4], high[4], adapt[4], death[4], deathCol[4], flare[4], flareCol[4], boot[4], bootCam[4], dk0[4], dkLant[4], dkCam[4], dkLo[4][4], dkHi[4][4], dkSw[8][4], lz0[4], lzPos[4][4], lzSize[4][4], lzTurn[4][4], dkN[4], dkFront[4][4], dkEdge[64][4]; };   // the colour look (b10)   // the visor's look (post-processing)   // a block model's meshes (16^3 pieces) and collision
 
 struct App;
 inline App* g_app = nullptr;
@@ -459,7 +459,7 @@ struct App {
     // the map editor (app_mapeditor.cpp): the whole world from above; areas, paths and text drawn by hand (mapnotes.h), saved with the world
     bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex; ParchmentJob mapEdJob;   // (the picture: drawn on a worker thread)
     std::vector<std::pair<int, int>> mapEdQueue; size_t mapEdQueued = 0, mapEdPicDone = 0; int mapEdCyTop = 0, mapEdCyBottom = 0; bool mapEdPicDirty = false;
-    double mapEdCX = 0, mapEdCZ = 0; float mapEdZoom = 4, mapEdPathWidth = 2; int mapEdTool = 0, mapEdSel = -1, mapEdSelKind = 0;   // (sel kind: 1 area, 2 path, 3 text)
+    double mapEdCX = 0, mapEdCZ = 0; float mapEdZoom = 4, mapEdPathWidth = 2; int mapEdTool = 0, mapEdSel = -1, mapEdSelKind = 0;   // (sel kind: 1 area, 2 path, 3 text, 4 a dark zone: its place in the world's zones)
     std::vector<MapPt> mapEdDraft; MapPt mapEdDragFrom, mapEdRectFrom; ImVec2 mapEdPress{ 0, 0 }; int mapEdDragCorner = -1, mapEdDragWhat = 0; bool mapEdRectOn = false, mapEdMoved = false, mapEdFocusText = false;
     void MapEditorWindow(); void MapEditorStart(); void MapEditorScanStep(); void MapEditorPicture(); void MapNotesSave();
     bool MapColumnOfBlock(BlockId v, int y, MapColumn& c);
@@ -493,7 +493,7 @@ struct App {
     // his hands on things (app_use.cpp): kind 1 a chest, 2 a lever, 3 a thing on the ground, 4 a heavy door; stage 0 walking up, 1 turning to it, 2 the clip
     struct HeroUseRun { int kind = 0; uint32_t id = 0; int stage = 0; double t = 0, yawFrom = 0, went = 0; UseSpot to; V3 from{ 0, 0, 0 }; bool began = false, did = false; } heroUse;
     std::map<uint32_t, float> useAnim, useShadowAt; std::vector<Found> found; float foundT = 0;   // how far open each chest / pulled each lever is (0..1); what he just got
-    int UseInReach(const char** label = nullptr) const; bool UseGo(int id); void UseStep(Controls& c, V3 camFwd, V3 camRight, double dt); void UseDo(); void DoorOpens(const WorldObject& o); void UpdateUsables(double dt);
+    void MakeBeacon(WorldObject& o); int UseInReach(const char** label = nullptr) const; bool UseGo(int id); void UseStep(Controls& c, V3 camFwd, V3 camRight, double dt); void UseDo(); void DoorOpens(const WorldObject& o); void UpdateUsables(double dt);
     void FoundShow(const std::vector<Found>& got); void HudFound(ImDrawList* dl); void UseInspector(WorldObject& o); void UseGuide(ImDrawList* dl, const WorldObject& o);
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
@@ -872,7 +872,9 @@ struct App {
     std::map<int, double> evFlash;   // Play mode: when each card last ran (the panel lights it up)
     bool Hid(uint32_t id) const { return evHidden.count(id) || brkGone.count(id); }   // hidden by an event card, broken, or still inside something breakable
     bool Gone(const WorldObject& o) const { return playMode && Hid(o.id); }
-    bool SwitchedOff(const WorldObject& o) const { return playMode && (Hid(o.id) || evOff.count(o.id)); }
+    std::map<uint32_t, double> beaconLit; void BeaconsStep(double dt); void ZonesSave() { if (!worldDir.empty()) info.save(worldDir); }   // (lit in this world: how long ago, seconds) the dark zones tied to them lift
+    bool BeaconField(EnvZone& z); void ZoneFromMap(const std::vector<MapPt>& pts); std::string BeaconName(uint32_t id) const; bool mapEdLink = false;
+    bool SwitchedOff(const WorldObject& o) const { return playMode && (Hid(o.id) || evOff.count(o.id) || (o.kind == ObjKind::Beacon && !inv.has(o.id))); }   // (a beacon: until he lights it)
     std::set<uint32_t> brkGone;   // breakables broken now, and what is hidden in unbroken ones
     struct EvHost : EventHost {
         App& a; explicit EvHost(App& app) : a(app) {}
