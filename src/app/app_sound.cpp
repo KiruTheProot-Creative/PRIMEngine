@@ -171,7 +171,7 @@ bool App::SubmitLoop(IXAudio2SourceVoice* v, const WavData& orig, const WavData&
         return SUCCEEDED(v->SubmitSourceBuffer(&b));
     }
 
-IXAudio2SourceVoice* App::PlaySound(SoundSet& set, float vol, const V3* at, int tag) { const SoundUse* u = set.pick(soundSeed); return u ? PlaySound(*u, vol, at, tag) : nullptr; }
+IXAudio2SourceVoice* App::PlaySound(const SoundSet& set, float vol, const V3* at, int tag) { const SoundUse* u = set.pick(soundSeed); return u ? PlaySound(*u, vol, at, tag) : nullptr; }
 
 float App::CatVolume(int cat) const {
         float g = cat == SND_WEAPONS ? settings.volWeapons : cat == SND_MOVEMENT ? settings.volMovement : cat == SND_ENEMIES ? settings.volEnemies

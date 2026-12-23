@@ -6,26 +6,27 @@
 
 namespace mc {
 
-const char* shifterSoundName(int s) { static const char* n[] = { "He sees it", "It vanishes", "Swings", "Is hit", "Falls" }; return s >= 0 && s < ShifterSettings::SOUNDS ? n[s] : ""; }
+const char* shifterSoundName(int s) { static const char* n[] = { "He sees it", "It vanishes", "Swings", "Is hit", "Falls", "It appears" }; return s >= 0 && s < ShifterSettings::SOUNDS ? n[s] : ""; }
 void shifterSettingsSave(std::ostream& f, const ShifterSettings& s) {
-    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << "\n";
-    for (int k = 0; k < ShifterSettings::SOUNDS; k++) if (!s.sounds[k].empty()) f << "shiftersound " << k << " " << escText(soundUseText(s.sounds[k])) << "\n";
+    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << " " << s.tall << "\n";
+    for (int k = 0; k < ShifterSettings::SOUNDS; k++) for (const SoundUse& u : s.sounds[k].sounds) if (!u.empty()) f << "shiftersound " << k << " " << escText(soundUseText(u)) << "\n";
 }
 bool shifterSettingsLine(const std::string& line, ShifterSettings& s) {
     std::istringstream l(line); std::string k, a; l >> k;
     if (k == "shifter") {
         ShifterSettings t; if (l >> t.looksFrom >> t.looksTo >> t.farOff >> t.wildHealth >> t.trueHealth >> t.wildDamage >> t.trueDamage >> t.wildLumen >> t.trueLumen) {
-            if (l >> a && a != "-") t.shape = unescText(a); for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
+            if (l >> a && a != "-") t.shape = unescText(a); if (float h = 0; l >> h) t.tall = std::clamp(h, 1.f, 2.5f); for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
             t.looksFrom = std::clamp(t.looksFrom, 1, 50); t.looksTo = std::clamp(t.looksTo, t.looksFrom, 50); t.farOff = std::clamp(t.farOff, 8.f, 60.f); t.wildHealth = std::max(1.f, t.wildHealth); t.trueHealth = std::max(1.f, t.trueHealth); s = t; }
         return true;
     }
-    if (k == "shiftersound") { int i = -1; if (l >> i >> a && i >= 0 && i < ShifterSettings::SOUNDS) soundUseFrom(unescText(a), s.sounds[i]); return true; }
+    if (k == "shiftersound") { int i = -1; if (l >> i >> a && i >= 0 && i < ShifterSettings::SOUNDS) { SoundUse u; if (soundUseFrom(unescText(a), u)) s.sounds[i].sounds.push_back(u); } return true; }
     return false;
 }
 
 double shifterForm(const ShifterMemory& m) { return m.phase >= 4 ? 3 : m.phase - 1 + (m.need > 0 ? std::min(1.0, (double)m.looks / m.need) : 0); }
 ShifterBlend shifterBlend(double f) {
-    static const double K[4][3] = { { 0, 0, 0 }, { 0.38, 0.12, 0 }, { 1, 0.97, 0.3 }, { 1, 1, 1 } }; f = std::clamp(f, 0.0, 3.0); const int i = std::min(2, (int)f); const double q = f - i;
+    static const double K[4][3] = { { 0, 0, 0 }, { 0.3, 0.12, 0 }, { 0.8, 0.97, 0.3 }, { 1, 1, 1 } };   // (still a little too tall while it stands close: only finished is it his size)
+    f = std::clamp(f, 0.0, 3.0); const int i = std::min(2, (int)f); const double q = f - i;
     auto at = [&](int k) { return K[i][k] + (K[i + 1][k] - K[i][k]) * q; }; return { at(0), at(1), at(2), f >= 1.5, f >= 2 };
 }
 double shifterDistance(const ShifterSettings& s, double f, double deep) {
@@ -57,7 +58,7 @@ ShifterDo shifterStep(ShifterRun& r, ShifterMemory& m, const ShifterSettings& s,
     } else if (m.phase >= 4 && ((r.looked && r.since > 0.4) || r.t > 7 || in.dist < 3)) { r.st = ShifterRun::Fighting; r.t = 0; return ShifterDo::Fight; }
     // only while nobody looks: changed a little, somewhere else
     if (r.looked && r.hidden > 2.5) { fed(r, m, s); away(r, 2 + r.rnd() * 5); return ShifterDo::Leave; }
-    if (r.hidden > (in.dist > r.want * 1.8 ? 2 : 14)) { away(r, 0.5 + r.rnd() * 2); return ShifterDo::Leave; }
+    if (r.hidden > (in.dist > r.want * 1.8 ? 2 : 22)) { away(r, 0.5 + r.rnd() * 2); return ShifterDo::Leave; }
     return ShifterDo::None;
 }
 ShifterDo shifterStruck(ShifterRun& r, const ShifterMemory& m) {
@@ -68,18 +69,45 @@ void shifterPlaced(ShifterRun& r, bool ok) { if (!ok) { r.wait = 0.7; return; } 
 void shifterFightOver(ShifterRun& r) { away(r, 15 + r.rnd() * 10); }
 void shifterHeroDied(ShifterRun& r, ShifterMemory& m) { if (m.phase >= 4) { m.phase = 3; m.looks = 0; m.need = 0; } away(r, 20 + r.rnd() * 10); }
 
-bool shifterPlace(const World& w, const EnvZone& z, V3 hero, V3 eye, V3 look, double dist, ShifterRun& r, const std::function<bool(V3)>& seenNow, const std::function<bool(V3, V3)>& clear, V3& out) {
+bool shifterPlace(const World& w, const EnvZone& z, V3 hero, V3 eye, V3 look, double dist, ShifterRun& r, const std::function<bool(V3)>& seenNow, const std::function<bool(V3, V3)>& clear, V3& out, int tries, double tall) {
     const V3 up{ 0, 1, 0 }; V3 fw{ look.x, 0, look.z }; { const double l = std::hypot(fw.x, fw.z); fw = l > 1e-6 ? fw * (1 / l) : V3{ 0, 0, 1 }; } const V3 rt{ fw.z, 0, -fw.x }; double best = -1;
     auto solid = [&](V3 p) { return !w.boxFree({ p.x, p.y, p.z }, 0.2, 0.4); };
-    for (int k = 0; k < 48; k++) {
+    for (int k = 0; k < tries; k++) {
         const double a = r.rnd() * 6.283185307, d = dist * (0.85 + 0.3 * r.rnd()); V3 p{ hero.x + std::sin(a) * d, hero.y, hero.z + std::cos(a) * d }; double y; if (!enemyFloor(w, p, 7, 9, y)) continue; p.y = y;
-        if (z.depthAt(p + up * 0.9) < 0 || !w.boxFree(p + up * 0.05, 0.3, 1.9) || seenNow(p)) continue;
+        if (z.depthAt(p + up * 0.9) < 0 || !w.boxFree(p + up * 0.05, 0.3, tall) || seenNow(p)) continue;
         const V3 head = p + up * 1.6; bool peek = clear(eye, head); if (!peek) for (V3 q : { eye + rt * 2.5, eye - rt * 2.5, eye + fw * 3.5 }) if (clear(eye, q) && clear(q, head)) { peek = true; break; } if (!peek) continue;   // (a few steps and he sees it)
         const V3 to = normalize(V3{ hero.x - p.x, 0, hero.z - p.z }), side{ to.z, 0, -to.x }; double score = r.rnd() * 0.6 + ((p.x - hero.x) * fw.x + (p.z - hero.z) * fw.z > 0 ? 0.5 : 0);
         if (solid(p + side * 0.9 + up * 1.2) || solid(p - side * 0.9 + up * 1.2)) score += 2; else if (solid(p - to * 1.1 + up * 1.2)) score += 0.8; if (solid(p + to * 0.9 + side * 0.6 + up * 0.7) || solid(p + to * 0.9 - side * 0.6 + up * 0.7)) score += 1;   // (beside something, in front of it, half behind it)
         if (score > best) { best = score; out = p; }
     }
     return best >= 0;
+}
+
+V3 shifterPoint(const ShifterSpot& s, double out, double high, double across) {
+    const double a = s.lean * out * 3.14159265358979 / 180; return s.at + s.side * (s.shift * out + std::sin(a) * high + std::cos(a) * across) + V3{ 0, std::cos(a) * high - std::sin(a) * across, 0 };
+}
+bool shifterCover(const World& w, const EnvZone& z, V3 hero, V3 eye, V3 look, double angle, double dist, double tall, bool bold, float rnd, const std::function<bool(V3, V3)>& clear, ShifterSpot& out) {
+    const V3 d{ std::sin(angle), 0, std::cos(angle) }; auto solid = [&](V3 p) { return !w.boxFree({ p.x, p.y - 0.1, p.z }, 0.08, 0.2); };
+    double ground = hero.y, y; if (enemyFloor(w, hero + d * dist, 7, 9, y)) ground = y;   // (the ground out there may be higher or lower)
+    // from him outward, at the height of its chest: the first thing it could stand behind, and the free place right after it
+    double s = dist * 0.75; for (; s < dist * 1.25; s += 0.25) if (solid({ hero.x + d.x * s, ground + tall * 0.6, hero.z + d.z * s })) break; if (s >= dist * 1.25) return false;
+    double b = s; for (; b < s + 3; b += 0.1) if (!solid({ hero.x + d.x * b, ground + tall * 0.6, hero.z + d.z * b })) break; if (b >= s + 3) return false;
+    V3 at = hero + d * (b + kShiftWide + 0.08); at.y = ground; if (!enemyFloor(w, at, 2.2, 3, y)) return false; at.y = y;
+    if (z.depthAt(at + V3{ 0, 0.9, 0 }) < 0 || !w.boxFree(at + V3{ 0, 0.05, 0 }, 0.24, tall * 0.97)) return false;
+    V3 to{ at.x - eye.x, 0, at.z - eye.z }; { const double l = std::hypot(to.x, to.z); if (l < 1) return false; to = to * (1 / l); } ShifterSpot q; q.at = at; q.side = { to.z, 0, -to.x }; q.cover = true;
+    for (double h : { 0.96, 0.7, 0.45, 0.12 }) for (double a : { -kShiftWide, 0.0, kShiftWide }) if (clear(eye, shifterPoint(q, 0, tall * h, a))) return false;   // (all of it has to be out of sight)
+    for (int k = 0; k < 2; k++) {
+        q.side = q.side * ((k == 0) == (rnd < 0.5f) ? 1 : -1);
+        for (double sh = 0.05; sh < 1.15; sh += 0.1) {
+            q.shift = sh; q.lean = 14; const V3 foot = q.at + q.side * sh; if (!enemyFloor(w, foot, 0.4, 0.4, y) || !w.boxFree(foot + V3{ 0, 0.45, 0 }, 0.2, tall * 0.5)) break;
+            if (!clear(eye, shifterPoint(q, 1, tall * 0.92, 0))) continue; if (!w.boxFree(shifterPoint(q, 1, tall * 0.92, 0) - V3{ 0, 0.15, 0 }, 0.14, 0.3)) break;
+            if (bold) { const V3 more = q.at + q.side * (sh + 0.25); if (enemyFloor(w, more, 0.4, 0.4, y) && w.boxFree(more + V3{ 0, 0.45, 0 }, 0.2, tall * 0.5)) q.shift += 0.25; }
+            else if (clear(eye, shifterPoint(q, 1, tall * 0.12, 0)) && clear(eye, shifterPoint(q, 1, tall * 0.45, -kShiftWide))) break;   // (more than a peek: the other side, perhaps)
+            const double ahead = (at.x - hero.x) * look.x + (at.z - hero.z) * look.z; q.score = 1 + rnd * 0.6 + (ahead > 0 ? 0.6 : 0) - std::fabs(b - dist) / std::max(1.0, dist); out = q; return true;
+        }
+        q.side = q.side * ((k == 0) == (rnd < 0.5f) ? 1 : -1);
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------- its body
@@ -115,8 +143,8 @@ MeshModel shifterBody(const MeshModel& hero) {
     return m;
 }
 bool shifterFits(const MeshModel& a, const MeshModel& b) { return a.raw.size() == b.raw.size() && a.parts.size() == b.parts.size() && a.vpart == b.vpart; }
-MeshModel shifterThin(const MeshModel& b) {   // narrower, taller, its arms too long
-    MeshModel m = b; m.clips.clear(); const double y0 = b.lo.y, cx = (b.lo.x + b.hi.x) * 0.5, cz = b.parts.empty() ? 0 : b.parts[0].pivot[2], X = 0.6, Y = 1.22, Z = 0.62, ARM = 1.24;
+MeshModel shifterThin(const MeshModel& b, double tall) {   // narrower, taller, its arms too long
+    MeshModel m = b; m.clips.clear(); const double y0 = b.lo.y, cx = (b.lo.x + b.hi.x) * 0.5, cz = b.parts.empty() ? 0 : b.parts[0].pivot[2], X = 0.6, Y = tall, Z = 0.62, ARM = 1.2;
     std::vector<double> shoulder(b.parts.size(), NAN);   // of the arm a part belongs to: how high its joint is
     for (size_t i = 0; i < b.parts.size(); i++) { const int p = b.parts[i].parentPart; if (p >= 0 && p < (int)i && !std::isnan(shoulder[p])) shoulder[i] = shoulder[p]; else if (p >= 0 && b.parts[i].name.find("arm") != std::string::npos) shoulder[i] = y0 + (b.parts[i].pivot[1] - y0) * Y; }
     auto move = [&](double& x, double& y, double& z, int part) { x = cx + (x - cx) * X; y = y0 + (y - y0) * Y; z = cz + (z - cz) * Z; if (part >= 0 && part < (int)shoulder.size() && !std::isnan(shoulder[part])) y = shoulder[part] + (y - shoulder[part]) * ARM; };

@@ -53,7 +53,7 @@ float randomPitch(const SoundUse& s, uint32_t& seed) {
     return std::clamp(s.pitch * (1 + r * s.pitchVar), 0.05f, 4.f);
 }
 
-const SoundUse* SoundSet::pick(uint32_t& seed) {
+const SoundUse* SoundSet::pick(uint32_t& seed) const {
     std::vector<int> ok; for (int i = 0; i < (int)sounds.size(); i++) if (!sounds[i].empty()) ok.push_back(i);
     if (ok.empty()) return nullptr;
     if (ok.size() == 1) { last = ok[0]; return &sounds[ok[0]]; }

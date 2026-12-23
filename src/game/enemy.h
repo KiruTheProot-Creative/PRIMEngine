@@ -36,7 +36,7 @@ struct EnemyDef {
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
     bool inOrder = false;                            // his attacks one after the other, always the same way round (else by weight)
-    std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
+    std::vector<EnemyAttack> attacks; SoundSet sounds[SOUNDS];   // (several for one moment: a random one each time)
     const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)
 };
 const char* enemySoundName(int s);

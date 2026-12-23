@@ -72,7 +72,7 @@ bool EnemyBook::save(const std::string& path) const {
         f << "enemy " << tok(e.id) << "\n name " << tok(e.name) << "\n model " << tok(e.model) << "\n prefix " << tok(e.prefix) << "\n weapon " << tok(e.weapon) << "\n body " << e.size << " " << e.health << " " << e.poise << " " << e.openDamage << " " << e.lumen << " " << e.rises
           << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n blood " << (e.blood ? 1 : 0) << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
         for (const EnemyAttack& a : e.attacks) f << " attack " << tok(a.clip) << " " << a.damage << " " << a.nearPx << " " << a.farPx << " " << a.from << " " << a.to << " " << a.from2 << " " << a.to2 << " " << a.weight << " " << (a.heavy ? 1 : 0) << "\n";
-        for (int k = 0; k < EnemyDef::SOUNDS; k++) if (!e.sounds[k].empty()) f << " sound " << k << " " << escText(soundUseText(e.sounds[k])) << "\n";
+        for (int k = 0; k < EnemyDef::SOUNDS; k++) for (const SoundUse& u : e.sounds[k].sounds) if (!u.empty()) f << " sound " << k << " " << escText(soundUseText(u)) << "\n";   // (a line each)
         f << "end\n";
     }
     return f.done();
@@ -94,7 +94,7 @@ bool EnemyBook::load(const std::string& path) {
         else if (k == "group") l >> e->atOnce >> e->call;
         else if (k == "eyes") { int on = 1; l >> on >> e->eyeColor; e->eyes = on != 0; }
         else if (k == "attack") { EnemyAttack t; int hv = 0; if (l >> a >> t.damage >> t.nearPx >> t.farPx >> t.from >> t.to >> t.from2 >> t.to2 >> t.weight >> hv) { t.clip = untok(a); t.heavy = hv != 0; e->attacks.push_back(t); } }
-        else if (k == "sound") { int i = -1; if (l >> i >> a && i >= 0 && i < EnemyDef::SOUNDS) soundUseFrom(unescText(a), e->sounds[i]); }
+        else if (k == "sound") { int i = -1; if (l >> i >> a && i >= 0 && i < EnemyDef::SOUNDS) { SoundUse u; if (soundUseFrom(unescText(a), u)) e->sounds[i].sounds.push_back(u); } }
     }
     for (EnemyDef& q : list) { q.size = std::clamp(q.size, 0.3f, 4.f); q.health = std::max(1.f, q.health); q.poise = std::max(1.f, q.poise); q.speed = std::clamp(q.speed, 0.2f, 4.f); q.rises = std::clamp(q.rises, 0, 9); q.atOnce = std::clamp(q.atOnce, 1, 9); q.kneel = std::clamp(q.kneel, 0.f, 30.f); if (version < 2 && q.prefix == "skel_" && q.size == 1) { q.size = SKEL_SIZE; if (q.speed == 1) q.speed = SKEL_SPEED; } q.call = std::clamp(q.call, 0.f, 60.f); }
     return true;

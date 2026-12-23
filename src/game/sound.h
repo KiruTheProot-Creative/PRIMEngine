@@ -41,9 +41,9 @@ struct TimelinePlay {
 
 // several sounds for one thing: each time one of them, picked at random (never the same one twice in a row)
 struct SoundSet {
-    std::vector<SoundUse> sounds; int last = -1;
+    std::vector<SoundUse> sounds; mutable int last = -1;
     bool empty() const { for (const SoundUse& s : sounds) if (!s.empty()) return false; return true; }
-    const SoundUse* pick(uint32_t& seed);
+    const SoundUse* pick(uint32_t& seed) const;      // a random one, never the same twice running
 };
 
 // the player's own sounds

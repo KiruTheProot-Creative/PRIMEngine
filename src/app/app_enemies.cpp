@@ -62,7 +62,7 @@ void App::EnemyDied(const WorldObject& o, const EnemyDef& d) {   // for good (un
 void App::EnemiesReturn() {   // he rested, or came back to life: they all stand again
         for (auto& kv : worldMem) kv.second.slain.clear(); evSlain.clear(); enemyRt.clear(); enemyEyesFx.clear(); if (heroLockId) heroLockId = 0;
     }
-void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundUse& s = d.sounds[k]; V3 at = r.pos + V3{ 0, 1, 0 }; if (s.empty()) { if (k == EnemyDef::Step) NpcStepSound(r.pos); return; } PlaySoundIn(SND_ENEMIES, s, 1, &at); }
+void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundSet& s = d.sounds[k]; V3 at = r.pos + V3{ 0, 1, 0 }; if (s.empty()) { if (k == EnemyDef::Step) NpcStepSound(r.pos); return; } PlaySoundIn(SND_ENEMIES, s, 1, &at); }
 
 void App::EnemyHits() {   // his blade (swept since the last frame) or his shield bash against them, once a swing
         if (!heroCombat.active || heroCombat.move == Move::None || heroFin.which >= 0) return;
@@ -151,7 +151,7 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
             if (st == EnemyState::Finished) pose = poseBetween(m, c, (float)std::clamp(r.run.ct, 0.0, L)); else pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
-        r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale;
+        r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale; if (o.id == kShifterId) { r.at.pos = r.at.pos + shiftSpot.side * (shiftSpot.shift * shiftOut); r.at.roll = ShifterRoll(r.at.yaw); }   // (leaning out from behind its cover)
         auto W = [&](V3 q) { return objectPoint(r.at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
         // the sword in his hand, and its blade's line (no sword picked, or no line on it: as long as Lorey's starter sword)
         r.blade0[0] = r.blade1[0]; r.blade0[1] = r.blade1[1]; r.bladeWas = r.bladeOn; r.bladeOn = false; r.sword = false;
@@ -243,7 +243,7 @@ void App::EnemiesWindow() {
             ImGui::SeparatorText("Attacks");
             for (size_t i = 0; i < d.attacks.size(); i++) { EnemyAttack& a = d.attacks[i]; ImGui::PushID((int)i); ImGui::Text("%s", a.clip.c_str()); Prop("Damage"); ImGui::SliderFloat("##ad", &a.damage, 0, 100, "%.0f"); done(); Prop("How often"); ImGui::SliderFloat("##aw", &a.weight, 0, 5, a.weight <= 0 ? "never" : "%.1f"); done(); ImGui::PopID(); }
             ImGui::SeparatorText("Eyes"); if (ImGui::Checkbox("Glow##ene", &d.eyes)) save = true; float ec[3] = { ((d.eyeColor >> 16) & 255) / 255.f, ((d.eyeColor >> 8) & 255) / 255.f, (d.eyeColor & 255) / 255.f }; ImGui::SameLine(); if (ImGui::ColorEdit3("##enec", ec, ImGuiColorEditFlags_NoInputs)) d.eyeColor = ((uint32_t)std::lround(ec[0] * 255) << 16) | ((uint32_t)std::lround(ec[1] * 255) << 8) | (uint32_t)std::lround(ec[2] * 255); done();
-            ImGui::SeparatorText("Sounds"); for (int k = 0; k < EnemyDef::SOUNDS; k++) { Prop(enemySoundName(k)); if (SoundEdit(("##ens" + std::to_string(k)).c_str(), d.sounds[k], false)) save = true; }
+            ImGui::SeparatorText("Sounds"); for (int k = 0; k < EnemyDef::SOUNDS; k++) { ImGui::TextDisabled("%s", enemySoundName(k)); if (SoundSetEdit(("##ens" + std::to_string(k)).c_str(), d.sounds[k])) save = true; }
             if (gone) { enemyBook.list.erase(enemyBook.list.begin() + enemySel); enemySel = std::min(enemySel, (int)enemyBook.list.size() - 1); save = true; }
         } else ImGui::TextDisabled("Make an enemy on the left.");
         ImGui::EndChild(); ImGui::End(); if (save) EnemiesSave();

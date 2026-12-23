@@ -12,9 +12,9 @@ const EnvZone* App::ShifterZoneNow() const {   // the dark zone he is in, if one
 bool App::ShifterReady() {   // its body: the hero's, with its own clips; the shape it starts as
         auto h = meshModels.find(game.player.bodyModel); if (h == meshModels.end() || h->second.parts.empty() || h->second.findClip("idle") < 0) return false;
         std::string shape = shiftSet.shape; if (shape.empty()) for (const auto& kv : meshModels) if (!kv.first.empty() && kv.first[0] != '@' && Lower(kv.first).find("shifter") != std::string::npos && shifterFits(h->second, kv.second)) { shape = kv.first; break; }   // (the developer's own, by its name)
-        const std::string key = h->first + "|" + std::to_string(h->second.raw.size()) + "|" + std::to_string(h->second.clips.size()) + "|" + shape; if (key == shiftBodyKey && meshModels.count(kShifter)) return true;
-        shiftBodyKey = key; shiftBody = shifterBody(h->second); auto s = meshModels.find(shape); shiftShape = s != meshModels.end() && shifterFits(h->second, s->second) ? s->second : shifterThin(shiftBody); shiftShape.clips.clear();
-        shiftHead = headTexels(shiftBody); meshModels[kShifter] = shiftBody; modelGpu.erase(kShifter); enemyEyesOf.erase(kShifter); shiftForm = -1; return true;
+        const std::string key = h->first + "|" + std::to_string(h->second.raw.size()) + "|" + std::to_string(h->second.clips.size()) + "|" + shape + "|" + std::to_string(shiftSet.tall); if (key == shiftBodyKey && meshModels.count(kShifter)) return true;
+        shiftBodyKey = key; shiftBody = shifterBody(h->second); auto s = meshModels.find(shape); shiftShape = s != meshModels.end() && shifterFits(h->second, s->second) ? s->second : shifterThin(shiftBody, shiftSet.tall); shiftShape.clips.clear();
+        shiftHead = headTexels(shiftBody); meshModels[kShifter] = shiftBody; modelGpu.erase(kShifter); enemyEyesOf[kShifter] = EnemyEyes{}; shiftForm = -1; for (const WeaponDef& w : game.weapons) if (w.name == HeroSword()) GpuModel(w.model); return true;
     }
 static ComPtr<ID3D11ShaderResourceView> pictureOf(ID3D11Device* dev, const ArmorPicture& p) {
         ComPtr<ID3D11ShaderResourceView> v; D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)p.w; d.Height = (UINT)p.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -27,24 +27,51 @@ void App::ShifterShape(double form) {   // (only while nobody sees it) as much o
         if (b.sword && shiftDark) for (const WeaponDef& w : game.weapons) if (w.name == HeroSword()) if (auto wm = meshModels.find(w.model); wm != meshModels.end()) { ArmorPicture q{ wm->second.tw, wm->second.th, wm->second.tex }; shifterPaint(q, {}, 0, 0); shiftSword = GpuModel(w.model); shiftSword.tex = pictureOf(dev.Get(), q); shiftSwordOf = w.model; }   // (his sword, black)
         enemyBook.extra.clear(); enemyBook.extra.push_back(shifterDef(shiftSet, m, form >= 3, HeroSword()));
     }
-bool App::ShifterSeen(V3 feet, bool* middle) const {   // any of it in the picture with nothing in between; near the picture's middle
-        const double tall = HeroBodyScale() * std::max(0.5, meshModels.count(kShifter) ? meshModels.at(kShifter).sy : 1.0); if (middle) *middle = false; bool any = false; const V3 d = feet - camPos; const double l = std::max(0.05, std::hypot(d.x, d.z)); const V3 side{ d.z / l * 0.35, 0, -d.x / l * 0.35 };
-        for (const V3& q : { V3{ 0, tall * 0.93, 0 }, V3{ 0, tall * 0.6, 0 }, V3{ 0, 0.25, 0 }, side + V3{ 0, tall * 0.7, 0 }, V3{ -side.x, tall * 0.7, -side.z } }) {
-            const V3 p = feet + q; ImVec2 s; if (!Project(p, s)) continue; const float u = (s.x - vx) / std::max(1, (int)rw), v = (s.y - vy) / std::max(1, (int)rh); if (u < -0.04f || u > 1.04f || v < -0.04f || v > 1.04f || !SeesFrom(camPos, p)) continue;
-            any = true; if (middle && std::fabs(u - 0.5f) < 0.24f && v > 0.08f && v < 0.92f) *middle = true;
+bool App::ShifterSeen(V3 feet, bool* middle) const { ShifterSpot s; s.at = feet; const V3 d = feet - camPos; const double l = std::max(0.05, std::hypot(d.x, d.z)); s.side = { d.z / l, 0, -d.x / l }; return ShifterShows(s, 0, middle); }
+bool App::ShifterShows(const ShifterSpot& s, double out, bool* middle) const {   // any of it in the picture with nothing in between (as far out as it leans); its face near the picture's middle
+        const double tall = HeroBodyScale() * std::max(0.5, meshModels.count(kShifter) ? meshModels.at(kShifter).sy : 1.0); if (middle) *middle = false; bool any = false; const double W = kShiftWide + 0.05;
+        static const double P[8][2] = { { 0.92, 0 }, { 0.97, 1 }, { 0.97, -1 }, { 0.72, 1 }, { 0.72, -1 }, { 0.45, 1 }, { 0.45, -1 }, { 0.1, 0 } };
+        for (int k = 0; k < 8; k++) {
+            const V3 p = shifterPoint(s, out, tall * P[k][0], W * P[k][1]); ImVec2 q; if (!Project(p, q)) continue; const float u = (q.x - vx) / std::max(1, (int)rw), v = (q.y - vy) / std::max(1, (int)rh); if (u < -0.04f || u > 1.04f || v < -0.04f || v > 1.04f || !SeesFrom(camPos, p)) continue;
+            any = true; if (middle && k == 0 && std::fabs(u - 0.5f) < 0.26f && v > 0.05f && v < 0.95f) *middle = true;
         }
         return any;
+    }
+void App::ShifterTell(int k, V3 at) {   // one of its sounds, from where it is (far off in the fog: still heard, from that side)
+        const SoundSet& s = shiftSet.sounds[k]; if (s.empty()) return; const V3 e = player.eye(), d = at - e; const double l = length(d); if (l > 10) at = e + d * (10 / l); PlaySoundIn(SND_ENEMIES, s, 1, &at);
+    }
+bool App::ShifterPeeks(double dt) {   // behind its cover: out it leans while he doesn't see it, and back behind it when he has walked on. True: some of it can be seen now
+        const bool shows = ShifterShows(shiftSpot, shiftOut); if (shows || !shiftSpot.cover) { return shows; }
+        const V3 moved = camPos - shiftEye; shiftRe -= dt;
+        if (dot(moved, moved) > 1.0 && shiftRe <= 0) {   // (from where he is now, what hid it may not hide it any more)
+            shiftRe = 0.35; const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e; auto it = enemyRt.find(kShifterId); if (!home || it == enemyRt.end()) return false;
+            const V3 d = shiftSpot.at - player.feet; const double l = std::hypot(d.x, d.z), tall = HeroBodyScale() * meshModels[kShifter].sy; ShifterSpot q;
+            for (double a : { 0.0, 0.05, -0.05 }) if (l > 2 && shifterCover(*world, *home, player.feet, camPos, camFwdNow, std::atan2(d.x, d.z) + a, l, tall, shiftForm >= 2, dot(shiftSpot.side, V3{ d.z, 0, -d.x }) > 0 ? 0.2f : 0.8f, [&](V3 x, V3 y) { return SeesFrom(x, y); }, q) && length(q.at - shiftSpot.at) < 2.5) {
+                shiftSpot = q; shiftOut = 0; shiftEye = camPos; it->second.pos = q.at; it->second.heading = std::atan2(player.feet.x - q.at.x, player.feet.z - q.at.z) * 180 / 3.14159265358979; return false; }
+        }
+        const double was = shiftOut; shiftOut = std::min(1.0, shiftOut + dt / 1.4); (void)was; return false;
+    }
+bool App::ShifterSearch(const EnvZone& home, double form) {   // a few tries each frame (all at once is a hitch). True: over, one way or the other
+        if (shiftTries < 0) { shiftTries = 0; shiftBest = ShifterSpot{}; return false; }
+        const double tall = HeroBodyScale() * meshModels[kShifter].sy; auto clear = [&](V3 a, V3 b) { return SeesFrom(a, b); };
+        if (shiftTries < 72) {
+            for (int k = 0; k < 3; k++, shiftTries++) { ShifterSpot q; if (shifterCover(*world, home, player.feet, camPos, camFwdNow, shiftRun.rnd() * 6.283185307, shiftRun.want, tall, form >= 2, shiftRun.rnd(), clear, q) && q.score > shiftBest.score && !ShifterShows(q, 0)) shiftBest = q; }
+            if (shiftBest.score > 1.9 || (shiftTries >= 45 && shiftBest.cover)) return true; return false;
+        }
+        if (shiftBest.cover) return true; shiftTries++;   // nothing to hide behind out there: beside something, or in the open, while he looks elsewhere
+        V3 at; if (shifterPlace(*world, home, player.feet, camPos, camFwdNow, shiftRun.want, shiftRun, [&](V3 p) { return ShifterSeen(p); }, clear, at, 4, tall)) { shiftBest = ShifterSpot{}; shiftBest.at = at; shiftBest.score = 0; return true; }
+        return shiftTries > 84;
     }
 
 void App::ShifterTake(bool smoke) {   // gone from the world
         for (size_t i = objects.size(); i-- > 0;) if (objects[i].id == kShifterId) objects.erase(objects.begin() + i);
         auto it = enemyRt.find(kShifterId); if (it == enemyRt.end()) return; const V3 at = it->second.pos + V3{ 0, it->second.tall * (it->second.run.down() ? 0.15 : 0.5), 0 }; const double half = it->second.run.down() ? 0.2 : it->second.tall * 0.4;
-        if (heroLockId == kShifterId) heroLockId = 0; evSlain.erase(kShifterId); enemyRt.erase(it); if (!smoke) return;
+        if (heroLockId == kShifterId) heroLockId = 0; evSlain.erase(kShifterId); shiftGpu = std::move(it->second.gpu); shiftSpot = ShifterSpot{}; shiftOut = 0; enemyRt.erase(it); if (!smoke) return;
         for (int k = 0; k < 2; k++) {   // black, and a little violet light in it
             ParticleSettings p; p.rate = 0; p.burst = k ? 40 : 90; p.life = k ? 0.7f : 1.3f; p.lifeVar = 0.4f; p.spread = 180; p.speed = k ? 1.3f : 0.8f; p.speedVar = 0.5f; p.gravity = 0.5f; p.drag = 1.4f; p.area = PArea::Box; p.areaSize = { 0.25, half, 0.25 }; p.shape = k ? PShape::Dot : PShape::Smoke;
             p.size0 = k ? 0.10f : 0.42f; p.size1 = k ? 0.02f : 0.75f; p.additive = k > 0; p.glow = k ? 2.4f : 0.f; p.color0 = k ? 0xA24CFF : 0x08050C; p.color1 = k ? 0x3C0C78 : 0x000000; p.alpha0 = k ? 0.9f : 0.85f; p.alpha1 = 0; SpawnFx(p, at, { 0, 1, 0 });
         }
-        if (!shiftSet.sounds[ShifterSettings::Gone].empty()) PlaySoundIn(SND_ENEMIES, shiftSet.sounds[ShifterSettings::Gone], 1, &at);
+        ShifterTell(ShifterSettings::Gone, at);
     }
 void App::ShifterFights() {   // from standing there to fighting, at once
         auto it = enemyRt.find(kShifterId); const EnemyDef* d = enemyBook.find(kShifter); if (it == enemyRt.end() || !d) return; EnemyRt& r = it->second; const double ct = r.run.ct;
@@ -59,7 +86,8 @@ void App::ShifterHeroDied() { if (shiftZone.empty()) return; SaveGame::Shifted& 
 void App::ShifterRested() { if (shiftRun.st != ShifterRun::Away) shifterFightOver(shiftRun); ShifterTake(false); }
 
 void App::ShifterStep(double dt) {
-        if (!playMode || !world) return; if (shiftLieT < 0) { shiftLieT = 0; ShifterTake(true); }
+        if (!playMode || !world) return; const auto t0 = std::chrono::steady_clock::now(); struct Took { App* a; std::chrono::steady_clock::time_point t; ~Took() { const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); a->shiftSlowest = std::max(a->shiftSlowest, ms); a->SlowNote("the Shifter", ms); } } took{ this, t0 };
+        if (shiftRun.st == ShifterRun::Fighting) { shiftOut *= std::exp(-dt * 10); } if (shiftLieT < 0) { shiftLieT = 0; ShifterTake(true); }
         const EnvZone* z = ShifterZoneNow(); const std::string key = z ? CurrentWorld() + "|" + z->name : "";
         if (z && key != shiftZone && shiftRun.st == ShifterRun::Away) { shiftZone = key; shiftRun.wait = 7 + shiftRun.rnd() * 8; }   // (just come in)
         WorldObject* o = ShifterObject(); if (shiftRun.st != ShifterRun::Away && (!o || !enemyRt.count(kShifterId))) { if (!o || shiftRun.t > 1) { shifterFightOver(shiftRun); ShifterTake(false); o = nullptr; } }
@@ -67,7 +95,7 @@ void App::ShifterStep(double dt) {
         ShifterSenses s; s.inZone = z && key == shiftZone; s.heroOk = !play.dead() && !player.flying && !talk.on && !zoneRun.stage && heroFin.which < 0 && !heroSwim;
         auto it = enemyRt.find(kShifterId); const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e;
         if (shiftRun.st != ShifterRun::Away && it != enemyRt.end()) {
-            const V3 d = player.feet - it->second.pos; s.dist = length(d); s.closing = (shiftDist - s.dist) / std::max(1e-4, dt); if (std::fabs(s.closing) > 30) s.closing = 0; shiftDist = s.dist; s.onScreen = ShifterSeen(it->second.pos, &s.middle);
+            const V3 d = player.feet - it->second.pos; s.dist = length(d); s.closing = (shiftDist - s.dist) / std::max(1e-4, dt); if (std::fabs(s.closing) > 30) s.closing = 0; shiftDist = s.dist; if (shiftRun.st == ShifterRun::Watch) { ShifterPeeks(dt); s.onScreen = ShifterShows(shiftSpot, shiftOut, &s.middle); }
             if (!home || !home->dark || !home->contains(it->second.pos + V3{ 0, 0.9, 0 })) if (!it->second.run.down() || (home && home->front >= 0)) { shifterFightOver(shiftRun); ShifterTake(true); return; }   // (the light of a beacon reached it, or it ran out of the dark)
         }
         if (shiftRun.st == ShifterRun::Fighting && it != enemyRt.end()) {
@@ -77,14 +105,15 @@ void App::ShifterStep(double dt) {
         }
         const double deep = home ? std::max(0.f, home->depthAt(player.feet + V3{ 0, 0.9, 0 })) : 0; const V3 was = it != enemyRt.end() ? it->second.pos + V3{ 0, 1, 0 } : V3{ 0, 0, 0 };
         const ShifterDo w = shifterStep(shiftRun, m, shiftSet, s, deep, dt); q = { m.phase, m.looks, m.need, m.beaten };
-        if (shiftRun.firstLook && !shiftSet.sounds[ShifterSettings::Looked].empty()) PlaySoundIn(SND_ENEMIES, shiftSet.sounds[ShifterSettings::Looked], 1, &was);
+        if (w != ShifterDo::Appear) shiftTries = -1;   // (he went out while it looked for a place: from the start next time)
+        if (shiftRun.firstLook) ShifterTell(ShifterSettings::Looked, was);
         if (w == ShifterDo::Leave) ShifterTake(false); else if (w == ShifterDo::Vanish) ShifterTake(true); else if (w == ShifterDo::Fight) ShifterFights();
         else if (w == ShifterDo::Appear) {
             if (!home || !ShifterReady()) { shiftRun.wait = 5; return; }
-            const double form = shifterForm(m); if (std::fabs(form - shiftForm) > 1e-6 || form >= 1) ShifterShape(form);   // (what he wears may have changed too)
-            V3 at; const bool ok = shifterPlace(*world, *home, player.feet, camPos, camFwdNow, shiftRun.want, shiftRun, [&](V3 p) { return ShifterSeen(p); }, [&](V3 a, V3 b) { return SeesFrom(a, b); }, at);
-            shifterPlaced(shiftRun, ok); if (!ok) return;
-            ShifterTake(false); WorldObject n; n.id = kShifterId; n.kind = ObjKind::Enemy; n.model = kShifter; n.enemy.type = kShifter; n.collide = Collide::None; n.scale = HeroBodyScale(); n.pos = at; n.yaw = std::atan2(player.feet.x - at.x, player.feet.z - at.z) * 180 / 3.14159265358979 + 180; objects.push_back(n);
+            const double form = shifterForm(m); if (shiftTries < 0) { if (std::fabs(form - shiftForm) > 1e-6 || form >= 1) ShifterShape(form); if (objects.capacity() < objects.size() + 2) objects.reserve(objects.size() + 64); }   // (one thing a frame: its looks first - what he wears may have changed too -, then where, then it is there)
+            shiftRun.wait = 0; if (!ShifterSearch(*home, form)) return; shiftTries = -1; if (shiftBest.score < 0 || ShifterShows(shiftBest, 0)) { const bool seen = shiftBest.score >= 0; shifterPlaced(shiftRun, false); shiftRun.wait = seen ? 0.1 : 2; return; }
+            ShifterTake(false); shiftSpot = shiftBest; if (!shiftSpot.cover) { const V3 d = shiftSpot.at - camPos; const double l = std::max(0.05, std::hypot(d.x, d.z)); shiftSpot.side = { d.z / l, 0, -d.x / l }; } shiftOut = 0; shiftEye = camPos; shiftRe = 0; const V3 at = shiftSpot.at; shifterPlaced(shiftRun, true); shiftRun.want = std::max(3.0, length(player.feet - at));
+            WorldObject n; n.id = kShifterId; n.kind = ObjKind::Enemy; n.model = kShifter; n.enemy.type = kShifter; n.collide = Collide::None; n.scale = HeroBodyScale(); n.pos = at; n.yaw = std::atan2(player.feet.x - at.x, player.feet.z - at.z) * 180 / 3.14159265358979 + 180; objects.push_back(n); enemyRt[kShifterId].gpu = std::move(shiftGpu); ShifterTell(ShifterSettings::Appears, at + V3{ 0, 1.5, 0 });
             const MeshModel& b = meshModels[kShifter]; const char* stand = form >= 2 ? "shw_guard" : "shw_idle"; const int c = b.findClip(stand); shiftClip = stand; shiftPoseAt = c >= 0 ? shiftRun.rnd() * b.clips[c].length : 0; shiftDist = length(player.feet - at);
         }
     }
@@ -97,8 +126,8 @@ void App::ShifterUI() {
         ImGui::SeparatorText("How it hunts"); Prop("Looks to the next phase"); ImGui::DragIntRange2("##shl", &s.looksFrom, &s.looksTo, 0.1f, 1, 50, "from %d", "to %d"); done(); Prop("Starts this far off"); ImGui::SliderFloat("##shf", &s.farOff, 8, 60, "%.0f blocks"); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Near the zone's side. Deep inside, where the fog hides more, about half of it.");
         ImGui::SeparatorText("Attacked too early: wild"); Prop("Health"); ImGui::SliderFloat("##shh", &s.wildHealth, 10, 1000, "%.0f"); done(); Prop("Each cut"); ImGui::SliderFloat("##shd", &s.wildDamage, 1, 60, "%.0f"); done(); Prop("Lumen"); ImGui::InputInt("##shu", &s.wildLumen); s.wildLumen = std::max(0, s.wildLumen); done();
         ImGui::SeparatorText("Finished: him"); Prop("Health"); ImGui::SliderFloat("##sth", &s.trueHealth, 10, 1000, "%.0f"); done(); Prop("Each cut"); ImGui::SliderFloat("##std", &s.trueDamage, 1, 90, "about %.0f"); done(); Prop("Lumen"); ImGui::InputInt("##stu", &s.trueLumen); s.trueLumen = std::max(0, s.trueLumen); done();
-        ImGui::SeparatorText("Its first shape"); auto h = meshModels.find(game.player.bodyModel); Prop("Model"); if (ImGui::BeginCombo("##shs", s.shape.empty() ? "worked out (or a model called shifter)" : s.shape.c_str())) { if (ImGui::Selectable("worked out", s.shape.empty())) { s.shape.clear(); save = true; } if (h != meshModels.end()) for (const auto& kv : meshModels) if (!kv.first.empty() && kv.first[0] != '@' && kv.first != h->first && shifterFits(h->second, kv.second) && ImGui::Selectable(kv.first.c_str(), kv.first == s.shape)) { s.shape = kv.first; save = true; } ImGui::EndCombo(); }
+        ImGui::SeparatorText("Its first shape"); Prop("Taller than him"); ImGui::SliderFloat("##sht", &s.tall, 1, 2.5f, "x %.2f"); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("At first. It shrinks to his size as it turns into him. (The worked-out shape; your own model is as tall as you made it.)"); auto h = meshModels.find(game.player.bodyModel); Prop("Model"); if (ImGui::BeginCombo("##shs", s.shape.empty() ? "worked out (or a model called shifter)" : s.shape.c_str())) { if (ImGui::Selectable("worked out", s.shape.empty())) { s.shape.clear(); save = true; } if (h != meshModels.end()) for (const auto& kv : meshModels) if (!kv.first.empty() && kv.first[0] != '@' && kv.first != h->first && shifterFits(h->second, kv.second) && ImGui::Selectable(kv.first.c_str(), kv.first == s.shape)) { s.shape = kv.first; save = true; } ImGui::EndCombo(); }
         Hint("Your own: a copy of the hero's Blockbench file with the same boxes and joints, only moved, stretched and thinned. Only models that fit are listed.");
-        ImGui::SeparatorText("Sounds"); for (int k = 0; k < ShifterSettings::SOUNDS; k++) { Prop(shifterSoundName(k)); if (SoundEdit(("##shn" + std::to_string(k)).c_str(), s.sounds[k], false)) save = true; }
+        ImGui::SeparatorText("Sounds"); for (int k = 0; k < ShifterSettings::SOUNDS; k++) { static const int order[] = { ShifterSettings::Appears, ShifterSettings::Looked, ShifterSettings::Gone, ShifterSettings::Swing, ShifterSettings::Hurt, ShifterSettings::Falls }; const int q = order[k]; ImGui::TextDisabled("%s", shifterSoundName(q)); if (SoundSetEdit(("##shn" + std::to_string(q)).c_str(), s.sounds[q])) save = true; }
         if (save) ShifterKeep();
     }

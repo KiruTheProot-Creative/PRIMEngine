@@ -903,8 +903,12 @@ struct App {
         int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; };
     // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture
     std::map<std::string, SaveGame::Shifted> shifterMem; ShifterRun shiftRun; ShifterSettings shiftSet; std::string shiftZone, shiftBodyKey; MeshModel shiftBody, shiftShape; std::vector<uint8_t> shiftHead; ComPtr<ID3D11ShaderResourceView> shiftSkin; ModelGpu shiftSword; std::string shiftSwordOf;
+    // hiding: the place it has, how far it leans out of it (0 hidden .. 1), where the eye was when it was chosen; looking for a place a little each frame; its buffers, kept
+    ShifterSpot shiftSpot, shiftBest; double shiftOut = 0, shiftRe = 0; V3 shiftEye{ 0, 0, 0 }; int shiftTries = -1; ModelGpu shiftGpu; double shiftSlowest = 0;
+    double ShifterRoll(double yaw) const { const double a = yaw * 3.14159265358979 / 180; return (shiftSpot.side.x * std::cos(a) - shiftSpot.side.z * std::sin(a) >= 0 ? 1 : -1) * shiftSpot.lean * shiftOut; }
+    bool ShifterPeeks(double dt); bool ShifterSearch(const EnvZone& home, double form); void ShifterTell(int k, V3 at);
     int shiftHair = 0; double shiftForm = -1, shiftDist = 99, shiftLieT = 0, shiftPoseAt = 0; std::string shiftClip; ArmorPicture heroSkinPic; bool shiftSwordShows = false, shiftDark = false;
-    void ShifterLoad(); void ShifterKeep(); bool ShifterReady(); void ShifterStep(double dt); void ShifterTake(bool smoke); void ShifterFights(); bool ShifterMayHit(const WorldObject& o); void ShifterHeroDied(); void ShifterRested(); bool ShifterSeen(V3 feet, bool* middle = nullptr) const; void ShifterShape(double form); void ShifterUI(); WorldObject* ShifterObject(); const EnvZone* ShifterZoneNow() const;
+    void ShifterLoad(); void ShifterKeep(); bool ShifterReady(); void ShifterStep(double dt); void ShifterTake(bool smoke); void ShifterFights(); bool ShifterMayHit(const WorldObject& o); void ShifterHeroDied(); void ShifterRested(); bool ShifterSeen(V3 feet, bool* middle = nullptr) const; bool ShifterShows(const ShifterSpot& s, double out, bool* middle = nullptr) const; void ShifterShape(double form); void ShifterUI(); WorldObject* ShifterObject(); const EnvZone* ShifterZoneNow() const;
     bool ShifterWatches(const WorldObject& o) const { return o.id == kShifterId && shiftRun.st != ShifterRun::Fighting; }
     EnemyPack enemyPack; EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
     void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
@@ -1452,7 +1456,7 @@ struct App {
     // repeating forever. from: the frame to start at (past the loop's end: from its start)
     bool SubmitLoop(IXAudio2SourceVoice* v, const WavData& orig, const WavData& bk, const mc::LoopFrames& lf, UINT32 from);
     // a set of sounds: one of them, at random (never the same twice in a row)
-    IXAudio2SourceVoice* PlaySound(SoundSet& set, float vol = 1, const V3* at = nullptr, int tag = 0);
+    IXAudio2SourceVoice* PlaySound(const SoundSet& set, float vol = 1, const V3* at = nullptr, int tag = 0);
     // sound groups (Options > Sound): each its own volume, times the master
     enum { SND_WORLD, SND_WEAPONS, SND_MOVEMENT, SND_ENEMIES, SND_MENUS, SND_MUSIC };
     int soundCat = SND_WORLD;
