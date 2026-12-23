@@ -79,7 +79,8 @@ void ClipListener::step(const ClipSounds& c, const std::vector<ClipNow>& now, fl
         if (n.loop) {
             if (w == was.end() || (n.stride && (&n != best || n.weight < 0.25f))) continue;
             const float L = std::max(0.01f, n.length); float go = std::fmod(n.t - w->second + L, L); if (go <= 0 || go > L * 0.5f) continue;   // (standing, or jumped to another place)
-            for (const ClipMark& m : cl->second) { float d = std::fmod(std::fmod(m.frame / fps, L) - w->second + L, L); if (d <= 1e-6f) d += L; if (d <= go && (!n.stride || sinceStep >= 0.12f)) { out.push_back(&m); stepped |= n.stride; } }
+            for (const ClipMark& m : cl->second) { float d = std::fmod(std::fmod(m.frame / fps, L) - w->second + L, L); if (d <= 1e-4f) d += L; if (d <= go + 1e-4f &&   // (a little slack, the same on both sides: a foot exactly on a frame is neither missed nor heard twice)
+                (!n.stride || sinceStep >= 0.12f)) { out.push_back(&m); stepped |= n.stride; } }
         } else {
             const bool fresh = w == was.end() || n.t < w->second; if (!fresh && n.weight < 0.15f) continue;   // (fading out)
             clipMarks(cl->second, fps, fresh ? -1.f : w->second, n.t, out);
