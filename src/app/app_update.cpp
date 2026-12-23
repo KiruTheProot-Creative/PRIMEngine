@@ -129,7 +129,7 @@ void App::LoadMeshModels() {
         meshModels.clear();
         for (const VfsEntry& e : vfsList(models.dir)) {
             if (e.dir || e.name.size() < 7 || Lower(e.name.substr(e.name.size() - 6)) != ".pmesh") continue;
-            MeshModel m; if (m.load(models.dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 6); meshModels[m.name] = m; }
+            MeshModel m; if (m.load(models.dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 6); m.restClosed(); meshModels[m.name] = m; }
         }
         AddBuiltins();
     }

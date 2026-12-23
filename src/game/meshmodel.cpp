@@ -812,8 +812,30 @@ bool importModel(const std::string& path, MeshModel& out, std::string& error) {
     bool ok = e == ".bbmodel" ? importBbmodel(p, out, error) : e == ".obj" ? importObj(p, out, error) : (e == ".gltf" || e == ".glb") ? importGltf(p, out, error)
             : e == ".fbx" ? importFbx(p, out, error) : (error = "Models can be .bbmodel (Blockbench), .obj, .gltf, .glb or .fbx files.", false);
     if (ok && out.triangles() == 0) { error = "The model has no triangles."; return false; }
-    if (ok) out.mirrorX();   // (into the engine's left-handed space)
+    if (ok) { out.mirrorX(); out.restClosed(); }   // (into the engine's left-handed space)
     return ok;
+}
+
+static bool wordIn(const std::string& name, const char* w) { std::string l; for (char c : name) l += (char)std::tolower((unsigned char)c); return l.find(w) != std::string::npos; }
+int MeshModel::openingClip(bool closing) const {
+    int c = findClip(closing ? "close" : "open"); if (c >= 0) return c;
+    for (size_t i = 0; i < clips.size(); i++) if (wordIn(clips[i].name, closing ? "close" : "open")) return (int)i; return -1;
+}
+float MeshModel::lidFront() const {
+    const int c = openingClip(); if (c < 0 || clips[c].tracks.empty()) return 0; int part = clips[c].tracks[0].part; for (const AnimTrack& t : clips[c].tracks) if (t.prop == 1 && t.value.size() > 1 && std::fabs(t.value.back() - t.value.front()) > 5) { part = t.part; break; }
+    const V3 h = jointRest(part); const double x = h.x - (lo.x + hi.x) * 0.5, z = h.z - (lo.z + hi.z) * 0.5; if (std::max(std::fabs(x), std::fabs(z)) < 1e-3) return 0;
+    const double u = std::fabs(x) / std::max(1e-6, hi.x - lo.x), w = std::fabs(z) / std::max(1e-6, hi.z - lo.z); return w >= u ? (z > 0 ? 180.f : 0.f) : x > 0 ? -90.f : 90.f;
+}
+bool MeshModel::restClosed() {
+    const int c = openingClip(); if (c < 0 || parts.empty() || vpart.size() != raw.size()) return false;
+    for (const AnimClip& k : clips) if (!wordIn(k.name, "open") && !wordIn(k.name, "close")) return false;   // (a figure with a clip for opening a chest stays as it is)
+    const std::vector<double> at = pose(c, 0), was = pose(-1, 0); bool differs = false; for (size_t i = 0; i < at.size(); i++) differs = differs || std::fabs(at[i] - was[i]) > 1e-3; if (!differs) return false;
+    const std::vector<fbx::M4> mv = partMoves(*this, at, nullptr); raw = posedFrom(at);
+    for (size_t p = 0; p < parts.size(); p++) {
+        MeshPart& q = parts[p]; for (int k = 0; k < 3; k++) { q.t[k] = at[p * 9 + k]; q.r[k] = at[p * 9 + 3 + k]; q.s[k] = at[p * 9 + 6 + k]; }
+        if (q.parentPart >= 0 && q.parentPart < (int)parts.size()) { fbx::M4 m; std::copy(q.parent, q.parent + 16, m.begin()); m = fbx::mul(mv[q.parentPart], m); std::copy(m.begin(), m.end(), q.parent); }
+    }
+    update(); return true;
 }
 
 // ------------------------------------------------------------------ collision: fill the shape with small cubes, merge them into boxes

@@ -15,7 +15,7 @@ void App::ApplyPreset(WorldObject& o) {
             o.pickup.type = m == "@health" ? PickupType::Health : m == "@key" ? PickupType::Key : PickupType::Collectible;
             o.pickup.name = m == "@key" ? "Red key" : "Gem";
         } else if (m == "@checkpoint") { o.kind = ObjKind::Checkpoint; o.folder = "Checkpoints"; }
-        else if (m == "@chest") { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
+        else if (m == "@chest" || ChestModel(m)) { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (auto it = meshModels.find(m); it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
         else if (m == "@lever") { o.kind = ObjKind::Lever; o.folder = "Levers"; o.use = UseSettings{}; }
         else if (m == "@beacon") MakeBeacon(o);
         else if (m == "@teleporter") { o.kind = ObjKind::Teleporter; o.folder = "Teleporters"; }
@@ -572,7 +572,7 @@ Box3 App::OpeningOf(const std::string& model) {   // where the forcefield goes (
 
 int App::ClipOf(const std::string& model, int which) {   // 0 open, 1 close -> the model's animation (or -1)
         auto it = meshModels.find(model); if (it == meshModels.end()) return -1;
-        int c = it->second.findClip(which == 0 ? "open" : "close");
+        int c = it->second.openingClip(which == 1);
         if (c < 0 && which == 0 && !it->second.clips.empty()) c = 0;   // no "open": the first animation is the opening
         return c;
     }
@@ -775,7 +775,7 @@ bool App::PlacePose(WorldObject& o) {
         if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
         if (!placingEnemy.empty() && movingObj < 0 && dupFrom < 0) if (const EnemyDef* ed = enemyBook.find(placingEnemy)) { o.kind = ObjKind::Enemy; o.enemy.type = placingEnemy; o.folder = "Enemies"; o.collide = Collide::None; o.scale = HeroBodyScale() * ed->size; o.name = ed->name + " " + std::to_string(o.id); }
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
-        if (IsBuiltin(placing) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
+        if ((IsBuiltin(placing) || ChestModel(placing)) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
         if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }   // (after the preset: the spot's marker is the zone model, whose preset makes a trigger zone)
         if (movingObj >= 0 && movingObj < (int)objects.size()) { o.enemy = objects[movingObj].enemy; o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
         if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.enemy = objects[dupFrom].enemy; if (objects[dupFrom].kind == ObjKind::Enemy) o.collide = Collide::None; o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
@@ -977,7 +977,7 @@ void App::ObjectInspector() {
           const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)" };
           int k = 0; for (int i = 0; i < 19; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 19)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 19)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

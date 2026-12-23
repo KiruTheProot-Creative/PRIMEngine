@@ -494,7 +494,8 @@ struct App {
     // his hands on things (app_use.cpp): kind 1 a chest, 2 a lever, 3 a thing on the ground, 4 a heavy door; stage 0 walking up, 1 turning to it, 2 the clip
     struct HeroUseRun { int kind = 0; uint32_t id = 0; int stage = 0; double t = 0, yawFrom = 0, went = 0; UseSpot to; V3 from{ 0, 0, 0 }; bool began = false, did = false; } heroUse;
     std::map<uint32_t, float> useAnim, useShadowAt; std::vector<Found> found; float foundT = 0;   // how far open each chest / pulled each lever is (0..1); what he just got
-    void MakeBeacon(WorldObject& o); int UseInReach(const char** label = nullptr) const; bool UseGo(int id); void UseStep(Controls& c, V3 camFwd, V3 camRight, double dt); void UseDo(); void DoorOpens(const WorldObject& o); void UpdateUsables(double dt);
+    void MakeBeacon(WorldObject& o); bool ChestModel(const std::string& n) const { auto it = meshModels.find(n); return it != meshModels.end() && n[0] != '@' && Lower(n).find("chest") != std::string::npos && it->second.openingClip() >= 0 && it->second.clips.size() <= 3; }   // (his own model of one: placed as a chest)
+    int UseInReach(const char** label = nullptr) const; bool UseGo(int id); void UseStep(Controls& c, V3 camFwd, V3 camRight, double dt); void UseDo(); void DoorOpens(const WorldObject& o); void UpdateUsables(double dt);
     void FoundShow(const std::vector<Found>& got); void HudFound(ImDrawList* dl); void UseInspector(WorldObject& o); void UseGuide(ImDrawList* dl, const WorldObject& o);
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
