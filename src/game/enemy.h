@@ -4,6 +4,8 @@
 #pragma once
 #include "meshmodel.h"
 #include "sound.h"
+#include "../world/world.h"
+#include "npcmove.h"
 #include <string>
 #include <vector>
 
@@ -50,6 +52,7 @@ struct EnemySenses {
     bool heroAlive = true, mayAttack = true;         // (mayAttack: not too many of them are at it already)
     double home = 0, homeTurn = 0;                   // how far from where he belongs; to face the way he stood
     double bodyR = 0.3;                              // the hero's
+    double stuck = 0;                                // he has wanted to walk for this long and couldn't (seconds)
 };
 struct EnemyRun {
     EnemyState st = EnemyState::Idle; double t = 0;  // how long in it
@@ -73,6 +76,20 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
 std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a);   // windup, strike, (windup, strike ...) recover: the clips; empty: not all there
+
+// ---- his footing: the ground there, blocks of any shape, smooth ground and objects alike (up / down: how far from p.y to look). False: none, or a wall
+bool enemyFloor(const World& w, V3 p, double up, double down, double& y);
+bool enemyStraight(const World& w, V3 a, V3 b);      // he can walk straight there: ground all the way, no step or drop too high
+NpcCell enemyCell(const World& w, int x, int y, int z);   // looking for a way round: can he stand in this block's column
+
+// ---- his walking: where he is and where to, one step at a time (all of it here, so the tests walk him exactly as the game does)
+struct EnemyWalk {
+    V3 pos{ 0, 0, 0 }, shove{ 0, 0, 0 }; double heading = 0;   // which way he faces (degrees)
+    double vy = 0, off = 0; bool ground = true;      // off: drawn this much higher or lower, easing over a step
+    double noWay = 0, detour = 0, wayT = 0; bool straight = true; NpcWay way; V3 wayTo{ 0, 0, 0 }; size_t wp = 0;
+};
+// goal: where he walks to; angle / homeTurn: as in EnemySenses; budget: milliseconds left for looking for ways this frame
+void enemyWalk(const World& w, EnemyWalk& k, const EnemyRun& r, V3 goal, double angle, double homeTurn, double tall, double pxBlocks, double dt, double& budget);
 
 // his glowing eyes: the middles of the strongly violet dots on his head (file units, at rest; at most two), and the way they look
 struct EnemyEyes { int part = -1; std::vector<V3> at; V3 out{ 0, 0, -1 }; };

@@ -25,6 +25,22 @@ bool bodyBoxTouches(const BodyBox& b, const Box3& o) {   // (two boxes are apart
     for (const V3& n : a) for (const V3& u : e) if (apart(cross(n, u))) return false;
     return true;
 }
+bool bladeHitsBody(const std::vector<BodyBox>& body, V3 a0, V3 a1, V3 b0, V3 b1, double grow, V3* where) {
+    const int N = std::clamp((int)std::ceil(std::max(length(b0 - a0), length(b1 - a1)) / 0.06), 1, 24);
+    for (int i = 0; i <= N; i++) {
+        const double k = i / (double)N; const V3 p = a0 + (b0 - a0) * k, q = a1 + (b1 - a1) * k;
+        for (const BodyBox& b : body) {   // (the blade in the box's own space: a line through a cube)
+            double t0 = 0, t1 = 1; bool hit = true;
+            for (const V3& s : { b.x, b.y, b.z }) {
+                const double L = length(s); if (L < 1e-9) continue; const V3 n = s * (1 / L); const double u = dot(p - b.c, n), v = dot(q - b.c, n), h = L + grow, d = v - u;
+                if (std::fabs(d) < 1e-12) { if (std::fabs(u) > h) { hit = false; break; } continue; }
+                double x = (-h - u) / d, y = (h - u) / d; if (x > y) std::swap(x, y); t0 = std::max(t0, x); t1 = std::min(t1, y); if (t0 > t1) { hit = false; break; }
+            }
+            if (hit) { if (where) *where = p + (q - p) * ((t0 + t1) * 0.5); return true; }
+        }
+    }
+    return false;
+}
 Box3 bodyBoxBounds(const BodyBox& b) {
     V3 h{ std::fabs(b.x.x) + std::fabs(b.y.x) + std::fabs(b.z.x), std::fabs(b.x.y) + std::fabs(b.y.y) + std::fabs(b.z.y), std::fabs(b.x.z) + std::fabs(b.y.z) + std::fabs(b.z.z) };
     return { b.c - h, b.c + h };

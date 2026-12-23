@@ -52,41 +52,16 @@ void App::EnemyHits() {   // his blade (swept since the last frame) or his shiel
         for (const WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || !IsFoe(o)) continue; EnemyRt& r = enemyRt[o.id]; if (r.swingBy == heroCombat.swing) continue;
             V3 d = r.pos - player.feet; if (d.x * d.x + d.z * d.z > 25) continue; const double rad = 0.3; V3 where = r.pos + V3{ 0, r.tall * 0.6, 0 };
-            const bool hit = heroCombat.move == Move::Bash ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, r.tall, rad) : bladeHas && bladePrevHas && bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, r.tall, rad, &where);
+            const bool hit = heroCombat.move == Move::Bash ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, r.tall, rad) : bladeHas && bladePrevHas && (bladeHitsBody(r.body, bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], 0.05, &where) || bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, r.tall, rad, &where));   // (his bones as they are now, or the middle of him)
             if (!hit) continue; r.swingBy = heroCombat.swing;
             float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
             EnemyHurt(o, moveDamage(heroCombat.move) * dm, moveStun(heroCombat.move) * sm, where, player.feet); SkillUse(use);
         }
     }
 
-// ---------------------------------------------------------------- walking
-bool App::EnemyStraight(V3 a, V3 b) const {   // can he walk straight there: floor all the way, no step too high
-        V3 d{ b.x - a.x, 0, b.z - a.z }; const double L = std::hypot(d.x, d.z); if (L < 0.5) return true; const int n = (int)std::ceil(L / 0.5); double y = a.y;
-        for (int i = 1; i < n; i++) {
-            const V3 p = a + d * ((double)i / n); bool ok = false;
-            for (double up : { 0.0, 0.5, 1.02, -0.5, -1.02 }) { V3 q{ p.x, y + up, p.z }; if (!world->boxFree(q + V3{ 0, 0.01, 0 }, 0.26, 1.7) || world->boxFree(q - V3{ 0, 0.55, 0 }, 0.26, 0.5)) continue; y = q.y; ok = true; break; }
-            if (!ok) return false;
-        }
-        return std::fabs(y - b.y) < 1.7;
+bool App::HeroCutBy(const V3 a[2], const V3 b[2]) const {   // the blade touches him as he is posed now
+        if (heroBoxes.empty() || !heroAnimOn) return false; const V3 mv = player.feet - heroBoxesFeet; return bladeHitsBody(heroBoxes, a[0] - mv, a[1] - mv, b[0] - mv, b[1] - mv, 0.03);
     }
-bool App::EnemyWay(EnemyRt& r, V3 goal, double dt, V3& dir) {   // which way now: straight at it, or along a way round
-        r.wayT -= dt; V3 d{ goal.x - r.pos.x, 0, goal.z - r.pos.z }; const double l = std::hypot(d.x, d.z);
-        if (r.wayT <= 0) {
-            r.wayT = 0.25 + (r.run.rng % 100) * 0.001; r.straight = EnemyStraight(r.pos, goal);
-            if (r.straight) r.way = NpcWay{}; else if (r.way.state() == NpcWay::Idle || r.way.state() == NpcWay::None || length(goal - r.wayTo) > 1.5) { if (r.way.state() != NpcWay::Looking) { r.way = NpcWay{}; r.way.start(r.pos, goal, 1.2); r.wayTo = goal; r.wp = 0; } }
-        }
-        if (r.straight || l < 0.6) { dir = l > 1e-6 ? d * (1 / l) : V3{ 0, 0, 0 }; return l > 0.05; }
-        if (r.way.state() == NpcWay::Looking && enemyLookBudget > 0) {
-            auto t0 = std::chrono::steady_clock::now(); auto cells = [&](int x, int y, int z) { NpcCell c = NpcCellAt(x, y, z); if (c.door) c.ok = false; return c; };   // (they don't open doors)
-            const double had = enemyLookBudget; while (r.way.state() == NpcWay::Looking && enemyLookBudget > 0) { r.way.step(cells, 12); enemyLookBudget = had - std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
-            r.wp = 0;
-        }
-        if (r.way.state() != NpcWay::Found) return false;
-        while (r.wp < r.way.pts.size() && std::hypot(r.way.pts[r.wp].x - r.pos.x, r.way.pts[r.wp].z - r.pos.z) < 0.3) r.wp++;
-        if (r.wp >= r.way.pts.size()) { r.way = NpcWay{}; return false; }
-        d = r.way.pts[r.wp] - r.pos; d.y = 0; const double q = std::hypot(d.x, d.z); dir = d * (1 / std::max(1e-6, q)); return true;
-    }
-
 void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   // his blade is on the hero: rolled through, parried, blocked, or it cuts
         if (heroSt.invulnerable || playerInvuln > 0) return;   // (the same swing may still catch him after)
         r.struck = r.run.swing; const EnemyAttack& a = d.attacks[std::clamp(r.run.atk, 0, (int)d.attacks.size() - 1)];
@@ -116,19 +91,12 @@ void App::EnemiesStep(double dt) {
             V3 th = player.feet - r.pos; const double away = std::hypot(th.x, th.z); if (away > 72 && r.posed && r.run.st != EnemyState::Collapse) continue;   // (far away: he waits)
             EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead(); s.bodyR = player.halfW;
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
-            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage; s.mayAttack = busy < 2 && !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0);
+            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage; s.mayAttack = busy < 2 && !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay;
             const bool wasAtt = r.run.st == EnemyState::Attack; enemyStep(*d, m, r.run, s, px, dt); if (!wasAtt && r.run.st == EnemyState::Attack) busy++;
             for (int q = 0; q < EnemyDef::SOUNDS; q++) if (r.run.sounds & (1u << q)) EnemySound(*d, r, q); r.run.sounds = 0;
-            // turning and walking
-            V3 dir{ std::sin(r.heading * D), 0, std::cos(r.heading * D) }, vel{ 0, 0, 0 }; bool way = true;
-            if (!r.run.face && r.run.ahead > 0) { V3 w; way = EnemyWay(r, r.run.st == EnemyState::Home ? r.home : player.feet, dt, w); if (way) { const double dd = std::remainder(std::atan2(w.x, w.z) / D - r.heading, 360.0), t = r.run.turn * dt; r.heading += std::clamp(dd, -t, t); dir = { std::sin(r.heading * D), 0, std::cos(r.heading * D) }; if (std::fabs(dd) > 60) way = false; } r.noWay = way ? 0 : r.noWay + dt; }
-            else if (r.run.turn > 0) { const double dd = r.run.face ? s.angle : s.homeTurn, t = r.run.turn * dt; r.heading += std::clamp(dd, -t, t); dir = { std::sin(r.heading * D), 0, std::cos(r.heading * D) }; }
-            if (way) vel = dir * (r.run.ahead * px) + V3{ dir.z, 0, -dir.x } * (r.run.side * px);
+            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : player.feet, s.angle, s.homeTurn, r.tall, px, dt, enemyLookBudget);
             if (r.run.st == EnemyState::Home && r.noWay > 4 && !NpcSeen(r.pos) && !NpcSeen(r.home)) { r.pos = r.home; r.heading = r.homeHeading; r.noWay = 0; }   // (no way back: put there once nobody looks)
-            vel = vel + r.shove; r.shove = r.shove * std::exp(-dt / 0.12);
-            const double vl = std::hypot(vel.x, vel.z); if (r.ground && vl > 0.02) { V3 a = r.pos + V3{ vel.x, 0, vel.z } * ((0.3 + vl * dt) / vl); if (world->boxFree(a - V3{ 0, 1.25, 0 }, 0.2, 1.2)) vel.x = vel.z = 0; }   // (never over an edge)
-            r.vy = r.ground ? -1 : std::max(-24.0, r.vy - 22 * dt); vel.y = r.vy; const V3 was = r.pos; r.pos = world->moveBox(r.pos, vel, 0.28, std::min(1.8, r.tall), dt, r.ground, 1.05, 0);
-            if (std::fabs(r.pos.y - was.y) > 0.12 && r.ground) r.off -= r.pos.y - was.y; r.off *= std::exp(-dt / 0.07); if (r.pos.y < -64) { evSlain.insert(o.id); r.run.dead = true; r.run.hp = 0; r.run.st = EnemyState::Pile; r.pos = r.home; }
+            if (r.pos.y < -64) { evSlain.insert(o.id); r.run.dead = true; r.run.hp = 0; r.run.st = EnemyState::Pile; r.pos = r.home; }
             // in each other: they make room
             if (!r.run.down()) {
                 auto shift = [&](V3& at, V3 by, double w, double h) { V3 v = by, b0 = at; bool g = true; at = world->moveBox(at, v, w, h, 1, g, 0, 0); at.y = b0.y; }; V3 a, b;
@@ -138,7 +106,7 @@ void App::EnemiesStep(double dt) {
             for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
             EnemyPose(o, r, *d, m, dt);
             // his blade against the hero
-            if (r.run.active && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && heroFin.which < 0 && bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW)) EnemyStrike(o, r, *d);
+            if (r.run.active && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && heroFin.which < 0 && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
         }
         for (auto it = enemyRt.begin(); it != enemyRt.end();) { if (seen.count(it->first)) { ++it; continue; } enemyEyesFx.erase(it->first); it = enemyRt.erase(it); }
     }
@@ -158,6 +126,7 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         if (wm != meshModels.end() && placeWeapon(m, pose, r.at, wd->hand, wm->second, wd->grip, r.swordAt)) { r.sword = true; if (length(wd->bladeTip - wd->bladeBase) > 1e-6) { r.blade1[0] = weaponPoint(wm->second, r.swordAt, wd->bladeBase); r.blade1[1] = weaponPoint(wm->second, r.swordAt, wd->bladeTip); r.bladeOn = true; } }
         if (!r.bladeOn && grip >= 0) { const V3 j = m.jointRest(grip); const std::vector<V3> q = m.partCarry(pose, grip, { j, j + V3{ 0, 0, -21.3 } * (1 / (16 * m.unitScale)) }); r.blade1[0] = W(q[0]); r.blade1[1] = W(q[1]); r.bladeOn = true; }
         if (NpcSeen(r.pos) || !r.posed || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(d.model).tex; r.posed = true; }
+        if (length(r.pos - player.feet) < 8) r.body = bodyBoxes(m, pose, nullptr, nullptr, r.at); else r.body.clear();   // his bones, for blades
         // the eyes: a small steady glow in front of each
         const EnemyEyes& e = enemyEyesOf[d.model]; if (!d.eyes || r.run.eyes <= 0.01f || e.at.empty()) { enemyEyesFx.erase(o.id); return; }
         std::vector<V3> pts; for (const V3& q : e.at) pts.push_back(q + e.out * (0.35 / (16 * m.unitScale))); const std::vector<V3> now = m.partCarry(pose, e.part, pts);

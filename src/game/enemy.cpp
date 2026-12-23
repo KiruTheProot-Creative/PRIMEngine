@@ -3,6 +3,7 @@
 #include "game.h"
 #include "../core/vfs.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <sstream>
 
@@ -104,7 +105,7 @@ void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t s
 
 static int pickAttack(const EnemyDef& d, const MeshModel& m, EnemyRun& r, double px, bool any) {   // one whose blade reaches him from here (any: whichever, to walk up for)
     double sum = 0; std::vector<double> w(d.attacks.size(), 0);
-    for (size_t i = 0; i < d.attacks.size(); i++) { const EnemyAttack& a = d.attacks[i]; if ((any || (px <= a.farPx && px >= a.nearPx - 8)) && !enemyPieces(m, d, a).empty()) sum += w[i] = std::max(0.f, a.weight); }
+    for (size_t i = 0; i < d.attacks.size(); i++) { const EnemyAttack& a = d.attacks[i]; if ((any || (px <= a.nearPx + (a.farPx - a.nearPx) * 0.62 && px >= a.nearPx - 8)) && !enemyPieces(m, d, a).empty()) sum += w[i] = std::max(0.f, a.weight); }
     double q = r.rnd() * sum; for (size_t i = 0; i < w.size(); i++) if (w[i] > 0 && (q -= w[i]) <= 0) return (int)i;
     return -1;
 }
@@ -134,13 +135,14 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         break;
     case EnemyState::Chase:
         if (lost) { go(r, EnemyState::Home); break; }
-        if (level && s.sees && px < reach + 6) { go(r, EnemyState::Guard); r.wait = 0.15 + r.rnd() * 0.5; r.seen = 0; break; }
+        if (level && s.sees && px < reach * 0.75) { go(r, EnemyState::Guard); r.wait = 0.15 + r.rnd() * 0.5; r.seen = 0; break; }
+        if (s.stuck > 0.3) { play(r, P + "guard"); r.ahead = RUN * sp; r.turn = 400; r.face = false; break; }   // (no way to him: he stands ready, not running on the spot)
         play(r, P + "run"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = RUN * sp; r.turn = 400; r.face = false;
         if (passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 4) || passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 13)) sound(EnemyDef::Step);
         break;
     case EnemyState::Guard: {   // facing him: circling, closing in, backing off, until it is time
         if (lost) { go(r, EnemyState::Home); break; }
-        if (!level || !s.sees || px > reach + 24) { go(r, EnemyState::Chase); break; }
+        if (!level || !s.sees || px > reach + 6) { go(r, EnemyState::Chase); break; }
         r.turn = 220; r.wait -= dt; r.seen -= dt;
         if (r.wait <= 0 && s.mayAttack) {
             if (r.next < 0 || r.next >= (int)d.attacks.size()) r.next = pickAttack(d, m, r, px, true);
@@ -148,8 +150,10 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
             if (std::fabs(s.angle) < 30 && now >= 0 && (now == r.next || r.wait < -0.8 || px < d.attacks[r.next].nearPx)) { go(r, EnemyState::Attack); r.atk = now; r.part = 0; r.piece = 0; r.pt = 0; r.next = -1; play(r, enemyPieces(m, d, d.attacks[now])[0], true); break; }
         }
         if (r.seen <= 0) { float q = r.rnd(); r.strafe = q < 0.36f ? -1 : q < 0.72f ? 1 : 0; r.seen = 0.7 + r.rnd() * 1.1; }
-        const double want = r.wait <= 0 && r.next >= 0 ? (d.attacks[r.next].nearPx + d.attacks[r.next].farPx) * 0.5 : reach * 0.85; int way = px > want + 5 ? 1 : px < (r.wait <= 0 ? want - 14 : 20) ? -1 : 0;
+        const double want = r.wait <= 0 && r.next >= 0 ? d.attacks[r.next].nearPx + (d.attacks[r.next].farPx - d.attacks[r.next].nearPx) * 0.4 : reach * 0.72; int way = px > want + (r.wait <= 0 ? 3 : 5) ? 1 : px < (r.wait <= 0 ? want - 14 : 20) ? -1 : 0;
         const char* c = way > 0 ? "guard_walk" : way < 0 ? "guard_back" : r.strafe < 0 ? "guard_left" : r.strafe > 0 ? "guard_right" : "guard"; if (!has(m, P + c)) c = "guard";
+        const bool rush = way > 0 && r.wait <= 0 && px > want + 9 && std::fabs(s.angle) < 40;   // (his moment has come and he is too far: the last bit at a run)
+        if (rush) { play(r, P + "run"); r.ahead = RUN * sp; r.ct = r.cut ? r.ct : before + dt * sp; break; }
         play(r, P + c); if (way) r.ahead = way * GUARD * sp; else if (r.strafe && std::string(c) != "guard") r.side = r.strafe * SIDE * sp;
         if (r.ahead || r.side) { r.ct = r.cut ? r.ct : before + dt * sp; if (passed(std::fmod(before, 0.5), std::fmod(r.ct, 0.5), 6)) sound(EnemyDef::Step); }
         break; }
@@ -216,6 +220,65 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
     return dmg;
 }
 void enemyParried(EnemyRun& r) { if (!r.fair()) return; const size_t u = r.clip.find('_'); const std::string p = u == std::string::npos ? "" : r.clip.substr(0, u + 1); r.poise = 0; go(r, EnemyState::Stagger); play(r, p + "stagger", true); }
+
+bool enemyFloor(const World& w, V3 p, double up, double down, double& y) {
+    double best = -1e18; const double r = 0.27;   // (as wide as he is: the block he stands beside counts)
+   
+    for (const V3& o : { V3{ 0, 0, 0 }, V3{ r, 0, r }, V3{ -r, 0, r }, V3{ r, 0, -r }, V3{ -r, 0, -r } }) { Hit h; const V3 q = p + o + V3{ 0, up, 0 }; if (w.raycast(q, { 0, -1, 0 }, up + down, h) && h.t > 1e-6) best = std::max(best, h.py); }
+    for (const Box3& b : w.objectSolids) if (p.x + r > b.lo.x && p.x - r < b.hi.x && p.z + r > b.lo.z && p.z - r < b.hi.z && b.hi.y <= p.y + up && b.hi.y >= p.y - down) best = std::max(best, b.hi.y);
+    if (best < -1e17) return false; y = best;
+    return w.boxFree({ p.x, y + 0.45, p.z }, 0.26, 1.25);   // (room for him; his feet may stand in a slope a little)
+}
+bool enemyStraight(const World& w, V3 a, V3 b) {
+    V3 d{ b.x - a.x, 0, b.z - a.z }; const double L = std::hypot(d.x, d.z); if (L < 0.5) return true; const int n = (int)std::ceil(L / 0.4); double y = a.y;
+    for (int i = 1; i < n; i++) { const V3 p = a + d * ((double)i / n); double f; if (!enemyFloor(w, { p.x, y, p.z }, 1.1, 1.3, f) || f - y > 1.05 || y - f > 1.25) return false; y = f; }
+    return std::fabs(y - b.y) < 1.7;
+}
+
+NpcCell enemyCell(const World& w, int x, int y, int z) {
+    NpcCell c; if (!w.loaded(x, y, z) || !w.loaded(x, y - 1, z)) return c;
+    const BlockId here = w.get(x, y, z); if (here != AIR && w.reg.get(here).liquid) return c;
+    double f; if (!enemyFloor(w, { x + 0.5, (double)y, z + 0.5 }, 0.97, 0.3, f) || f < y - 0.3 || f > y + 0.97) return c;
+    c.ok = true; c.floor = f; return c;
+}
+
+static bool wayThere(const World& w, EnemyWalk& k, V3 goal, double dt, V3& dir, double& budget) {   // which way now: straight at it, or along a way round
+    k.wayT -= dt; k.detour = std::max(0.0, k.detour - dt); V3 d{ goal.x - k.pos.x, 0, goal.z - k.pos.z }; const double l = std::hypot(d.x, d.z);
+    if (k.wayT <= 0) {
+        k.wayT = 0.25; k.straight = k.detour <= 0 && enemyStraight(w, k.pos, goal);
+        if (k.straight) k.way = NpcWay{};
+        else if (k.way.state() != NpcWay::Looking && (k.way.state() != NpcWay::Found || length(goal - k.wayTo) > 1.5)) { k.way = NpcWay{}; k.way.start(k.pos, goal, 1.2); k.wayTo = goal; k.wp = 0; }
+    }
+    if (k.straight || l < 0.6) { dir = l > 1e-6 ? d * (1 / l) : V3{ 0, 0, 0 }; return l > 0.05; }
+    if (k.way.state() == NpcWay::Looking && budget > 0) {
+        const auto t0 = std::chrono::steady_clock::now(); const double had = budget; auto cells = [&](int x, int y, int z) { return enemyCell(w, x, y, z); };
+        while (k.way.state() == NpcWay::Looking && budget > 0) { k.way.step(cells, 12); budget = had - std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+        k.wp = k.way.pts.size() > 1 ? 1 : 0;   // (the first is the block he stands on: never back to its middle)
+    }
+    if (k.way.state() != NpcWay::Found) return false;
+    while (k.wp < k.way.pts.size() && std::hypot(k.way.pts[k.wp].x - k.pos.x, k.way.pts[k.wp].z - k.pos.z) < 0.3) k.wp++;
+    if (k.wp >= k.way.pts.size()) { k.way = NpcWay{}; return false; }
+    d = k.way.pts[k.wp] - k.pos; d.y = 0; dir = d * (1 / std::max(1e-6, std::hypot(d.x, d.z))); return true;
+}
+void enemyWalk(const World& w, EnemyWalk& k, const EnemyRun& r, V3 goal, double angle, double homeTurn, double tall, double pxb, double dt, double& budget) {
+    const double D = 3.14159265358979 / 180; bool go = true; const bool walks = !r.face && r.ahead > 0;
+    auto turn = [&](double by) { const double t = r.turn * dt; k.heading += std::clamp(by, -t, t); };
+    if (walks) {
+        V3 to; go = wayThere(w, k, goal, dt, to, budget);
+        if (go) { const double by = std::remainder(std::atan2(to.x, to.z) / D - k.heading, 360.0); turn(by); if (std::fabs(by) > 60) go = false; else k.noWay = std::max(0.0, k.noWay - dt * 0.5); } else k.noWay += dt;
+    } else { k.noWay = std::max(0.0, k.noWay - dt); if (r.turn > 0) turn(r.face ? angle : homeTurn); }
+    const V3 f{ std::sin(k.heading * D), 0, std::cos(k.heading * D) }; V3 vel{ 0, 0, 0 };
+    if (go) vel = f * (r.ahead * pxb) + V3{ f.z, 0, -f.x } * (r.side * pxb);
+    vel = vel + k.shove; k.shove = k.shove * std::exp(-dt / 0.12);
+    if (const double vl = std::hypot(vel.x, vel.z); k.ground && vl > 0.02) {   // never over an edge: ground ahead, no lower than a step (higher is no edge)
+        const V3 a = k.pos + V3{ vel.x, 0, vel.z } * ((0.3 + vl * dt) / vl); double y; bool ok = enemyFloor(w, a, 1.1, 1.3, y);
+        if (!ok) { Hit h; ok = w.raycast(a + V3{ 0, 1.1, 0 }, { 0, -1, 0 }, 2.4, h) || !w.boxFree(a - V3{ 0, 1.25, 0 }, 0.2, 2.2); }
+        if (!ok) vel.x = vel.z = 0;
+    }
+    k.vy = k.ground ? -1 : std::max(-24.0, k.vy - 22 * dt); vel.y = k.vy; const V3 was = k.pos; k.pos = w.moveBox(k.pos, vel, 0.28, std::min(1.8, tall), dt, k.ground, 1.05, 0);
+    if (walks && go && std::hypot(k.pos.x - was.x, k.pos.z - was.z) < r.ahead * pxb * dt * 0.25) { k.noWay += dt * 1.5; if (k.noWay > 0.35 && k.detour <= 0) { k.detour = 2.5; k.way = NpcWay{}; k.wayT = 0; } }   // (held up by something: round it)
+    if (std::fabs(k.pos.y - was.y) > 0.12 && k.ground) k.off -= k.pos.y - was.y; k.off *= std::exp(-dt / 0.07);
+}
 
 EnemyEyes enemyEyes(const MeshModel& m) {
     EnemyEyes e; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "head") e.part = i; if (e.part < 0 || m.tw < 2) return e;

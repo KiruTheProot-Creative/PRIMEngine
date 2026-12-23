@@ -11,6 +11,8 @@ struct BodyBox { V3 c, x, y, z; int part = -1; };   // the middle, and from it t
 // the boxes for a posed model drawn as `at`; parts with nothing to see have none
 std::vector<BodyBox> bodyBoxes(const MeshModel& m, const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach, const WorldObject& at);
 bool bodyBoxTouches(const BodyBox& b, const Box3& o);     // against an upright box
+// a blade swept from last frame's line (a0-a1) to this one's (b0-b1) through the body: does it touch any of its boxes (grow: this much thicker all round)
+bool bladeHitsBody(const std::vector<BodyBox>& body, V3 a0, V3 a1, V3 b0, V3 b1, double grow, V3* where = nullptr);
 Box3 bodyBoxBounds(const BodyBox& b);                     // the upright box round it
 // lying stretched out: how far he has to move so that his ends (head, feet) fit too, reached from his middle (half: the ends' half size)
 V3 bodyRoom(const World& w, V3 mid, const std::vector<V3>& ends, double half);

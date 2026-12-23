@@ -307,7 +307,7 @@ NpcCell App::NpcCellAt(int x, int y, int z) const {   // can an NPC stand in thi
                 for (const NpcDoor& d : npcDoors) if (d.shut && !d.locked && p.x + w > d.b.lo.x && p.x - w < d.b.hi.x && p.y + h > d.b.lo.y && p.y < d.b.hi.y && p.z + w > d.b.lo.z && p.z - w < d.b.hi.z) door = true;
                 if (!door || !world->boxFreeWith(p, w, h, nullptr, false)) continue;
             }
-            if (world->boxFree(p - V3{ 0, 0.27, 0 }, w, 0.25)) return c;   // (nothing under them)
+            if (Hit fh; world->boxFree(p - V3{ 0, 0.27, 0 }, w, 0.25) && !world->raycast(p + V3{ 0, 0.1, 0 }, { 0, -1, 0 }, 0.7, fh)) return c;   // (nothing under them; smooth ground: its surface)
             c.ok = true; c.floor = p.y; c.door = door; c.path = (bs && reg.get(below).path) || (hs && reg.get(here).path); return c;
         }
         return c;
