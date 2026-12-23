@@ -695,7 +695,7 @@ void App::RebuildSolids() {   // the collision boxes the player bumps into
         world->objectSolids.clear(); world->sightBlockers.clear();
         for (size_t i = 0; i < objects.size(); i++) {
             if ((int)i == movingObj || Gone(objects[i])) continue;
-            if (playMode && (objects[i].kind == ObjKind::Enemy || objects[i].kind == ObjKind::Dummy)) continue;   // (they move and fall: a box where they were put would stay behind; whatever their Collision says)
+            if (objects[i].kind == ObjKind::Enemy || objects[i].kind == ObjKind::Dummy) continue;   // (they move and fall: a box where they were put would stay behind; whatever their Collision says)
             if (objects[i].kind == ObjKind::Door) {   // a shut door is a wall for light and for the map (editing: always shut)
                 FrameRef dm = ModelOf(objects[i]);
                 if (dm && (!playMode || DoorNow(objects[i]).blocks())) world->sightBlockers.push_back(objectBounds(objects[i], *dm));
@@ -786,6 +786,10 @@ void App::StartPlacing(const std::string& model) {
         if (model == "@spot") {   // an NPC spot ("stand here and work"): the zone's little marker, only seen in the editor
             placing = "@zone"; placingSpot = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
             Toast("Placing an NPC spot: click to put it down, R turns it, right click stops"); return;
+        }
+        if (model.rfind("@enemy", 0) == 0) {   // the quick button: one of the project's enemies
+            if (enemyBook.list.empty()) { enemyWin = true; Toast("Make an enemy first (the Enemies window, on the left)"); return; }
+            PlaceEnemy(enemyBook.list[std::clamp(enemySel, 0, (int)enemyBook.list.size() - 1)].id); return;
         }
         if (model == "@dummy") {   // a training dummy: the hero's own body model, so his finishers play on it
             if (game.player.bodyModel.empty() || !meshModels.count(game.player.bodyModel)) { Toast("A training dummy uses the hero's body model: pick it first (Player > Body and movement)."); return; }
@@ -987,7 +991,7 @@ void App::ObjectInspector() {
             Hint("%.2f wide, %.2f tall, %.2f deep (blocks). The player is 1.8 tall, the morph ball 1.", m->sx * o.scale, m->sy * o.scale, m->sz * o.scale);
         }
         int cm = (int)o.collide; const char* cn[] = { collideName(Collide::Exact), collideName(Collide::OneBox), collideName(Collide::None) };
-        Prop("Collision"); if (ImGui::Combo("##coll", &cm, cn, 3)) { o.collide = (Collide)cm; ch_ = true; }
+        if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Dummy) Prop("Collision"); if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Dummy && ImGui::Combo("##coll", &cm, cn, 3)) { o.collide = (Collide)cm; ch_ = true; }
         if (m) Hint("Made from its blocks by itself: %d boxes.", (int)objectBoxes(o, *m, GpuModel(o.model).boxes).size());
         if (ch_) RebuildSolids();
         ImGui::Spacing();

@@ -2724,6 +2724,8 @@ int main() {
         CHECK(got.size() == 4 && inv.keys.count("Tower key") && b.gold == 40 && have == 5 && !b.owed.empty(), "a chest gives its items, key and gold; what the pack has no room for is kept for later (%d things, %d in all)", (int)got.size(), have);
         WorldObject v = c, dr, pk; v.id = 8; v.kind = ObjKind::Lever; v.use = UseSettings{}; v.use.opens = "Barred door"; v.use.stays = true; dr.id = 9; dr.kind = ObjKind::Door; dr.door.hand = 2; dr.door.heavy = true; dr.door.keep = true; pk.id = 10; pk.kind = ObjKind::Pickup; pk.pickup.byHand = true;
         saveObjects("/tmp/prim_use.txt", { c, v, dr, pk }); std::vector<WorldObject> B; loadObjects("/tmp/prim_use.txt", B);
+        { WorldObject en; en.id = 11; en.kind = ObjKind::Enemy; en.collide = Collide::Exact; en.enemy.type = "bones"; WorldObject wall; wall.id = 12; wall.collide = Collide::Exact; saveObjects("/tmp/prim_use2.txt", { en, wall }); std::vector<WorldObject> E; loadObjects("/tmp/prim_use2.txt", E);
+          CHECK(E.size() == 2 && E[0].collide == Collide::None && E[0].enemy.type == "bones" && E[1].collide == Collide::Exact, "an enemy saved as solid is not solid any more (it could not take a step)"); }
         CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
               && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
     }

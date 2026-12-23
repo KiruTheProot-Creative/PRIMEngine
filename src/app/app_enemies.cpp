@@ -90,7 +90,7 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
     }
 
 void App::EnemiesStep(double dt) {
-        if (!playMode) for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) o.scale = HeroBodyScale() * d->size;   // (on the map as big as he will be)
+        if (!playMode) for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) { o.scale = HeroBodyScale() * d->size; o.collide = Collide::None; }   // (on the map as big as he will be)
         if (!playMode) { if (!enemyRt.empty()) enemyRt.clear(); enemyEyesFx.clear(); return; }
         if (enemyWorld != CurrentWorld()) { enemyRt.clear(); enemyEyesFx.clear(); enemyWorld = CurrentWorld(); }
         const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0;

@@ -434,6 +434,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
         } }
         objs.push_back(o);
     }
+    for (WorldObject& o : objs) if (o.kind == ObjKind::Enemy) o.collide = Collide::None;   // (they walk: a solid box where they were put would hold them)
     return true;
 }
 
