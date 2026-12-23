@@ -21,6 +21,21 @@ void App::FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from) { 
         auto it = dummyRt.find(o.id); if (it != dummyRt.end()) { V3 p = FoePos(o); it->second.d.hitBy(dmg, stun, at, std::atan2(p.x - from.x, p.z - from.z) * 180 / 3.14159265358979); }
     }
 
+bool App::FoeFinishable(const WorldObject& o) const {   // stunned: a finisher is possible now
+        if (Gone(o)) return false;
+        if (o.kind == ObjKind::Dummy) { auto it = dummyRt.find(o.id); return it != dummyRt.end() && it->second.d.canFinish(); }
+        if (o.kind != ObjKind::Enemy) return false; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d) return false; auto m = meshModels.find(d->model);
+        return m != meshModels.end() && enemyFinishable(*d, m->second, it->second.run);
+    }
+std::vector<int> App::FinishersFor(const std::string& victimModel) {   // those whose clips both of them have
+        if (!finishersLoaded) LoadFinisherData(); std::vector<int> v; auto h = meshModels.find(game.player.bodyModel), m = meshModels.find(victimModel); if (h == meshModels.end() || m == meshModels.end()) return v;
+        for (int i = 0; i < (int)finishers.size(); i++) if (h->second.findClip(finishers[i].hero) >= 0 && m->second.findClip(finishers[i].victim) >= 0) v.push_back(i); return v;
+    }
+void App::EnemyFinished(uint32_t id) {   // the finisher is over: he lies there for good, whatever else his kind does (no rising)
+        auto it = enemyRt.find(id); if (it == enemyRt.end()) return; EnemyRt& r = it->second; r.run.hp = 0; r.run.eyes = 0; r.run.dead = true; r.run.risesLeft = 0; r.run.ct = 1e6;
+        for (size_t i = 0; i < objects.size(); i++) if (objects[i].id == id) { if (const EnemyDef* d = enemyBook.find(objects[i].enemy.type)) { const EnemyDef dd = *d; const WorldObject oo = objects[i]; EnemyDied(oo, dd); } break; }
+    }
+
 // ---------------------------------------------------------------- being hit, dying
 void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from) {
         auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d) return; EnemyRt& r = it->second;
@@ -75,6 +90,7 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
     }
 
 void App::EnemiesStep(double dt) {
+        if (!playMode) for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) o.scale = HeroBodyScale() * d->size;   // (on the map as big as he will be)
         if (!playMode) { if (!enemyRt.empty()) enemyRt.clear(); enemyEyesFx.clear(); return; }
         if (enemyWorld != CurrentWorld()) { enemyRt.clear(); enemyEyesFx.clear(); enemyWorld = CurrentWorld(); }
         const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0;
@@ -92,6 +108,15 @@ void App::EnemiesStep(double dt) {
                 auto e = enemyEyesOf.find(d->model); if (e == enemyEyesOf.end()) enemyEyesOf[d->model] = mc::enemyEyes(m);
             }
             r.scale = k; r.tall = std::max(0.8, m.sy * k * 0.92);
+            if (r.run.st == EnemyState::Finished) {   // a finisher on him: where and how its clip has him
+                if (heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
+                    const FinisherDef& fd = finishers[heroFin.which]; double q = std::min(1.0, heroFin.t / 0.2); q = q * q * (3 - 2 * q); r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * q; r.heading = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * q - 180; r.run.ct = heroFin.t;
+                    const double f = heroFin.t * 24, a = fd.eyesOut.first, b = fd.eyesOut.second; if (a >= 0) r.run.eyes = f < a ? 1.f : f < b ? (std::fmod(f, 3.0) < 1.5 ? 0.85f : 0.15f) : 0.f;
+                    for (const auto& mk : fd.marks) if (heroFin.prevT * 24 < mk.first && f >= mk.first) { const std::string& w = mk.second; const int k = w == "break_apart" || w == "lands" || w == "skull_lands" || w == "victim_lands" ? EnemyDef::Fall : w == "chop" || w == "stab" || w == "cut" || w == "plunge" || w == "skull_kicked" || w == "shield_contact" || w == "kick_contact" ? EnemyDef::Hurt : -1; if (k >= 0) EnemySound(*d, r, k); }
+                }
+                for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
+                EnemyPose(o, r, *d, m, dt); continue;
+            }
             V3 th = player.feet - r.pos; const double away = std::hypot(th.x, th.z); if (away > 72 && r.posed && r.run.st != EnemyState::Collapse) continue;   // (far away: he waits)
             EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead(); s.bodyR = player.halfW;
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
@@ -118,8 +143,8 @@ void App::EnemiesStep(double dt) {
 
 void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt) {   // his body as it is now, his sword, his eyes
         const int c = m.findClip(r.run.clip); std::vector<double> pose = m.pose(c, 0);
-        if (c >= 0) { const double L = std::max(0.02, (double)m.clips[c].length); const EnemyState st = r.run.st; const bool loop = st == EnemyState::Idle ? r.run.clip != d.prefix + "idle_skull" : st == EnemyState::Chase || st == EnemyState::Guard || st == EnemyState::Pile || st == EnemyState::Home;
-            pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
+        if (c >= 0) { const double L = std::max(0.02, (double)m.clips[c].length); const EnemyState st = r.run.st; const bool loop = st == EnemyState::Idle ? r.run.clip != d.prefix + "idle_skull" : st == EnemyState::Chase || st == EnemyState::Guard || st == EnemyState::Pile || st == EnemyState::Home || (st == EnemyState::Stagger && r.run.clip == d.prefix + "stunned");
+            if (st == EnemyState::Finished) pose = poseBetween(m, c, (float)std::clamp(r.run.ct, 0.0, L)); else pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
         r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale;
@@ -154,8 +179,10 @@ void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, 
                 dl->AddText(ImGui::GetFont(), 22 * ui, ImVec2(q.x + 1, q.y + 1), IM_COL32(0, 0, 0, al), t); dl->AddText(ImGui::GetFont(), 22 * ui, q, IM_COL32(255, 230, 120, al), t);
             }
             const bool kneels = r.run.st == EnemyState::Stagger; if (!r.run.fair() || !(o.id == heroLockId || r.run.sinceHit < 6 || kneels)) continue;
+            auto mi = meshModels.find(d->model); const double stand = mi == meshModels.end() ? 2.5 : enemyKneels(*d, mi->second);
+            if (kneels && heroFin.which < 0 && length(V3{ r.pos.x - player.feet.x, 0, r.pos.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5 && FoeFinishable(o) && !FinishersFor(d->model).empty()) hudFinisherNow = true;
             ImVec2 sp; if (!Project(r.pos + V3{ 0, r.tall + 0.4, 0 }, sp)) continue;
-            HudTargetBar(dl, sp, r.run.hp / std::max(1.f, d->health), kneels ? (float)std::max(0.0, 1 - r.run.t / 2.5) : r.run.poise / std::max(1.f, d->poise), kneels);
+            HudTargetBar(dl, sp, r.run.hp / std::max(1.f, d->health), kneels ? (float)std::max(0.0, 1 - r.run.t / stand) : r.run.poise / std::max(1.f, d->poise), kneels);
         }
     }
 
@@ -200,6 +227,9 @@ void App::EnemiesWindow() {
             auto sl = [&](const char* label, const char* id, float* v, float a, float b, const char* fmt) { Prop(label); ImGui::SliderFloat(id, v, a, b, fmt); done(); };
             ImGui::SeparatorText("Body"); sl("Health", "##enhp", &d.health, 5, 1000, "%.0f"); sl("Poise", "##enpo", &d.poise, 10, 500, "%.0f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("This much stagger brings him to his knee. A light cut gives about 20, a heavy one 45, the bash 60.");
             sl("On his knee: x", "##enop", &d.openDamage, 1, 4, "%.2f damage"); sl("Size", "##ensz", &d.size, 0.5f, 3, "%.2f"); Prop("Lumen"); ImGui::InputInt("##enlu", &d.lumen); d.lumen = std::max(0, d.lumen); done(); Prop("Rises again"); ImGui::SliderInt("##enri", &d.rises, 0, 3, d.rises ? "%d times" : "never"); done();
+            sl("Kneels for", "##enkn", &d.kneel, 0, 8, "%.1f s"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Poise broken: this long on his knee. Finisher (F) works in this time.");
+            if (m) { const double tall = m->sy * HeroBodyScale() * d.size; ImGui::TextDisabled("%.2f blocks tall", tall); float need = 0; int n = 0; for (int i : FinishersFor(d.model)) { need = finishers[i].victimPx; n++; }
+                if (n && std::fabs(need - d.size) > 0.03f) { ImGui::TextColored(ImVec4(1, 0.7f, 0.35f, 1), "His %d finishers are made for size %.2f: blade and boot miss him at this one.", n, need); if (ImGui::Button("Make him that size")) { d.size = need; save = true; } } else if (n) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.55f, 1), "ok  %d finishers fit him", n); else Hint("No finishers for him: his model needs the fin_ clips (skeleton_rigged_v3), the hero's too (body_animations v38)."); }
             ImGui::SeparatorText("Mind"); sl("Sees ahead", "##ensi", &d.sight, 2, 40, "%.0f blocks"); sl("Hears", "##enhe", &d.hearing, 0, 20, "%.1f blocks"); sl("Follows up to", "##enlo", &d.lose, 5, 80, "%.0f blocks"); sl("Speed", "##ensp", &d.speed, 0.5f, 2.5f, "x %.2f");
             Prop("Between attacks"); ImGui::DragFloatRange2("##enpa", &d.pause0, &d.pause1, 0.02f, 0, 8, "%.1f s", "%.1f s"); done();
             ImGui::SeparatorText("In a group"); Prop("How mean"); { const char* n[] = { "Duel: one by one", "Souls-like: now and then two", "Brutal: three together" }; int k = std::clamp(d.atOnce, 1, 3) - 1; if (ImGui::Combo("##engr", &k, n, 3)) { d.atOnce = k + 1; save = true; } } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Two or more who fight you spread out round you and take turns. This is how many of them attack at the same time.");

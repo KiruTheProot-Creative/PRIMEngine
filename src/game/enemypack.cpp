@@ -6,7 +6,7 @@ namespace mc {
 
 static const double PI = 3.14159265358979;
 static double wrap(double a) { return std::remainder(a, 2 * PI); }
-static bool inFight(EnemyState s) { return s != EnemyState::Idle && s != EnemyState::Home && s != EnemyState::Collapse && s != EnemyState::Pile; }
+static bool inFight(EnemyState s) { return s != EnemyState::Idle && s != EnemyState::Home && s != EnemyState::Collapse && s != EnemyState::Pile && s != EnemyState::Finished; }
 static bool canAct(EnemyState s) { return s == EnemyState::Chase || s == EnemyState::Guard || s == EnemyState::Attack; }
 
 std::map<uint32_t, PackOrder> EnemyPack::step(const std::vector<PackFoe>& foes, V3 hero, double look, bool open, const Clear& sees, const Clear& room, double dt) {

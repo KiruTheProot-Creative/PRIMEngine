@@ -25,6 +25,8 @@ struct MeshIK { int root = -1, mid = -1, end = -1, target = -1, pole = -1; };
 // one by one can go all the way round for the same two poses (an arm wheeling through the air)
 void turnMix(double a[3], const double b[3], double w, int order);
 // a part's nine pose numbers (move, turn, size) toward another's
+// (a clip between two of its frames, every part turned the short way: for baked clips whose joints spin fast)
+std::vector<double> poseBetween(const struct MeshModel& m, int clip, float time);
 void partMix(double* a, const double* b, double w, int order);
 struct PartBox { int part = -1; V3 c, x, y, z; };   // a posed part's box: its middle, and from it to three sides (file units)
 struct MeshReach { int root = -1, mid = -1, end = -1; V3 target{ 0, 0, 0 }; double weight = 0; };

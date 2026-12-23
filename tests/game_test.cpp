@@ -1539,13 +1539,13 @@ int main() {
               "new_one":{"hero_clip":"fin_new_hero","victim_clip":"fin_new_victim","victim_start":{"position":[0,0,-15]},"events":{}}}})";
             std::vector<FinisherDef> fl = finisherList(); std::string err; bool ok = loadFinishers(js, fl, &err);
             const FinisherDef& k = fl[0]; V3 cp, ct; float fov = 0; bool cam = k.cameraAt(5, cp, ct, fov);
-            CHECK(ok && fl.size() == 3 && k.name == "Kneel" && k.offPx == 18 && k.endPx.z == 6 && k.cutVel.x == 30 && k.hitStops.size() == 1 && k.hitStops[0].second == 2
-                  && k.blood.size() == 2 && k.blood[0].atJoint && !k.blood[1].atJoint && k.blood[1].point.y > 24 && k.bloodFlick == 62 && fl[2].name == "New one" && fl[2].offPx == 15,
+            CHECK(ok && fl.size() == 9 && k.name == "Kneel" && k.offPx == 18 && k.endPx.z == 6 && k.cutVel.x == 30 && k.hitStops.size() == 1 && k.hitStops[0].second == 2
+                  && k.blood.size() == 2 && k.blood[0].atJoint && !k.blood[1].atJoint && k.blood[1].point.y > 24 && k.bloodFlick == 62 && fl[8].name == "New one" && fl[8].offPx == 15,
                   "finishers JSON: the Kneel's numbers replace the built-in ones (distance, end, head throw, hit stop, blood at a joint or a point), a new one is added");
             CHECK(cam && std::fabs(cp.x - 15) < 1e-6 && std::fabs(cp.z - 34) < 1e-6 && std::fabs(fov - 43) < 1e-4 && std::fabs(k.speedAt(47) - 0.3f) < 1e-6 && k.speedAt(40) == 1
                   && k.shakeAt(47) > 0.45f && k.shakeAt(60) == 0 && k.flashAt(47) > 0.15f && k.flashAt(51) == 0,
                   "its camera between keys (half way: x %.1f, view %.0f degrees), slow motion at the cut (30 %%), shake and flash on their frames", cp.x, fov);
-            std::vector<FinisherDef> fl2 = finisherList(); CHECK(!loadFinishers("{ not json", fl2) && fl2.size() == 2, "a broken file changes nothing");
+            std::vector<FinisherDef> fl2 = finisherList(); CHECK(!loadFinishers("{ not json", fl2) && fl2.size() == 8, "a broken file changes nothing");
             MeshModel bd = bloodDropModel(); bool outward = true;
             for (size_t t = 0; t + 2 < bd.idx.size(); t += 3) { const MeshVert& A = bd.raw[bd.idx[t]], & B = bd.raw[bd.idx[t + 1]], & C = bd.raw[bd.idx[t + 2]];
                 V3 a{ A.p[0], A.p[1], A.p[2] }, b{ B.p[0], B.p[1], B.p[2] }, c{ C.p[0], C.p[1], C.p[2] }, nn{ A.n[0], A.n[1], A.n[2] }; outward &= dot(cross(b - a, c - a), nn) > 0; }
@@ -2734,6 +2734,24 @@ int main() {
         for (const char* n : { "slash", "thrust" }) { clip(std::string(n) + "_windup", 15); clip(std::string(n) + "_strike", 6); clip(std::string(n) + "_recover", 25); } clip("double_1_windup", 15); clip("double_1_strike", 6); clip("double_2_windup", 17); clip("double_2_strike", 6); clip("double_2_recover", 26); clip("broken_windup", 9);
         EnemyDef d = enemyFromModel(m, "Bones"); const EnemyAttack* db = nullptr; for (const EnemyAttack& a : d.attacks) if (a.clip == "double") db = &a;
         CHECK(d.prefix == "t_" && d.attacks.size() == 3 && db && enemyPieces(m, d, *db).size() == 5 && !*d.problem(&m) && *d.problem(nullptr) && !looksLikeEnemy(MeshModel{}), "enemies: an attack is found by its clips, in one part or two; one with clips missing isn't (%d)", (int)d.attacks.size());
+        {   // finishers on an enemy: on his knee for a while (open to one), then up; the room each needs; a joint that spins fast goes the short way; older files get the skeleton's size
+            MeshModel sm = m; { AnimClip c; c.name = "t_stunned"; c.length = 2; sm.clips.push_back(c); } EnemyDef sd = d; EnemyRun k; enemyStart(sd, k, false, false, 5); k.st = EnemyState::Guard; enemyHit(sd, k, 1, 500, 0);
+            double open = 0, all = 0, stun = 0; bool early = false; for (; all < 20 && (k.st == EnemyState::Stagger || all == 0); all += 1 / 60.0) { EnemySenses s; s.dist = 2; s.sees = true; enemyStep(sd, sm, k, s, 0.05, 1 / 60.0); const bool f = enemyFinishable(sd, sm, k); open += f / 60.0; stun += (k.clip == "t_stunned") / 60.0; early |= f && all < 0.2; }
+            EnemyRun k2; enemyStart(sd, k2, false, false, 5); k2.st = EnemyState::Guard; enemyHit(sd, k2, 1, 500, 0); double old = 0; for (; old < 20 && (k2.st == EnemyState::Stagger || old == 0); old += 1 / 60.0) { EnemySenses s; s.dist = 2; s.sees = true; enemyStep(sd, m, k2, s, 0.05, 1 / 60.0); }
+            CHECK(std::fabs(all - (18 / 24.0 + 2.5 + 16 / 24.0)) < 0.06 && std::fabs(stun - 2.5) < 0.06 && open > 2.5 && open < all - 0.6 && !early && std::fabs(old - 2.5) < 0.06, "enemies: a broken poise leaves him on his knee, open to a finisher for %.1f s of %.1f (without the clip %.1f s as before)", open, all, old);
+            BlockRegistry er; registerBuiltinBlocks(er); World ew(er); ew.gen.layers = { { er.find("grass"), 2 }, { er.find("stone"), 6 } }; ew.stream({ 0, 0, 0 }, 3, 3, 100000); double gy = 0; { Hit h; ew.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, h); gy = h.py; } const V3 at{ 0.5, gy, 0.5 };
+            for (int X = -4; X <= 4; X++) for (int y = 0; y < 4; y++) ew.set(X, (int)gy + y, 5, er.find("stone")); for (int X = 3; X < 6; X++) for (int Z = -3; Z <= 3; Z++) for (int y = 1; y < 5; y++) ew.set(X, (int)gy - y, Z, AIR); for (int Z = -3; Z <= 3; Z++) ew.set(-3, (int)gy, Z, er.find("stone"));
+            const auto& FL = finisherList(); auto by = [&](const char* n) -> const FinisherDef& { for (const FinisherDef& f : FL) if (f.name == n) return f; return FL[0]; }; const double E = 3.14159265358979 / 2;
+            const bool room = finisherRoom(ew, at, 2 * E, by("Skull kick")) && !finisherRoom(ew, at, 0, by("Skull kick")) && finisherRoom(ew, at, 0, by("Skull splitter")) && finisherRoom(ew, at, E, by("Kneel")) && !finisherRoom(ew, at, E, by("Passing cut")) && finisherRoom(ew, at, -E, by("Kneel")) && !finisherRoom(ew, at, -E, by("Skull splitter"));
+            CHECK(room, "finishers: only where there is level, open room for them (a wall, a pit, a step)");
+            MeshModel sp; MeshPart jp{}; for (int i = 0; i < 16; i++) jp.parent[i] = i % 5 == 0; jp.s[0] = jp.s[1] = jp.s[2] = 1; jp.parentPart = -1; jp.name = "j"; sp.parts.push_back(jp); AnimClip sc; sc.name = "s"; sc.length = 1 / 24.f; const float A0[3] = { 10, 80, 10 }, B0[3] = { 70, 85, 60 };
+            for (int ax = 0; ax < 3; ax++) { AnimTrack tr; tr.part = 0; tr.prop = 1; tr.axis = ax; tr.time = { 0, 1 / 24.f }; tr.value = { A0[ax], B0[ax] }; sc.tracks.push_back(tr); } sp.clips.push_back(sc);
+            auto way = [&](const std::vector<double>& p) { return sp.partCarry(p, 0, { V3{ 1, 2, 3 } })[0]; }; const V3 p0 = way(sp.pose(0, 0)), p1 = way(sp.pose(0, 1 / 24.f)), mid = (p0 + p1) * 0.5; const double plain = length(way(sp.pose(0, 0.5f / 24)) - mid), good = length(way(poseBetween(sp, 0, 0.5f / 24)) - mid), half = length(p1 - p0) * 0.5;
+            CHECK(good <= half + 0.05 && length(way(poseBetween(sp, 0, 1 / 24.f)) - p1) < 1e-6, "a clip between two frames: each joint turns the short way (off the middle %.2f, plainly %.2f, half the way is %.2f)", good, plain, half);
+            { std::ofstream f("/tmp/prim_en1.txt"); f << "enemies 1\nenemy a\n name a\n model a\n prefix skel_\n weapon -\n body 1 70 100 1.5 10 0\n mind 14 4 22 1 0.5 1.5\nend\nenemy b\n name b\n model b\n prefix wolf_\n weapon -\n body 1 70 100 1.5 10 0\n mind 14 4 22 1 0.5 1.5\nend\n"; }
+            EnemyBook o1, o2; o1.load("/tmp/prim_en1.txt"); const bool grown = o1.list.size() == 2 && std::fabs(o1.list[0].size - 1.276f) < 1e-4 && std::fabs(o1.list[0].speed - 0.8f) < 1e-4 && o1.list[1].size == 1 && o1.list[1].speed == 1; o1.list[0].size = 1; o1.list[0].speed = 1; o1.list[0].kneel = 3.5f; o1.save("/tmp/prim_en1.txt"); o2.load("/tmp/prim_en1.txt");
+            CHECK(grown && o2.list[0].size == 1 && o2.list[0].speed == 1 && o2.list[0].kneel == 3.5f, "enemies: a skeleton from before the finishers grows to 2.5 blocks once; a size picked after that stays");
+        }
         {   // a group: walked and thinking exactly as in the game, against someone standing, then walking about
             struct Got { int most = 0, starts = 0, close = 0, through = 0, warned = 0, behind = 0, behindCold = 0; double around = 0, first = 0; int woke = 0; };
             auto fight = [&](int n, int atOnce, bool hall, bool moves, double secs, bool openHim = false) {

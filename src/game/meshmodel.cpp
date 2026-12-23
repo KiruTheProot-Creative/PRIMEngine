@@ -439,6 +439,21 @@ std::vector<double> MeshModel::pose(int clip, float time) const {
         for (const AnimTrack& t : clips[clip].tracks) if (t.part >= 0 && t.part < (int)parts.size() && t.prop >= 0 && t.prop < 3 && t.axis >= 0 && t.axis < 3) p[t.part * 9 + t.prop * 3 + t.axis] = sampleTrack(t, time);
     return p;
 }
+std::vector<double> poseBetween(const MeshModel& m, int clip, float time) {
+    if (clip < 0 || clip >= (int)m.clips.size()) return m.pose(clip, time);
+    const float f = std::max(0.f, time) * 24, f0 = std::floor(f + 1e-3f), k = f - f0; std::vector<double> a = m.pose(clip, f0 / 24); if (k < 1e-2f) return a;
+    const std::vector<double> b = m.pose(clip, (f0 + 1) / 24); 
+    // a joint that flips right over from one frame to the next (its neighbours undo it): there is no way between, so it and the limb around it hold the nearer frame
+    const size_t n = m.parts.size(); std::vector<char> hold(n, 0); std::vector<int> kids(n, 0); for (const MeshPart& p : m.parts) if (p.parentPart >= 0 && p.parentPart < (int)n) kids[p.parentPart]++;
+    for (size_t i = 0; i < n; i++) {
+        const fbx::M4 A = fbx::euler({ a[i * 9 + 3], a[i * 9 + 4], a[i * 9 + 5] }, m.parts[i].order), B = fbx::euler({ b[i * 9 + 3], b[i * 9 + 4], b[i * 9 + 5] }, m.parts[i].order);
+        double tr = 0; for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) tr += A[r * 4 + c] * B[r * 4 + c];
+        if ((tr - 1) * 0.5 < std::cos(115 * 3.14159265358979 / 180)) { hold[i] = 1; const int p = m.parts[i].parentPart; if (p >= 0 && p < (int)n && kids[p] < 2) hold[p] = 1; }
+    }
+    for (int pass = 0; pass < 6; pass++) for (size_t i = 0; i < n; i++) { const int p = m.parts[i].parentPart; if (p >= 0 && p < (int)n && hold[p]) hold[i] = 1; }
+    for (size_t i = 0; i < n; i++) { if (!hold[i]) partMix(&a[i * 9], &b[i * 9], k, m.parts[i].order); else if (k >= 0.5f) std::copy(&b[i * 9], &b[i * 9] + 9, &a[i * 9]); }
+    return a;
+}
 std::vector<MeshVert> MeshModel::posed(int clip, float time) const {
     if (clip < 0 || clip >= (int)clips.size()) return raw;
     std::vector<char> on = ikUsedBy(clip);

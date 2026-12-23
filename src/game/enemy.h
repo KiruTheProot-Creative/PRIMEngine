@@ -30,6 +30,7 @@ struct EnemyDef {
     float sight = 14, hearing = 4, lose = 22;        // sees him this far ahead; notices him this near whichever way he looks; gives up beyond this (blocks from where he stood)
     float speed = 1;                                 // how fast he moves (1: as his clips step)
     float pause0 = 0.5f, pause1 = 1.5f;              // on guard between two attacks (seconds)
+    float kneel = 2.5f;                              // his poise broken: this long on his knee, open to a finisher (seconds; needs a <prefix>stunned clip)
     int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
     std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
@@ -45,7 +46,7 @@ struct EnemyBook {
     bool save(const std::string& path) const; bool load(const std::string& path);
 };
 
-enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home };
+enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished };   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good)
 struct EnemySenses {
     double dist = 1e9, up = 0;                       // to the hero, flat (blocks); how much higher he is
     double angle = 0;                                // how far he has to turn to face him (degrees, + the way yaw grows)
@@ -72,7 +73,7 @@ struct EnemyRun {
     float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
     uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
-    bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile; }
+    bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile || st == EnemyState::Finished; }
     bool awake() const { return !down() && st != EnemyState::Idle && st != EnemyState::Home; }
     bool fair() const { return set && !down(); }     // can be hit, locked on
 };
@@ -81,6 +82,9 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
 // a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
+double enemyKneels(const EnemyDef& d, const MeshModel& m);                    // from his poise breaking until he stands again (seconds)
+bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r);   // on his knee now, time enough for a finisher
+bool finisherRoom(const World& w, V3 feet, double yaw, const struct FinisherDef& f);   // level, open ground for it (yaw: radians, sin x cos z)
 double enemyRing(const EnemyDef& d, double pxBlocks);   // where he waits for his turn: just out of his reach (blocks)
 std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a);   // windup, strike, (windup, strike ...) recover: the clips; empty: not all there
 

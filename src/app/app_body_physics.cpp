@@ -222,13 +222,13 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             for (const auto& hs : fd.hitStops) if (heroFin.prevT * 24 < hs.first && heroFin.t * 24 >= hs.first) heroFin.stopLeft = hs.second / 24.f;
             { float fr = heroFin.t * 24; finFlash = fd.flashAt(fr); if (settings.screenShake > 0) camShake = std::max(camShake, fd.shakeAt(fr) * 2.f); }
             player.feet = heroFin.feet; player.vel = { 0, 0, 0 }; heroYaw = heroFin.yaw;
-            if (hc2 >= 0) pose = m.pose(hc2, std::min(heroFin.t, heroFin.L));
+            if (hc2 >= 0) pose = poseBetween(m, hc2, std::min(heroFin.t, heroFin.L));
             if (heroFin.t >= heroFin.L) {   // done: he stands where the clip left him; the victim is finished
                 V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }; double pxb = k / 16.0;
-                V3 rt2{ fw2.z, 0, -fw2.x };   // (his right; the model's +x is his left, its +z behind him)
-                V3 to = heroFin.feet - fw2 * (fd.endPx.z * pxb) - rt2 * (fd.endPx.x * pxb);
+                V3 rt2{ fw2.z, 0, -fw2.x };   // (his right; z is behind him)
+                V3 to = heroFin.feet - fw2 * (fd.endPx.z * pxb) + rt2 * (fd.endPx.x * pxb);
                 if (world->boxFree(to, player.halfW, player.height)) player.feet = to;
-                if (auto dr = dummyRt.find(heroFin.victim); dr != dummyRt.end()) dr->second.d.finished();
+                if (auto dr = dummyRt.find(heroFin.victim); dr != dummyRt.end()) dr->second.d.finished(); else EnemyFinished(heroFin.victim);
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
@@ -416,7 +416,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                 c = m.findClip(finishers[heroFin.which].victim);
                 float k = std::min(1.f, heroFin.t / 0.2f); k = k * k * (3 - 2 * k);   // (it is snapped into place over the first moment)
                 r.moved = true; r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * k; r.yaw = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * k;
-                if (c >= 0) pose = m.pose(c, std::min(heroFin.t, std::max(0.01f, m.clips[c].length)));
+                if (c >= 0) pose = poseBetween(m, c, std::min(heroFin.t, std::max(0.01f, m.clips[c].length)));
             } else if (r.d.down > 0 && !r.lastPose.empty()) pose = r.lastPose;
             else {
                 c = r.d.stunned > 0 ? m.findClip("enemy_stunned") : -1; if (c < 0) c = m.findClip("idle");
@@ -504,8 +504,8 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         const WorldObject* best = nullptr; double bestD = 1e9;
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
         for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto r = dummyRt.find(o.id); if (r == dummyRt.end() || !r->second.d.canFinish()) continue;
-            V3 d = (r->second.moved ? r->second.pos : o.pos) - player.feet; d.y = 0; double L = length(d);
+            if (!FoeFinishable(o)) continue;
+            V3 d = FoePos(o) - player.feet; d.y = 0; double L = length(d);
             if (L < 3.0 * HeroBodyScale() + 0.5 && L < bestD && (L < 0.3 || dot(d * (1 / L), fw) > 0.2)) { best = &o; bestD = L; }
         }
         if (!best) {
@@ -515,20 +515,28 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
             else Toast("No stunned enemy close by");
             return false;
         }
-        auto vm = meshModels.find(best->model);
-        std::vector<int> fits;
-        for (int i = 0; i < (int)finishers.size(); i++) if (bm->second.findClip(finishers[i].hero) >= 0 && vm != meshModels.end() && vm->second.findClip(finishers[i].victim) >= 0) fits.push_back(i);
-        if (fits.empty()) { Toast("No finisher clips in the hero's model yet: they come with Lorey's v22 file (Player > Body and movement lists what it has)"); return false; }
+        return BeginFinisher(*best);
+    }
+bool App::BeginFinisher(const WorldObject& who) {   // on this one, whatever he holds
+        const WorldObject* best = &who; const bool foe = best->kind == ObjKind::Enemy; auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end()) return false;
+        std::vector<int> fits = FinishersFor(best->kind == ObjKind::Enemy ? enemyBook.find(best->enemy.type)->model : best->model);
+        if (fits.empty()) { Toast("No finisher fits this one: the hero needs the fin_ clips (body_animations v38 or newer) and the enemy its own (skeleton_rigged_v3 or newer)"); return false; }
         if (finishersFile.empty() && !finisherNoDataSaid) { finisherNoDataSaid = true; Toast("No finisher data file in the project, so no camera, blood or slow motion: Player > Body and movement > Pick the finisher data file"); }
-        const DummyRt& dr = dummyRt[best->id]; V3 vAt = dr.moved ? dr.pos : best->pos;
-        heroFin = FinisherRun{}; heroFin.which = fits[std::rand() % fits.size()]; heroFin.victim = best->id;
+        V3 vAt = FoePos(*best);
+        // those with room enough here (none: the one that needs the least), and not the same one twice running
+        const double toward = length(V3{ vAt.x - player.feet.x, 0, vAt.z - player.feet.z }) > 1e-6 ? std::atan2(vAt.x - player.feet.x, vAt.z - player.feet.z) : heroYaw;
+        std::vector<int> open; for (int i : fits) if (finisherRoom(*world, player.feet, toward, finishers[i])) open.push_back(i);
+        if (open.empty()) open = { *std::min_element(fits.begin(), fits.end(), [&](int a, int b) { return finishers[a].room.x < finishers[b].room.x; }) };
+        if (open.size() > 1) open.erase(std::remove(open.begin(), open.end(), finisherLast), open.end());
+        heroFin = FinisherRun{}; heroFin.which = finisherLast = open[std::rand() % open.size()]; heroFin.victim = best->id;
         const FinisherDef& fd = finishers[heroFin.which]; int hc = bm->second.findClip(fd.hero);
         heroFin.L = std::max(0.1f, bm->second.clips[hc].length); heroFin.feet = player.feet;
         V3 d = vAt - player.feet; d.y = 0; heroFin.yaw = length(d) > 1e-6 ? std::atan2(d.x, d.z) : heroYaw;
         V3 fw2{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) };
         heroFin.vPos = player.feet + fw2 * (fd.offPx * HeroBodyScale() / 16.0); heroFin.vPos.y = vAt.y;   // (in front of him by the clip's distance, turned to face him)
-        heroFin.vFrom = vAt; heroFin.vYawFrom = dr.moved ? dr.yaw : best->yaw;
-        heroFin.vYaw = (heroFin.yaw + 3.14159265358979) * 180 / 3.14159265358979 + game.player.bodyTurn;
+        heroFin.vFrom = vAt; heroFin.vYawFrom = best->yaw; if (foe) heroFin.vYawFrom = enemyRt[best->id].heading + 180; else if (dummyRt[best->id].moved) heroFin.vYawFrom = dummyRt[best->id].yaw;
+        heroFin.vYaw = (heroFin.yaw + 3.14159265358979) * 180 / 3.14159265358979 + (foe ? 180.0 : (double)game.player.bodyTurn);
+        if (foe) { EnemyRt& r = enemyRt[best->id]; r.run.st = EnemyState::Finished; r.run.t = 0; r.run.active = false; r.run.clip = fd.victim; r.run.ct = 0; r.run.cut = true; r.shove = { 0, 0, 0 }; r.off = 0; heroFin.vPos.y = r.pos.y; if (heroLockId == best->id) heroLockId = 0; }
         heroYaw = heroFin.yaw; combatCancel(heroCombat);
         return true;
     }

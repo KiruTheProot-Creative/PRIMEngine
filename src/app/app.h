@@ -390,7 +390,7 @@ struct App {
     struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0, prevT = 0, rate = 1, stopLeft = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
-    void LoadFinisherData();
+    void LoadFinisherData(); int finisherLast = -1; bool BeginFinisher(const WorldObject& who); std::vector<int> FinishersFor(const std::string& victimModel); bool FoeFinishable(const WorldObject& o) const; void EnemyFinished(uint32_t id);
     // the title screen (app_title.cpp): splash, fog and light, the title, the menu; New Game burns it away
     enum class TitleBtn { Continue, NewGame, Options, Quit };
     static constexpr int TITLE_BURN_W = 480, TITLE_BURN_H = 270;

@@ -79,7 +79,7 @@ struct TrainingDummy {
     bool canFinish() const { return stunned > 0 && down <= 0; }
     void finished() { hp = 0; stunned = 0; stun = 0; down = 4; }   // (a finisher kills it)
 };
-// finishers (Lorey's fin_* clips, v22): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
+// finishers (Lorey's fin_* clips, v22 and v38): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
 // stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
 struct FinisherDef {
     std::string name, hero, victim; float offPx = 17; V3 endPx{ 0, 0, 0 };
@@ -90,6 +90,10 @@ struct FinisherDef {
     std::vector<Range> slow, shake, flash;
     struct Blood { int frame = 0; std::string bone; bool atJoint = true; V3 point{ 0, 0, 0 }, vel{ 0, 0, 0 }; int count = 20; float spread = 5; };   // point: model px at rest (Blockbench's own axes); vel: px/s, the hero's frame
     std::vector<Blood> blood;
+    V3 room{ 1.5, 0.6, 2 };                           // the level, open room it needs: ahead, to his right, high (blocks)
+    float victimPx = 1;                               // the victim's model pixels are this many times the hero's (a skeleton: bigger than he is)
+    std::pair<float, float> eyesOut{ -1, -1 };        // its glowing eyes flicker and go out between these frames
+    std::vector<std::pair<int, std::string>> marks;   // what happens when (frame, Lorey's word: chop, break_apart ...), for sounds
     int bloodFlick = -1;                              // the hero flicks the blood off his blade (frame; -1: none)
     struct CamKey { float frame = 0; V3 pos{ 0, 0, 0 }, target{ 0, 0, 0 }; float fov = 46; };   // the hero's frame at the start, px; vertical view angle
     std::vector<CamKey> camera;

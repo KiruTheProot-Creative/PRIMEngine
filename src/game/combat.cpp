@@ -187,9 +187,11 @@ bool sphereHits(V3 c, double r, V3 feet, double height, double radius) {
 
 const std::vector<FinisherDef>& finisherList() {
     static const std::vector<FinisherDef> f = [] {
-        std::vector<FinisherDef> v(2);
+        std::vector<FinisherDef> v(2); auto more = [&](const char* n, const char* c, float off, V3 end, V3 room, float px = 1) { FinisherDef d; d.name = n; d.hero = std::string("fin_") + c + "_hero"; d.victim = std::string("fin_") + c + "_victim"; d.offPx = off; d.endPx = end; d.room = room; d.victimPx = px; v.push_back(d); };
         v[0].name = "Kneel"; v[0].hero = "fin_kneel_hero"; v[0].victim = "fin_kneel_victim"; v[0].offPx = 17.5f; v[0].endPx = { 0, 0, 5.6 }; v[0].cutVel = { 32, 26, -22 }; v[0].cutSpin = { -420, 160, 260 };   // (the decapitation; he ends a step back)
-        v[1].name = "Shield and Blade"; v[1].hero = "fin_shieldblade_hero"; v[1].victim = "fin_shieldblade_victim"; v[1].offPx = 17.0f; v[1].endPx = { 0, 0, -4.0 };   // (he ends a step forward)
+        v[1].name = "Shield and Blade"; v[1].hero = "fin_shieldblade_hero"; v[1].victim = "fin_shieldblade_victim"; v[1].offPx = 17.0f; v[1].endPx = { 0, 0, -11.0 }; v[1].room = { 5, 0.6, 2 };   // (he ends a step forward; the victim is thrown)
+        more("Passing cut", "pass", 22, { 9.5, 0, -44 }, { 3, 1, 2 }); more("Plunge", "plunge", 17, { 11, 0, -17 }, { 2.5, 0.8, 2.4 }); more("From behind", "behind", 17, { 0, 0, -4.4 }, { 3, 0.6, 2 });
+        more("Skull splitter", "skel_split", 33, { 0, 0, -3 }, { 3, 0.6, 2.6 }, 1.276f); more("Skull kick", "skel_kick", 29, { 9.3, 0, -5.3 }, { 5, 0.8, 2.6 }, 1.276f); more("The ride", "skel_ride", 32, { 3.1, 0, -22.2 }, { 2.5, 0.6, 4 }, 1.276f);
         return v;
     }();
     return f;
@@ -221,6 +223,9 @@ bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std:
         const Json& vs = f["victim_start"]; if (vs.has("position")) d.offPx = (float)-v3(vs["position"]).z;
         const Json& ev = f["events"];
         if (ev.has("end_offset_hero")) d.endPx = v3(ev["end_offset_hero"]);
+        if (f.has("victim_px_to_hero_px")) d.victimPx = std::clamp((float)f["victim_px_to_hero_px"].num(1), 0.1f, 10.f);
+        d.eyesOut = { -1, -1 }; if (ev["eyes_out"].size() >= 2) d.eyesOut = { (float)ev["eyes_out"][0].num(), (float)ev["eyes_out"][1].num() };
+        d.marks.clear(); for (const auto& q : ev.o) if (q.second.type == Json::Number) d.marks.push_back({ (int)q.second.num(), q.first });
         if (ev.has("head_velocity")) d.cutVel = v3(ev["head_velocity"]);
         if (ev.has("head_spin_deg_s")) d.cutSpin = v3(ev["head_spin_deg_s"]);
         d.hitStops.clear(); for (const Json& x : ev["hit_stop"].a) if (x.size() >= 2) d.hitStops.push_back({ (int)x[0].num(), (int)x[1].num() });
