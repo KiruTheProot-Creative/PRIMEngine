@@ -1,5 +1,6 @@
 // app_body_physics.cpp : part of App (app.h) - the hero's body, being hurt, physics, breakable objects and their pieces
 #include "app.h"
+#include <functional>
 #include <random>
 
 
@@ -358,18 +359,40 @@ void App::SpawnBlood(V3 at, V3 vel, int count, double spread) {
         }
     }
 
-void App::LoadFinisherData() {   // the built-in finishers, then the newest finishers*.json in the project folder on top (Lorey's cameras and events)
+void App::FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at) {   // on its frames (Lorey's events): from a bone's joint or a point on it, thrown in the hero's frame
+        const V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; const double pxb = HeroBodyScale() / 16.0;
+        auto heroDir = [&](V3 h) { return (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; }; auto now = [&](int f) { return heroFin.prevT * 24 < f && heroFin.t * 24 >= f; };
+        auto spill = [&](const FinisherDef::Blood& b) {
+            int bone = -1; for (int pi = 0; pi < (int)m.parts.size(); pi++) if (m.parts[pi].name == b.bone) bone = pi; if (bone < 0 || pose.size() < (size_t)(bone + 1) * 9) return;
+            std::vector<double> bp = pose; for (int k2 = 6; k2 < 9; k2++) bp[bone * 9 + k2] = std::max(bp[bone * 9 + k2], 1e-3);   // (where the part is, even cut off)
+            const V3 pt = b.atJoint ? m.jointRest(bone) : V3{ -b.point.x, b.point.y, b.point.z } * (1.0 / (16 * m.unitScale));   // (Blockbench's px, mirrored like the model)
+            const V3 q = m.partCarry(bp, bone, { pt })[0];
+            SpawnBlood(objectPoint(at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }), heroDir(b.vel), b.count, b.spread * pxb);
+        };
+        for (const FinisherDef::Blood& b : fd.blood) if (now(b.frame)) spill(b);
+        if (fd.blood.empty()) for (const auto& mk : fd.marks) if (now(mk.first)) {   // (made without blood, but this one bleeds: at its blows)
+            const std::string& w = mk.second; FinisherDef::Blood b; b.bone = w == "chop" ? "head" : "torso"; b.spread = 9;
+            if (w == "chop" || w == "stab") { b.vel = { 0, 34, -8 }; b.count = 50; } else if (w == "cut") { b.vel = { 28, 26, -6 }; b.count = 50; } else if (w == "blade_free" || w == "break_apart") { b.vel = { 0, 22, 14 }; b.count = 32; } else continue; spill(b);
+        }
+        if (fd.bloodFlick >= 0 && now(fd.bloodFlick) && bladeHas) SpawnBlood(bladeNow[1], heroDir({ 0, -10, -18 }), 14, 6 * pxb);   // (he flicks it off his blade)
+    }
+
+void App::LoadFinisherData() {   // the built-in finishers, then the newest finishers*.json in the project (its folder, or models and the like inside it) on top (Lorey's cameras and events)
         finishers = finisherList(); finishersFile.clear(); finishersError.clear(); finishersLoaded = true;
         if (projectDir.empty()) return;
-        std::vector<std::string> names;
-        for (const VfsEntry& ve : vfsList(projectDir)) {
-            if (ve.dir) continue; std::string n = fs::u8path(ve.name).filename().u8string(), l = Lower(n);
-            if (l.rfind("finishers", 0) == 0 && l.size() > 5 && l.substr(l.size() - 5) == ".json") names.push_back(n);
-        }
+        std::vector<std::pair<std::string, std::string>> names;   // (name, where)
+        std::function<void(const std::string&, int)> look = [&](const std::string& dir, int deep) {
+            for (const VfsEntry& ve : vfsList(dir)) {
+                const std::string n = fs::u8path(ve.name).filename().u8string(), l = Lower(n); if (n.empty() || n == "." || n == "..") continue;
+                if (ve.dir) { if (deep < 3 && l != "worlds" && l != "saves" && l != "textures" && l[0] != '_') look(dir + "/" + n, deep + 1); continue; }
+                if (l.rfind("finishers", 0) == 0 && l.size() > 5 && l.substr(l.size() - 5) == ".json") names.push_back({ n, dir + "/" + n });
+            }
+        };
+        look(projectDir, 0);
         if (names.empty()) return;
         std::sort(names.begin(), names.end()); std::string text;
-        if (!vfsRead(projectDir + "/" + names.back(), text)) { finishersError = "can't read " + names.back(); return; }
-        if (loadFinishers(text, finishers, &finishersError)) finishersFile = names.back(); else finishers = finisherList();
+        if (!vfsRead(names.back().second, text)) { finishersError = "can't read " + names.back().first; return; }
+        if (loadFinishers(text, finishers, &finishersError)) finishersFile = names.back().first; else finishers = finisherList();
     }
 
 void App::FinisherCamera(V3& eye, V3& fwd, float& fov) {   // during a finisher: Lorey's camera (keys in the hero's frame), blended in and back out
@@ -442,23 +465,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                     looseParts.push_back(lp);
                 }
             }
-            if (heroFin.victim == o.id && heroFin.which >= 0) {   // blood on its frames (Lorey's events): from a bone's joint or a point on it, thrown in the hero's frame
-                const FinisherDef& fd = finishers[heroFin.which];
-                V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;
-                auto heroDir = [&](V3 h) { return (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; };
-                for (const FinisherDef::Blood& b : fd.blood) {
-                    if (!(heroFin.prevT * 24 < b.frame && heroFin.t * 24 >= b.frame)) continue;
-                    int bone = -1; for (int pi = 0; pi < (int)m.parts.size(); pi++) if (m.parts[pi].name == b.bone) bone = pi; if (bone < 0) continue;
-                    std::vector<double> bp = pose; for (int k2 = 6; k2 < 9; k2++) bp[bone * 9 + k2] = std::max(bp[bone * 9 + k2], 1e-3);   // (where the part is, even cut off)
-                    V3 pt = b.atJoint ? m.jointRest(bone) : V3{ -b.point.x, b.point.y, b.point.z } * (1.0 / (16 * m.unitScale));   // (Blockbench's px, mirrored like the model)
-                    V3 q = m.partCarry(bp, bone, { pt })[0];
-                    WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw;
-                    V3 at2 = objectPoint(bodyAt, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale });
-                    SpawnBlood(at2, heroDir(b.vel), b.count, b.spread * pxb);
-                }
-                if (fd.bloodFlick >= 0 && heroFin.prevT * 24 < fd.bloodFlick && heroFin.t * 24 >= fd.bloodFlick && bladeHas)   // (he flicks it off his blade)
-                    SpawnBlood(bladeNow[1], heroDir({ 0, -10, -18 }), 14, 6 * pxb);
-            }
+            if (heroFin.victim == o.id && heroFin.which >= 0) { WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw; FinisherBlood(finishers[heroFin.which], m, pose, bodyAt); }
             for (size_t pi = 0; pi < r.cut.size(); pi++) if (r.cut[pi]) pose[pi * 9 + 6] = pose[pi * 9 + 7] = pose[pi * 9 + 8] = 0;   // (cut off: gone from the body at once, never shrinking)
             r.lastPose = pose;
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(o.model).tex; r.posed = true;
@@ -529,7 +536,8 @@ bool App::BeginFinisher(const WorldObject& who) {   // on this one, whatever he 
         const WorldObject* best = &who; const bool foe = best->kind == ObjKind::Enemy; auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end()) return false;
         std::vector<int> fits = FinishersFor(best->kind == ObjKind::Enemy ? enemyBook.find(best->enemy.type)->model : best->model);
         if (fits.empty()) { Toast("No finisher fits this one: the hero needs the fin_ clips (body_animations v38 or newer) and the enemy its own (skeleton_rigged_v3 or newer)"); return false; }
-        if (finishersFile.empty() && !finisherNoDataSaid) { finisherNoDataSaid = true; Toast("No finisher data file in the project, so no camera, blood or slow motion: Player > Body and movement > Pick the finisher data file"); }
+        if (finishersFile.empty()) LoadFinisherData();   // (put there since: found)
+        if (finishersFile.empty() && !finisherNoDataSaid) { finisherNoDataSaid = true; Toast("The finisher file (finishers_v38.json) is missing in the project: no camera, blood or slow motion. Player > Body and movement > Pick the finisher data file"); }
         V3 vAt = FoePos(*best);
         const int which = ChooseFinisher(vAt, fits); if (which < 0) return false; if ((int)finisherUsed.size() <= which) finisherUsed.resize(which + 1, 0); finisherUsed[which]++;
         heroFin = FinisherRun{}; heroFin.which = which; heroFin.victim = best->id;

@@ -32,6 +32,7 @@ struct EnemyDef {
     float pause0 = 0.5f, pause1 = 1.5f;              // on guard between two attacks (seconds)
     float kneel = 2.5f;                              // his poise broken: this long on his knee, open to a finisher (seconds; needs a <prefix>stunned clip)
     int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
+    bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
     std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
     const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)

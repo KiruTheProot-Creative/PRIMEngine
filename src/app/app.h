@@ -552,7 +552,7 @@ struct App {
     void FinisherCamera(V3& eye, V3& fwd, float& fov);
     struct BloodDrop { V3 pos, vel; float life, size; bool stuck; };
     std::vector<BloodDrop> blood;   // blood from the finishers (Lorey's events): drops that fly, land and fade
-    void SpawnBlood(V3 at, V3 vel, int count, double spread);
+    void SpawnBlood(V3 at, V3 vel, int count, double spread); void FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at);
     void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
     bool heroFinKeyPrev = false, bladeWarned = false, finisherNoDataSaid = false;
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)

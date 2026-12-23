@@ -34,7 +34,7 @@ bool looksLikeEnemy(const MeshModel& m, std::string* prefix) {
 static const float SKEL_SIZE = 1.276f, SKEL_SPEED = 0.8f;   // the skeleton: 2.5 blocks to the hero's 1.8 (the developer's; his finishers are made for it), still a little slower than the hero jogs
 EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
     EnemyDef d; d.name = name; d.model = m.name; looksLikeEnemy(m, &d.prefix);
-    if (d.prefix == "skel_") { d.size = SKEL_SIZE; d.speed = SKEL_SPEED; }
+    d.blood = d.prefix != "skel_"; if (d.prefix == "skel_") { d.size = SKEL_SIZE; d.speed = SKEL_SPEED; }
     std::vector<std::string> names;
     for (const AnimClip& c : m.clips) {
         const std::string e = "_windup"; if (c.name.rfind(d.prefix, 0) != 0 || c.name.size() <= d.prefix.size() + e.size() || c.name.compare(c.name.size() - e.size(), e.size(), e)) continue;
@@ -70,7 +70,7 @@ bool EnemyBook::save(const std::string& path) const {
     SafeOut f(path); if (!f) return false; f << "enemies 2\n";
     for (const EnemyDef& e : list) {
         f << "enemy " << tok(e.id) << "\n name " << tok(e.name) << "\n model " << tok(e.model) << "\n prefix " << tok(e.prefix) << "\n weapon " << tok(e.weapon) << "\n body " << e.size << " " << e.health << " " << e.poise << " " << e.openDamage << " " << e.lumen << " " << e.rises
-          << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
+          << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n blood " << (e.blood ? 1 : 0) << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
         for (const EnemyAttack& a : e.attacks) f << " attack " << tok(a.clip) << " " << a.damage << " " << a.nearPx << " " << a.farPx << " " << a.from << " " << a.to << " " << a.from2 << " " << a.to2 << " " << a.weight << " " << (a.heavy ? 1 : 0) << "\n";
         for (int k = 0; k < EnemyDef::SOUNDS; k++) if (!e.sounds[k].empty()) f << " sound " << k << " " << escText(soundUseText(e.sounds[k])) << "\n";
         f << "end\n";
@@ -85,9 +85,10 @@ bool EnemyBook::load(const std::string& path) {
         if (k == "enemies") { l >> version; continue; }
         if (k == "enemy") { l >> a; list.push_back(EnemyDef{}); e = &list.back(); e->id = untok(a); continue; }
         if (k == "end") { e = nullptr; continue; } if (!e) continue;
-        if (k == "name") { l >> a; e->name = untok(a); } else if (k == "model") { l >> a; e->model = untok(a); } else if (k == "prefix") { l >> a; e->prefix = untok(a); } else if (k == "weapon") { l >> a; e->weapon = untok(a); }
+        if (k == "name") { l >> a; e->name = untok(a); } else if (k == "model") { l >> a; e->model = untok(a); } else if (k == "prefix") { l >> a; e->prefix = untok(a); e->blood = e->prefix != "skel_"; } else if (k == "weapon") { l >> a; e->weapon = untok(a); }
         else if (k == "body") l >> e->size >> e->health >> e->poise >> e->openDamage >> e->lumen >> e->rises;
         else if (k == "mind") l >> e->sight >> e->hearing >> e->lose >> e->speed >> e->pause0 >> e->pause1;
+        else if (k == "blood") { int on = 0; l >> on; e->blood = on != 0; }
         else if (k == "knee") l >> e->kneel;
         else if (k == "group") l >> e->atOnce >> e->call;
         else if (k == "eyes") { int on = 1; l >> on >> e->eyeColor; e->eyes = on != 0; }

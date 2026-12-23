@@ -43,7 +43,8 @@ void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 fr
         const double fw = (to.x * std::sin(h) + to.z * std::cos(h)) / l, rt = (to.x * std::cos(h) - to.z * std::sin(h)) / l;
         const unsigned keep = r.run.sounds; const float took = enemyHit(*d, r.run, dmg, stagger, std::fabs(fw) >= std::fabs(rt) ? (fw >= 0 ? 0 : 1) : (rt > 0 ? 3 : 2)); if (took < 0) return;
         r.run.sounds |= keep; r.pops.push_back({ took, 0, at }); r.shove = to * (-(r.run.st == EnemyState::Hit || r.run.st == EnemyState::Stagger ? 2.6 : 1.0) / l);
-        ParticleSettings ps; ps.rate = 0; ps.burst = r.run.down() ? 26 : 12; ps.life = 0.45f; ps.spread = 75; ps.speed = 2.6f; ps.gravity = -9; ps.size0 = 0.07f; ps.size1 = 0.02f; ps.additive = false; ps.glow = 0; SpawnFx(ps, at, normalize(V3{ -to.x, l * 0.6, -to.z }), 0xCFC4A6);   // (chips of bone)
+        if (d->blood) SpawnBlood(at, normalize(V3{ -to.x, l * 0.7, -to.z }) * 1.7, r.run.down() ? 40 : 18, 0.9);
+        ParticleSettings ps; ps.rate = 0; ps.burst = d->blood ? 0 : r.run.down() ? 26 : 12; ps.life = 0.45f; ps.spread = 75; ps.speed = 2.6f; ps.gravity = -9; ps.size0 = 0.07f; ps.size1 = 0.02f; ps.additive = false; ps.glow = 0; SpawnFx(ps, at, normalize(V3{ -to.x, l * 0.6, -to.z }), 0xCFC4A6);   // (chips of bone)
         for (int k = 0; k < EnemyDef::SOUNDS; k++) if (r.run.sounds & (1u << k)) EnemySound(*d, r, k); r.run.sounds = 0;
         if (r.run.died) { r.run.died = false; EnemyDied(o, *d); }
     }
@@ -115,7 +116,7 @@ void App::EnemiesStep(double dt) {
                     for (const auto& mk : fd.marks) if (heroFin.prevT * 24 < mk.first && f >= mk.first) { const std::string& w = mk.second; const int k = w == "break_apart" || w == "lands" || w == "skull_lands" || w == "victim_lands" ? EnemyDef::Fall : w == "chop" || w == "stab" || w == "cut" || w == "plunge" || w == "skull_kicked" || w == "shield_contact" || w == "kick_contact" ? EnemyDef::Hurt : -1; if (k >= 0) EnemySound(*d, r, k); }
                 }
                 for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
-                EnemyPose(o, r, *d, m, dt); continue;
+                EnemyPose(o, r, *d, m, dt); if (d->blood && heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) FinisherBlood(finishers[heroFin.which], m, r.lastPose, r.at); continue;
             }
             V3 th = player.feet - r.pos; const double away = std::hypot(th.x, th.z); if (away > 72 && r.posed && r.run.st != EnemyState::Collapse) continue;   // (far away: he waits)
             EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead(); s.bodyR = player.halfW;
@@ -232,6 +233,7 @@ void App::EnemiesWindow() {
                 if (n && std::fabs(need - d.size) > 0.03f) { ImGui::TextColored(ImVec4(1, 0.7f, 0.35f, 1), "His %d finishers are made for size %.2f: blade and boot miss him at this one.", n, need); if (ImGui::Button("Make him that size")) { d.size = need; save = true; } } else if (n) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.55f, 1), "ok  %d finishers fit him", n); else Hint("No finishers for him: his model needs the fin_ clips (skeleton_rigged_v3), the hero's too (body_animations v38)."); }
             ImGui::SeparatorText("Mind"); sl("Sees ahead", "##ensi", &d.sight, 2, 40, "%.0f blocks"); sl("Hears", "##enhe", &d.hearing, 0, 20, "%.1f blocks"); sl("Follows up to", "##enlo", &d.lose, 5, 80, "%.0f blocks"); sl("Speed", "##ensp", &d.speed, 0.5f, 2.5f, "x %.2f");
             Prop("Between attacks"); ImGui::DragFloatRange2("##enpa", &d.pause0, &d.pause1, 0.02f, 0, 8, "%.1f s", "%.1f s"); done();
+            if (ImGui::Checkbox("Bleeds##enbl", &d.blood)) save = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Blood when he is hit and in finishers. Off: splinters of bone, and no blood at all.");
             ImGui::SeparatorText("In a group"); Prop("How mean"); { const char* n[] = { "Duel: one by one", "Souls-like: now and then two", "Brutal: three together" }; int k = std::clamp(d.atOnce, 1, 3) - 1; if (ImGui::Combo("##engr", &k, n, 3)) { d.atOnce = k + 1; save = true; } } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Two or more who fight you spread out round you and take turns. This is how many of them attack at the same time.");
             sl("Wakes friends", "##enca", &d.call, 0, 30, d.call <= 0 ? "never" : "within %.0f blocks");
             ImGui::SeparatorText("Attacks");
