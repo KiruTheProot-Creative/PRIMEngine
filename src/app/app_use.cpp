@@ -94,7 +94,7 @@ void App::UseDo() {   // what it does
                 Signal(on ? When::LeverPulled : When::LeverBack, o.name);
             } else if (o.kind == ObjKind::Beacon) {   // lit, for good: its fire, and the dark zones tied to it lift (BeaconsStep)
                 if (inv.has(o.id)) return; inv.taken[o.id] = -1; beaconLit[o.id] = 0; const V3 at = LightAt(o); flashes.push_back({ at, 0, V3{ 1.0, 0.9, 0.7 } * 9.0, 26 });
-                const SoundSet& s = playerSounds.leverPull; if (!o.use.sound.empty()) PlaySoundIn(SND_WORLD, o.use.sound, 1, &at); else if (!s.empty()) PlaySoundIn(SND_WORLD, s, 1, &at);
+                SoundSet& s = playerSounds.leverPull; if (!o.use.sound.empty()) PlaySoundIn(SND_WORLD, o.use.sound, 1, &at); else if (!s.empty()) PlaySoundIn(SND_WORLD, s, 1, &at);
                 Signal(When::BeaconLit, o.name);
             } else if (o.kind == ObjKind::Pickup) {
                 std::string said; if (inv.has(o.id)) return;
