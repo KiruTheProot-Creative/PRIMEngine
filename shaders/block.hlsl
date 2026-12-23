@@ -2821,12 +2821,18 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         }
         c = c * through + wc;
     }
+    if (sky && camIn)   // flames with only the sky behind them (they leave no distance): they still burn there (not the sun)
+    {
+        float3 over = max(c0 - 0.9, 0) * (1 - smoothstep(0.97, 0.985, dot(dir, normalize(gSunDir.xyz)))); c += min(over, 3) * lerp(0.8, 0.35, deep);
+    }
     if (gDkFront[zk].w >= 0)   // its beacon is lit: the light runs out from there and the dark burns off before it (what this pixel shows goes by where its ray ends in the zone)
     {
         float3 e = dir * min(min(b, dist), 1e4), wp = e + gCamPos.xyz; float r = length(e - gDkFront[zk].xyz), fr = gDkFront[zk].w;
         float n = rnoise(wp.xz * 0.21 + wp.y * 0.13 + gDk0.w * 0.25) * 0.65 + rnoise(wp.xz * 0.7 - wp.y * 0.4 - gDk0.w * 0.6) * 0.35, x = r - fr + (n - 0.5) * 9;
         c = lerp(c0, c, smoothstep(-1, 5, x));
         c += float3(1.0, 0.78, 0.42) * (0.55 * exp(-abs(x) * 0.8) + 0.10 * exp(-abs(x) * 0.18)) * saturate(fr / 6);   // the edge of the light, gold
+        float3 B = gDkFront[zk].xyz; float al = dot(B, dir), h = length(B - dir * al);   // its fire, and a glow around it: through whatever dark is still behind it
+        if (al > 0 && al < dist + 1) { c = lerp(c, c0, smoothstep(4.5, 1.5, h) * saturate(max(c0.r, max(c0.g, c0.b)) * 2 - 0.8)); c += float3(1.0, 0.74, 0.36) * 0.16 * exp(-h * 0.8) * saturate(fr / 3); }
     }
     return c;
 }
