@@ -29,6 +29,7 @@
 #include "../game/contraption.h"
 #include "../game/enemy.h"
 #include "../game/enemypack.h"
+#include "../game/shifter.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -898,6 +899,11 @@ struct App {
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
         int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; };
+    // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture
+    std::map<std::string, SaveGame::Shifted> shifterMem; ShifterRun shiftRun; ShifterSettings shiftSet; std::string shiftZone, shiftBodyKey; MeshModel shiftBody, shiftShape; std::vector<uint8_t> shiftHead; ComPtr<ID3D11ShaderResourceView> shiftSkin; ModelGpu shiftSword; std::string shiftSwordOf;
+    int shiftHair = 0; double shiftForm = -1, shiftDist = 99, shiftLieT = 0, shiftPoseAt = 0; std::string shiftClip; ArmorPicture heroSkinPic; bool shiftSwordShows = false, shiftDark = false;
+    void ShifterLoad(); void ShifterKeep(); bool ShifterReady(); void ShifterStep(double dt); void ShifterTake(bool smoke); void ShifterFights(); bool ShifterMayHit(const WorldObject& o); void ShifterHeroDied(); void ShifterRested(); bool ShifterSeen(V3 feet, bool* middle = nullptr) const; void ShifterShape(double form); void ShifterUI(); WorldObject* ShifterObject(); const EnvZone* ShifterZoneNow() const;
+    bool ShifterWatches(const WorldObject& o) const { return o.id == kShifterId && shiftRun.st != ShifterRun::Fighting; }
     EnemyPack enemyPack; EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
     void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
     bool IsFoe(const WorldObject& o) const; bool FoeUp(const WorldObject& o) const; V3 FoePos(const WorldObject& o) const; void FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from);

@@ -35,7 +35,7 @@ EnvLook lerp(const EnvLook& a, const EnvLook& b, float t);
 // reach: it is gone)
 struct EnvZone {
     std::string name, env; I3 lo, hi; std::string look; bool dark = false; float deep = 24;
-    std::vector<MapPt> pts; uint32_t beacon = 0;
+    std::vector<MapPt> pts; uint32_t beacon = 0; bool shifter = false;   // shifter: one hunts him in here (shifter.h)
     float front = -1, reach = 0; V3 from{ 0, 0, 0 };
     bool drawn() const { return pts.size() >= 3; }
     std::vector<MapPt> outline() const;                  // its corners from above (a box: four)

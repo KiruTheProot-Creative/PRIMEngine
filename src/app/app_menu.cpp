@@ -517,7 +517,7 @@ void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made 
         for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); std::string f = d && !d->skin.empty() ? ArmorDir() + "/" + d->skin : ""; key += "|" + f; if (!f.empty()) { key += ":" + std::to_string(fileStamp(f)); any = true; } }
         for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
         if (key == heroSkinKey) return;
-        heroSkinKey = key;
+        heroSkinKey = key; heroSkinPic = ArmorPicture{};   // (none: his own texture as it is)
         if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); }   // (this frame may still draw with it)
         if (!any) return;   // (nothing with a set picture worn: his own texture)
         auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end()) return;
@@ -528,6 +528,7 @@ void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made 
         std::array<ArmorPicture, ArmorParts> sets; std::array<const ArmorPicture*, ArmorParts> use{};
         for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); if (d && !d->skin.empty()) { sets[p] = armorPictureFrom(ArmorDir() + "/" + d->skin); if (sets[p].ok()) use[p] = &sets[p]; } }
         ArmorPicture out; if (composeArmor(body, armorMasks, use, out) == 0) { if (!look.repaints()) return; out = body; }
+        heroSkinPic = out;
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)out.w; d.Height = (UINT)out.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // (like the model's own)
         D3D11_SUBRESOURCE_DATA sd{ out.rgba.data(), (UINT)out.w * 4, 0 };
         ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &heroSkinSRV);

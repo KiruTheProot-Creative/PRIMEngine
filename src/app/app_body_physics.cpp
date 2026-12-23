@@ -69,7 +69,7 @@ void App::HeroRestStep(double dt) {
         if (!heroResting) return;
         heroRestT += dt;
         if (!heroRestHealed && (heroSt.shot == HeroShot::Rest || heroRestT > 0.7)) {   // (kneeling: all back, the journey saved, he comes back here)
-            EnemiesReturn(); heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
+            EnemiesReturn(); ShifterRested(); heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
             playSpawn = player.feet; playYaw = player.yaw;
             if (journeySlot >= 0) SaveJourney("Rested - saved"); else Toast("Rested");
         }
@@ -974,8 +974,7 @@ void App::DrawDebris(int pass, V3 cam) {
 
 
 std::vector<WorldObject> App::SavedObjects() const {
-    if (physHome.empty()) return objects;
-    std::vector<WorldObject> v = objects;
+    std::vector<WorldObject> v = objects; v.erase(std::remove_if(v.begin(), v.end(), [](const WorldObject& o) { return o.id == kShifterId; }), v.end());   // (the Shifter is only there while playing)
     for (WorldObject& o : v) { auto h = physHome.find(o.id); if (h != physHome.end()) { o.pos = h->second.pos; o.yaw = h->second.yaw; o.pitch = h->second.pitch; o.roll = h->second.roll; } }   // (physics moved it: saved where it was put)
     return v;
 }

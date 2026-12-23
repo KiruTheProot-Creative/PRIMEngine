@@ -76,7 +76,7 @@ void App::HudPickTarget() {
         }
         V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }; double best = 1e9;
         for (const WorldObject& o : objects) {
-            if (!IsFoe(o)) continue;
+            if (!IsFoe(o) || (ShifterWatches(o) && shiftForm < 2)) continue;   // (the Shifter: not while it only watches from afar)
             V3 d = posOf(o) - player.feet; d.y = 0; double l = std::sqrt(d.x * d.x + d.z * d.z); if (l > 14 || l < 1e-3) continue;
             double facing = (d.x * fw.x + d.z * fw.z) / l; if (facing < 0.35) continue;   // (ahead of the camera, roughly)
             if (!SeesFrom(player.feet + V3{ 0, playRules.height * 0.85, 0 }, posOf(o) + V3{ 0, 1.1, 0 })) continue;   // (behind a wall)

@@ -17,6 +17,7 @@ struct EnemyAttack {
     float nearPx = 17, farPx = 43;                   // where its blade reaches, straight ahead (model pixels)
     int from = 2, to = 5, from2 = 2, to2 = 5;        // the strike's frames that hurt (1: its first; 24 a second); its later parts'
     float weight = 1;                                // how often it is chosen
+    float lunge = 0;                                 // winding up too far away, he comes this fast (model pixels a second)
     bool heavy = false;                              // lands with a thud on the strike's last frame
 };
 struct EnemyDef {
@@ -34,6 +35,7 @@ struct EnemyDef {
     int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
+    bool inOrder = false;                            // his attacks one after the other, always the same way round (else by weight)
     std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
     const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)
 };
@@ -41,7 +43,8 @@ const char* enemySoundName(int s);
 bool looksLikeEnemy(const MeshModel& m, std::string* prefix = nullptr);        // has <prefix>idle, _run, _guard and an attack
 EnemyDef enemyFromModel(const MeshModel& m, const std::string& name);          // filled in from its clips (known attacks: Lorey's numbers)
 struct EnemyBook {
-    std::vector<EnemyDef> list;
+    std::vector<EnemyDef> list, extra;               // extra: made while playing (the Shifter): found like the others, never listed or saved
+    std::string shifter;                             // the Shifter's settings (shifter.h), as their lines in the file
     const EnemyDef* find(const std::string& id) const; EnemyDef* find(const std::string& id);
     std::string freeId(const std::string& name) const;
     bool save(const std::string& path) const; bool load(const std::string& path);
@@ -69,7 +72,7 @@ struct EnemyRun {
     bool active = false; int swing = 0;              // the blade hurts now; counts strikes
     double ahead = 0, side = 0, turn = 0;            // how he moves now (model pixels a second); how fast he may turn toward where he goes (degrees a second)
     bool face = false;                               // ... to face the hero (else the way he walks)
-    double wait = 0, seen = 0, unseen = 0, fidget = 8; int strafe = 0, next = -1, flinches = 0; bool around = false;   // (around: running to another side of him)
+    double wait = 0, seen = 0, unseen = 0, fidget = 8; int strafe = 0, next = -1, flinches = 0, order = 0; bool around = false;   // (around: running to another side of him)
     double calm = 0, sinceHit = 99;
     float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good

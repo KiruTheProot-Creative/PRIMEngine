@@ -304,6 +304,7 @@ void App::MapEditorWindow() {
                 WorldObject o; o.id = nextObjId++; o.model = "@beacon"; ApplyPreset(o); int n = 1; for (const WorldObject& q : objects) n += q.kind == ObjKind::Beacon; o.name = "Beacon " + std::to_string(n); o.pos = at; objects.push_back(o); z.beacon = o.id; RebuildSolids(); if (!playMode && !worldDir.empty()) saveObjects(worldDir + "/objects.txt", SavedObjects()); ZonesSave(); Toast(o.name + " stands in the zone, on the ground: move it where you like");
             }
             ImGui::TextDisabled("Lit (E), the dark lifts from\nthe beacon outward.");
+            zc |= ImGui::Checkbox("The Shifter hunts here", &z.shifter);
             ImGui::TextUnformatted("Deepest after"); ImGui::SetNextItemWidth(-1); zc |= ImGui::SliderFloat("##zd", &z.deep, 4, 200, "%.0f blocks from its side");
             ImGui::TextUnformatted("From height, up to height"); int hh[2] = { z.lo.y, z.hi.y }; ImGui::SetNextItemWidth(-1); if (ImGui::InputInt2("##zh", hh)) { z.lo.y = std::min(hh[0], hh[1]); z.hi.y = std::max(hh[0], hh[1]); zc = true; }
             ImGui::TextDisabled("%d corners", (int)z.outline().size()); if (outlineCrosses(z.pts)) ImGui::TextColored(ImVec4(1, 0.6f, 0.4f, 1), "Its outline crosses itself:\nmove a corner back.");

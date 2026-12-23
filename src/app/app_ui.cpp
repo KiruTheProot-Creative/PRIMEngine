@@ -450,7 +450,7 @@ void App::StartPlay(bool grabMouse) {
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
-        editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false;
+        editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false; shifterMem.clear(); shiftRun = ShifterRun{}; shiftRun.rng = GetTickCount() | 1; shiftZone.clear();
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
         inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
@@ -576,6 +576,7 @@ bool App::ZoneFields(EnvZone& z) {   // returns true when "Delete" was clicked
         if (z.dark) {
             Prop("Deepest after"); ImGui::SliderFloat("##deep", &z.deep, 4, 200, "%.0f blocks from its side");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The edge is like the Twilight Realm (you see far, everything grey); the fog\nthickens into Silent Hill fog this far in from its sides.");
+            Prop("The Shifter"); ImGui::Checkbox("hunts him in here", &z.shifter); if (ImGui::IsItemHovered()) ImGui::SetTooltip("It watches from behind trees and walls, never moves while he looks, comes nearer\nand turns into him. Its numbers: the Enemies window, The Shifter.");
             Prop("Outlines"); { const char* oc[2] = { "Purple", "Black" }; ImGui::SetNextItemWidth(160 * ui); ImGui::Combo("##dkol", &info.darkOutline, oc, 2); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every dark zone's outline colour (Lorey's two pictures).");
         }

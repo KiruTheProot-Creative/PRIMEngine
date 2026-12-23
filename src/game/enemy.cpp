@@ -58,8 +58,8 @@ const char* EnemyDef::problem(const MeshModel* m) const {
 }
 
 // ---- the book
-const EnemyDef* EnemyBook::find(const std::string& id) const { for (const EnemyDef& e : list) if (e.id == id) return &e; return nullptr; }
-EnemyDef* EnemyBook::find(const std::string& id) { for (EnemyDef& e : list) if (e.id == id) return &e; return nullptr; }
+const EnemyDef* EnemyBook::find(const std::string& id) const { for (auto* v : { &list, &extra }) for (const EnemyDef& e : *v) if (e.id == id) return &e; return nullptr; }
+EnemyDef* EnemyBook::find(const std::string& id) { return const_cast<EnemyDef*>(static_cast<const EnemyBook*>(this)->find(id)); }
 std::string EnemyBook::freeId(const std::string& name) const {
     std::string b; for (char c : name) b += (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : '_'; if (b.empty()) b = "enemy";
     for (int k = 1;; k++) { std::string s = k == 1 ? b : b + "_" + std::to_string(k); if (!find(s)) return s; }
@@ -67,7 +67,7 @@ std::string EnemyBook::freeId(const std::string& name) const {
 static std::string tok(const std::string& s) { return s.empty() ? "-" : escText(s); }
 static std::string untok(const std::string& s) { return s == "-" ? std::string() : unescText(s); }
 bool EnemyBook::save(const std::string& path) const {
-    SafeOut f(path); if (!f) return false; f << "enemies 2\n";
+    SafeOut f(path); if (!f) return false; f << "enemies 2\n" << shifter;
     for (const EnemyDef& e : list) {
         f << "enemy " << tok(e.id) << "\n name " << tok(e.name) << "\n model " << tok(e.model) << "\n prefix " << tok(e.prefix) << "\n weapon " << tok(e.weapon) << "\n body " << e.size << " " << e.health << " " << e.poise << " " << e.openDamage << " " << e.lumen << " " << e.rises
           << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n blood " << (e.blood ? 1 : 0) << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
@@ -78,10 +78,11 @@ bool EnemyBook::save(const std::string& path) const {
     return f.done();
 }
 bool EnemyBook::load(const std::string& path) {
-    list.clear(); VIn f(path); if (!f) return true; std::string line; EnemyDef* e = nullptr; int version = 1;
+    list.clear(); shifter.clear(); VIn f(path); if (!f) return true; std::string line; EnemyDef* e = nullptr; int version = 1;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::istringstream l(line); std::string k, a; l >> k;
+        if (k.rfind("shifter", 0) == 0) { shifter += line + "\n"; continue; }
         if (k == "enemies") { l >> version; continue; }
         if (k == "enemy") { l >> a; list.push_back(EnemyDef{}); e = &list.back(); e->id = untok(a); continue; }
         if (k == "end") { e = nullptr; continue; } if (!e) continue;
@@ -111,6 +112,10 @@ void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t s
 }
 
 static int pickAttack(const EnemyDef& d, const MeshModel& m, EnemyRun& r, double px, bool any) {   // one whose blade reaches him from here (any: whichever, to walk up for)
+    if (d.inOrder) {   // (the next one that is there)
+        const int n = (int)d.attacks.size(); for (int k = 0; k < n; k++) { const int i = (r.order + k) % n; const EnemyAttack& a = d.attacks[i]; if (enemyPieces(m, d, a).empty()) continue; return any || px <= a.nearPx + (a.farPx - a.nearPx) * 0.62 ? i : -1; }
+        return -1;
+    }
     double sum = 0; std::vector<double> w(d.attacks.size(), 0);
     for (size_t i = 0; i < d.attacks.size(); i++) { const EnemyAttack& a = d.attacks[i]; if ((any || (px <= a.nearPx + (a.farPx - a.nearPx) * 0.62 && px >= a.nearPx - 8)) && !enemyPieces(m, d, a).empty()) sum += w[i] = std::max(0.f, a.weight); }
     double q = r.rnd() * sum; for (size_t i = 0; i < w.size(); i++) if (w[i] > 0 && (q -= w[i]) <= 0) return (int)i;
@@ -166,7 +171,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         if (r.wait <= 0 && s.mayAttack) {
             if (r.next < 0 || r.next >= (int)d.attacks.size()) r.next = pickAttack(d, m, r, px, true);
             const int now = pickAttack(d, m, r, px, false);
-            if (std::fabs(s.angle) < 30 && now >= 0 && s.start && (now == r.next || r.wait < -0.8 || px < d.attacks[r.next].nearPx)) { go(r, EnemyState::Attack); r.atk = now; r.part = 0; r.piece = 0; r.pt = 0; r.next = -1; play(r, enemyPieces(m, d, d.attacks[now])[0], true); break; }
+            if (std::fabs(s.angle) < 30 && now >= 0 && s.start && (now == r.next || r.wait < -0.8 || px < d.attacks[r.next].nearPx)) { go(r, EnemyState::Attack); r.atk = now; r.order = now + 1; r.part = 0; r.piece = 0; r.pt = 0; r.next = -1; play(r, enemyPieces(m, d, d.attacks[now])[0], true); break; }
         }
         if (r.seen <= 0) { float q = r.rnd(); r.strafe = q < 0.36f ? -1 : q < 0.72f ? 1 : 0; r.seen = 0.7 + r.rnd() * 1.1; }
         const double want = r.wait <= 0 && r.next >= 0 ? d.attacks[r.next].nearPx + (d.attacks[r.next].farPx - d.attacks[r.next].nearPx) * 0.4 : reach * 0.72; int way = px > want + (r.wait <= 0 ? 3 : 5) ? 1 : px < (r.wait <= 0 ? want - 14 : 20) ? -1 : 0;
@@ -187,7 +192,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
             if (r.piece == 0) { r.piece = 1; r.swing++; sound(EnemyDef::Swing); } else if (nx + 1 == pc.size()) r.piece = 2; else { r.part++; r.piece = 0; }
             r.clip = pc[nx]; r.cut = false;   // (the pieces follow one another without a seam)
         }
-        r.ct = r.pt; (void)was; if (r.piece == 0) r.turn = 170;   // (he turns after him while he winds up, never while he strikes)
+        r.ct = r.pt; (void)was; if (r.piece == 0) { r.turn = 170; if (a.lunge > 0 && px > a.nearPx + 8) r.ahead = a.lunge; }   // (he turns after him while he winds up, never while he strikes)
         if (r.piece == 1) { const int f0 = r.part ? a.from2 : a.from, f1 = r.part ? a.to2 : a.to; r.active = r.pt >= (f0 - 1) * F && r.pt < f1 * F + 1e-4; }
         break; }
     case EnemyState::Hit:
