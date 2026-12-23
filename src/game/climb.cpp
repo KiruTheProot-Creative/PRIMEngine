@@ -179,8 +179,15 @@ static bool groundUnder(const World& w, V3 feet, double newY, double& y) {
     Hit h; if (!w.raycast(feet + V3{ 0, 0.4, 0 }, { 0, -1, 0 }, feet.y + 0.4 - newY + 0.02, h) || hitNormal(h).y < MAX_LEAN) return false;
     y = h.py; return true;
 }
-static void stepOff(Climber& c, const MeshModel& m, double groundY) {
-    c.stage = Climber::Exit; c.t = 0; c.from = c.feet; c.to = c.feet; c.to.y = groundY; c.len = clipLen(m, c.kind == 1 ? "ladder_exit" : "climb_exit", 0.4f);
+// off the ladder or the wall his whole body needs room: while he climbs he is closer to it than that (stuck in it, he couldn't move at all)
+static V3 clearOf(const World& w, V3 feet, V3 n, const ClimbSize& z) {
+    const V3 right{ -n.z, 0, n.x };
+    for (double up : { 0.0, 0.1, 0.3, 0.55 }) for (double side : { 0.0, 0.1, -0.1, 0.25, -0.25, 0.45, -0.45 }) for (double out = 0; out <= 0.61; out += 0.02) {
+        V3 p = feet + n * out + right * side + V3{ 0, up, 0 }; if (w.boxFree(p, z.halfW + 0.005, z.height)) return p; }
+    return feet;
+}
+static void stepOff(Climber& c, const World& w, const MeshModel& m, double groundY, const ClimbSize& z) {
+    c.stage = Climber::Exit; c.t = 0; c.from = c.feet; c.to = clearOf(w, V3{ c.feet.x, groundY, c.feet.z }, c.normal, z); c.len = clipLen(m, c.kind == 1 ? "ladder_exit" : "climb_exit", 0.4f);
 }
 
 static ClimbEvent moveOnLadder(Climber& c, const World& w, const MeshModel& m, const ClimbInput& in, double dt, const ClimbSize& z) {
@@ -198,7 +205,7 @@ static ClimbEvent moveOnLadder(Climber& c, const World& w, const MeshModel& m, c
         if (l.found && in.up > 0.3) { toLedge(c, m, l, z); return ClimbEvent::None; }
         if (!rungs(y + 31 * z.px) || !w.boxFree({ c.feet.x, y, c.feet.z }, std::min(z.halfW, 0.2), z.height)) { y = was; dir = 0; }
     } else if (dir < 0) {
-        double g; if (groundUnder(w, c.feet, y, g)) { stepOff(c, m, g); return ClimbEvent::None; }
+        double g; if (groundUnder(w, c.feet, y, g)) { stepOff(c, w, m, g, z); return ClimbEvent::None; }
         if (!rungs(y + 8 * z.px)) { y = was; dir = 0; }
     }
     c.feet.y = y; double cyc = (y - c.zeroY) / (2 * RUNG);
@@ -217,7 +224,7 @@ static ClimbEvent moveOnWall(Climber& c, const World& w, const MeshModel& m, con
     double up = std::fabs(in.up) > 0.2 ? in.up : 0, side = std::fabs(in.side) > 0.2 ? in.side : 0, l = std::sqrt(up * up + side * side); if (l > 1) { up /= l; side /= l; }
     const V3 right{ -c.normal.z, 0, c.normal.x }; const double q = in.fast ? 1.6 : 1; bool moved = false;
     if (up > 0) { LedgeSpot t = topAt(c, w, c.feet + V3{ 0, up * WALL_PX * z.px * q * dt, 0 }, z); if (t.found) { toLedge(c, m, t, z); return ClimbEvent::None; } }
-    if (up < 0) { double g; if (groundUnder(w, c.feet, c.feet.y + up * WALL_PX * z.px * q * dt, g)) { stepOff(c, m, g); return ClimbEvent::None; } }
+    if (up < 0) { double g; if (groundUnder(w, c.feet, c.feet.y + up * WALL_PX * z.px * q * dt, g)) { stepOff(c, w, m, g, z); return ClimbEvent::None; } }
     for (int way = 0; way < 3 && !moved && (up || side); way++) {   // the way the keys point; where the wall ends: the part of it that still goes on
         double u = way == 2 ? 0 : up, s = way == 1 ? 0 : side; if (!u && !s) continue;
         V3 step = right * (s * SIDE_PX * z.px * q * dt) + V3{ 0, u * WALL_PX * z.px * q * dt, 0 }, to, n;
@@ -237,14 +244,14 @@ ClimbEvent climbStep(Climber& c, const World& w, const MeshModel& m, const Climb
     const double dt = std::clamp(in.dt, 0.0, 0.05); c.leapt = false; ClimbEvent ev = ClimbEvent::None; c.t += dt;
     const std::string pre = c.kind == 1 ? "ladder_" : "climb_"; double k = c.len > 0 ? std::min(1.0, c.t / c.len) : 1;
     auto shot = [&](const std::string& n, double u) { play(c, m, n, (float)(u * clipLen(m, n, 0.4f))); };
-    if (c.stage != Climber::OverEdge && in.letGo) { c.stage = Climber::None; return ClimbEvent::LetGo; }
+    if (c.stage != Climber::OverEdge && in.letGo) { c.feet = clearOf(w, c.feet, c.normal, z); c.stage = Climber::None; return ClimbEvent::LetGo; }
     switch (c.stage) {
         case Climber::Enter:
             c.feet = mixV(c.from, c.to, smooth01(k)); shot(pre + "enter", k);
             if (k >= 1) { c.feet = c.to; c.stage = Climber::On; }
             break;
         case Climber::On:
-            if (in.jump && (c.kind == 1 || in.up < -0.3)) { c.stage = Climber::None; return ClimbEvent::JumpOff; }
+            if (in.jump && (c.kind == 1 || in.up < -0.3)) { c.feet = clearOf(w, c.feet, c.normal, z); c.stage = Climber::None; return ClimbEvent::JumpOff; }
             if (in.jump && in.canLeap) {   // up the wall in one go (or to the side, the way the keys point), as far as it goes on
                 const double sd = std::fabs(in.side) > 0.5 && std::fabs(in.side) > std::fabs(in.up) ? (in.side > 0 ? 1 : -1) : 0;
                 c.leap = sd < 0 ? "climb_leap_left" : sd > 0 ? "climb_leap_right" : "climb_leap"; const V3 right{ -c.normal.z, 0, c.normal.x };

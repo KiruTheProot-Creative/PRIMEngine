@@ -1719,6 +1719,14 @@ int main() {
         CHECK(down && s.kind == 1 && c.stage == Climber::On && std::fabs(c.feet.x + 1.5) < 1e-6 && c.feet.y < gy + 5 && c.feet.z < 5, "... from above: over the edge and onto the ladder (%.2f up)", c.feet.y - gy);
         double t0 = c.feet.y; run(0.5, -1); double slow = t0 - c.feet.y; t0 = c.feet.y; run(0.5, -1, 0, true); double quick = t0 - c.feet.y; e = run(5, -1);
         CHECK(quick > slow * 3 && e == ClimbEvent::Off && c.feet.y == gy, "... down, sliding (%.2f against %.2f blocks), and off at the bottom", quick, slow);
+        {   // whichever way he leaves the ladder or the wall, he can walk off (his body was left a little inside the ladder: stuck for good)
+            int stuck = 0; for (double hw : { 0.25, 0.3, 0.38 }) for (int wall = 0; wall < 2; wall++) for (int how = 0; how < 3; how++) {
+                const ClimbSize q{ z.px, hw, z.height }; const V3 f2{ wall ? 2.5 : -1.5, gy, 4.85 - hw }; ClimbSpot s2 = findClimb(lw, f2, in, q); Climber k; climbStart(k, lw, m, s2, f2, true, stand, q); ClimbEvent ev = ClimbEvent::None;
+                for (int i = 0; i < 900 && ev == ClimbEvent::None; i++) { ClimbInput ci; ci.dt = 1 / 60.0; ci.up = i < 90 ? 1 : -1; ci.letGo = how == 1 && i == 120; ci.jump = how == 2 && i == 120; ev = climbStep(k, lw, m, ci, q); }
+                Player p; p.halfW = hw; p.height = z.height; p.flying = false; p.feet = k.feet; p.yaw = 3.14159265358979; Controls cc; cc.forward = true; for (int i = 0; i < 90; i++) p.update(lw, cc, 1 / 60.0);
+                if (ev == ClimbEvent::None || k.feet.z - p.feet.z < 1.5) stuck++; }
+            CHECK(stuck == 0, "... climbed down, let go or jumped off: he can walk away (%d of 18 stuck)", stuck);
+        }
         CHECK(!findClimbDown(lw, { -0.4, gy + 6, 5.4 }, in * -1, z, s, l) && !findClimbDown(lw, { -1.5, gy + 6, 6.5 }, in, z, s, l), "... nothing to climb down over a plain wall, or on the flat");
         // walls
         s = findClimb(lw, { 2.5, gy, 4.6 }, in, z); climbStart(c, lw, m, s, { 2.5, gy, 4.6 }, true, stand, z); run(2, 1); double y1 = c.feet.y;
