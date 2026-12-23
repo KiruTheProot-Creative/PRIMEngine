@@ -84,7 +84,8 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
 double enemyKneels(const EnemyDef& d, const MeshModel& m);                    // from his poise breaking until he stands again (seconds)
 bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r);   // on his knee now, time enough for a finisher
-bool finisherRoom(const World& w, V3 feet, double yaw, const struct FinisherDef& f);   // level, open ground for it (yaw: radians, sin x cos z)
+double finisherRoom(const World& w, V3 feet, double yaw, const struct FinisherDef& f);   // how much of the room it needs is there (1: all; steps and slopes are fine, walls and pits not; yaw: radians, sin x cos z)
+int finisherPick(const std::vector<int>& which, const std::vector<double>& room, const std::vector<int>& used, uint32_t rnd);   // of these: one that fits (none: one of those that nearly do), the one played least so far; -1: none at all
 double enemyRing(const EnemyDef& d, double pxBlocks);   // where he waits for his turn: just out of his reach (blocks)
 std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a);   // windup, strike, (windup, strike ...) recover: the clips; empty: not all there
 

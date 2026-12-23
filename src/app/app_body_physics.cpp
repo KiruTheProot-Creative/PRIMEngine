@@ -1,5 +1,6 @@
 // app_body_physics.cpp : part of App (app.h) - the hero's body, being hurt, physics, breakable objects and their pieces
 #include "app.h"
+#include <random>
 
 
 
@@ -517,18 +518,21 @@ bool App::StartFinisher() {   // Finisher (F) next to a stunned training dummy, 
         }
         return BeginFinisher(*best);
     }
+int App::ChooseFinisher(V3 vAt, const std::vector<int>& fits) {   // one that fits the place, each in its turn
+        static std::mt19937 dice{ std::random_device{}() }; const V3 d{ vAt.x - player.feet.x, 0, vAt.z - player.feet.z }; const double toward = length(d) > 1e-6 ? std::atan2(d.x, d.z) : heroYaw;
+        const std::vector<Box3> keep = world->objectSolids;   // (the victim's own body is no obstacle: a training dummy is solid)
+        world->objectSolids.erase(std::remove_if(world->objectSolids.begin(), world->objectSolids.end(), [&](const Box3& b) { return vAt.x > b.lo.x - 0.05 && vAt.x < b.hi.x + 0.05 && vAt.z > b.lo.z - 0.05 && vAt.z < b.hi.z + 0.05 && b.hi.y > vAt.y + 0.3 && b.lo.y < vAt.y + 2.6 && b.hi.x - b.lo.x < 3 && b.hi.z - b.lo.z < 3; }), world->objectSolids.end());
+        std::vector<double> room; for (int i : fits) room.push_back(finisherRoom(*world, player.feet, toward, finishers[i])); world->objectSolids = keep;
+        const int w = finisherPick(fits, room, finisherUsed, dice()); std::string s; for (size_t i = 0; i < fits.size(); i++) s += " " + finishers[fits[i]].name + " " + std::to_string((int)(room[i] * 100)) + "%"; Log("finisher: room for" + s + (w >= 0 ? "; plays " + finishers[w].name : "")); return w;
+    }
 bool App::BeginFinisher(const WorldObject& who) {   // on this one, whatever he holds
         const WorldObject* best = &who; const bool foe = best->kind == ObjKind::Enemy; auto bm = meshModels.find(game.player.bodyModel); if (bm == meshModels.end()) return false;
         std::vector<int> fits = FinishersFor(best->kind == ObjKind::Enemy ? enemyBook.find(best->enemy.type)->model : best->model);
         if (fits.empty()) { Toast("No finisher fits this one: the hero needs the fin_ clips (body_animations v38 or newer) and the enemy its own (skeleton_rigged_v3 or newer)"); return false; }
         if (finishersFile.empty() && !finisherNoDataSaid) { finisherNoDataSaid = true; Toast("No finisher data file in the project, so no camera, blood or slow motion: Player > Body and movement > Pick the finisher data file"); }
         V3 vAt = FoePos(*best);
-        // those with room enough here (none: the one that needs the least), and not the same one twice running
-        const double toward = length(V3{ vAt.x - player.feet.x, 0, vAt.z - player.feet.z }) > 1e-6 ? std::atan2(vAt.x - player.feet.x, vAt.z - player.feet.z) : heroYaw;
-        std::vector<int> open; for (int i : fits) if (finisherRoom(*world, player.feet, toward, finishers[i])) open.push_back(i);
-        if (open.empty()) open = { *std::min_element(fits.begin(), fits.end(), [&](int a, int b) { return finishers[a].room.x < finishers[b].room.x; }) };
-        if (open.size() > 1) open.erase(std::remove(open.begin(), open.end(), finisherLast), open.end());
-        heroFin = FinisherRun{}; heroFin.which = finisherLast = open[std::rand() % open.size()]; heroFin.victim = best->id;
+        const int which = ChooseFinisher(vAt, fits); if (which < 0) return false; if ((int)finisherUsed.size() <= which) finisherUsed.resize(which + 1, 0); finisherUsed[which]++;
+        heroFin = FinisherRun{}; heroFin.which = which; heroFin.victim = best->id;
         const FinisherDef& fd = finishers[heroFin.which]; int hc = bm->second.findClip(fd.hero);
         heroFin.L = std::max(0.1f, bm->second.clips[hc].length); heroFin.feet = player.feet;
         V3 d = vAt - player.feet; d.y = 0; heroFin.yaw = length(d) > 1e-6 ? std::atan2(d.x, d.z) : heroYaw;
@@ -681,7 +685,7 @@ void App::UpdatePhysics(double dt) {
             Box3 area{ { 1e30, 1e30, 1e30 }, { -1e30, -1e30, -1e30 } };
             for (RigidBody* b : bodies) { if (b->asleep) continue; double r = length(b->half) + 3; area.lo = { std::min(area.lo.x, b->pos.x - r), std::min(area.lo.y, b->pos.y - r), std::min(area.lo.z, b->pos.z - r) }; area.hi = { std::max(area.hi.x, b->pos.x + r), std::max(area.hi.y, b->pos.y + r), std::max(area.hi.z, b->pos.z + r) }; }
             for (const WorldObject& o : objects) {
-                if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || isZoneKind(o.kind)) continue;
+                if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || isZoneKind(o.kind) || o.kind == ObjKind::Enemy || o.kind == ObjKind::Dummy) continue;
                 if (o.kind == ObjKind::Door && !DoorNow(o).blocks()) continue;
                 FrameRef f = ModelOf(o); if (!f) continue; WorldObject wo = PlacedNow(o);
                 if (!BoxesTouch(objectBounds(wo, *f), area)) continue;

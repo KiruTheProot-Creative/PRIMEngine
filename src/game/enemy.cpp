@@ -245,12 +245,18 @@ void enemyParried(EnemyRun& r) { if (!r.fair()) return; const size_t u = r.clip.
 
 double enemyKneels(const EnemyDef& d, const MeshModel& m) { const double L = lenOf(m, d.prefix + "stagger"); return d.kneel > 0 && has(m, d.prefix + "stunned") ? 18 * F + d.kneel + std::max(0.1, L - 44 * F) : L; }
 bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r) { return r.st == EnemyState::Stagger && r.t > 10 * F && r.t < enemyKneels(d, m) - 14 * F; }
-bool finisherRoom(const World& w, V3 feet, double yaw, const FinisherDef& f) {
-    const V3 fw{ std::sin(yaw), 0, std::cos(yaw) }, rt{ fw.z, 0, -fw.x };
+double finisherRoom(const World& w, V3 feet, double yaw, const FinisherDef& f) {
+    const V3 fw{ std::sin(yaw), 0, std::cos(yaw) }, rt{ fw.z, 0, -fw.x }; double clear = 1;
     for (double s : { 0.0, f.room.y > 0.7 ? f.room.y : 0.0 }) for (double a = 0.4; a <= f.room.x + 1e-6; a += 0.4) {
-        const V3 p = feet + fw * a + rt * s; double y; if (!enemyFloor(w, p, 0.6, 0.6, y) || std::fabs(y - feet.y) > 0.4 || !w.boxFree({ p.x, y + 0.45, p.z }, 0.3, std::max(1.2, f.room.z - 0.45))) return false;
+        const V3 p = feet + fw * a + rt * s; double y; if (enemyFloor(w, p, 1.05, 1.3, y) && w.boxFree({ p.x, y + 0.45, p.z }, 0.26, std::max(1.2, f.room.z - 0.45))) continue;
+        clear = std::min(clear, (a - 0.4) / f.room.x); break;
     }
-    return true;
+    return clear;
+}
+int finisherPick(const std::vector<int>& which, const std::vector<double>& room, const std::vector<int>& used, uint32_t rnd) {
+    if (which.empty()) return -1; double best = 0; for (double r : room) best = std::max(best, r); std::vector<int> c; int least = 1 << 30; auto n = [&](int i) { return i < (int)used.size() ? used[i] : 0; };
+    for (size_t k = 0; k < which.size(); k++) if (room[k] >= best - 0.2 && (best < 1 || room[k] >= 1)) { if (n(which[k]) < least) { least = n(which[k]); c.clear(); } if (n(which[k]) == least) c.push_back(which[k]); }
+    return c[rnd % c.size()];
 }
 bool enemyFloor(const World& w, V3 p, double up, double down, double& y) {
     double best = -1e18; const double r = 0.27;   // (as wide as he is: the block he stands beside counts)

@@ -695,6 +695,7 @@ void App::RebuildSolids() {   // the collision boxes the player bumps into
         world->objectSolids.clear(); world->sightBlockers.clear();
         for (size_t i = 0; i < objects.size(); i++) {
             if ((int)i == movingObj || Gone(objects[i])) continue;
+            if (playMode && (objects[i].kind == ObjKind::Enemy || objects[i].kind == ObjKind::Dummy)) continue;   // (they move and fall: a box where they were put would stay behind; whatever their Collision says)
             if (objects[i].kind == ObjKind::Door) {   // a shut door is a wall for light and for the map (editing: always shut)
                 FrameRef dm = ModelOf(objects[i]);
                 if (dm && (!playMode || DoorNow(objects[i]).blocks())) world->sightBlockers.push_back(objectBounds(objects[i], *dm));
