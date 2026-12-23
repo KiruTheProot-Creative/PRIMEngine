@@ -16,7 +16,7 @@ inline const char* kShifter = "@shifter";                // its model and its ki
 struct ShifterSettings {   // (the Enemies window; with the enemies in enemies.txt)
     enum Snd { Looked, Gone, Swing, Hurt, Falls, SOUNDS };
     int looksFrom = 5, looksTo = 10;                     // how many looks from one phase to the next
-    float far = 20;                                      // how far off it starts, near the zone's side (blocks; deep inside, where the fog hides more, about half)
+    float farOff = 20;                                    // how far off it starts, near the zone's side (blocks; deep inside, where the fog hides more, about half)
     float wildHealth = 110, trueHealth = 170, wildDamage = 7, trueDamage = 26; int wildLumen = 60, trueLumen = 150;
     std::string shape;                                   // the developer's thin shape: a model with the hero's own boxes and joints, only moved ("": worked out)
     SoundUse sounds[SOUNDS];

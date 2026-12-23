@@ -8,15 +8,15 @@ namespace mc {
 
 const char* shifterSoundName(int s) { static const char* n[] = { "He sees it", "It vanishes", "Swings", "Is hit", "Falls" }; return s >= 0 && s < ShifterSettings::SOUNDS ? n[s] : ""; }
 void shifterSettingsSave(std::ostream& f, const ShifterSettings& s) {
-    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.far << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << "\n";
+    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << "\n";
     for (int k = 0; k < ShifterSettings::SOUNDS; k++) if (!s.sounds[k].empty()) f << "shiftersound " << k << " " << escText(soundUseText(s.sounds[k])) << "\n";
 }
 bool shifterSettingsLine(const std::string& line, ShifterSettings& s) {
     std::istringstream l(line); std::string k, a; l >> k;
     if (k == "shifter") {
-        ShifterSettings t; if (l >> t.looksFrom >> t.looksTo >> t.far >> t.wildHealth >> t.trueHealth >> t.wildDamage >> t.trueDamage >> t.wildLumen >> t.trueLumen) {
+        ShifterSettings t; if (l >> t.looksFrom >> t.looksTo >> t.farOff >> t.wildHealth >> t.trueHealth >> t.wildDamage >> t.trueDamage >> t.wildLumen >> t.trueLumen) {
             if (l >> a && a != "-") t.shape = unescText(a); for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
-            t.looksFrom = std::clamp(t.looksFrom, 1, 50); t.looksTo = std::clamp(t.looksTo, t.looksFrom, 50); t.far = std::clamp(t.far, 8.f, 60.f); t.wildHealth = std::max(1.f, t.wildHealth); t.trueHealth = std::max(1.f, t.trueHealth); s = t; }
+            t.looksFrom = std::clamp(t.looksFrom, 1, 50); t.looksTo = std::clamp(t.looksTo, t.looksFrom, 50); t.farOff = std::clamp(t.farOff, 8.f, 60.f); t.wildHealth = std::max(1.f, t.wildHealth); t.trueHealth = std::max(1.f, t.trueHealth); s = t; }
         return true;
     }
     if (k == "shiftersound") { int i = -1; if (l >> i >> a && i >= 0 && i < ShifterSettings::SOUNDS) soundUseFrom(unescText(a), s.sounds[i]); return true; }
@@ -30,7 +30,7 @@ ShifterBlend shifterBlend(double f) {
 }
 double shifterDistance(const ShifterSettings& s, double f, double deep) {
     static const double K[4] = { 1, 0.72, 0.42, 0.34 }; f = std::clamp(f, 0.0, 3.0); const int i = std::min(2, (int)f);
-    return std::max(4.5, s.far * (1 - 0.45 * std::clamp(deep, 0.0, 1.0)) * (K[i] + (K[i + 1] - K[i]) * (f - i)));
+    return std::max(4.5, s.farOff * (1 - 0.45 * std::clamp(deep, 0.0, 1.0)) * (K[i] + (K[i + 1] - K[i]) * (f - i)));
 }
 
 // ---------------------------------------------------------------- what it does
