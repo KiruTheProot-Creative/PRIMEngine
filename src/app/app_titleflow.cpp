@@ -37,7 +37,7 @@ std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() 
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
-        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
+        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.frozen = npcFrozen; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
@@ -60,7 +60,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
 bool App::LoadJourney(int slot) {   // (in play: the game has just started) where he was, what he carried, the quest
         SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(projectDir, slot), g)) { Toast("That save couldn't be read"); EvStart(); return false; }
         journeySavedAt = g.savedAt;
-        journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; playedSecs = g.played;
+        journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; keeper.parse(g.look); playedSecs = g.played;
         // the worlds as he left them, before their events start (what ran only once doesn't run again, pickups stay taken, locks stay open)
         worldMem = g.worlds; takenByWorld = g.taken; goneForGood = g.gone; evRun.flags.clear(); pending = nullptr;
         const std::string first = CurrentWorld();
@@ -80,7 +80,7 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         return true;
     }
 void App::StartJourney() {   // (in play: a new game has just started) the keeper's name, his talent's gear, his slot
-        journeySlot = flowNewSlot; heroName = flowName; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
+        journeySlot = flowNewSlot; heroName = flowName; keeper = flowLook; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
         bag = Bag{}; bag.startWith(items, flowTalent); skillProg = SkillProgress{}; skillProg.points = skillTrees.pointsPerLevel; spellsKnown = SpellKnowledge{}; for (const std::string& sp : items.talents[std::clamp(flowTalent, 0, 2)].spells) spellsKnown.learn(sp); questLog.startNewGame(questBook); QuestSync(); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
         SaveJourney(nullptr);
     }
@@ -91,7 +91,8 @@ void App::TitleRebuild() { for (auto& v : titleTex) titleOld.push_back(v); title
 void App::FlowOpen(TitleStep f) {
         flow = f; flowT = 0; flowDeleteAsk = -1;
         if (f == TitleStep::Brightness) flowBright = sliderFromBrightness(settings.brightness);
-        if (f == TitleStep::Naming) { flowGrid = 0; if (flowName.empty()) flowName.clear(); }
+        if (f == TitleStep::Creator) CreatorOpen();
+        if (f == TitleStep::Naming) flowGrid = 0;
         if (f == TitleStep::Files) { FlowReadSlots(); flowFile = 0; for (int i = 0; i < kSaveSlots; i++) if (flowSaves[i].used && flowSaves[i].savedAt > flowSaves[flowFile].savedAt) flowFile = i; }
     }
 void App::FlowNewGame(int slot) {   // New Game (or an empty slot): the brightness first
@@ -100,7 +101,7 @@ void App::FlowNewGame(int slot) {   // New Game (or an empty slot): the brightne
             for (int i = 0; i < kSaveSlots; i++) { if (!flowSaves[i].used) { slot = i; break; } if (flowSaves[i].savedAt < flowSaves[oldest].savedAt) oldest = i; }
             if (slot < 0) slot = oldest;
         }
-        flowNewSlot = slot; flowName.clear(); flowTalent = 0; FlowOpen(TitleStep::Brightness);
+        flowNewSlot = slot; flowName.clear(); flowTalent = 0; flowLook = KeeperLook{}; flowRow = 0; flowBagFor = -1; FlowOpen(TitleStep::Brightness);
     }
 void App::FlowBurn(bool newGame, int loadSlot) {   // into the game: the screen burns away (then StartJourney / LoadJourney)
         flowGo = newGame ? -2 : loadSlot; flowLeaving = true;   // (its screen stays, burning away with the title)
@@ -124,13 +125,13 @@ bool App::FlowKey(WPARAM k, bool repeat) {
             if (k == VK_LEFT || k == 'A') { flowBright = std::max(0, flowBright - (repeat ? 2 : 1)); move(); }
             else if (k == VK_RIGHT || k == 'D') { flowBright = std::min(100, flowBright + (repeat ? 2 : 1)); move(); }
             else if (k == 'R' && !repeat) { flowBright = 50; move(); }
-            else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { settings.brightness = brightnessFromSlider(flowBright); settings.save(settingsPath); ok(); FlowOpen(TitleStep::Naming); }
+            else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { settings.brightness = brightnessFromSlider(flowBright); settings.save(settingsPath); ok(); FlowOpen(TitleStep::Creator); }
             else if (k == VK_ESCAPE && !repeat) { back(); flow = TitleStep::None; }
             return true;
         case TitleStep::Naming: {
             const int cols = 13, n = kFlowLetterN + kFlowButtons;
-            auto confirm = [&]() { if (flowName.empty()) flowName = randomKeeperName((uint32_t)GetTickCount64()); while (!flowName.empty() && flowName.back() == ' ') flowName.pop_back(); ok(); FlowOpen(TitleStep::Talent); };
-            if (k == VK_ESCAPE && !repeat) { back(); FlowOpen(TitleStep::Brightness); return true; }
+            auto confirm = [&]() { if (flowName.empty()) flowName = randomKeeperName((uint32_t)GetTickCount64()); while (!flowName.empty() && flowName.back() == ' ') flowName.pop_back(); ok(); FlowOpen(TitleStep::Creator); flowRow = 1; };
+            if (k == VK_ESCAPE && !repeat) { back(); FlowOpen(TitleStep::Creator); return true; }
             if (k == VK_BACK) { if (!flowName.empty()) { flowName.pop_back(); move(); } return true; }
             if (k == VK_RETURN && !repeat) {
                 if (!padLast) { confirm(); return true; }   // (typed: Enter confirms)
@@ -146,12 +147,7 @@ bool App::FlowKey(WPARAM k, bool repeat) {
             else if (k == VK_DOWN) g = g >= kFlowLetterN ? g : (g + cols < kFlowLetterN ? g + cols : kFlowLetterN + std::min(3, (g % cols) / 3));
             if (g != flowGrid) { flowGrid = g; move(); }
             return true; }
-        case TitleStep::Talent:
-            if (k == VK_LEFT || k == 'A') { flowTalent = (flowTalent + 2) % 3; move(); }
-            else if (k == VK_RIGHT || k == 'D') { flowTalent = (flowTalent + 1) % 3; move(); }
-            else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { ok(); FlowBurn(true, -1); }
-            else if (k == VK_ESCAPE && !repeat) { back(); FlowOpen(TitleStep::Naming); }
-            return true;
+        case TitleStep::Creator: return CreatorKey(k, repeat);
         case TitleStep::Files:
             if (k == VK_UP || k == 'W') { flowFile = (flowFile + kSaveSlots - 1) % kSaveSlots; flowDeleteAsk = -1; move(); }
             else if (k == VK_DOWN || k == 'S') { flowFile = (flowFile + 1) % kSaveSlots; flowDeleteAsk = -1; move(); }
@@ -175,7 +171,7 @@ static void flourish(ImDrawList* dl, const MenuSpace& m, float cx, float y, floa
     ImVec2 dm[4] = { P(180, 2), P(189, 11), P(180, 20), P(171, 11) }; dl->AddConvexPolyFilled(dm, 4, c);
     dl->AddCircleFilled(P(6, 11), 2 * m.s, c); dl->AddCircleFilled(P(354, 11), 2 * m.s, c);
 }
-static void flowKeys(App* app, ImDrawList* dl, const MenuSpace& m, std::initializer_list<std::pair<const char*, const char*>> keys, float y, float a) {
+void flowKeys(App* app, ImDrawList* dl, const MenuSpace& m, std::initializer_list<std::pair<const char*, const char*>> keys, float y, float a) {
     float w = 0; for (auto& k : keys) w += app->SpacedWidth(15 * m.s, k.first, 0.05f) / m.s + 16 + 9 + app->SpacedWidth(20 * m.s, k.second, 0.02f) / m.s; w += 40.f * (keys.size() - 1);
     float x = 960 - w * 0.5f;
     for (auto& k : keys) { float kw = app->UiKeyCap(dl, m.P(x, y), k.first, m.s, 15) / m.s; app->SpacedText(dl, 20 * m.s, m.P(x + kw + 9, y), col(pal::text, a), k.second, 0.02f, 0); x += kw + 9 + app->SpacedWidth(20 * m.s, k.second, 0.02f) / m.s + 40; }
@@ -243,44 +239,10 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
             }
             flowKeys(this, dl, m, { { "KEYBOARD", "Type the name" }, { "STICK", "Pick letters on a controller" }, { "ENTER", "Confirm" }, { "ESC", "Back" } }, 1024, a);
             break; }
-        case TitleStep::Talent: {
-            std::string sub = "A NEW JOURNEY  -  " + flowName; for (char& c : sub) c = (char)std::toupper((unsigned char)c);
-            heading(sub.c_str(), "YOUR NATURAL TALENT");
-            SpacedText(dl, 22 * s, m.P(960, 262), col(pal::metalHi, a), "Every keeper can learn every path. This only decides what you carry out of the fog.", 0.02f);
-            for (int t = 0; t < 3; t++) {
-                const Talent& T = items.talents[t]; float x = 960 - 650 + t * 460.f, y = 316, w = 420, h = 620; bool on = t == flowTalent;
-                if (!padLast && inBox(mouse, x, y, w, h)) { if (moved && flowTalent != t) { flowTalent = t; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); } if (click) { flowTalent = t; FlowKey(VK_RETURN, false); return; } }
-                UiPanel(dl, m.P(x, y), m.P(x + w, y + h), s, on);
-                // its picture: the first item it starts with, big
-                const ItemDef* first = T.start.empty() ? nullptr : items.find(T.start[0].first);
-                if (first) MenuItemIcon(dl, *first, m.P(x + w * 0.5f - 85, y + 40), m.P(x + w * 0.5f + 85, y + 227), a);
-                SpacedText(dl, 34 * s, m.P(x + w * 0.5f, y + 262), col(pal::textBright, a), T.name.c_str(), 0.1f);
-                {   // its line, wrapped
-                    std::string line, word; std::istringstream ws(T.line); float ly = y + 306;
-                    auto flush = [&]() { SpacedText(dl, 21 * s, m.P(x + w * 0.5f, ly), col(pal::metalHi, a), line.c_str(), 0.02f); ly += 28; line.clear(); };
-                    while (ws >> word) { std::string tt = line.empty() ? word : line + " " + word; if (SpacedWidth(21 * s, tt.c_str(), 0.02f) / s > w - 76 && !line.empty()) { flush(); line = word; } else line = tt; }
-                    if (!line.empty()) flush();
-                }
-                dl->AddLine(m.P(x + 38, y + 372), m.P(x + w - 38, y + 372), col(0xA9A9A9, 0.22f * a), 1);
-                SpacedText(dl, 13 * s, m.P(x + 38, y + 396), col(pal::textMuted, a), "STARTING GEAR", 0.22f, 0);
-                float gy = y + 430;
-                for (auto& st : T.start) {
-                    const ItemDef* d = items.find(st.first); if (!d) continue; if (gy > y + h - 80) break;
-                    std::string nm = d->name; if (st.second > 1) { if (nm.back() != 's') nm += 's'; nm = std::to_string(st.second) + " " + nm; }   // ("3 Bandages")
-                    if (d->kind == ItemKind::Support) nm += " (support)";
-                    UiDiamond(dl, m.P(x + 42, gy), 4 * s, col(pal::line, a)); SpacedText(dl, 21 * s, m.P(x + 58, gy), col(pal::text, a), nm.c_str(), 0.02f, 0); gy += 30;
-                }
-                const char* an[] = { "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma" };
-                if (T.leanBy > 0 && T.lean >= 0 && T.lean < AttrCount) { std::string ln = std::string("Starts a little stronger in ") + an[T.lean]; SpacedText(dl, 19 * s, m.P(x + 38, y + h - 44), col(0xD2D2D2, a), ln.c_str(), 0.02f, 0); }
-            }
-            if (flowNewSlot >= 0 && flowNewSlot < kSaveSlots && flowSaves[flowNewSlot].used) {
-                std::string n = "No free slot: this journey takes the place of " + flowSaves[flowNewSlot].hero + "'s (saved longest ago).";
-                SpacedText(dl, 18 * s, m.P(960, 968), col(pal::worse, a), n.c_str(), 0.02f);
-            }
-            flowKeys(this, dl, m, { { "A / D", "Choose" }, { "ENTER", "Begin" }, { "ESC", "Back to the name" } }, 1040, a);
-            break; }
+        case TitleStep::Creator: CreatorDraw(dl, m, dt, a, mouse, click, moved); break;
         case TitleStep::Files: {
             heading("CONTINUE", "CHOOSE A JOURNEY");
+            headWant.clear(); for (int i = 0; i < kSaveSlots; i++) { HeadShot hs; hs.look.parse(flowSaves[i].look); hs.yaw = -0.42f; headWant.push_back(hs); } headOn = true;
             int64_t now = (int64_t)std::time(nullptr); std::tm lt{}; std::time_t tn = (std::time_t)now;
 #ifdef _WIN32
             localtime_s(&lt, &tn);
@@ -304,6 +266,7 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
                     dl->AddImage((ImTextureID)(intptr_t)flowSavePics[i].srv.Get(), m.P(x + 1, y + 1), m.P(x + 261, y + h - 1), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(220, 220, 220, (int)(255 * a * (on ? 0.85f : 0.55f))));
                     dl->AddRectFilledMultiColor(m.P(x + 156, y + 1), m.P(x + 261, y + h - 1), IM_COL32(14, 14, 14, 0), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 0));
                 }
+                if (headSRV && headN >= kSaveSlots && !game.player.bodyModel.empty()) dl->AddImage((ImTextureID)(intptr_t)headSRV.Get(), m.P(x + 140, y + 25), m.P(x + 260, y + 145), ImVec2((float)i / headN, 0), ImVec2((i + 1.f) / headN, 1), IM_COL32(255, 255, 255, (int)(255 * a * (on ? 1.f : 0.6f))));   // (his face)
                 std::string lv = (g.talent.empty() ? std::string("Keeper") : g.talent) + "  -  Level " + std::to_string(g.level);
                 SpacedText(dl, 32 * s, m.P(x + 294, y + 62), col(pal::textBright, a), g.hero.c_str(), 0.02f, 0);
                 SpacedText(dl, 21 * s, m.P(x + 294 + SpacedWidth(32 * s, g.hero.c_str(), 0.02f) / s + 18, y + 66), col(pal::metalHi, a), lv.c_str(), 0.02f, 0);

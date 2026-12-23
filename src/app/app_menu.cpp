@@ -491,11 +491,11 @@ void App::MenuTooltip(ImDrawList* dl, const MenuSpace& m, const ItemDef& d, cons
 
 // ---------------------------------------------------------------- what he wears shows: his texture, his weapons
 const std::string& App::HeroSword() const {   // the worn Weapon item's weapon (Player > Weapons); else the one the Player window gives him
-        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon])) if (!d->weapon.empty()) return d->weapon;
+        if (Dressed()) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon])) if (!d->weapon.empty()) return d->weapon;
         return game.equipSword;
     }
 bool App::HeroTwoHanded() const {   // the worn weapon's kind says "Two-handed": Lorey's greatsword clips (gs_*, v34), if his model has them
-        if (!playMode) return false;
+        if (!Dressed()) return false;
         const ItemDef* d = items.find(bag.eq[EquipSlot::Weapon]); if (!d || d->weapon.empty()) return false;
         std::string ln = Lower(d->line); if (ln.find("two-handed") == std::string::npos && ln.find("two handed") == std::string::npos) return false;
         auto wd = std::find_if(game.weapons.begin(), game.weapons.end(), [&](const WeaponDef& w) { return w.name == d->weapon; }); if (wd == game.weapons.end() || wd->kind != WeaponKind::Sword) return false;
@@ -503,17 +503,17 @@ bool App::HeroTwoHanded() const {   // the worn weapon's kind says "Two-handed":
     }
 const std::string& App::HeroShield() const {
         static const std::string none; if (HeroTwoHanded()) return none;   // (both hands on the sword: the shield stays out of it)
-        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Support])) if (!d->weapon.empty()) return d->weapon;
+        if (Dressed()) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Support])) if (!d->weapon.empty()) return d->weapon;
         return game.equipShield;
     }
 static ArmorPicture armorPictureFrom(const std::string& path) { ArmorPicture p; if (!readImage(path, p.w, p.h, p.rgba)) p = ArmorPicture{}; return p; }
 static int64_t fileStamp(const std::string& path) { std::error_code ec; auto t = std::filesystem::last_write_time(path, ec); return ec ? 0 : (int64_t)t.time_since_epoch().count(); }
 void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made again when what he wears, or one of its pictures, changes
-        if (!playMode || game.player.bodyModel.empty()) { if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); } heroSkinKey.clear(); return; }
+        if (!Dressed() || game.player.bodyModel.empty()) { if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); } heroSkinKey.clear(); return; }
         if (uiClock - heroSkinCheckAt < 0.5) return;   // (twice a second: a picture saved in a paint program shows up in play)
         heroSkinCheckAt = uiClock;
         static const EquipSlot slotOf[ArmorParts] = { EquipSlot::Helmet, EquipSlot::Chest, EquipSlot::Hands, EquipSlot::Legs, EquipSlot::Feet };
-        std::string key = game.player.bodyModel; bool any = false;
+        const KeeperLook& look = KeeperNow(); std::string key = game.player.bodyModel + "|" + std::to_string(look.hair) + "," + std::to_string(look.eyes); bool any = look.repaints();   // (his own hair and eyes, under what he wears)
         for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); std::string f = d && !d->skin.empty() ? ArmorDir() + "/" + d->skin : ""; key += "|" + f; if (!f.empty()) { key += ":" + std::to_string(fileStamp(f)); any = true; } }
         for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
         if (key == heroSkinKey) return;
@@ -522,12 +522,12 @@ void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made 
         if (!any) return;   // (nothing with a set picture worn: his own texture)
         auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end()) return;
         const MeshModel& m = mi->second;
-        ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex; if (!body.ok()) return;
+        ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex; if (!body.ok()) return; repaintKeeper(body, look);
         armorMasksFound = 0; for (int p = 0; p < ArmorParts; p++) { armorMasks[p] = armorPictureFrom(ArmorDir() + "/" + armorMaskFile(p)); armorMasksFound += armorMasks[p].ok(); }
         if (armorMasksFound < ArmorParts && !armorMasksTold) { armorMasksTold = true; Toast("Armor: put mask_helmet.png ... mask_feet.png in the project's armor folder"); }
         std::array<ArmorPicture, ArmorParts> sets; std::array<const ArmorPicture*, ArmorParts> use{};
         for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); if (d && !d->skin.empty()) { sets[p] = armorPictureFrom(ArmorDir() + "/" + d->skin); if (sets[p].ok()) use[p] = &sets[p]; } }
-        ArmorPicture out; if (composeArmor(body, armorMasks, use, out) == 0) return;
+        ArmorPicture out; if (composeArmor(body, armorMasks, use, out) == 0) { if (!look.repaints()) return; out = body; }
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)out.w; d.Height = (UINT)out.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // (like the model's own)
         D3D11_SUBRESOURCE_DATA sd{ out.rgba.data(), (UINT)out.w * 4, 0 };
         ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &heroSkinSRV);

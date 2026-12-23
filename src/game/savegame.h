@@ -14,6 +14,7 @@ namespace mc {
 struct SaveGame {
     bool used = false;
     std::string hero, talent; int level = 1;
+    std::string look;                                 // KeeperLook::text() ("": a save from before the character creator)
     std::string world, region;                        // the world folder; what to call where he is ("The Lowlands")
     double played = 0;                                // seconds
     int64_t savedAt = 0;                              // unix time

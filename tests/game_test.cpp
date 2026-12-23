@@ -28,6 +28,7 @@
 #include "../src/game/swallowed.h"
 #include "../src/game/bodyshape.h"
 #include "../src/game/enemypack.h"
+#include "../src/game/keeperlook.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -615,6 +616,13 @@ int main() {
         CHECK(ok && D.npcs.size() == 1 && D.npcs[0].lines.empty(), "npcs: answers survive saving");
     }
     {   // save: who the keeper has met
+        {   // the keeper's look: exact pixels recoloured, nothing else; kept in the save, an old save has the usual one
+            ArmorPicture b; b.w = 4; b.h = 2; auto px = [&](uint32_t c) { b.rgba.insert(b.rgba.end(), { (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, 255 }); }; for (uint32_t c : { 0x462400u, 0x331a00u, 0x5c3410u, 0x6b4a2au, 0x462401u, 0xffffffu, 0x462400u, 0x000000u }) px(c);
+            const ArmorPicture was = b; KeeperLook k; const int none = repaintKeeper(b, k); k.style = "tied"; k.hair = 5; k.eyes = 6; const int n = repaintKeeper(b, k); auto at = [&](int i) { return ((uint32_t)b.rgba[i * 4] << 16) | ((uint32_t)b.rgba[i * 4 + 1] << 8) | b.rgba[i * 4 + 2]; };
+            CHECK(!none && was.ok() && n == 5 && at(0) == 0xb08a4a && at(1) == 0x8d6b34 && at(2) == 0xcda766 && at(3) == 0x3f6fae && at(4) == 0x462401 && at(5) == 0xffffff && at(6) == 0xb08a4a && at(7) == 0, "the keeper's look: his hair's three shades and his eyes are swapped, nothing near them (%d)", n);
+            SaveGame s; s.used = true; s.hero = "Aren"; s.look = k.text(); writeSave("/tmp/prim_save_look.txt", s); SaveGame r; readSave("/tmp/prim_save_look.txt", r); KeeperLook l, o, bad; l.parse(r.look); o.parse(""); bad.parse("x 99 -4");
+            CHECK(l == k && r.hero == "Aren" && o == KeeperLook{} && bad.hair == 0 && bad.eyes == 0 && hairStyleName("tied") == "Tied back" && hairStyleName("short") == "Short", "the keeper's look is kept in the save (%s)", r.look.c_str());
+        }
         SaveGame g; g.used = true; g.met = { "old_tom", "mira" }; writeSave("/tmp/prim_save_met.txt", g); SaveGame h; readSave("/tmp/prim_save_met.txt", h);
         CHECK(h.met == g.met, "save: the met list");
     }

@@ -14,6 +14,7 @@
 #include "../game/items.h"
 #include "../game/savegame.h"
 #include "../game/armor.h"
+#include "../game/keeperlook.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
@@ -514,6 +515,14 @@ struct App {
     ComPtr<ID3D11RenderTargetView> menuHeroRTV; ComPtr<ID3D11ShaderResourceView> menuHeroSRV; ComPtr<ID3D11DepthStencilView> menuHeroDSV; int menuHeroPxW = 0, menuHeroPxH = 0; ImVec2 menuHeroWant{ 0, 0 };
     bool menuHeroOn = false, menuHeroDrag = false; float menuHeroYaw = 0.35f; std::string menuHeroWorn; HeroState menuHeroSt; ModelGpu menuHeroGpu;
     bool MenuHeroDraw(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse); void RenderMenuHero(float dt);
+    bool menuHeroFree = false; PictureCamera menuHeroCam;   // (the character creator: its own camera)
+    void DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what);
+    // the character creator (app_creator.cpp; keeperlook.h): the keeper's look now, his head in small pictures (hair styles, the journeys)
+    KeeperLook keeper, flowLook; int flowRow = 0; bool flowClose = false, flowTurnDrag = false; float flowYaw = -0.42f, flowYawTo = -0.42f, flowNear = 0; int flowBagFor = -1;
+    bool Dressed() const { return playMode || flow == TitleStep::Creator; } const KeeperLook& KeeperNow() const { return flow == TitleStep::Creator ? flowLook : keeper; }
+    struct HeadShot { KeeperLook look; float yaw = 0; }; std::vector<HeadShot> headWant; std::string headKey; int headN = 0; bool headOn = false; std::vector<ModelGpu> headGpu; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> keeperSkins;
+    ComPtr<ID3D11RenderTargetView> headRTV; ComPtr<ID3D11ShaderResourceView> headSRV; ComPtr<ID3D11DepthStencilView> headDSV;
+    ComPtr<ID3D11ShaderResourceView> KeeperSkin(const KeeperLook& k); void RenderHeads(); void CreatorOpen(); void CreatorPick(int row, int v); int CreatorCount(int row) const; int CreatorAt(int row) const; void CreatorBegin(); void CreatorRandom(); bool CreatorKey(WPARAM k, bool repeat); void CreatorDraw(ImDrawList* dl, const uik::MenuSpace& m, float dt, float a, ImVec2 mouse, bool click, bool moved);
     // spells and the magic wheel (app_spells.cpp)
     SpellBook spellBook; SpellKnowledge spellsKnown; bool spellsWin = false, wheelOn = false, castPrev = false, wheelForce = false; int spellSel = 0, wheelSel = -1;
     float wheelAmt = 0, spellCool = 0, wardLeft = 0, lightLeft = 0, manaWait = 0; uint32_t lightTint = 0xF6E3B0; ImVec2 wheelAim{ 0, 0 };
@@ -538,7 +547,7 @@ struct App {
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();
     bool TitleHasSave();
     // New Game's and Continue's screens (app_titleflow.cpp): brightness, the keeper's name, his talent; the file select; the journeys' saves
-    enum class TitleStep { None, Brightness, Naming, Talent, Files };
+    enum class TitleStep { None, Brightness, Creator, Naming, Files };
     TitleStep flow = TitleStep::None; bool flowLeaving = false; float flowT = 0; int flowBright = 50, flowGrid = 0, flowTalent = 0, flowFile = 0, flowDeleteAsk = -1, flowNewSlot = -1, flowGo = -1;
     std::string flowName; std::array<SaveGame, kSaveSlots> flowSaves; std::array<UiTex, kSaveSlots> flowSavePics;
     int journeySlot = -1; std::string heroName, heroTalentName; double playedSecs = 0;

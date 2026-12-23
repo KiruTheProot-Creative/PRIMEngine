@@ -578,8 +578,9 @@ void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each d
 
 int App::HeroLook(const MeshModel& m) const {
         if (m.looks.empty()) return 0;
-        if (playMode) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Helmet])) { (void)d; return 0; }   // (a helmet on: no hair - its mask doesn't cover the hair)
-        int k = game.player.hairStyle.empty() ? 0 : m.findLook(game.player.hairStyle);
+        if (Dressed()) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Helmet])) { (void)d; return 0; }   // (a helmet on: no hair - its mask doesn't cover the hair)
+        int k = Dressed() && !KeeperNow().style.empty() ? m.findLook(KeeperNow().style) : 0;   // (the journey's own)
+        if (!k && !game.player.hairStyle.empty()) k = m.findLook(game.player.hairStyle);
         return k ? k : m.lookOn;
     }
 double App::HeroStepLimit(double want) const {

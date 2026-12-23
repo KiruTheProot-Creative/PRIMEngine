@@ -294,16 +294,17 @@ int App::RunQuickLook() {
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "title_screen");
                 Pic p; p.name = "title_screen"; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
                 for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
-                {   // New Game's screens: brightness, the name (typed: Enter takes a random one), the talent; each drawn a few frames, then Enter
+                {   // New Game's screens: brightness, then the character creator (a stand-in where the project has no hero); each drawn a few frames, then Enter
+                    const std::string bodyWas = game.player.bodyModel; if (!meshModels.count(bodyWas)) game.player.bodyModel = "@enemy-walker";
                     std::string steps; padLast = false;
-                    for (int st = 0; st < 3 && flow != TitleStep::None; st++) {
-                        steps += st == 0 ? "brightness" : st == 1 ? ", name" : ", talent";
+                    for (int st = 0; st < 2 && flow != TitleStep::None; st++) {
+                        steps += st == 0 ? "brightness" : ", character creator"; if (st == 1) { CreatorPick(1, 2); CreatorPick(3, 5); CreatorPick(4, 6); CreatorPick(1, 0); }
                         for (int f = 0; f < 4; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
-                        if (st == 1) { char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_name"); Pic p2; p2.name = "new_game_name"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); pics.push_back(std::move(p2)); Log(shot); }
+                        if (st == 1) { for (int f = 0; f < 40; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_creator"); Pic p2; p2.name = "new_game_creator"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); pics.push_back(std::move(p2)); Log(shot); }
                         OnKey(VK_RETURN, false);
                     }
-                    Log("title flow: " + steps + (flowLeaving ? " - burning into the game as " + flowName : " - DIDN'T reach the burn"));
-                    if (!flowLeaving) titleProblem = "New Game's screens didn't lead into the game";
+                    Log("title flow: " + steps + (flowLeaving ? " - burning into the game as " + flowName + ", look " + flowLook.text() + (menuHeroSRV ? ", drawn live" : ", NOT drawn") : " - DIDN'T reach the burn"));
+                    if (!flowLeaving) titleProblem = "New Game's screens didn't lead into the game"; if (flowLook.hair != 5 || flowLook.eyes != 6 || !menuHeroSRV) titleProblem = "the character creator didn't work"; game.player.bodyModel = bodyWas;
                 }
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;

@@ -9,7 +9,7 @@ static const double kHeroFill = 0.75;                                       // (
 
 bool App::MenuHeroDraw(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse) {   // the Inventory tab's side: asks for the picture, shows it, turns him
         auto mi = meshModels.find(game.player.bodyModel); if (game.player.bodyModel.empty() || mi == meshModels.end() || mi->second.raw.empty()) return false;
-        const float s = m.s; menuHeroWant = ImVec2(kHeroW * s, kHeroH * s); menuHeroOn = true;
+        const float s = m.s; menuHeroWant = ImVec2(kHeroW * s, kHeroH * s); menuHeroOn = true; menuHeroFree = false;
         UiGlow(dl, m.P(422, 560), 190 * s, pal::glow, 0.13f);
         const bool over = mouse.x > 222 && mouse.x < 622 && mouse.y > 336 && mouse.y < 786;
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && over && !menuHeld.on && !optOn) menuHeroDrag = true;
@@ -20,11 +20,12 @@ bool App::MenuHeroDraw(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse) {   // 
     }
 
 void App::RenderMenuHero(float dt) {   // his picture (before the interface is put on the screen), only while the Inventory tab asks for it
+        RenderHeads();
         if (!menuHeroOn) return;
         menuHeroOn = false;
-        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (!playMode || mi == meshModels.end()) return;
+        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (!Dressed() || mi == meshModels.end() || mi->second.raw.empty()) return;
         const MeshModel& m = mi->second;
-        const int w = std::clamp((int)std::lround(menuHeroWant.x) * 2, 16, 4096), h = std::clamp((int)std::lround(menuHeroWant.y) * 2, 16, 4096);
+        const float fine = std::min(2.f, 4096.f / std::max(16.f, std::max(menuHeroWant.x, menuHeroWant.y))); const int w = std::max(16, (int)std::lround(menuHeroWant.x * fine)), h = std::max(16, (int)std::lround(menuHeroWant.y * fine));
         if (w != menuHeroPxW || h != menuHeroPxH || !menuHeroSRV) {
             if (menuHeroSRV) retired.push_back(menuHeroSRV);   // (this frame still shows the old one)
             menuHeroPxW = w; menuHeroPxH = h; menuHeroRTV.Reset(); menuHeroSRV.Reset(); menuHeroDSV.Reset();
@@ -33,7 +34,7 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
             d.Format = DXGI_FORMAT_D32_FLOAT; d.BindFlags = D3D11_BIND_DEPTH_STENCIL; HR(dev->CreateTexture2D(&d, nullptr, &z)); HR(dev->CreateDepthStencilView(z.Get(), nullptr, &menuHeroDSV));
         }
         // what he wears now: his texture (at once, the game is paused), what is in his hands
-        std::string worn; for (const std::string& id : bag.eq.slot) worn += id + "|";
+        std::string worn; for (const std::string& id : bag.eq.slot) worn += id + "|"; worn += KeeperNow().text();
         if (worn != menuHeroWorn) { menuHeroWorn = worn; heroSkinCheckAt = -1e9; }
         HeroSkinStep();
         struct Held { const WeaponDef* w; const MeshModel* m; }; std::vector<Held> held; int mainKind = -1; bool shield = false;
@@ -52,14 +53,16 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
         UploadMeshVerts(menuHeroGpu, m, m.posedFrom(pose, &ikOn), HeroLook(m)); menuHeroGpu.mesh = true; menuHeroGpu.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         std::vector<WorldObject> things;
         for (const Held& c : held) { WorldObject o; GpuModel(c.w->model); if (placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, o, &ikOn)) things.push_back(o); }
-        // drawn like the 3D viewer: simple light from the front, high on one side, nothing around him
-        const PictureCamera cam = heroPictureCamera(k * m.sy, kHeroFill);
-        const float none4[4] = { 0, 0, 0, 0 };
+        std::vector<std::pair<WorldObject, const ModelGpu*>> what{ { at, &menuHeroGpu } }; for (const WorldObject& o : things) what.push_back({ o, nullptr });
+        const float none4[4] = { 0, 0, 0, 0 }; ctx->ClearRenderTargetView(menuHeroRTV.Get(), none4); ctx->ClearDepthStencilView(menuHeroDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+        DrawHeroPicture(menuHeroRTV.Get(), menuHeroDSV.Get(), 0, (float)w, (float)h, menuHeroFree ? menuHeroCam : heroPictureCamera(k * m.sy, kHeroFill), what);
+    }
+
+void App::DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what) {   // like the 3D viewer: simple light from the front, high on one side, nothing around him
         ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none);
-        ctx->OMSetRenderTargets(1, menuHeroRTV.GetAddressOf(), menuHeroDSV.Get()); ctx->ClearRenderTargetView(menuHeroRTV.Get(), none4); ctx->ClearDepthStencilView(menuHeroDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-        D3D11_VIEWPORT v{ 0, 0, (float)w, (float)h, 0, 1 }; ctx->RSSetViewports(1, &v);
+        ctx->OMSetRenderTargets(1, &rtv, dsv); D3D11_VIEWPORT v{ x, 0, w, h, 0, 1 }; ctx->RSSetViewports(1, &v);
         ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());
-        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, XMMatrixLookToLH(XMVectorZero(), XMVectorSet(0, 0, -1, 0), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH((float)cam.fovY, (float)w / (float)h, 0.05f, 600));
+        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, XMMatrixLookToLH(XMVectorZero(), XMVectorSet(0, 0, -1, 0), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH((float)cam.fovY, w / h, 0.05f, 600));
         pc.light[0] = 0.5f; pc.light[1] = 0.75f; pc.light[2] = 0.6f;
         ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
         ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
@@ -67,7 +70,7 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
         ctx->VSSetShader(vsPreview.Get(), nullptr, 0); ctx->PSSetShader(psPreview.Get(), nullptr, 0);
         ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
         const bool cullWas = cullOn; cullOn = false;   // (nothing here is in the world's view)
-        for (int pass = 0; pass < 2; pass++) { DrawObject(at, pass, cam.eye, &menuHeroGpu); for (const WorldObject& o : things) DrawObject(o, pass, cam.eye); }
+        for (int pass = 0; pass < 2; pass++) for (const auto& o : what) DrawObject(o.first, pass, cam.eye, o.second);
         cullOn = cullWas;
         ctx->PSSetShaderResources(0, 10, none);
     }

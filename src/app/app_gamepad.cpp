@@ -123,9 +123,9 @@ void App::PadMenuStep(float dt) {   // the controller in the title screen, the p
                 if (optOn) { const OptionDef* d = optMenu.picked(); if (d && d->type == OptType::Pad) { optMenu.startPadRebind(); UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); padNav = PadMenuNav{}; for (int j = 0; j < (int)PadButton::COUNT; j++) padNav.prev[j] = pad.b[j]; return; } }
                 k = VK_RETURN; break;
             case PadNav::Back: k = VK_ESCAPE; break;
-            case PadNav::TabLeft: if (optOn || menuOn) k = 'Q'; break;
-            case PadNav::TabRight: if (optOn || menuOn) k = VK_NEXT; break;
-            case PadNav::Reset: if (optOn || menuOn) k = 'R'; break;
+            case PadNav::TabLeft: if (optOn || menuOn || flow == TitleStep::Creator) k = 'Q'; break;
+            case PadNav::TabRight: if (optOn || menuOn) k = VK_NEXT; else if (flow == TitleStep::Creator) k = 'E'; break;
+            case PadNav::Reset: if (optOn || menuOn) k = 'R'; else if (flow == TitleStep::Creator) k = 'Z'; break;
             case PadNav::Start: if (playMode && paused && !optOn) k = VK_ESCAPE; break;   // (Start again: back into the game)
             default: break;
             }
