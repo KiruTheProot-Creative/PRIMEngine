@@ -24,6 +24,7 @@
 #include "../game/heropicture.h"
 #include "../game/interact.h"
 #include "../game/loadzone.h"
+#include "../game/contraption.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -877,6 +878,12 @@ struct App {
     // to another place: an object (by name) in this world or in another world of this game
     void TravelTo(const std::string& worldName, const std::string& target);
     void HelperGuides(ImDrawList* dl);
+    // contraptions (app_contraption.cpp): blocks turning around a pivot
+    std::map<uint32_t, TurnRun> turnRun; std::map<uint32_t, double> turnShadowAt; struct TurnSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; }; std::map<uint32_t, TurnSound> turnSounds;
+    bool ContraptionOn(const WorldObject& o) const; double TurnedNow(const WorldObject& o) const; WorldObject PlacedNow(const WorldObject& o); std::vector<Box3> ContraptionBoxes(const WorldObject& o);
+    void ContraptionSounds(const WorldObject& o, const TurnRun& r); void ContraptionsStop(); void UpdateContraptions(double dt);
+    BlockSet turnPick; std::array<int, 3> turnPivotAt{ { 0, 0, 0 } }, turnLast{ { 0, 0, 0 } }; bool turnPivotOn = false, turnLastOn = false, turnOwn = false; TurnSettings turnTool; std::string turnName;   // the tool: what is picked (turnOwn: its settings changed by hand - no more guessing)
+    void TurnToolClick(bool L, bool R, bool pressedL); void TurnToolPivot(); void MakeContraption(); bool ContraptionBack(int i); void ContraptionGuides(ImDrawList* dl); bool TurnUI(TurnSettings& t); void TurnToolInspector(); void ContraptionInspector(WorldObject& o);
     // loading zones (app_loadzone.cpp): a doorway of black to another map
     ZoneRun zoneRun; uint32_t zoneTold = 0; V3 zoneEye{ 0, 0, 0 }; float zoneNear = 1; std::vector<WorldObject> zonePeek; std::string zonePeekWorld; double zonePeekAt = -1e9;
     bool ZoneLeads(const WorldObject& o) const; void ZoneStep(double dt); bool ZoneArriveNow(const std::string& worldName, const std::string& target, V3& to, double& yaw);

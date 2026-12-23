@@ -288,7 +288,7 @@ void App::UpdateObjectVoxels() {   // the nearest objects and things that move (
         std::vector<ObjVoxGpu> out;
         for (const Near& n : nearList) {
             if (out.size() >= 48) break;
-            if (n.what == 0) { const WorldObject& src = objects[n.i]; WorldObject o = src; o.pos = src.pos + PlatformOffsets(src)[0];
+            if (n.what == 0) { const WorldObject& src = objects[n.i]; WorldObject o = PlacedNow(src);
                 VoxObject(out, o); }
         }
         if (!out.empty()) Upload(objVoxBuf.Get(), out.data(), out.size() * sizeof(ObjVoxGpu));
@@ -506,7 +506,7 @@ void App::UpdateParticles(double dt) {
 
 V3 App::LightAt(const WorldObject& o) const {   // where an object's light sits
         if (o.kind == ObjKind::Light) return { o.pos.x, o.pos.y + 0.3, o.pos.z };
-        WorldObject at = o; if (o.kind == ObjKind::Platform) { auto of = const_cast<App*>(this)->PlatformOffsets(o); if (!of.empty()) at.pos = o.pos + of[0]; }
+        WorldObject at = const_cast<App*>(this)->PlacedNow(o);
         FrameRef f = ModelOf(o); return f ? lightSpot(at, *f) : at.pos + V3{ 0, 0.5, 0 };
     }
 bool App::AroundLight(const WorldObject& o) const {   // (drawing a light's shadow map) the thing the light belongs to or sits in - a torch, a brazier, a lantern - doesn't shade it
@@ -616,6 +616,7 @@ void App::CollectLights() {
             for (auto& kv : cableSim) if (!kv.second.asleep) { Box3 b = kv.second.bounds(); lshMovers.push_back({ (b.lo + b.hi) * 0.5, length(b.hi - b.lo) * 0.5 + 0.5 }); }   // (swaying cables)
             for (const WorldObject& o : objects) {
                 if (o.kind == ObjKind::Platform) { V3 at = o.pos + PlatformOffsets(o)[0]; auto it = platShadowAt.find(o.id); bool moved = it == platShadowAt.end() || length(it->second - at) > 1e-4; platShadowAt[o.id] = at; if (moved) lshMovers.push_back({ at, 4.0 }); }   // (only while it actually moves - a resting elevator used to redraw its lamps every frame)
+                else if (o.kind == ObjKind::Contraption) { auto it = turnRun.find(o.id); FrameRef f = ModelOf(o); if (it != turnRun.end() && f) { auto w = turnShadowAt.emplace(o.id, 0.0).first; if (std::fabs(w->second - it->second.a) > 1e-3) lshMovers.push_back({ turnPivot(o, *f), std::sqrt(f->sx * f->sx + f->sy * f->sy + f->sz * f->sz) * o.scale }); w->second = it->second.a; } }
                 else if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever) { auto it = useAnim.find(o.id); if (it != useAnim.end()) { float& l = useShadowAt[o.id]; if (l != it->second) lshMovers.push_back({ o.pos, 1.8 }); l = it->second; } }   // (a lid, a handle on its way)
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
             }

@@ -810,7 +810,7 @@ void App::BreakToolInspector() {
 bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "zone") return o.kind == ObjKind::Trigger;
         if (k == "door") return o.kind == ObjKind::Door;
-        if (k == "platform") return o.kind == ObjKind::Platform;
+        if (k == "platform") return o.kind == ObjKind::Platform || o.kind == ObjKind::Contraption;
         if (k == "light") return o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.lit;
         if (k == "breakable") return o.brk.on;
         if (k == "chest") return o.kind == ObjKind::Chest;

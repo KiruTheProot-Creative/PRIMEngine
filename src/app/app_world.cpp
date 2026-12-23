@@ -29,7 +29,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
-        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone";
+        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption";
         default: return o.model;
         }
     }
@@ -77,9 +77,9 @@ void App::RunAction(const EventDo& d) {
         const std::string nm = d.text.empty() ? d.target : d.text;
         switch (d.kind) {
         case Do::Message: Message(d.text); bigMsgT = d.number > 0 ? d.number : 3.5f; break;
-        case Do::OpenDoor: each([&](WorldObject& o) { if (o.kind != ObjKind::Door) return; evHeld.insert(o.id); doorRt[o.id].open(); }); break;
+        case Do::OpenDoor: each([&](WorldObject& o) { if (o.kind == ObjKind::Contraption) evHeld.insert(o.id); if (o.kind != ObjKind::Door) return; evHeld.insert(o.id); doorRt[o.id].open(); }); break;
         case Do::CloseDoor: each([&](WorldObject& o) {
-            if (o.kind != ObjKind::Door) return; evHeld.erase(o.id); DoorRuntime& r = doorRt[o.id];
+            if (o.kind == ObjKind::Contraption) evHeld.erase(o.id); if (o.kind != ObjKind::Door) return; evHeld.erase(o.id); DoorRuntime& r = doorRt[o.id];
             if (r.state == DoorRuntime::Open || r.state == DoorRuntime::Opening || r.state == DoorRuntime::Dissolving) { r.state = DoorRuntime::Closing; r.t = 0; } }); break;
         case Do::LockDoor: each([&](WorldObject& o) { evLocked.insert(o.id); }); break;
         case Do::UnlockDoor: each([&](WorldObject& o) { evLocked.erase(o.id); }); break;
@@ -178,7 +178,7 @@ void App::UpdateHelpers(double dt) {
             for (const WorldObject& o : objects) {
                 if (o.name.empty() || Gone(o) || isZoneKind(o.kind) || o.kind == ObjKind::Pickup || o.kind == ObjKind::Light || o.kind == ObjKind::Particles) continue;
                 FrameRef f = ModelOf(o); if (!f) continue;
-                WorldObject at = o; at.pos = o.pos + PlatformOffsets(o)[0];
+                WorldObject at = PlacedNow(o);
                 if (!HeroTouches(objectBounds(at, *f), touchNow.count(o.id) ? 0.28 : 0.08)) continue;
                 touching.insert(o.id); if (!touchNow.count(o.id)) Signal(When::Touch, o.name);
             }
@@ -200,7 +200,7 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
             editCam = player;   // this world's own editor camera stays as it was
             player.flying = flew; player.crouched = false; player.pitch = 0;   // (that camera may have been flying: he isn't)
             heroLedge = 0;
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; platRun.clear(); ContraptionsStop(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
             BeginLoading();   // (another world: the loading screen)
@@ -294,6 +294,7 @@ void App::HelperInspector(WorldObject& o) {
             break; }
         case ObjKind::Chest: case ObjKind::Lever: UseInspector(o); break;
         case ObjKind::LoadZone: ZoneInspector(o); break;
+        case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
         case ObjKind::Bed: {
@@ -706,6 +707,7 @@ void App::RebuildSolids() {   // the collision boxes the player bumps into
                 if (r.blocks() && o.door.field) world->objectSolids.push_back(fieldBox(o, *m, OpeningOf(o.model)));
                 continue;
             }
+            if (o.kind == ObjKind::Contraption) { auto b = ContraptionBoxes(o); world->objectSolids.insert(world->objectSolids.end(), b.begin(), b.end()); continue; }   // (as it is turned now)
             for (const V3& off : PlatformOffsets(o)) {   // a platform: wherever it (and each copy) is now
                 WorldObject at = o; at.pos = o.pos + off;
                 auto b = objectBoxes(at, *m, GpuModel(o.model).boxes);
@@ -906,6 +908,7 @@ void App::DrawFigure(ImDrawList* dl, V3 base, double yawDeg, bool lying, ImU32 c
     }
 void App::DrawObjectGuides(ImDrawList* dl) {   // selection box, object outlines (editor only)
         if (playMode) return;
+        ContraptionGuides(dl);
         if (toolMode && toolSel == 1 && (selStage == 1 || selStage == 2)) {
             I3 b = selStage == 1 && toolValid ? I3{ toolHit.x, toolHit.y, toolHit.z } : selB;
             I3 lo{ std::min(selA.x, b.x), std::min(selA.y, b.y), std::min(selA.z, b.z) }, hi{ std::max(selA.x, b.x), std::max(selA.y, b.y), std::max(selA.z, b.z) };
@@ -955,11 +958,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)" };
-          int k = 0; for (int i = 0; i < 16; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)" };
+          int k = 0; for (int i = 0; i < 17; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 16)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 17)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
@@ -1084,6 +1087,7 @@ void App::ToolInteract(double dt) {
         if (toolSel == 6) { FlickToolClick(L, R); lPrev = L; rPrev = R; return; }
         if (toolSel == 7) { CableToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
         if (toolSel == 8) { LooseToolClick(L && !lPrev, R && !rPrev); lPrev = L; rPrev = R; return; }
+        if (toolSel == 10) { TurnToolClick(L, R, L && !lPrev); lPrev = L; rPrev = R; return; }
         if (toolSel != 0) { lPrev = L; rPrev = R; return; }   // more tools come later
         if (!stroking && ((L && !lPrev) || (R && !rPrev)) && toolValid) {
             stroking = true; strokeOp = L ? brush.op : opposite(brush.op); strokeY = toolHit.y; dabCool = 0; strokeSeed = (uint32_t)GetTickCount();
@@ -1099,7 +1103,7 @@ void App::ToolInteract(double dt) {
         stroke.apply(*world, brushEdits(*world, b, c, BrushMaterial(), strokeY, strokeSeed));
     }
 
-std::string App::ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : toolSel == 8 ? std::string("Loose cables") : toolSel == 9 ? "Forest: " + forest.name : "(empty tool slot)"; }
+std::string App::ToolName() const { return toolSel == 0 ? BrushLabel() : toolSel == 1 ? "Selection box" : toolSel == 2 ? (placing.empty() ? "Objects" : "Objects: placing " + placing) : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks: " + BreakerLabel(breakTool) : toolSel == 5 ? std::string(fillKind == 2 ? "Fill with lava" : "Fill with water") : toolSel == 6 ? std::string("Flicker: ") + lampFlickerName(flickTool.style) : toolSel == 7 ? std::string("Cables") : toolSel == 8 ? std::string("Loose cables") : toolSel == 9 ? "Forest: " + forest.name : toolSel == 10 ? std::string("Contraption") : "(empty tool slot)"; }
 
 std::string App::ToolLabel() const {
         switch (toolSel) {
@@ -1111,6 +1115,7 @@ std::string App::ToolLabel() const {
         case 3: return "Platform path: click an object to pick it, then click where it should go.   Right click: remove the last point";
         case 8: return "Loose cables: click where it hangs from (click a cable to change it, right click one to take it down)   Ctrl: snap";
         case 7: return cableDraft.empty() ? "Cables: click a wall where it starts (click a cable to change it, right click one to take it down)" : "Click where it goes next (more nodes: more clicks)   Right click: hang it   Ctrl: snap";
+        case 10: return "Contraption: " + std::to_string(turnPick.size()) + " blocks   Click: add, right click: take out   P: the pivot" + (turnPick.empty() || !turnPivotOn ? "" : "   Enter: make it");
         case 9: return "Forest (" + forest.name + ", size " + std::to_string(forest.radius) + "): click or hold to plant, right click / Shift: take trees away   Q: options";
         default: return "(more tools are coming here)   T: back to blocks";
         }
@@ -1121,6 +1126,12 @@ std::string App::BrushLabel() const {
     }
 
 void App::ToolIcon(ImDrawList* dl, int tool, ImVec2 c, float s) {
+        if (tool == 10) {   // contraptions: a gear, turning
+            float h = s * 0.42f, a0 = (float)animTime * 0.7f; ImU32 cg = IM_COL32(222, 170, 80, 255);
+            for (int k = 0; k < 8; k++) { float a = a0 + k * 0.7854f, w = 0.2f; ImVec2 q[4]; const float rr[4] = { 0.6f, 1.f, 1.f, 0.6f }, an[4] = { -w, -w * 0.7f, w * 0.7f, w }; for (int i = 0; i < 4; i++) q[i] = ImVec2(c.x + std::cos(a + an[i]) * h * rr[i], c.y + std::sin(a + an[i]) * h * rr[i]); dl->AddQuadFilled(q[0], q[1], q[2], q[3], cg); }
+            dl->AddCircle(c, h * 0.55f, cg, 24, h * 0.34f); dl->AddCircleFilled(c, h * 0.14f, IM_COL32(120, 235, 255, 255), 12);
+            return;
+        }
         if (tool == 9) {   // the forest: two little trees, a round one and a pine
             float h = s * 0.42f;
             dl->AddRectFilled(ImVec2(c.x - h * 0.55f, c.y + h * 0.05f), ImVec2(c.x - h * 0.35f, c.y + h * 0.9f), IM_COL32(140, 95, 55, 255));

@@ -247,6 +247,19 @@ int App::RunQuickLook() {
             RebuildSolids(); waitLoaded(); s.eye = { gx + 0.3, gy + 1.7, gz - 2.9 }; s.target = { gx + 0.4, gy + 0.45, gz + 0.5 }; take(s, "chest_and_lever", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); doorGpu.clear(); RebuildSolids();
         }
+        {   // contraptions: a windmill part of the way round, a drawbridge half up (picked and made as the tool does it)
+            DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) - 40, gz = ifloor(s.eye.z) - 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone"), wd = reg.find("planks"), lg = reg.find("log");
+            for (int x = -10; x <= 10; x++) for (int z = -6; z <= 8; z++) if (!(x >= 3 && x <= 5 && z >= -3 && z <= 2)) world->set(gx + x, gy - 1, gz + z, fl);
+            for (int y = 0; y < 9; y++) for (int x = -7; x <= -4; x++) for (int z = 1; z <= 4; z++) world->set(gx + x, gy + y, gz + z, wl);
+            auto make = [&](std::array<int, 3> pv, double deg) { turnOwn = false; turnPivotAt = pv; turnPivotOn = true; turnTool = turnGuess(turnPick, pv); const size_t k = objects.size(); MakeContraption(); if (objects.size() > k) { TurnRun r; r.set = true; r.a = deg; turnRun[objects.back().id] = r; } };
+            for (int k = -4; k <= 4; k++) for (int a = 0; a < 2; a++) { std::array<int, 3> c{ gx - 6 + (a ? 0 : k), gy + 6 + (a ? k : 0), gz }; world->set(c[0], c[1], c[2], k ? wd : lg); turnPick.insert(c); if (std::abs(k) > 1) { std::array<int, 3> d{ c[0] + (a ? 1 : 0), c[1] + (a ? 0 : 1), c[2] }; world->set(d[0], d[1], d[2], wd); turnPick.insert(d); } }
+            make({ gx - 6, gy + 6, gz }, 25);
+            for (int x = 3; x <= 5; x++) for (int z = -3; z <= 2; z++) { world->set(gx + x, gy - 1, gz + z, wd); turnPick.insert({ gx + x, gy - 1, gz + z }); }
+            make({ gx + 4, gy - 1, gz + 2 }, 0); if (objects.size() == n0 + 2) turnRun[objects.back().id].a = objects.back().turn.angle * 0.45;
+            const bool two = objects.size() == n0 + 2 && objects[n0].turn.how == 0 && objects[n0 + 1].turn.how == 1; Log(std::string("contraptions: ") + (two ? "a windmill and a drawbridge made" : "making them FAILED"));
+            previewPlatforms = true; RebuildSolids(); waitLoaded(); s.eye = { gx + 0.5, gy + 3.6, gz - 12.0 }; s.target = { gx - 0.5, gy + 3.0, gz + 0.0 }; take(s, "contraptions", LightStyle::Classic, false); pics.back().loose = true;
+            previewPlatforms = false; ContraptionsStop(); objects.resize(n0); RebuildSolids(); sel = Sel::World; selIndex = -1;
+        }
         {   // a loading zone: a doorway in a wall, the black spilling out - from the front, from the side
             DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) - 40, gz = ifloor(s.eye.z) + 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone");
             for (int x = -7; x <= 7; x++) for (int z = -9; z <= 4; z++) { world->set(gx + x, gy - 1, gz + z, fl); if (z >= 0) for (int y = 0; y < 7; y++) if (std::abs(x) > 1 || y > 3 || z > 3) world->set(gx + x, gy + y, gz + z, wl); }
@@ -335,6 +348,17 @@ int App::RunQuickLook() {
                     uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
                     Log("skills: " + std::to_string(skillTrees.skills.size()) + " skills in skills.txt, " + (first.empty() ? std::string("none to pick") : first) + (added && back && conf ? ": a point added, taken back, added and confirmed" : ": buying FAILED"));
                     if (!first.empty() && !(added && back && conf)) titleProblem = "the Skills tab didn't work";
+                }
+                if (playMode) {   // a drawbridge with him on it: a lever's flip, it turns, he rides along; a turntable takes him round
+                    const size_t n0 = objects.size(); const V3 home = player.feet; BlockModel bm; bm.name = "Test turntable"; bm.resize(5, 1, 5); for (BlockId& v : bm.cells) v = reg.find("planks"); models.store(bm); ModelChanged(bm.name);
+                    WorldObject o; o.id = nextObjId++; o.kind = ObjKind::Contraption; o.model = bm.name; o.name = "Turntable"; o.pos = home + V3{ 0, 30, 0 }; o.turn.how = 1; o.turn.axis = 1; o.turn.pivot = { 2.5, 0.5, 2.5 }; o.turn.angle = 90; o.turn.speed = 60; o.turn.on = false; objects.push_back(o);
+                    player.flying = false; player.feet = o.pos + V3{ 1.5, 1.001, 0 }; player.vel = { 0, 0, 0 }; UpdateContraptions(0.016); evHeld.insert(o.id); int f = 0; for (; f < 400; f++) { UpdateContraptions(1 / 60.0); if (!turnRun[o.id].moving) break; }
+                    const V3 rel = player.feet - o.pos; const bool rode = std::fabs(turnRun[o.id].a - 90) < 1e-6 && std::fabs(rel.x) < 0.1 && std::fabs(rel.z + 1.5) < 0.1 && std::fabs(rel.y - 1) < 0.05;
+                    objects.back().turn.axis = 2; objects.back().turn.pivot = { 0.5, 0.5, 2.5 }; objects.back().turn.angle = 40; evHeld.erase(o.id); turnRun.clear(); player.feet = o.pos + V3{ 1.0, 1.001, 0 }; UpdateContraptions(0.016); evHeld.insert(o.id); for (f = 0; f < 400; f++) { UpdateContraptions(1 / 60.0); if (!turnRun[o.id].moving) break; }
+                    const V3 r2 = player.feet - o.pos; const bool lifted = turnRun[o.id].a == 40 && r2.y > 2.4 && r2.y < 4.2 && world->boxFree(player.feet, player.halfW, player.height);
+                    Log("contraption: " + std::string(rode ? "he rode it round" : "riding round FAILED") + (lifted ? ", lifted with it" : ", lifting FAILED") + " (" + std::to_string(rel.x) + " " + std::to_string(rel.y) + " " + std::to_string(rel.z) + "; " + std::to_string(r2.x) + " " + std::to_string(r2.y) + ")");
+                    if (!rode || !lifted) titleProblem = "riding a contraption didn't work";
+                    evHeld.erase(o.id); objects.resize(n0); ContraptionsStop(); RebuildSolids(); player.feet = home; player.vel = { 0, 0, 0 };
                 }
                 if (playMode) {   // through a loading zone into another map: in, black, loaded, out of the zone that leads back
                     const std::string from = CurrentWorld(), other = "Zone test"; { WorldInfo wi; wi.name = other; wi.layers = { { "grass", 1 }, { "stone", 3 } }; std::string dir = WorldsDir() + "/" + other; wi.save(dir);

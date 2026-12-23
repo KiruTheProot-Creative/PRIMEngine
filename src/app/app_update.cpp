@@ -29,7 +29,7 @@ void App::UpdateGame(double dt) {
         } else { lPrev = rPrev = mPrev = true; if (stroking) EndStroke(); }
         toolValid = toolMode && !playMode && world->raycast(player.eye(), player.forward(), 160.0, toolHit);   // where the brush is (shown even with the mouse free)
         CpuMark("game: platforms, physics, cables");   // (the game's update split up: which part a hitch is in)
-        if (!paused && !frozen) UpdatePlatforms(std::min(dt, 0.05));
+        if (!paused && !frozen) { UpdatePlatforms(std::min(dt, 0.05)); UpdateContraptions(std::min(dt, 0.05)); }
         if (!paused && !frozen && playMode) { UpdatePhysics(std::min(dt, 0.05)); UpdateCables(std::min(dt, 0.05)); }
         CpuMark("game: objects touched, helpers");
         if (!paused && !frozen) UpdateHelpers(std::min(dt, 0.05));

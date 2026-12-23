@@ -1071,6 +1071,7 @@ void App::OnKey(WPARAM k, bool repeat) {
         if (!Playing() || repeat) return;
         if (k >= '1' && k <= '9') { if (toolMode) toolSel = (int)(k - '1'); else hotSel = (int)(k - '1'); }
         if (k == '0' && toolMode) toolSel = 9;   // (the forest)
+        if (toolMode && toolSel == 10) { if (k == 'P') TurnToolPivot(); if (k == VK_RETURN) MakeContraption(); if (k == VK_DELETE && sel == Sel::Object) DeleteObject(selIndex); }   // (contraptions)
         if (toolMode && toolSel == 1) {   // selection box
             if (k == VK_DELETE) SelFill(AIR);
             if (k == 'F') SelFill(reg.has(typeOf(hotbar[hotSel])) ? hotbar[hotSel] : reg.find("stone"));
@@ -1112,7 +1113,7 @@ void App::OnWheel(int delta) {
         if (Playing() && !playMode && toolMode) {
             int& rad = toolSel == 9 ? forest.radius : brush.radius;
             if (Down(VK_SHIFT)) rad = std::clamp(rad + (delta > 0 ? 1 : -1), 0, 32);
-            else toolSel = (toolSel + (delta > 0 ? 9 : 1)) % 10;
+            else toolSel = (toolSel + (delta > 0 ? 10 : 1)) % 11;
             return;
         }
         if (Playing() && !playMode) hotSel = (hotSel + (delta > 0 ? 8 : 1)) % 9; }

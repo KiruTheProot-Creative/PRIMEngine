@@ -87,6 +87,7 @@ void App::UseDo() {   // what it does
                 if (!o.use.opens.empty()) for (size_t q = 0; q < objects.size(); q++) {
                     if (objects[q].name != o.use.opens || objects[q].id == o.id) continue; const ObjKind k = objects[q].kind; const uint32_t qid = objects[q].id;
                     if (k == ObjKind::Door) { if (on) { evHeld.insert(qid); doorRt[qid].open(); } else { evHeld.erase(qid); DoorRuntime& r = doorRt[qid]; if (r.state == DoorRuntime::Open || r.state == DoorRuntime::Opening) { r.state = DoorRuntime::Closing; r.t = 0; } } }
+                    else if (k == ObjKind::Contraption) { if (on) evHeld.insert(qid); else evHeld.erase(qid); }
                     else if (k == ObjKind::Platform) evKick.insert(qid);
                     else { if (evOff.count(qid)) evOff.erase(qid); else evOff.insert(qid); }   // (a light, a fire: on and off)
                 }
@@ -174,7 +175,7 @@ void App::UseInspector(WorldObject& o) {
             if (ImGui::Button("Put something in") && u.items.size() < 32) { ChestItem c; if (!items.defs.empty()) c.name = items.defs[0].id; else c.what = 2; u.items.push_back(c); }
         } else {
             Prop("Works"); ObjectPick("##useopens", u.opens, "", true);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("By its name: a door opens (put back: it shuts), a platform sets off, a light or a fire goes on or off.\nMore than that: an event card, \"a lever is pulled\".");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("By its name: a door opens (put back: it shuts), a platform sets off, a contraption turns (a windmill stops), a light or a fire goes on or off.\nMore than that: an event card, \"a lever is pulled\".");
             Hint("A door only this lever can open: the door > Opened by hand > Not at all.");
             Prop("Stays pulled"); ImGui::Checkbox("##usestays", &u.stays);
         }

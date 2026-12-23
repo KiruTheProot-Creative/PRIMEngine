@@ -675,9 +675,9 @@ void App::UpdatePhysics(double dt) {
             for (const WorldObject& o : objects) {
                 if (o.phys.mode == 1 || Gone(o) || o.collide == Collide::None || isZoneKind(o.kind)) continue;
                 if (o.kind == ObjKind::Door && !DoorNow(o).blocks()) continue;
-                FrameRef f = ModelOf(o); if (!f) continue; WorldObject wo = o; if (o.kind == ObjKind::Platform) wo.pos = o.pos + PlatformOffsets(o)[0];
+                FrameRef f = ModelOf(o); if (!f) continue; WorldObject wo = PlacedNow(o);
                 if (!BoxesTouch(objectBounds(wo, *f), area)) continue;
-                for (const Box3& b : objectBoxes(wo, *f, GpuModel(o.model).boxes)) w.boxes.push_back(b);
+                for (const Box3& b : o.kind == ObjKind::Contraption ? turnBoxes(o, *f, GpuModel(o.model).boxes, TurnedNow(o), (area.lo + area.hi) * 0.5) : objectBoxes(wo, *f, GpuModel(o.model).boxes)) w.boxes.push_back(b);
             }
         }
         if (!player.flying && !play.dead()) {   // Samus herself: they don't go into her (a crate tipping toward her, one falling on her)
@@ -712,7 +712,7 @@ WorldObject* App::BreakableAt(V3 at, double g) {   // the unbroken breakable who
         WorldObject* best = nullptr; double bv = 1e30;
         for (WorldObject& o : objects) {
             if (!o.brk.on || Gone(o)) continue; FrameRef f = ModelOf(o); if (!f) continue;
-            WorldObject wo = o; if (o.kind == ObjKind::Platform) wo.pos = o.pos + PlatformOffsets(o)[0];
+            WorldObject wo = PlacedNow(o);
             Box3 b = objectBounds(wo, *f);
             if (at.x < b.lo.x - g || at.x > b.hi.x + g || at.y < b.lo.y - g || at.y > b.hi.y + g || at.z < b.lo.z - g || at.z > b.hi.z + g) continue;
             V3 e = b.hi - b.lo; double v = e.x * e.y * e.z; if (v < bv) { bv = v; best = &o; }

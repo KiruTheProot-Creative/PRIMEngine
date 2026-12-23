@@ -63,6 +63,7 @@
 #include <fstream>
 #include "../src/game/weather.h"
 #include "../src/game/loadzone.h"
+#include "../src/game/contraption.h"
 #include "../src/game/titlescreen.h"
 #include "../src/game/optionsmenu.h"
 #include "../src/game/hud.h"
@@ -2715,6 +2716,28 @@ int main() {
         saveObjects("/tmp/prim_use.txt", { c, v, dr, pk }); std::vector<WorldObject> B; loadObjects("/tmp/prim_use.txt", B);
         CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
               && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
+    }
+    {   // contraptions: turned around the pivot whichever way they stand; opening, shutting, turning, swaying; their boxes; riding; guessed; saved
+        ModelFrame f{ 5, 1, 2, { 2.5, 0, 1 } }; bool rot = true; double worst = 0;
+        for (double yaw : { 0.0, 90.0, 33.0 }) for (double pitch : { 0.0, 20.0 }) for (int ax = 0; ax < 3; ax++) for (double deg : { 0.0, 30.0, 90.0, 180.0, 217.0, -90.0 }) {
+            WorldObject o; o.kind = ObjKind::Contraption; o.pos = { 10, 5, -3 }; o.yaw = yaw; o.pitch = pitch; o.scale = yaw == 33 ? 1.5 : 1; o.turn.axis = ax; o.turn.pivot = { 0.5, 0.5, 0.5 };
+            WorldObject t = turnedObject(o, f, deg); for (V3 l : { V3{ 0.5, 0.5, 0.5 }, V3{ 5, 1, 2 }, V3{ 0, 0, 0 }, V3{ 3, 0, 2 } }) worst = std::max(worst, length(objectPoint(t, f, l) - turnCarry(o, f, 0, deg, objectPoint(o, f, l)))); }
+        rot = worst < 1e-6; WorldObject b; b.kind = ObjKind::Contraption; b.pos = { 2.5, 0, 1 }; b.turn.axis = 2; b.turn.pivot = { 0.5, 0.5, 0.5 };
+        V3 tip = turnCarry(b, f, 0, 90, { 4.5, 0.5, 1 }); rot = rot && std::fabs(tip.x - 0.5) < 1e-9 && std::fabs(tip.y - 4.5) < 1e-9;
+        CHECK(rot, "contraptions: every point goes round the pivot, whichever way it stands (off by %g)", worst);
+        std::vector<Box3> mb{ { { 0, 0, 0 }, { 5, 1, 2 } } }; auto flat = turnBoxes(b, f, mb, 0, { 2, 1, 1 }), up = turnBoxes(b, f, mb, 90, { 2, 1, 1 }), half = turnBoxes(b, f, mb, 45, { 2, 1, 1 });
+        double big = 0, gap = 0; for (const Box3& q : half) big = std::max({ big, q.hi.x - q.lo.x, q.hi.y - q.lo.y }); for (double x = 1; x < 3; x += 0.1) { double top = -9; for (const Box3& q : half) if (x >= q.lo.x && x <= q.hi.x) top = std::max(top, q.hi.y); gap = std::max(gap, std::fabs(top - (0.5 + (x - 0.5) + std::sqrt(0.5)))); }
+        CHECK(flat.size() == 1 && up.size() == 1 && std::fabs(up[0].hi.y - 5) < 0.01 && std::fabs(up[0].hi.x - 1) < 0.01 && half.size() > 40 && big < 1.5 && gap < 0.45 && turnBoxes(b, f, mb, 45, { 200, 0, 0 }).empty(), "contraptions: straight they are their own boxes, on the slant little steps along it (off by %.2f)", gap);
+        TurnSettings t; t.how = 1; t.angle = -90; t.speed = 45; t.ease = 0.5f; TurnRun r; turnStep(t, r, false, 0.016); bool door = r.a == 0; int n = 0, got = 0; double fast = 0, low = 0; for (; n < 600; n++) { turnStep(t, r, true, 1 / 60.0); fast = std::max(fast, std::fabs(r.v)); low = std::min(low, r.a); if (r.arrived) got++; if (!r.moving) break; }
+        door = door && r.a == -90 && got == 1 && fast <= 45.01 && low >= -90.01 && std::fabs(n / 60.0 - turnTime(t)) < 0.6; for (int i = 0; i < 40; i++) turnStep(t, r, false, 1 / 60.0); for (int i = 0; i < 400; i++) turnStep(t, r, true, 1 / 60.0); door = door && r.a == -90; TurnRun r2; turnStep(t, r2, true, 0.016); door = door && r2.a == -90;
+        t.how = 0; t.speed = -30; TurnRun w; turnStep(t, w, true, 0); for (int i = 0; i < 120; i++) turnStep(t, w, true, 1 / 60.0); bool mill = std::fabs(w.a + 60) < 0.1; for (int i = 0; i < 120; i++) turnStep(t, w, false, 1 / 60.0); mill = mill && !w.moving && w.a < -60;
+        t.how = 2; t.angle = 20; TurnRun s; double hi = 0, lo = 0; for (int i = 0; i < 1200; i++) { turnStep(t, s, true, 1 / 60.0); hi = std::max(hi, s.a); lo = std::min(lo, s.a); } bool sway = hi > 19.9 && hi <= 20 && lo < -19.9; for (int i = 0; i < 300; i++) turnStep(t, s, false, 1 / 60.0); sway = sway && s.a == 0;
+        CHECK(door && mill && sway, "contraptions: a bridge opens to its end and stops there (%d frames), a mill turns and stops, a pendulum sways and hangs still (%d %d %d)", n, door, mill, sway);
+        BlockSet wheel, bridge, gate; for (int x = -4; x <= 4; x++) { wheel.insert({ x, 10, 0 }); wheel.insert({ 0, 10 + x, 0 }); } for (int x = 0; x < 3; x++) for (int z = 0; z < 7; z++) bridge.insert({ x, 0, z }); for (int x = 0; x < 4; x++) for (int y = 0; y < 3; y++) gate.insert({ x, y, 0 });
+        TurnSettings g1 = turnGuess(wheel, { 0, 10, 0 }), g2 = turnGuess(bridge, { 1, 0, 0 }), g3 = turnGuess(gate, { 0, 1, 0 }); WorldObject bo; bo.turn = g2; bo.turn.pivot = { 1.5, 0.5, 0.5 }; ModelFrame bf{ 3, 1, 7, { 0, 0, 0 } };
+        CHECK(g1.how == 0 && g1.axis == 2 && g2.how == 1 && g2.axis == 0 && turnCarry(bo, bf, 0, g2.angle, { 1.5, 0.5, 6.5 }).y > 6 && g3.how == 1 && g3.axis == 1, "contraptions: a wheel, a drawbridge (it lifts) and a gate are told apart");
+        b.turn.how = 1; b.turn.speed = 33; b.turn.angle = -70; b.turn.ease = 1.5f; b.turn.on = false; b.turn.stopSound.file = "clunk 1.wav"; saveObjects("/tmp/prim_ct.txt", { b }); std::vector<WorldObject> C; loadObjects("/tmp/prim_ct.txt", C);
+        CHECK(C.size() == 1 && C[0].kind == ObjKind::Contraption && C[0].turn.how == 1 && C[0].turn.angle == -70 && C[0].turn.speed == 33 && !C[0].turn.on && C[0].turn.pivot.x == 0.5 && C[0].turn.stopSound.file == "clunk 1.wav", "contraptions are saved with the map");
     }
     {   // loading zones: in from its front, out of its front, whichever way it is turned; the way back finds itself; one trip's black; saved
         bool geo = true; for (double yaw : { 0.0, 90.0, 215.0 }) {

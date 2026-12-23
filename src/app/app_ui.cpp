@@ -139,7 +139,7 @@ void App::DrawHud(ImDrawList* dl) {
             dl->AddRectFilled(ImVec2(m.x - 1, m.y - 9), ImVec2(m.x + 1, m.y + 9), IM_COL32(240, 240, 240, 220));
         }
         if (playMode) { PlayHud(dl); return; }
-        int slots = toolMode ? 10 : 9;   // (tools: ten - the forest is on 0)
+        int slots = toolMode ? 11 : 9;   // (tools: eleven - the forest is on 0, contraptions after it)
         float s = 44 * settings.uiScale, W = slots * s; ImVec2 o(vx + (cw - W) * 0.5f, vy + ch - s - 10);   // hotbar
         dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + W + 3, o.y + s + 3), toolMode ? IM_COL32(30, 20, 50, 170) : IM_COL32(0, 0, 0, 140), 3);
         for (int i = 0; i < slots; i++) {
@@ -455,7 +455,7 @@ void App::StartPlay(bool grabMouse) {
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
         UpdatePlayRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
-        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; zoneRun = ZoneRun{}; zoneTold = 0; heroUse = HeroUseRun{}; useAnim.clear(); found.clear(); foundT = 0; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
+        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; zoneRun = ZoneRun{}; zoneTold = 0; ContraptionsStop(); heroUse = HeroUseRun{}; useAnim.clear(); found.clear(); foundT = 0; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); mapPicWorld.clear(); mapJobWorld.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
         journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
@@ -1410,12 +1410,13 @@ void App::Inspector() {
             break;
         case Sel::Tool:
             if (!toolMode) { Hint("Press T in the viewport for the tools."); break; }
-            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : toolSel == 8 ? "Loose cables" : toolSel == 9 ? "Forest" : "Tools");
+            ImGui::SeparatorText(toolSel == 0 ? "Terrain brush" : toolSel == 1 ? "Tools" : toolSel == 2 ? "Objects" : toolSel == 3 ? "Platform path" : toolSel == 4 ? "Breakable blocks" : toolSel == 5 ? "Fill with water / lava" : toolSel == 6 ? "Flicker" : toolSel == 7 ? "Cables" : toolSel == 8 ? "Loose cables" : toolSel == 9 ? "Forest" : toolSel == 10 ? "Contraption" : "Tools");
             if (toolSel == 4) BreakToolInspector();
             if (toolSel == 5) FillToolInspector();
             if (toolSel == 6) FlickToolInspector();
             if (toolSel == 7 || toolSel == 8) CableToolInspector();
             if (toolSel == 9) ForestBody();
+            if (toolSel == 10) TurnToolInspector();
             if (toolSel == 0) BrushBody();
             else if (toolSel == 1) SelectionInspector();
             else if (toolSel == 3) {
