@@ -99,7 +99,7 @@ void App::EnemiesStep(double dt) {
         // those who fight him together share one mind (enemypack.h): who goes where round him, who strikes when
         std::vector<PackFoe> foes; for (const WorldObject& o : objects) { if (o.kind != ObjKind::Enemy || Gone(o)) continue; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || !it->second.run.set) continue; foes.push_back({ o.id, it->second.pos, it->second.run.st, d->atOnce, enemyRing(*d, pxb * d->size), d->call }); }
         const V3 lk = player.forward(); const bool open = (heroSt.over >= 0 && heroSt.overDrink) || !stam.can(1, playRules.staminaLimits);
-        std::map<uint32_t, PackOrder> orders = enemyPack.step(foes, player.feet, std::atan2(lk.x, lk.z), open, [&](V3 a, V3 b) { return SeesFrom(a + V3{ 0, 1.4, 0 }, b + V3{ 0, 1.4, 0 }); }, [&](V3 a, V3 b) { return enemyStraight(*world, a, b); }, dt);
+        std::map<uint32_t, PackOrder> orders = enemyPack.step(foes, player.feet, std::atan2(lk.x, lk.z), open, [&](V3 a, V3 b) { return SeesFrom(a + V3{ 0, 1.4, 0 }, b + V3{ 0, 1.4, 0 }); }, [&](V3 a, V3 b) { return enemyStraight(*world, a, b); }, dt * difficulty(journeyHard).speed);
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || Gone(o)) continue; const EnemyDef* d = enemyBook.find(o.enemy.type); if (!d) continue;
             auto mi = meshModels.find(d->model); if (mi == meshModels.end() || !world->loaded(ifloor(o.pos.x), ifloor(o.pos.y), ifloor(o.pos.z))) continue; const MeshModel& m = mi->second;
@@ -123,9 +123,10 @@ void App::EnemiesStep(double dt) {
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
             s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage; s.mayAttack = !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay;
             V3 goal = player.feet; if (auto w = orders.find(o.id); w != orders.end()) { const PackOrder& q = w->second; goal = q.goal; s.mayAttack = s.mayAttack && q.may; s.start = q.start; s.together = q.together; s.called = q.called && !player.flying; s.arc = q.arc; s.ring = enemyRing(*d, px); s.drift = q.drift; s.mood = q.mood; s.open = open; if (q.warn) EnemySound(*d, r, EnemyDef::Notice); }
-            enemyStep(*d, m, r.run, s, px, dt);
+            const EnemyState stWas = r.run.st; const double edt = dt * (stWas == EnemyState::Stagger || stWas == EnemyState::Collapse || stWas == EnemyState::Pile || stWas == EnemyState::Rise ? 1.0 : (double)difficulty(journeyHard).speed);   // (faster or slower altogether; down on his knee: always as long)
+            enemyStep(*d, m, r.run, s, px, edt);
             for (int q = 0; q < EnemyDef::SOUNDS; q++) if (r.run.sounds & (1u << q)) EnemySound(*d, r, q); r.run.sounds = 0;
-            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : goal, s.angle, s.homeTurn, r.tall, px, dt, enemyLookBudget);
+            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : goal, s.angle, s.homeTurn, r.tall, px, edt, enemyLookBudget);
             if (r.run.st == EnemyState::Home && r.noWay > 4 && !NpcSeen(r.pos) && !NpcSeen(r.home)) { r.pos = r.home; r.heading = r.homeHeading; r.noWay = 0; }   // (no way back: put there once nobody looks)
             if (r.pos.y < -64) { evSlain.insert(o.id); r.run.dead = true; r.run.hp = 0; r.run.st = EnemyState::Pile; r.pos = r.home; }
             // in each other: they make room

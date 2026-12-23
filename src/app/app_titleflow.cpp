@@ -37,7 +37,7 @@ std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() 
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
-        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
+        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.frozen = npcFrozen; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
@@ -60,7 +60,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
 bool App::LoadJourney(int slot) {   // (in play: the game has just started) where he was, what he carried, the quest
         SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(projectDir, slot), g)) { Toast("That save couldn't be read"); EvStart(); return false; }
         journeySavedAt = g.savedAt;
-        journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; keeper.parse(g.look); playedSecs = g.played;
+        journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; keeper.parse(g.look); journeyHard = g.difficulty; playedSecs = g.played;
         // the worlds as he left them, before their events start (what ran only once doesn't run again, pickups stay taken, locks stay open)
         worldMem = g.worlds; takenByWorld = g.taken; goneForGood = g.gone; evRun.flags.clear(); pending = nullptr;
         const std::string first = CurrentWorld();
@@ -80,7 +80,7 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         return true;
     }
 void App::StartJourney() {   // (in play: a new game has just started) the keeper's name, his talent's gear, his slot
-        journeySlot = flowNewSlot; heroName = flowName; keeper = flowLook; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
+        journeySlot = flowNewSlot; heroName = flowName; keeper = flowLook; journeyHard = flowHard; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
         bag = Bag{}; bag.startWith(items, flowTalent); skillProg = SkillProgress{}; skillProg.points = skillTrees.pointsPerLevel; spellsKnown = SpellKnowledge{}; for (const std::string& sp : items.talents[std::clamp(flowTalent, 0, 2)].spells) spellsKnown.learn(sp); questLog.startNewGame(questBook); QuestSync(); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
         SaveJourney(nullptr);
     }
@@ -92,16 +92,17 @@ void App::FlowOpen(TitleStep f) {
         flow = f; flowT = 0; flowDeleteAsk = -1;
         if (f == TitleStep::Brightness) flowBright = sliderFromBrightness(settings.brightness);
         if (f == TitleStep::Creator) CreatorOpen();
+        if (f == TitleStep::Difficulty) { flowAsk = 0; flowAskT = 0; hardFade = 0; eyeX = 1249; eyeY = 440; eyeS = 0.8f; foeFor = -1; foeFade = 0; }
         if (f == TitleStep::Naming) flowGrid = 0;
         if (f == TitleStep::Files) { FlowReadSlots(); flowFile = 0; for (int i = 0; i < kSaveSlots; i++) if (flowSaves[i].used && flowSaves[i].savedAt > flowSaves[flowFile].savedAt) flowFile = i; }
     }
 void App::FlowNewGame(int slot) {   // New Game (or an empty slot): the brightness first
         if (slot < 0) {   // the first free slot; all full: the one saved longest ago
             FlowReadSlots(); slot = -1; int oldest = 0;
-            for (int i = 0; i < kSaveSlots; i++) { if (!flowSaves[i].used) { slot = i; break; } if (flowSaves[i].savedAt < flowSaves[oldest].savedAt) oldest = i; }
+            for (int i = 0; i < kSaveSlots; i++) { if (!flowSaves[i].used) { slot = i; break; } const SaveGame& q = flowSaves[i], & o = flowSaves[oldest]; if (q.fallen != o.fallen ? q.fallen : q.savedAt < o.savedAt) oldest = i; }   // (a journey that is over goes first)
             if (slot < 0) slot = oldest;
         }
-        flowNewSlot = slot; flowName.clear(); flowTalent = 0; flowLook = KeeperLook{}; flowRow = 0; flowBagFor = -1; FlowOpen(TitleStep::Brightness);
+        flowNewSlot = slot; flowName.clear(); flowTalent = 0; flowLook = KeeperLook{}; flowRow = 0; flowBagFor = -1; flowHard = kNormal; FlowOpen(TitleStep::Brightness);
     }
 void App::FlowBurn(bool newGame, int loadSlot) {   // into the game: the screen burns away (then StartJourney / LoadJourney)
         flowGo = newGame ? -2 : loadSlot; flowLeaving = true;   // (its screen stays, burning away with the title)
@@ -148,10 +149,11 @@ bool App::FlowKey(WPARAM k, bool repeat) {
             if (g != flowGrid) { flowGrid = g; move(); }
             return true; }
         case TitleStep::Creator: return CreatorKey(k, repeat);
+        case TitleStep::Difficulty: return DifficultyKey(k, repeat);
         case TitleStep::Files:
             if (k == VK_UP || k == 'W') { flowFile = (flowFile + kSaveSlots - 1) % kSaveSlots; flowDeleteAsk = -1; move(); }
             else if (k == VK_DOWN || k == 'S') { flowFile = (flowFile + 1) % kSaveSlots; flowDeleteAsk = -1; move(); }
-            else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { ok(); if (flowSaves[flowFile].used) FlowBurn(false, flowFile); else FlowNewGame(flowFile); }
+            else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { if (flowSaves[flowFile].used && flowSaves[flowFile].fallen) { back(); return true; } ok(); if (flowSaves[flowFile].used) FlowBurn(false, flowFile); else FlowNewGame(flowFile); }
             else if (k == 'X' && !repeat && flowSaves[flowFile].used) {
                 if (flowDeleteAsk == flowFile) { deleteSave(projectDir, flowFile); FlowReadSlots(); flowDeleteAsk = -1; back(); TitleRebuild(); }
                 else { flowDeleteAsk = flowFile; move(); }
@@ -239,6 +241,7 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
             }
             flowKeys(this, dl, m, { { "KEYBOARD", "Type the name" }, { "STICK", "Pick letters on a controller" }, { "ENTER", "Confirm" }, { "ESC", "Back" } }, 1024, a);
             break; }
+        case TitleStep::Difficulty: DifficultyDraw(dl, m, dt, a, mouse, click); break;
         case TitleStep::Creator: CreatorDraw(dl, m, dt, a, mouse, click, moved); break;
         case TitleStep::Files: {
             heading("CONTINUE", "CHOOSE A JOURNEY");
@@ -270,14 +273,16 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
                 std::string lv = (g.talent.empty() ? std::string("Keeper") : g.talent) + "  -  Level " + std::to_string(g.level);
                 SpacedText(dl, 32 * s, m.P(x + 294, y + 62), col(pal::textBright, a), g.hero.c_str(), 0.02f, 0);
                 SpacedText(dl, 21 * s, m.P(x + 294 + SpacedWidth(32 * s, g.hero.c_str(), 0.02f) / s + 18, y + 66), col(pal::metalHi, a), lv.c_str(), 0.02f, 0);
-                std::string where = g.region + (g.questOn && !g.questName.empty() ? "  -  " + g.questName : "");
+                if (g.fallen) { SpacedText(dl, 22 * s, m.P(x + 294, y + 106), col(pal::worse, a), ("Fallen: " + (g.fell.empty() ? std::string("died") : g.fell) + ". This journey is over.").c_str(), 0.02f, 0); }
+                if (g.difficulty != kNormal) SpacedText(dl, 18 * s, m.P(x + 294, y + 138), col(pal::textMuted, a), difficulty(g.difficulty).name, 0.02f, 0);
+                std::string where = g.fallen ? std::string() : g.region + (g.questOn && !g.questName.empty() ? "  -  " + g.questName : "");
                 SpacedText(dl, 22 * s, m.P(x + 294, y + 106), col(pal::metalHi, a), where.c_str(), 0.02f, 0);
                 SpacedText(dl, 20 * s, m.P(x + w - 36, y + 70), col(pal::textMuted, a), playedText(g.played).c_str(), 0.02f, 1);
                 SpacedText(dl, 20 * s, m.P(x + w - 36, y + 100), col(pal::textMuted, a), savedWhenText(g.savedAt, now, off).c_str(), 0.02f, 1);
                 if (flowDeleteAsk == i) SpacedText(dl, 18 * s, m.P(x + w - 36, y + 138), col(pal::worse, a), "Press X again to delete this journey", 0.02f, 1);
             }
             UiCrest(dl, m.P(1920 - 64 - 48, 1080 - 44 - 36), 72 * s, col(0xDCDCDC, 0.35f * a));
-            flowKeys(this, dl, m, { { "ENTER", flowSaves[flowFile].used ? "Continue this journey" : "Start a new game here" }, { "X", "Delete" }, { "ESC", "Back" } }, 1024, a);
+            flowKeys(this, dl, m, { { "ENTER", flowSaves[flowFile].fallen ? "(over)" : flowSaves[flowFile].used ? "Continue this journey" : "Start a new game here" }, { "X", "Delete" }, { "ESC", "Back" } }, 1024, a);
             break; }
         default: break;
         }

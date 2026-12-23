@@ -16,6 +16,7 @@ struct SaveGame {
     std::string hero, talent; int level = 1;
     std::string look;                                 // KeeperLook::text() ("": a save from before the character creator)
     std::string world, region;                        // the world folder; what to call where he is ("The Lowlands")
+    int difficulty = 2; bool fallen = false; std::string fell;   // difficulty.h; one life, lost: it can't be continued (fell: "fell too far")
     double played = 0;                                // seconds
     int64_t savedAt = 0;                              // unix time
     V3 pos{ 0, 0, 0 }; double yaw = 0;

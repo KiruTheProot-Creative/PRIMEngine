@@ -23,7 +23,7 @@ static const std::pair<const char*, std::set<uint32_t> WorldMemory::*> kIdSets[]
 bool writeSave(const std::string& path, const SaveGame& g) {
     std::error_code ec; std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ostringstream f;
-    f << "save 1\nhero " << oneLine(g.hero) << "\ntalent " << oneLine(g.talent) << (g.look.empty() ? "" : "\nlook " + oneLine(g.look)) << "\nlevel " << g.level << "\nworld " << oneLine(g.world) << "\nregion " << oneLine(g.region)
+    f << "save 1\nhero " << oneLine(g.hero) << "\ntalent " << oneLine(g.talent) << (g.look.empty() ? "" : "\nlook " + oneLine(g.look)) << "\ndifficulty " << g.difficulty << (g.fallen ? "\nfallen " + oneLine(g.fell) : "") << "\nlevel " << g.level << "\nworld " << oneLine(g.world) << "\nregion " << oneLine(g.region)
       << "\nplayed " << g.played << "\nsaved_at " << g.savedAt << "\npos " << g.pos.x << " " << g.pos.y << " " << g.pos.z << " " << g.yaw
       << "\nhealth " << g.health << "\nmana " << g.mana << "\nquest " << (g.questOn ? 1 : 0) << "\nquest_name " << oneLine(g.questName)
       << "\nquest_objective " << oneLine(g.questObjective) << "\nquest_marker " << oneLine(g.questMarker) << "\n";
@@ -56,6 +56,7 @@ bool readSave(const std::string& path, SaveGame& g) {
     auto idSet = [&]() { if (in) for (auto& i : kIdSets) if (k == i.first) { uint32_t id = 0; f >> id; (in->*(i.second)).insert(id); return true; } return false; };
     while (f >> k) {
         if (k == "save") { int v; f >> v; }
+        else if (k == "difficulty") { f >> g.difficulty; if (g.difficulty < 0 || g.difficulty > 5) g.difficulty = 2; } else if (k == "fallen") { g.fallen = true; g.fell = fromLine(rest()); }
         else if (k == "look") g.look = fromLine(rest()); else if (k == "hero") g.hero = fromLine(rest()); else if (k == "talent") g.talent = fromLine(rest()); else if (k == "level") f >> g.level;
         else if (k == "world") g.world = fromLine(rest()); else if (k == "region") g.region = fromLine(rest());
         else if (k == "played") f >> g.played; else if (k == "saved_at") f >> g.savedAt;

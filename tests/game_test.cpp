@@ -29,6 +29,7 @@
 #include "../src/game/bodyshape.h"
 #include "../src/game/enemypack.h"
 #include "../src/game/keeperlook.h"
+#include "../src/game/difficulty.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -621,6 +622,8 @@ int main() {
             const ArmorPicture was = b; KeeperLook k; const int none = repaintKeeper(b, k); k.style = "tied"; k.hair = 5; k.eyes = 6; const int n = repaintKeeper(b, k); auto at = [&](int i) { return ((uint32_t)b.rgba[i * 4] << 16) | ((uint32_t)b.rgba[i * 4 + 1] << 8) | b.rgba[i * 4 + 2]; };
             CHECK(!none && was.ok() && n == 5 && at(0) == 0xb08a4a && at(1) == 0x8d6b34 && at(2) == 0xcda766 && at(3) == 0x3f6fae && at(4) == 0x462401 && at(5) == 0xffffff && at(6) == 0xb08a4a && at(7) == 0, "the keeper's look: his hair's three shades and his eyes are swapped, nothing near them (%d)", n);
             SaveGame s; s.used = true; s.hero = "Aren"; s.look = k.text(); writeSave("/tmp/prim_save_look.txt", s); SaveGame r; readSave("/tmp/prim_save_look.txt", r); KeeperLook l, o, bad; l.parse(r.look); o.parse(""); bad.parse("x 99 -4");
+            s.difficulty = 5; s.fallen = true; s.fell = "fell too far"; writeSave("/tmp/prim_save_look.txt", s); SaveGame q; readSave("/tmp/prim_save_look.txt", q); SaveGame old; { std::ofstream f("/tmp/prim_save_old.txt"); f << "save 1\nhero Tom\nlevel 3\n"; } readSave("/tmp/prim_save_old.txt", old);
+            CHECK(q.difficulty == 5 && q.fallen && q.fell == "fell too far" && !r.fallen && r.difficulty == 2 && old.used && old.difficulty == 2 && !old.fallen && difficultyNext(4, 1) == 0 && difficultyNext(0, -1) == 4 && difficultyNext(5, 1) == 5 && difficulty(5).damage == 2 && difficulty(2).speed == 1, "the difficulty is kept in the save, an old one is on Normal; never into the last level or out of it during a journey");
             CHECK(l == k && r.hero == "Aren" && o == KeeperLook{} && bad.hair == 0 && bad.eyes == 0 && hairStyleName("tied") == "Tied back" && hairStyleName("short") == "Short", "the keeper's look is kept in the save (%s)", r.look.c_str());
         }
         SaveGame g; g.used = true; g.met = { "old_tom", "mira" }; writeSave("/tmp/prim_save_met.txt", g); SaveGame h; readSave("/tmp/prim_save_met.txt", h);

@@ -446,7 +446,7 @@ void App::StartPlay(bool grabMouse) {
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
-        editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{};
+        editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false;
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
         inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
@@ -509,6 +509,7 @@ void App::PlayHud(ImDrawList* dl) {
         if (play.dead()) {
             dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(60, 0, 0, 140));
             std::string a = "You died", b = std::string("You ") + play.cause + ". Back in " + std::to_string((int)std::ceil(std::max(0.0, game.player.respawnDelay - play.deadFor))) + " s";
+            if (journeyFell) b = std::string("You ") + play.cause + ". This journey is over.";
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.5f); ImVec2 t1 = ImGui::CalcTextSize(a.c_str());
             dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(vx + (W - t1.x) * 0.5f, vy + H * 0.38f), IM_COL32(255, 230, 230, 255), a.c_str()); ImGui::PopFont();
             ImVec2 t2 = ImGui::CalcTextSize(b.c_str()); dl->AddText(ImVec2(vx + (W - t2.x) * 0.5f, vy + H * 0.38f + t1.y + 10), IM_COL32(255, 255, 255, 230), b.c_str());

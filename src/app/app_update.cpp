@@ -45,8 +45,8 @@ void App::UpdateGame(double dt) {
         if (playMode && !paused && !frozen) {   // health, lava, falling out of the world, respawning
             playerInvuln = std::max(0.f, playerInvuln - (float)std::min(dt, 0.05));   // (just hit: safe for a moment, only a moment)
             PlayState::Event e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));
-            if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); }
-            if (e == PlayState::Respawned) EnemiesReturn();
+            if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); JourneyFell(); }
+            if (e == PlayState::Respawned) { if (journeyFell) JourneyOver(); else EnemiesReturn(); }
         }
         mouseDX = mouseDY = 0;
         CpuMark("game: weather, liquids"); weather.update(dt, player.feet);

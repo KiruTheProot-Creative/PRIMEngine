@@ -71,7 +71,7 @@ void App::CreatorRandom() {
     }
 void App::CreatorBegin() {
         while (!flowName.empty() && flowName.back() == ' ') flowName.pop_back(); if (flowName.empty()) flowName = kNames[dice() % 10];
-        UiSnd(&PlayerSounds::titleConfirm, &PlayerSounds::uiClick); FlowBurn(true, -1);
+        UiSnd(&PlayerSounds::titleConfirm, &PlayerSounds::uiClick); FlowOpen(TitleStep::Difficulty);   // (then how dark it shall be)
     }
 bool App::CreatorKey(WPARAM k, bool repeat) {
         const bool typing = flowRow == RowName && !padLast;
@@ -169,6 +169,6 @@ void App::CreatorDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, ImV
         const bool go = button(470, 922, 340, 58, "BEGIN", 19, true, flowRow == RowButtons && flowGrid == 1);
         if (button(1235, 930, 52, 46, "<", 20, false, false)) flowYawTo += 0.7f; if (button(1299, 930, 132, 46, flowClose ? "FULL" : "CLOSER", 16, false, false)) flowClose = !flowClose; if (button(1443, 930, 52, 46, ">", 20, false, false)) flowYawTo -= 0.7f;
         if (flowNewSlot >= 0 && flowNewSlot < kSaveSlots && flowSaves[flowNewSlot].used) { const std::string n = "No free slot: this journey takes the place of " + flowSaves[flowNewSlot].hero + "'s."; SpacedText(dl, 18 * s, m.P(460, 1002), col(pal::worse, a), n.c_str(), 0.02f); }
-        flowKeys(this, dl, m, { { "ARROWS", "Choose" }, { "Q / E", "Turn him" }, { "Z", "Closer" }, { "ENTER", padLast && flowRow == RowName ? "Letters" : "Begin" }, { "ESC", "Back" } }, 1040, a);
+        flowKeys(this, dl, m, { { "ARROWS", "Choose" }, { "Q / E", "Turn him" }, { "Z", "Closer" }, { "ENTER", padLast && flowRow == RowName ? "Letters" : "Go on" }, { "ESC", "Back" } }, 1040, a);
         if (go) CreatorBegin();
     }

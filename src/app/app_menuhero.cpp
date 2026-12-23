@@ -21,10 +21,10 @@ bool App::MenuHeroDraw(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse) {   // 
 
 void App::RenderMenuHero(float dt) {   // his picture (before the interface is put on the screen), only while the Inventory tab asks for it
         RenderHeads();
-        if (!menuHeroOn) return;
+        if (!menuHeroOn && !menuFoeOn) return;
+        const bool foe = menuFoeOn; menuFoeOn = false;
         menuHeroOn = false;
-        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (!Dressed() || mi == meshModels.end() || mi->second.raw.empty()) return;
-        const MeshModel& m = mi->second;
+        const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (!foe && (!Dressed() || mi == meshModels.end() || mi->second.raw.empty())) return;
         const float fine = std::min(2.f, 4096.f / std::max(16.f, std::max(menuHeroWant.x, menuHeroWant.y))); const int w = std::max(16, (int)std::lround(menuHeroWant.x * fine)), h = std::max(16, (int)std::lround(menuHeroWant.y * fine));
         if (w != menuHeroPxW || h != menuHeroPxH || !menuHeroSRV) {
             if (menuHeroSRV) retired.push_back(menuHeroSRV);   // (this frame still shows the old one)
@@ -33,6 +33,8 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
             ComPtr<ID3D11Texture2D> t, z; HR(dev->CreateTexture2D(&d, nullptr, &t)); HR(dev->CreateRenderTargetView(t.Get(), nullptr, &menuHeroRTV)); HR(dev->CreateShaderResourceView(t.Get(), nullptr, &menuHeroSRV));
             d.Format = DXGI_FORMAT_D32_FLOAT; d.BindFlags = D3D11_BIND_DEPTH_STENCIL; HR(dev->CreateTexture2D(&d, nullptr, &z)); HR(dev->CreateDepthStencilView(z.Get(), nullptr, &menuHeroDSV));
         }
+        if (foe) { RenderMenuFoe((float)w, (float)h, dt); return; }   // (the difficulty screen's skeleton)
+        const MeshModel& m = mi->second;
         // what he wears now: his texture (at once, the game is paused), what is in his hands
         std::string worn; for (const std::string& id : bag.eq.slot) worn += id + "|"; worn += KeeperNow().text();
         if (worn != menuHeroWorn) { menuHeroWorn = worn; heroSkinCheckAt = -1e9; }

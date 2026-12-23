@@ -536,6 +536,7 @@ void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made 
 void App::UpdatePlayRules() {
         playRules = game.player;
         if (!playMode) return;
+        playRules.damageTaken *= difficulty(journeyHard).damage;
         if (wardLeft > 0) playRules.damageTaken *= 0.5f;   // (the Ward spell)
         playRules.damageTaken *= armorTakes(bag.total(items, &ItemStats::armor));   // (what he wears: softening - 50 armor lets two thirds through, 100 half)
         {   // carrying too much: he only walks, slowly (Constitution raises the limit)

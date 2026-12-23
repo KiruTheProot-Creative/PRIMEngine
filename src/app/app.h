@@ -15,6 +15,7 @@
 #include "../game/savegame.h"
 #include "../game/armor.h"
 #include "../game/keeperlook.h"
+#include "../game/difficulty.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
@@ -516,6 +517,9 @@ struct App {
     bool menuHeroOn = false, menuHeroDrag = false; float menuHeroYaw = 0.35f; std::string menuHeroWorn; HeroState menuHeroSt; ModelGpu menuHeroGpu;
     bool MenuHeroDraw(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse); void RenderMenuHero(float dt);
     bool menuHeroFree = false; PictureCamera menuHeroCam;   // (the character creator: its own camera)
+    // the difficulty (app_difficulty.cpp; difficulty.h): the journey's; its screen: the level under the pointer, how often it was asked (3: gone)
+    int journeyHard = kNormal, flowHard = kNormal, flowAsk = 0, flowAskYes = 0; float flowAskT = 0, hardFade = 0, eyeX = 1249, eyeY = 440, eyeS = 0.8f, hardBars[2] = { 1, 1 }; bool menuFoeOn = false, journeyFell = false; int foeFor = -1; double foeFade = 0; std::vector<double> foePose, foeFrom;
+    void DifficultyDraw(ImDrawList* dl, const uik::MenuSpace& m, float dt, float a, ImVec2 mouse, bool click); bool DifficultyKey(WPARAM k, bool repeat); void DifficultyBegin(); bool RenderMenuFoe(float w, float h, float dt); const EnemyDef* DifficultyFoe() const; void JourneyFell(); void JourneyOver();
     void DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what);
     // the character creator (app_creator.cpp; keeperlook.h): the keeper's look now, his head in small pictures (hair styles, the journeys)
     KeeperLook keeper, flowLook; int flowRow = 0; bool flowClose = false, flowTurnDrag = false; float flowYaw = -0.42f, flowYawTo = -0.42f, flowNear = 0; int flowBagFor = -1;
@@ -535,7 +539,7 @@ struct App {
     std::string SkillTreeHit(ImVec2 local, int tree) const; void SkillsStep(); float SkillFx(const char* name) const; void SkillUse(const std::string& kind, float times = 1);
     std::vector<const SkillDef*> MenuTreeSkills() const; void MenuSkillAdd(); void MenuSkillsLeave(); void MenuSkills(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuSkillsKey(WPARAM k, bool repeat); void SkillTreesWindow();
     // the menu's System tab (app_system.cpp)
-    enum class SysBtn { Save, Options, Title, Quit }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
+    enum class SysBtn { Save, Options, Title, Quit, Difficulty }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
     std::vector<SysBtn> MenuSystemButtons() const; void MenuSystemChoose(int i); bool MenuSystemKey(WPARAM k, bool repeat); void MenuSystem(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
@@ -547,7 +551,7 @@ struct App {
     std::string TitleFontFile(); std::string TitleMusicFile(); bool TitleSeen(); void MarkTitleSeen();
     bool TitleHasSave();
     // New Game's and Continue's screens (app_titleflow.cpp): brightness, the keeper's name, his talent; the file select; the journeys' saves
-    enum class TitleStep { None, Brightness, Creator, Naming, Files };
+    enum class TitleStep { None, Brightness, Creator, Naming, Difficulty, Files };
     TitleStep flow = TitleStep::None; bool flowLeaving = false; float flowT = 0; int flowBright = 50, flowGrid = 0, flowTalent = 0, flowFile = 0, flowDeleteAsk = -1, flowNewSlot = -1, flowGo = -1;
     std::string flowName; std::array<SaveGame, kSaveSlots> flowSaves; std::array<UiTex, kSaveSlots> flowSavePics;
     int journeySlot = -1; std::string heroName, heroTalentName; double playedSecs = 0;

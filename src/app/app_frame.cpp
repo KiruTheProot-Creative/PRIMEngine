@@ -297,10 +297,16 @@ int App::RunQuickLook() {
                 {   // New Game's screens: brightness, then the character creator (a stand-in where the project has no hero); each drawn a few frames, then Enter
                     const std::string bodyWas = game.player.bodyModel; if (!meshModels.count(bodyWas)) game.player.bodyModel = "@enemy-walker";
                     std::string steps; padLast = false;
-                    for (int st = 0; st < 2 && flow != TitleStep::None; st++) {
-                        steps += st == 0 ? "brightness" : ", character creator"; if (st == 1) { CreatorPick(1, 2); CreatorPick(3, 5); CreatorPick(4, 6); CreatorPick(1, 0); }
+                    for (int st = 0; st < 3 && flow != TitleStep::None; st++) {
+                        steps += st == 0 ? "brightness" : st == 1 ? ", character creator" : ", difficulty"; if (st == 1) { CreatorPick(1, 2); CreatorPick(3, 5); CreatorPick(4, 6); CreatorPick(1, 0); }
                         for (int f = 0; f < 4; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
                         if (st == 1) { for (int f = 0; f < 40; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_creator"); Pic p2; p2.name = "new_game_creator"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); pics.push_back(std::move(p2)); Log(shot); }
+                        if (st == 2) {   // the last level asks twice; no, and back to Normal
+                            for (int q = 0; q < 6; q++) OnKey(VK_DOWN, false); OnKey(VK_RETURN, false); for (int f = 0; f < 90; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                            char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_one_life"); SaveShot(std::string(shot)); swap->Present(0, 0); retired.clear();
+                            const bool asked = flowAsk == 1 && flowHard == kOneLife; OnKey(VK_RETURN, false); const bool no = flowAsk == 0 && flow == TitleStep::Difficulty && !flowLeaving; for (int q = 0; q < 2; q++) OnKey(VK_UP, false); for (int f = 0; f < 60; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                            snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_difficulty"); SaveShot(std::string(shot)); swap->Present(0, 0); retired.clear(); steps += asked && no && flowHard == 3 ? " (asked, no, Hard)" : " (FAILED)"; if (!(asked && no && flowHard == 3)) titleProblem = "the difficulty screen didn't work";
+                        }
                         OnKey(VK_RETURN, false);
                     }
                     Log("title flow: " + steps + (flowLeaving ? " - burning into the game as " + flowName + ", look " + flowLook.text() + (menuHeroSRV ? ", drawn live" : ", NOT drawn") : " - DIDN'T reach the burn"));
@@ -308,6 +314,10 @@ int App::RunQuickLook() {
                 }
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
+                if (played && journeySlot >= 0) {   // one life: dying ends the journey in its save, and nothing writes over it
+                    const int slot = journeySlot; const bool hard = journeyHard == 3 && std::fabs(playRules.damageTaken / std::max(1e-3f, difficulty(3).damage)) < 5; journeyHard = kOneLife; SaveJourney(nullptr); play.cause = "tested it"; JourneyFell(); SaveGame g; const bool read = readSave(saveSlotPath(projectDir, slot), g);
+                    const bool good = hard && read && g.fallen && g.fell == "tested it" && g.difficulty == kOneLife && journeySlot < 0 && journeyFell; Log(std::string("one life: ") + (good ? "the journey is over in its save, nothing writes to it any more" : "FAILED")); if (!good) titleProblem = "one life didn't end the journey"; journeyFell = false; journeyHard = kNormal; deleteSave(projectDir, slot);
+                }
                 if (playMode) { loadingOn = false; questLog.set(questBook, "Quick look", "Draw the HUD"); QuestSync(); }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
