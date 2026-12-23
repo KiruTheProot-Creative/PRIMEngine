@@ -270,7 +270,8 @@ struct App {
     struct GrassInstGpu { float pos[4]; uint32_t info[4], quad[4], tex[4]; };
     ComPtr<ID3D11Buffer> grassBuf; ComPtr<ID3D11ShaderResourceView> grassSRV; UINT grassCap = 0; int grassDrawn = 0;
     ComPtr<ID3D11VertexShader> vsGrass; ComPtr<ID3D11PixelShader> psGrass;
-    void DrawGrass(const XMMATRIX& vp); int grassBlades = 0;   // (in the view only; the first so many of each top's 256 blades, as thick as it is there)
+    void DrawGrass(const XMMATRIX& vp); bool grassAll = false; int grassBlades = 0;   // (grassAll: skip nothing, for the test pictures)
+      // (in the view only; the first so many of each top's 256 blades, as thick as it is there)
     void EnsureReflLow(int w, int h);
     ComPtr<ID3D11Texture2D> indTex, aoTex; ComPtr<ID3D11RenderTargetView> indRTV, aoRTV; ComPtr<ID3D11ShaderResourceView> indSRV, aoSRV;   // ambient occlusion
     ComPtr<ID3D11Texture2D> mirTex, mirDepth; ComPtr<ID3D11RenderTargetView> mirRTV; ComPtr<ID3D11ShaderResourceView> mirSRV; ComPtr<ID3D11DepthStencilView> mirDSV;   // a mirror's view (half size)

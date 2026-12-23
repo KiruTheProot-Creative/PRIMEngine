@@ -140,6 +140,18 @@ int App::RunQuickLook() {
                   take(ct, "connected_textures_smooth", LightStyle::Classic, false);
                   reg.put(G, g0); reg.put(S, s0); latestSeq.clear(); for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) world->dirty.insert(chunkOf(px + x * 16, gy + y * 16, pz + z * 16)); }
                 settings.grassDistance = keepG;
+                {   // a meadow with grass blades: as the game draws them, then with nothing skipped - the same picture, and what each costs
+                    const BlockDef g0 = reg.get(G); auto redo = [&] { latestSeq.clear(); for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = -1; y <= 1; y++) world->dirty.insert(chunkOf(px + x * 16, gy + y * 16, pz + z * 16)); };
+                    { BlockDef g = g0; g.grass = true; g.grassHeight = 0.35f; g.grassDensity = 0.65f; reg.put(G, g); } redo();
+                    DemoShot ms{ "meadow", { px - 0.5, gy + 2.6, pz - 9.5 }, { px + 0.5, gy + 1.0, (double)pz }, 13.0f }; bool keepFps = settings.showFps;
+                    for (int how = 0; how < 3; how++) {
+                        grassAll = how == 1; if (how == 2) settings.grassDistance = 0;
+                        if (how < 2) take(ms, how ? "grass_blades_nothing_skipped" : "grass_blades", LightStyle::Classic, false);
+                        settings.showFps = true; gpuT.ms.clear(); for (int f = 0; f < 40; f++) { GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear(); CollectMeshes(); }
+                        Log(std::string("grass blades, ") + (how == 0 ? "as the game draws them" : how == 1 ? "nothing skipped" : "off") + ": " + std::to_string(gpuT.ms["grass blades"]) + " ms, with the blocks " + std::to_string(gpuT.ms["blocks and models"] + gpuT.ms["grass blades"]) + " ms, on " + std::to_string(grassDrawn) + " grass tops, " + std::to_string(grassBlades) + " blades");
+                    }
+                    settings.showFps = keepFps; settings.grassDistance = keepG; grassAll = false; reg.put(G, g0); redo();
+                }
             }
         }
         {   // the forest tool: "Mixed woods" painted on the left, "Tallon jungle" on the right, each one dab of a 9-block brush (as a click plants them)
