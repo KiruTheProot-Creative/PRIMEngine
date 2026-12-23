@@ -23,7 +23,7 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
         RenderHeads();
         if (!menuHeroOn && !menuFoeOn) return;
         const bool foe = menuFoeOn; menuFoeOn = false;
-        menuHeroOn = false;
+        menuHeroOn = false; struct Shown { bool& on; ~Shown() { on = false; } } shown{ gearShow };   // (the Playtest gear tab: dressed for this picture only)
         const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (!foe && (!Dressed() || mi == meshModels.end() || mi->second.raw.empty())) return;
         const float fine = std::min(2.f, 4096.f / std::max(16.f, std::max(menuHeroWant.x, menuHeroWant.y))); const int w = std::max(16, (int)std::lround(menuHeroWant.x * fine)), h = std::max(16, (int)std::lround(menuHeroWant.y * fine));
         if (w != menuHeroPxW || h != menuHeroPxH || !menuHeroSRV) {

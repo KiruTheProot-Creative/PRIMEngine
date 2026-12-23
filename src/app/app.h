@@ -447,6 +447,7 @@ struct App {
     void MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha = 1); void MenuItemTurned(ImDrawList* dl, const ItemDef& d, bool turned, ImVec2 a, ImVec2 b, float alpha);
     float MenuTooltipHeight(const ItemDef& d, const ItemDef* worn);
     void MenuTooltip(ImDrawList* dl, const uik::MenuSpace& m, const ItemDef& d, const ItemDef* worn, float x, float y, bool dropAsk, const char* heading = nullptr);
+    void PlayGearTab(); bool GearTest() const { return game.playGear.on && !gameOnly && journeySlot < 0; }   // (a play test, not a journey)
     void ItemsWindow(); void LoadItems(); void SaveItems();
     // armor is texture (app_menu.cpp): his texture with the worn sets on it, through the project's armor masks; his weapons from the worn items
     ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; std::array<ArmorPicture, ArmorParts> armorMasks; int armorMasksFound = 0; bool armorMasksTold = false;
@@ -525,7 +526,7 @@ struct App {
     void DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what);
     // the character creator (app_creator.cpp; keeperlook.h): the keeper's look now, his head in small pictures (hair styles, the journeys)
     KeeperLook keeper, flowLook; int flowRow = 0; bool flowClose = false, flowTurnDrag = false; float flowYaw = -0.42f, flowYawTo = -0.42f, flowNear = 0; int flowBagFor = -1;
-    bool Dressed() const { return playMode || flow == TitleStep::Creator; } const KeeperLook& KeeperNow() const { return flow == TitleStep::Creator ? flowLook : keeper; }
+    bool gearShow = false; bool Dressed() const { return playMode || gearShow || flow == TitleStep::Creator; } const KeeperLook& KeeperNow() const { return flow == TitleStep::Creator ? flowLook : keeper; }
     struct HeadShot { KeeperLook look; float yaw = 0; }; std::vector<HeadShot> headWant; std::string headKey; int headN = 0; bool headOn = false; std::vector<ModelGpu> headGpu; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> keeperSkins;
     ComPtr<ID3D11RenderTargetView> headRTV; ComPtr<ID3D11ShaderResourceView> headSRV; ComPtr<ID3D11DepthStencilView> headDSV;
     ComPtr<ID3D11ShaderResourceView> KeeperSkin(const KeeperLook& k); void RenderHeads(); void CreatorOpen(); void CreatorPick(int row, int v); int CreatorCount(int row) const; int CreatorAt(int row) const; void CreatorBegin(); void CreatorRandom(); bool CreatorKey(WPARAM k, bool repeat); void CreatorDraw(ImDrawList* dl, const uik::MenuSpace& m, float dt, float a, ImVec2 mouse, bool click, bool moved);

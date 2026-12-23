@@ -91,6 +91,12 @@ struct Equipment {
     std::string& operator[](EquipSlot s) { return slot[(int)s]; }
 };
 
+// what he wears in a play test from the editor (the Player window's Playtest gear; kept in game.txt): instead of what a new game starts with
+struct PlayGear {
+    bool on = false, strong = true, arrows = true;     // strong: his attributes raised to what it all needs, so he can use and carry it; arrows: with a bow, a full stack
+    Equipment eq;
+    std::string text() const; bool parse(const std::string& line);
+};
 // one row of an item's tooltip: its number, and how much better or worse than what is worn (lowerBetter: less is better)
 struct ItemLine { std::string label; float value = 0, diff = 0; bool hasDiff = false, lowerBetter = false, percent = false; };
 std::vector<ItemLine> itemLines(const ItemDef& d, const ItemDef* worn);
@@ -116,6 +122,7 @@ struct Bag {
     int give(const ItemLibrary& lib, const std::string& id, int count);   // how many wait
     std::vector<std::string> giveOwed(const ItemLibrary& lib);            // tries again: the ids that got (some) room now
     void startWith(const ItemLibrary& lib, int talent = -1);   // a new game: the start items (and the talent's), weapons and armor worn; the talent's lean
+    void wear(const ItemLibrary& lib, const PlayGear& g, bool keepOld);   // exactly that in every slot; keepOld: what he had on goes into the pack
     int attrTotal(const ItemLibrary& lib, int a) const;
     float weaponDamage(const ItemLibrary& lib, const ItemDef& w) const;   // its damage with his attributes (scaling), and weaker when he doesn't meet its needs
     float carried(const ItemLibrary& lib) const;      // the weight of everything he carries (the pack and what he wears)

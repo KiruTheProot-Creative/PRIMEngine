@@ -315,6 +315,25 @@ void Bag::startWith(const ItemLibrary& lib, int talent) {
         if ((d->st.health > 0 || d->st.stamina > 0 || d->st.mana > 0) && !itemKindWorn(d->kind) && std::find(quick.begin(), quick.end(), it.id) == quick.end()) quick[q++] = it.id;
     }
 }
+void Bag::wear(const ItemLibrary& lib, const PlayGear& g, bool keepOld) {
+    for (int s = 0; s < (int)EquipSlot::Count; s++) {
+        const ItemDef* d = lib.find(g.eq.slot[s]); const std::string now = d && slotTakes((EquipSlot)s, d->kind) ? d->id : "";
+        if (keepOld && !eq.slot[s].empty() && eq.slot[s] != now) pack.add(lib, eq.slot[s], 1); eq.slot[s] = now;
+    }
+    if (const ItemDef* w = lib.find(eq[EquipSlot::Weapon]); g.arrows && w && w->icon == ItemIcon::Bow) {
+        bool has = false; for (const PackItem& it : pack.items) if (const ItemDef* d = lib.find(it.id)) has = has || d->kind == ItemKind::Ammo;
+        if (!has) for (const ItemDef& d : lib.defs) if (d.kind == ItemKind::Ammo) { pack.add(lib, d.id, std::max(20, d.stack)); break; }
+    }
+    if (g.strong) {
+        for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) for (int a = 0; a < AttrCount; a++) attrs[a] = std::max(attrs[a], d->needs[a]);
+        while (carried(lib) > carryLimit(lib) && attrs[CON] < 200) attrs[CON]++;
+    }
+}
+std::string PlayGear::text() const { std::ostringstream f; f << (on ? 1 : 0) << " " << (strong ? 1 : 0) << " " << (arrows ? 1 : 0); for (const std::string& id : eq.slot) f << " " << (id.empty() ? "-" : id); return f.str(); }
+bool PlayGear::parse(const std::string& line) {
+    std::istringstream f(line); int a = 0, b = 1, c = 1; if (!(f >> a >> b >> c)) return false; on = a != 0; strong = b != 0; arrows = c != 0;
+    for (std::string& id : eq.slot) { id.clear(); if (f >> id && id == "-") id.clear(); } return true;
+}
 int Bag::attrTotal(const ItemLibrary& lib, int a) const { int v = attrs[a]; for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) v += d->st.attrs[a]; return v; }
 float Bag::total(const ItemLibrary& lib, float ItemStats::* f) const { float v = 0; for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) v += d->st.*f; return v; }
 

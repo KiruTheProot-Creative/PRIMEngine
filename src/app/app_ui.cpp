@@ -452,7 +452,7 @@ void App::StartPlay(bool grabMouse) {
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false; shifterMem.clear(); shiftRun = ShifterRun{}; shiftRun.rng = GetTickCount() | 1; shiftZone.clear();
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
-        inv = PlayInventory{}; bag.startWith(items); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
+        inv = PlayInventory{}; bag.startWith(items); journeySlot = -1; if (flowGo < 0 && GearTest()) bag.wear(items, game.playGear, true); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
         debris.clear(); goneForGood.clear(); playerInvuln = 0; camShake = 0; countdownT = -1;
         takenByWorld.clear(); insideNow.clear(); firedOnce.clear(); teleportLock = 0; bigMsgT = 0; playStartWorld = CurrentWorld(); startEditCam = editCam;

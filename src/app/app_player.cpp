@@ -62,6 +62,7 @@ void App::PlayerEditor() {   // the Player window: the hero's body and moves, hi
         if (ImGui::BeginTabBar("##player")) {
             if (ImGui::BeginTabItem("Body and movement")) { ImGui::BeginChild("body"); BodyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Weapons")) { ImGui::BeginChild("weapons"); WeaponsTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Playtest gear")) { PlayGearTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Sounds")) { SoundsTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Soundtrack")) { SoundtrackTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Surfaces")) { SurfacesTab(); ImGui::EndTabItem(); }
@@ -234,17 +235,63 @@ void App::BodyTab() {
 void App::WeaponsTab() {   // (moved: a weapon or shield is made in the Item maker now, its model and where it sits with the item's numbers)
         Hint("Weapons, shields and bows are made in the Item maker now: each weapon or shield item has its own model, where it sits in his hand and put away, its grip and blade, and its numbers.");
         if (ImGui::Button("Open the Item maker")) { itemsWin = true; itemsFilter = 1; }
-        ImGui::SeparatorText("For play tests without items");
-        bool ch = false; auto& ws = game.weapons;
+        Hint("What he wears and carries in a play test is in the Playtest gear tab.");
+    }
+
+void App::PlayGearTab() {   // what he wears when you press Play in the editor: every slot, and a picture of him in it
+        const float ui = settings.uiScale; PlayGear& g = game.playGear; bool ch = false; static const char* const names[(int)EquipSlot::Count] = { "Helmet", "Chest", "Hands", "Legs", "Feet", "Ring 1", "Ring 2", "Ring 3", "Weapon", "Shield or focus" };
+        const float picW = std::clamp(ImGui::GetContentRegionAvail().x * 0.38f, 180 * ui, 420 * ui); ImGui::BeginChild("##pgl", ImVec2(ImGui::GetContentRegionAvail().x - picW - 8 * ui, 0));
+        int how = g.on ? 1 : 0; if (ImGui::RadioButton("Start like a new game", &how, 0)) { g.on = false; ch = true; } ImGui::SameLine(); if (ImGui::RadioButton("Wear what is picked here", &how, 1)) { g.on = true; ch = true; }
+        Hint("For play tests from the editor only. A new game and a saved one keep their own gear, and so does the finished game.");
+        auto fits = [&](int s) { std::vector<const ItemDef*> v; for (const ItemDef& d : items.defs) if (slotTakes((EquipSlot)s, d.kind)) v.push_back(&d); return v; };
+        auto line = [](const ItemDef& d) { char b[96] = ""; if (d.st.damage > 0) snprintf(b, sizeof b, "damage %.0f", d.st.damage); else if (d.st.block > 0) snprintf(b, sizeof b, "blocks %.0f %%", d.st.block); else if (d.st.armor > 0) snprintf(b, sizeof b, "armor %.0f", d.st.armor); return std::string(b); };
+        // a whole set at once: the pieces that share a picture
+        std::map<std::string, std::vector<const ItemDef*>> sets; for (const ItemDef& d : items.defs) if (!d.skin.empty()) for (int s = 0; s < 5; s++) if (slotTakes((EquipSlot)s, d.kind)) sets[d.skin].push_back(&d);
+        Prop("A whole set"); if (ImGui::BeginCombo("##pgset", "pick a set ...")) {
+            if (ImGui::Selectable("(no armor)")) { for (int s = 0; s < 5; s++) g.eq.slot[s].clear(); g.on = ch = true; }
+            for (const auto& kv : sets) { std::string nm = kv.first; if (const size_t dot = nm.find_last_of('.'); dot != std::string::npos) nm.resize(dot); nm += "  (" + std::to_string(kv.second.size()) + (kv.second.size() == 1 ? " piece)" : " pieces)"); ImGui::PushID(kv.first.c_str());
+                if (ImGui::Selectable(nm.c_str())) { for (int s = 0; s < 5; s++) { g.eq.slot[s].clear(); for (const ItemDef* d : kv.second) if (g.eq.slot[s].empty() && slotTakes((EquipSlot)s, d->kind)) g.eq.slot[s] = d->id; } g.on = ch = true; } ImGui::PopID(); }
+            ImGui::EndCombo();
+        }
+        auto row = [&](int s) {
+            const ItemDef* now = items.find(g.eq.slot[s]); if (now && !slotTakes((EquipSlot)s, now->kind)) now = nullptr; const std::vector<const ItemDef*> v = fits(s); ImGui::PushID(s); Prop(names[s]);
+            const float h = ImGui::GetFrameHeight(); const ImVec2 p = ImGui::GetCursorScreenPos(); ImDrawList* dl = ImGui::GetWindowDrawList(); dl->AddRectFilled(p, ImVec2(p.x + h * 1.5f, p.y + h * 1.5f), IM_COL32(0, 0, 0, 90)); if (now) MenuItemIcon(dl, *now, ImVec2(p.x + 3, p.y + 3), ImVec2(p.x + h * 1.5f - 3, p.y + h * 1.5f - 3)); ImGui::Dummy(ImVec2(h * 1.5f, h * 1.5f)); ImGui::SameLine();
+            ImGui::BeginGroup(); ImGui::SetNextItemWidth(-1);
+            if (v.empty()) { if (ImGui::Button("None yet: open the Item maker")) itemsWin = true; }
+            else if (ImGui::BeginCombo("##it", now ? now->name.c_str() : "(nothing)")) {
+                if (ImGui::Selectable("(nothing)", !now)) { g.eq.slot[s].clear(); g.on = ch = true; }
+                for (const ItemDef* d : v) { ImGui::PushID(d->id.c_str()); const std::string more = line(*d); if (ImGui::Selectable((d->name + (more.empty() ? "" : "   (" + more + ")")).c_str(), d == now)) { g.eq.slot[s] = d->id; g.on = ch = true; } ImGui::PopID(); }
+                ImGui::EndCombo();
+            }
+            if (now) ImGui::TextDisabled("%s", line(*now).c_str()); ImGui::EndGroup(); ImGui::PopID();
+        };
+        ImGui::SeparatorText("In his hands"); row((int)EquipSlot::Weapon); row((int)EquipSlot::Support);
+        ImGui::SeparatorText("Armor"); for (int s = 0; s < 5; s++) row(s);
+        ImGui::SeparatorText("Rings"); for (int s = 5; s < 8; s++) row(s);
+        ImGui::SeparatorText("So you can try it"); if (ImGui::Checkbox("Strong enough to use and carry all of it", &g.strong)) ch = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Raises his attributes to what the gear needs, for the play test only.\nOff: he is as weak as a new keeper."); if (ImGui::Checkbox("Arrows with a bow", &g.arrows)) ch = true;
+        ImGui::SeparatorText("Weapon models without an item");
         auto pick = [&](const char* label, std::string& e, bool shield) {
             Prop(label);
             if (ImGui::BeginCombo((std::string("##") + label).c_str(), e.empty() ? "(none)" : e.c_str())) {
                 if (ImGui::Selectable("(none)", e.empty())) { e.clear(); ch = true; }
-                for (const WeaponDef& w : ws) if ((w.kind == WeaponKind::Shield) == shield && ImGui::Selectable(w.name.c_str(), w.name == e)) { e = w.name; ch = true; }
+                for (const WeaponDef& w : game.weapons) if ((w.kind == WeaponKind::Shield) == shield && ImGui::Selectable(w.name.c_str(), w.name == e)) { e = w.name; ch = true; }
                 ImGui::EndCombo();
             }
         };
         pick("Weapon he carries", game.equipSword, false); pick("Shield he carries", game.equipShield, true);
-        Hint("Used only when he wears no weapon (or shield) item that has a model.");
-        if (ch) game.save(gamePath);
+        Hint("Used only while the Weapon (or Shield) above is \"(nothing)\", or its item has no model.");
+        ImGui::EndChild(); ImGui::SameLine();
+        if (ch) { game.save(gamePath); if (playMode && GearTest()) bag.wear(items, g, false); }   // (playing: at once)
+        // him in it; drag to turn him
+        ImGui::BeginChild("##pgr", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse); const ImVec2 sz(std::max(16.f, ImGui::GetContentRegionAvail().x), std::max(16.f, ImGui::GetContentRegionAvail().y)), at = ImGui::GetCursorScreenPos();
+        if (!playMode) {
+            auto mi = meshModels.find(game.player.bodyModel);
+            if (mi == meshModels.end()) Hint("No hero model yet (Body and movement).");
+            else {
+                bag.startWith(items); if (g.on) bag.wear(items, g, false); gearShow = true; menuHeroOn = true; menuHeroFree = true; menuHeroWant = sz; const double tall = HeroBodyScale() * mi->second.sy; menuHeroCam = heroPictureCamera(tall, std::min(0.8, 1.35 * (double)sz.x / sz.y));
+                ImGui::InvisibleButton("##turn", sz); if (ImGui::IsItemActive()) menuHeroYaw = std::remainder(menuHeroYaw - ImGui::GetIO().MouseDelta.x * 0.012f, 6.2831853f);
+                if (menuHeroSRV) ImGui::GetWindowDrawList()->AddImage((ImTextureID)(intptr_t)menuHeroSRV.Get(), at, ImVec2(at.x + sz.x, at.y + sz.y));
+            }
+        } else Hint("Playing: what you pick is on him at once.");
+        ImGui::EndChild();
     }

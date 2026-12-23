@@ -5,6 +5,7 @@
 #include <array>
 #include "../world/world.h"
 #include "environment.h"
+#include "items.h"
 #include "weapons.h"
 #include <cmath>
 #include <string>
@@ -174,6 +175,7 @@ struct GameSettings {
     std::string lastWorld;                            // the world the editor had open last
     PlayerRules player;
     std::vector<WeaponDef> weapons;                   // ZS-Engine: swords, shields, bows - where each sits on the hero (weapons.h)
+    PlayGear playGear;                               // (play tests from the editor)
     std::string equipSword, equipShield;              // what he carries (weapon names; empty: nothing)
     float sheatheAfter = 6;                           // with nothing to fight, he puts his weapons away after this long (seconds; 0: never)
     bool titleScreen = true;                          // the built game starts with the title screen (titlescreen.h)

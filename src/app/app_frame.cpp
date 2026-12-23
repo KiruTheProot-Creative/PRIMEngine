@@ -307,6 +307,18 @@ int App::RunQuickLook() {
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "map_editor_dark_zone"); SaveShot(std::string(path)); swap->Present(0, 0); retired.clear(); Log(path);
                 mapEdWin = false; if (world) { world->trackColumns = false; world->columnsChanged.clear(); } objects.resize(n0); info.zones = keepZones; ZonesSave(); mapEdSel = -1; mapEdSelKind = 0; settings.uiScale = keepUi; ImGui::GetStyle().FontScaleMain = keepFont;
             }
+            {   // the Playtest gear tab: picked gear, his picture beside it (a chest stands in for him here)
+                const PlayGear keepGear = game.playGear; const std::string bodyWas = game.player.bodyModel, pathWas = gamePath; gamePath.clear(); if (!meshModels.count(bodyWas)) game.player.bodyModel = "@chest"; game.playGear = PlayGear{}; game.playGear.on = true;
+                for (int s = 0; s < (int)EquipSlot::Count; s++) for (const ItemDef& d : items.defs) if (slotTakes((EquipSlot)s, d.kind)) { game.playGear.eq.slot[s] = d.id; break; }
+                const float keepFont = ImGui::GetStyle().FontScaleMain, keepUi = settings.uiScale; ImGui::GetStyle().FontScaleMain = keepFont * 0.55f; settings.uiScale = 0.6f; char path[256];
+                for (int f = 0; f < 4; f++) {
+                    titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImVec2((float)rw, (float)rh)); ImGui::Begin("Player - test"); PlayGearTab(); ImGui::End(); ImGui::Render(); RenderMenuHero(1 / 60.f);
+                    const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+                    if (f == 3) { snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "playtest_gear"); SaveShot(std::string(path)); Log(path); } swap->Present(0, 0); retired.clear();
+                }
+                const bool good = !bag.eq[EquipSlot::Weapon].empty() && bag.eq.slot == game.playGear.eq.slot && !gearShow && menuHeroSRV; Log(std::string("playtest gear: ") + (good ? "on him, as picked" : "FAILED")); if (!good) titleProblem = "the Playtest gear tab didn't work";
+                game.playGear = keepGear; game.player.bodyModel = bodyWas; gamePath = pathWas; ImGui::GetStyle().FontScaleMain = keepFont; settings.uiScale = keepUi; bag.startWith(items);
+            }
             const std::vector<EnemyDef> keepFoes = enemyBook.list; if (!DifficultyFoe()) {   // (no enemy here: a stand-in for the difficulty screen)
                 MeshModel mm = meshModels["@chest"]; for (const char* c : { "s_idle", "s_guard" }) { AnimClip a; a.name = c; a.length = 1; mm.clips.push_back(a); } mm.name = "Stand-in"; meshModels["Stand-in"] = mm; EnemyDef d; d.id = "standin"; d.name = "Stand-in"; d.model = "Stand-in"; d.prefix = "s_"; enemyBook.list = { d };
             }
