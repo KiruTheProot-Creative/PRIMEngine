@@ -3848,14 +3848,16 @@ StructuredBuffer<GrassInst> gGrass : register(t56);
 struct GOut { float4 pos : SV_Position; float3 rel : TEXCOORD0; nointerpolation float3 uvl : TEXCOORD1; float h : TEXCOORD2; nointerpolation uint lit : TEXCOORD3; };   // uvl: the top texture's pixel this blade is coloured by
 GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
 {
-    GrassInst g = gGrass[iid]; GOut o;
+    GrassInst g = gGrass[iid + (uint)gOffset.x]; GOut o;   // (gOffset.x: where this lot starts in the list)
     o.rel = 0; o.uvl = 0; o.h = 0; o.lit = g.info.z; o.pos = float4(0, 0, 0, 1);
-    uint blade = vid / 6, c = vid % 6, bx = blade % 16, bz = blade / 16;
+    uint rank = vid / 6, c = vid % 6;
     int3 wb = int3(round(g.pos.xyz + gCamPos.xyz)); if (g.info.w != 0) wb.y += (int)round(g.pos.w) * 517;   // (each side its own blades)
+    uint sd = (uint)(hash01(int4(wb, 5)) * 65535.0), blade = (rank ^ sd) & 255;                      // which of the 256 places this one stands on: shuffled, each once - so the first few are spread all over
+    blade = (blade * 37 + (sd >> 8)) & 255; blade ^= blade >> 4; blade = (blade * 93) & 255; blade ^= blade >> 3; uint bx = blade % 16, bz = blade / 16;
     float dist = length(g.pos.xyz + 0.5), maxDist = gBlocks.y;
     float fade = saturate((maxDist - dist) / max(maxDist * 0.3, 1));                                 // toward the end: fewer and shorter, then none
     float density = ((g.info.y >> 8) & 255) / 255.0 * lerp(0.4, 1, fade);
-    if (fade <= 0 || hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 11)) > density) return o;   // (no blade here: an empty triangle)
+    if (fade <= 0 || rank >= density * 256) return o;   // (no blade here: an empty triangle)
     float hmax = (g.info.y & 255) / 255.0 * 1.5;
     float bh = hmax * (0.35 + 0.65 * hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 23))) * lerp(0.3, 1, fade);
     float2 jit = float2(hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 31)), hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 37))) - 0.5;

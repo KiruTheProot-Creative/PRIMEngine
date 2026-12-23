@@ -1,27 +1,41 @@
 // app_setup.cpp : part of App (app.h)
 #include "app.h"
 
-void App::DrawGrass() {
-        grassDrawn = 0; float maxDist = settings.grassDistance; if (maxDist <= 0 || !vsGrass) return;
-        std::vector<GrassInstGpu> inst; double reach = maxDist + CS;
+void App::DrawGrass(const XMMATRIX& vp) {
+        grassDrawn = grassBlades = 0; float maxDist = settings.grassDistance; if (maxDist <= 0 || !vsGrass) return;
+        const int LOTS = 8; static thread_local std::vector<GrassInstGpu> lot[LOTS], inst; for (auto& l : lot) l.clear(); inst.clear();   // by how many blades they need (32, 64 .. 256)
+        double reach = maxDist + CS; std::vector<std::pair<double, const std::pair<const I3, GpuChunk>*>> close;
         for (auto& kv : gpu) {
-            if (kv.second.grass.empty()) continue;
+            if (kv.second.grass.empty() || kv.second.fadeGone || hizHiddenChunks.count(kv.first) || (caveOn && !CaveIn(kv.first))) continue;   // (as the camera's view of the blocks)
             double ox = kv.first.x * (double)CS - camPos.x, oy = kv.first.y * (double)CS - camPos.y, oz = kv.first.z * (double)CS - camPos.z;
-            double cx = ox + CS * 0.5, cy = oy + CS * 0.5, cz = oz + CS * 0.5; if (cx * cx + cy * cy + cz * cz > reach * reach) continue;
+            double cx = ox + CS * 0.5, cy = oy + CS * 0.5, cz = oz + CS * 0.5, d2 = cx * cx + cy * cy + cz * cz; if (d2 > reach * reach) continue;
+            if (!BoxVisible(vp, (float)ox - 1, (float)oy - 1, (float)oz - 1, (float)CS + 3)) continue;
+            close.push_back({ d2, &kv });
+        }
+        std::sort(close.begin(), close.end(), [](const auto& a, const auto& b) { return a.first < b.first; });   // (the nearest first: they hide the ones behind)
+        for (const auto& c : close) {
+            const auto& kv = *c.second; double ox = kv.first.x * (double)CS - camPos.x, oy = kv.first.y * (double)CS - camPos.y, oz = kv.first.z * (double)CS - camPos.z;
             for (const GrassTop& t : kv.second.grass) {
                 float px = (float)(ox + t.x), py = (float)(oy + t.y), pz = (float)(oz + t.z);
-                float dx = px + 0.5f, dy = py + 1, dz = pz + 0.5f; if (dx * dx + dy * dy + dz * dz > maxDist * maxDist) continue;
+                float dx = px + 0.5f, dy = py + 0.5f, dz = pz + 0.5f, d2 = dx * dx + dy * dy + dz * dz; if (d2 > maxDist * maxDist) continue;
+                if (!BoxVisible(vp, px - 0.8f, py - 0.6f, pz - 0.8f, 3.2f)) continue;
+                const float fade = std::clamp((maxDist - std::sqrt(d2)) / std::max(maxDist * 0.3f, 1.f), 0.f, 1.f), need = t.density / 255.f * (0.4f + 0.6f * fade) * 256; if (fade <= 0) continue;   // (as VS_Grass works it out)
                 GrassInstGpu g{ { px, py, pz, (float)t.face }, { t.layer, (uint32_t)t.height | ((uint32_t)t.density << 8) | ((uint32_t)t.edges << 16), t.lit, t.corners }, { t.quad[0], t.quad[1], t.quad[2], t.flat }, { t.uv[0], t.uv[1], 0, 0 } };
-                inst.push_back(g);
+                lot[std::clamp((int)((need + 1) / 32), 0, LOTS - 1)].push_back(g); grassBlades += (int)need;
             }
         }
+        for (int k = LOTS - 1; k >= 0; k--) inst.insert(inst.end(), lot[k].begin(), lot[k].end());
         if (inst.empty()) return;
         if (inst.size() > grassCap) { grassCap = (UINT)std::max<size_t>(inst.size() * 3 / 2, 1024); grassBuf = MakeStructured(grassCap, sizeof(GrassInstGpu), grassSRV); }
         Upload(grassBuf.Get(), inst.data(), inst.size() * sizeof(GrassInstGpu));
         ctx->IASetInputLayout(nullptr); ctx->RSSetState(rsNoCull.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vsGrass.Get(), nullptr, 0); ctx->PSSetShader(psGrass.Get(), nullptr, 0);
-        ctx->VSSetShaderResources(56, 1, grassSRV.GetAddressOf());
-        ctx->DrawInstanced(16 * 16 * 6, (UINT)inst.size(), 0, 0); grassDrawn = (int)inst.size();
+        ctx->VSSetShaderResources(56, 1, grassSRV.GetAddressOf()); ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
+        size_t at = 0;
+        for (int k = LOTS - 1; k >= 0; k--) { if (lot[k].empty()) continue;   // (each lot only as many blades as it can need)
+            ChunkCB cc{}; cc.offset[0] = (float)at; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
+            ctx->DrawInstanced((UINT)((k + 1) * 32 * 6), (UINT)lot[k].size(), 0, 0); at += lot[k].size(); }
+        grassDrawn = (int)inst.size();
         ID3D11ShaderResourceView* n1 = nullptr; ctx->VSSetShaderResources(56, 1, &n1);
         ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0); ctx->RSSetState(rsCull.Get());   // (back to the world's blocks)
     }

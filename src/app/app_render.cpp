@@ -583,6 +583,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         UploadChunkOrigins();
         bool fadePS = false;   // (the depth pass: the fading pixel shader is on right now)
+        static std::vector<std::pair<float, std::remove_reference_t<decltype(*gpu.begin())>*>> viewOrder; bool viewSorted = false;
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
             if (sunMarks) GpuMark(sunBlocksMark);
             UnbindModelMat();   // (the world's blocks: no model's material left over)
@@ -590,7 +591,14 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0);   // (w 1: the world's blocks - their lamp light is baked in)
                 UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, instBuf.GetAddressOf(), &st, &of);
             }
-            if (shadowPart != 2) for (auto& kv : gpu) {
+            if (cave && !viewSorted) {   // the camera's view: the nearest first, so what they hide is thrown out early (leaves above all) - put in order once a frame
+                viewSorted = true; viewOrder.clear(); viewOrder.reserve(gpu.size());
+                for (auto& kv : gpu) { double x = (kv.first.x + 0.5) * CS - camPos.x, y = (kv.first.y + 0.5) * CS - camPos.y, z = (kv.first.z + 0.5) * CS - camPos.z; if (kv.second.nO || kv.second.nC || kv.second.nW) viewOrder.push_back({ (float)(x * x + y * y + z * z), &kv }); }
+                std::sort(viewOrder.begin(), viewOrder.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            }
+            auto any = gpu.begin();
+            if (shadowPart != 2) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
+                auto& kv = cave ? *viewOrder[vi].second : *any; if (!cave) ++any;
                 const GpuChunk& g = kv.second; UINT n = pass == 0 ? g.nO : pass == 1 ? g.nC : g.nW; if (!n) continue;
                 if (cave && caveOn && !CaveIn(kv.first)) { if (counting) caveHidden++; continue; }
                 if (cave && cookCullOn && !CookChunkSeen(kv.first)) { if (counting) cookHidden++; continue; }
@@ -882,9 +890,11 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); drawChunks(vp, 1, false, true);   // leaves too: only their holes (after the hiding map: it stays as it was)
             ctx->OMSetRenderTargets(4, four, dsv.Get()); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
         }
+        GpuMark("grass blades"); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
+        DrawGrass(vp);   // on the grass tops near you: before the blocks' lighting (they write their own depth), so the ground they cover isn't lit for nothing
+        GpuMark("blocks and models"); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
         ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(vp, 0, true, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
-        DrawGrass();   // grass blades on the grass tops near you (after the depth-only pass: they write their own depth)
         partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; triViewShown = triView; triSunShown = triSun; triView = 0; triSun = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
         ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);   // (their depth is already there: each leaf pixel lit once - the nearest)
         ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(vp, 1, false, true);
