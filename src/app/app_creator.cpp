@@ -130,6 +130,7 @@ void App::CreatorDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, ImV
             dl->AddRectFilled(m.P(x, y), m.P(x + w, y + h), on ? col(0xA9A9A9, 0.22f * a) : col(0x000000, 0.35f * a)); dl->AddRect(m.P(x, y), m.P(x + w, y + h), on ? col(pal::textBright, a) : col(0xA9A9A9, (over ? 0.7f : 0.28f) * a), 0.f, 0, on ? 1.5f : 1.f);
             if (over && click) CreatorPick(row, i); return on;
         };
+        auto fitted = [&](const char* tx, float size, float y, uint32_t c) { const float w = SpacedWidth(size * s, tx, 0.02f) / s; SpacedText(dl, size * s * std::min(1.f, W / std::max(1.f, w)), m.P(L, y), col(c, a), tx, 0.02f, 0); };   // (never out of the frame)
         // name
         for (ImWchar c : io.InputQueueCharacters) if (!padLast && flowRow == RowName && !flowLeaving) { std::string t = keeperNameTyped(flowName, (unsigned)c, 16); if (t != flowName) { flowName = t; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); } }
         label(RowName, "NAME", 200, "");
@@ -145,9 +146,9 @@ void App::CreatorDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, ImV
             const Talent& T = items.talents[flowTalent]; std::string g; auto add = [&](const std::string& t) { g += (g.empty() ? "" : ", ") + t; };
             for (auto& o : T.start) { const ItemDef* d = items.find(o.first); if (!d || d->kind == ItemKind::Chest || d->kind == ItemKind::Legs || d->kind == ItemKind::Feet || d->kind == ItemKind::Hands || d->kind == ItemKind::Helmet) continue; std::string nm = d->name; if (o.second > 1) { if (!nm.empty() && nm.back() != 's') nm += 's'; nm = std::to_string(o.second) + " " + nm; } add(nm); }
             for (const std::string& id : T.spells) if (const SpellDef* sd = spellBook.find(id)) add(sd->name);
-            const float gw = SpacedWidth(21 * s, g.c_str(), 0.02f) / s; SpacedText(dl, 21 * s * std::min(1.f, W / std::max(1.f, gw)), m.P(L, 428), col(pal::textBright, a), g.c_str(), 0.02f, 0);
+            fitted(g.c_str(), 21, 428, pal::textBright);
             const char* an[] = { "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma" };
-            std::string ln = "Every path stays open."; if (T.leanBy > 0 && T.lean >= 0 && T.lean < AttrCount) ln += std::string(" He starts a little stronger in ") + an[T.lean] + "."; SpacedText(dl, 21 * s, m.P(L, 456), col(0xA0A0A0, a), ln.c_str(), 0.02f, 0);
+            std::string ln = "Every path stays open."; if (T.leanBy > 0 && T.lean >= 0 && T.lean < AttrCount) ln += std::string(" He starts a little stronger in ") + an[T.lean] + "."; fitted(ln.c_str(), 21, 456, 0xA0A0A0);
         }
         // hair style: his own head with each
         const int ns = CreatorCount(RowStyle);
@@ -155,7 +156,7 @@ void App::CreatorDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, ImV
             label(RowStyle, "HAIR STYLE", 500, hairStyleName(flowLook.style)); headWant.clear();
             for (int i = 0; i < ns; i++) { HeadShot h; h.look = flowLook; h.look.style = st[i]; h.yaw = st[i] == "tied" || st[i] == "long" ? -2.3f : -0.55f; headWant.push_back(h); } headOn = true;
             for (int i = 0; i < ns; i++) { tile(RowStyle, i, ns, 518, 98, p, q); if (headSRV && headN == ns) { const float c = (p.x + q.x) * 0.5f, r = std::min(48.f, (q.x - p.x) * 0.5f - 1); dl->AddImage((ImTextureID)(intptr_t)headSRV.Get(), m.P(c - r, 567 - r), m.P(c + r, 567 + r), ImVec2((float)i / ns, 0), ImVec2((i + 1.f) / ns, 1), IM_COL32(255, 255, 255, (int)(255 * a))); } }
-        } else { label(RowStyle, "HAIR STYLE", 500, ""); SpacedText(dl, 20 * s, m.P(L, 540), col(pal::textMuted, a), "This model has no hair styles (hair_<style>_... in Blockbench).", 0.02f, 0); }
+        } else { label(RowStyle, "HAIR STYLE", 500, ""); fitted("This model has no hair styles (hair_<style>_... in Blockbench).", 20, 540, pal::textMuted); }
         label(RowHair, "HAIR COLOUR", 656, hairColours[flowLook.hair].name);
         for (int i = 0; i < kHairColours; i++) { tile(RowHair, i, kHairColours, 674, 46, p, q); const float x0 = p.x + 6, w = q.x - p.x - 12; const uint32_t c[3] = { hairColours[i].dark, hairColours[i].base, hairColours[i].light }; const float f[4] = { 0, 0.25f, 0.75f, 1 }; for (int k = 0; k < 3; k++) dl->AddRectFilled(m.P(x0 + w * f[k], p.y + 6), m.P(x0 + w * f[k + 1], q.y - 6), col(c[k], a)); }
         label(RowEyes, "EYE COLOUR", 762, eyeColours[flowLook.eyes].name);
