@@ -250,7 +250,7 @@ int App::RunQuickLook() {
         {   // a loading zone: a doorway in a wall, the black spilling out - from the front, from the side
             DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) - 40, gz = ifloor(s.eye.z) + 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone");
             for (int x = -7; x <= 7; x++) for (int z = -9; z <= 4; z++) { world->set(gx + x, gy - 1, gz + z, fl); if (z >= 0) for (int y = 0; y < 7; y++) if (std::abs(x) > 1 || y > 3 || z > 3) world->set(gx + x, gy + y, gz + z, wl); }
-            WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.pos = { gx + 0.5, (double)gy, gz + 2.0 }; o.yaw = 180; objects.push_back(o); RebuildSolids(); waitLoaded();
+            WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.pos = { gx + 0.5, (double)gy, gz + 1.5 }; o.yaw = 180; objects.push_back(o); RebuildSolids(); waitLoaded();
             s.eye = { gx + 0.5, gy + 2.0, gz - 7.0 }; s.target = { gx + 0.5, gy + 1.8, gz + 0.0 }; take(s, "loading_zone", LightStyle::Classic, false); pics.back().loose = true;
             s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); RebuildSolids();

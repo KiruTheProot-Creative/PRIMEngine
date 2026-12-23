@@ -14,7 +14,7 @@ bool zoneEntered(const WorldObject& o, V3 feet) {
 V3 zoneWayIn(const WorldObject& o, V3 feet) { return zoneFront(o) * (zoneLocal(o, feet).z >= 0 ? -1.0 : 1.0); }
 bool zoneDeep(const WorldObject& o, V3 feet, V3 way) { V3 l = zoneLocal(o, feet), f = zoneFront(o); return l.z * (way.x * f.x + way.z * f.z) > o.size.z * 0.5 - 0.6; }
 V3 zoneDoorstep(const WorldObject& o) { return o.pos + zoneFront(o) * (o.size.z * 0.5 + 0.25); }
-V3 zoneOut(const WorldObject& o) { return o.pos + zoneFront(o) * (o.size.z * 0.5 + std::max(2.4, (double)o.spill + 0.6)); }
+V3 zoneOut(const WorldObject& o) { return o.pos + zoneFront(o) * (o.size.z * 0.5 + std::max(2.4, o.spill * 0.7 + 0.6)); }
 double zoneSight(const WorldObject& o, V3 from, V3 dir, double len) {
     V3 a = zoneLocal(o, from), b = zoneLocal(o, from + dir); const double p[3] = { a.x, a.y, a.z }, d[3] = { b.x - a.x, b.y - a.y, b.z - a.z };
     const double lo[3] = { -o.size.x * 0.5, 0, -o.size.z * 0.5 }, hi[3] = { o.size.x * 0.5, o.size.y, o.size.z * 0.5 };

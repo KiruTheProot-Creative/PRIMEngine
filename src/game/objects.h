@@ -156,7 +156,8 @@ struct WorldObject {
     ObjKind kind = ObjKind::Prop;
     DoorSettings door;
     PlatformSettings platform;                        // platforms and elevators: the path it follows
-    PickupSettings pickup; TeleportSettings teleport; float spill = 2.5f; TriggerSettings trigger;
+    PickupSettings pickup; TeleportSettings teleport; float spill = 3.5f;   // (a loading zone: how far the black comes out of it, blocks)
+    TriggerSettings trigger;
     V3 size{ 2, 2, 2 };                               // trigger zones: their box (blocks)
     LightSettings light;                              // lights; and what any other object shines with while `lit`
     bool lit = false; V3 litAt{ 0, 0, 0 };             // a prop (a door, a platform ...) that gives light: from its middle, moved by this (blocks: right, up, front - it turns with it)

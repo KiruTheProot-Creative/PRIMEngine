@@ -2791,9 +2791,10 @@ float lzThick(float3 q, float3 h, float spill, float t)   // how thick the black
     float n = rnoise(float2(w.x * 0.9 + w.z * 0.5 + 5.3, w.y * 0.8 - w.z * 0.6 + t * 0.32)) * 0.6 + rnoise(float2(w.x * 2.3 - t * 0.17, w.z * 2.0 + w.y * 1.7 - t * 0.45)) * 0.4;
     float z = q.z - h.z;
     if (z <= 0) { float e = min(min(h.x - abs(q.x), h.y - q.y), min(q.y + 0.4, q.z + h.z)); return 11 * smoothstep(-0.35, 0.05, e + (n - 0.5) * 0.25); }
-    float s = z / spill; if (s >= 1) return 0;
-    float side = h.x + 0.8 * s - abs(q.x), top = h.y * lerp(1, 0.16, smoothstep(0, 0.75, s)) - q.y;   // (it sinks as it comes out, and spreads)
-    return 6 * smoothstep(0, 0.6, side + (n - 0.5) * 0.8) * smoothstep(0, 0.7, top + (n - 0.5) * 1.1) * pow(1 - s, 1.5) * smoothstep(0.1, 0.8, n + (1 - s) * 0.75);
+    float tong = rnoise(float2(w.x * 1.15 + 3.1, t * 0.16 + w.y * 0.35)) * 0.6 + rnoise(float2(w.x * 2.9 + t * 0.1, w.y * 0.9 - t * 0.3)) * 0.4;   // tongues of it, reaching out and drawing back
+    float s = z / (spill * lerp(0.55, 1.25, tong) * lerp(1, 0.42, saturate(q.y / h.y))); if (s >= 1) return 0;
+    float side = h.x + 1.3 * z / spill - abs(q.x), top = h.y * lerp(1, 0.15, smoothstep(0, 0.6, z / spill)) - q.y;   // (it sinks as it comes out, and spreads)
+    return 7.5 * smoothstep(-0.1, 0.45, side + (n - 0.5) * 0.7) * smoothstep(-0.1, 0.5, top + (n - 0.5) * 0.9) * pow(1 - s, 0.9) * lerp(0.55, 1.3, n);
 }
 float loadZones(int2 px, float2 ndc, float zb)   // how much of the picture gets through them (0: black)
 {
@@ -2806,7 +2807,7 @@ float loadZones(int2 px, float2 ndc, float zb)   // how much of the picture gets
         if (k >= (int)gLz0.x || sum > 7) break;
         float2 f = gLzTurn[k].xy; float3 h = gLzSize[k].xyz, o = -gLzPos[k].xyz; float spill = gLzPos[k].w;
         float3 ro = float3(o.x * f.y - o.z * f.x, o.y, o.x * f.x + o.z * f.y), rd = float3(dir.x * f.y - dir.z * f.x, dir.y, dir.x * f.x + dir.z * f.y);
-        float3 inv = 1 / (abs(rd) > 1e-6 ? rd : 1e-6), ta = (float3(-h.x - 1.2, -0.4, -h.z - 0.5) - ro) * inv, tb = (float3(h.x + 1.2, h.y + 0.6, h.z + spill) - ro) * inv, mn = min(ta, tb), mx = max(ta, tb);
+        float3 inv = 1 / (abs(rd) > 1e-6 ? rd : 1e-6), ta = (float3(-h.x - 1.8, -0.4, -h.z - 0.5) - ro) * inv, tb = (float3(h.x + 1.8, h.y + 0.6, h.z + spill * 1.25) - ro) * inv, mn = min(ta, tb), mx = max(ta, tb);
         float t0 = max(max(max(mn.x, mn.y), mn.z), 0), t1 = min(min(min(mx.x, mx.y), mx.z), dist); if (t1 <= t0) continue;
         float dt = (t1 - t0) / 32;
         [loop] for (int s = 0; s < 32; s++)

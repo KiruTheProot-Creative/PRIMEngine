@@ -95,7 +95,7 @@ const std::vector<WorldObject>& App::ZoneObjectsOf(const std::string& w) {   // 
 void App::ZoneInspector(WorldObject& o) {
         ImGui::SeparatorText("Loading zone");
         Prop("Size (blocks)"); if (ImGui::InputScalarN("##lzsize", ImGuiDataType_Double, &o.size.x, 3, nullptr, nullptr, "%.1f")) { o.size.x = std::max(1.0, o.size.x); o.size.y = std::max(1.0, o.size.y); o.size.z = std::max(1.0, o.size.z); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Wide, tall, deep. As wide and tall as the doorway, 3 deep is good.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Wide, tall, deep. As wide and tall as the doorway, 3 deep is good.\nPut its front level with the wall, so the black spills out of the doorway and not inside it.");
         Prop("Spills out"); ImGui::SliderFloat("##lzspill", &o.spill, 0, 8, "%.1f blocks");
         const std::string cur = CurrentWorld();
         Prop("Goes to map");

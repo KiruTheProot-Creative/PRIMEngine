@@ -196,8 +196,9 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
             if (std::find(worldList.begin(), worldList.end(), worldName) == worldList.end()) { Toast("There is no world called " + worldName); return; }
             takenByWorld[CurrentWorld()] = inv.taken; worldMem[CurrentWorld()] = CaptureMemory();
             RestoreBroken();
-            travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
+            const bool flew = player.flying; travelling = true; SaveWorld(); OpenWorld(worldName); travelling = false;
             editCam = player;   // this world's own editor camera stays as it was
+            player.flying = flew; player.crouched = false; player.pitch = 0;   // (that camera may have been flying: he isn't)
             heroLedge = 0;
             inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; platRun.clear(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
