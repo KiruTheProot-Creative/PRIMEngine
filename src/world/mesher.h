@@ -22,8 +22,10 @@ inline int connMode(const Vtx& v, int e) { return (int)(v.conn[2] >> (e * 2)) & 
 inline int connWidth(const Vtx& v, int e) { return (int)((v.conn[2] >> (8 + e * 3)) & 7) + 1; }
 inline int connLayer(const Vtx& v, int e) { return (int)((e < 2 ? v.conn[0] : v.conn[1]) >> ((e & 1) * 16)) & 0xFFFF; }
 // grass blades: where they grow (the mesher lists the chunk's grass tops; the app draws blades on the ones near you)
-struct GrassTop { uint8_t x, y, z, edges; uint16_t layer; uint8_t height, density; uint32_t lit; uint32_t corners = 0; };   // corners: smooth ground's top corner heights (smoothTopPack), 0 = flat
+struct GrassTop { uint8_t x, y, z, edges; uint16_t layer; uint8_t height, density; uint32_t lit; uint32_t corners = 0; uint8_t face = 2; uint32_t quad[3] = { 0, 0, 0 }, flat = 0; };   // (smooth ground: any side that lies flat enough; quad: its four corners' x, y, z - grassQuadPack; flat: how much grass shows at each, 0..255 - 4 bytes)   corners: smooth ground's top corner heights (smoothTopPack), 0 = flat
 // smooth ground: its 4 top corners' heights (corners x0z0, x1z0, x1z1, x0z1; each -0.5..0.5 from the block top) in 4 bytes (never 0)
+inline uint32_t grassQuadByte(float v, int k) { int b = (int)std::lround((std::max(-0.5f, std::min(1.5f, v)) + 0.5f) * 0.5f * 255.f); return (uint32_t)b << (k * 8); }   // a corner's place in its block (-0.5..1.5) as a byte
+inline float grassFlat(float ny) { float t = std::max(0.f, std::min(1.f, (ny - 0.42f) / 0.32f)); return t * t * (3 - 2 * t); }   // how much of the top texture shows on ground this flat (the block shader's withOverlay)
 inline uint32_t smoothTopPack(const float dy[4]) {
     uint32_t r = 0;
     for (int k = 0; k < 4; k++) { int b = 1 + (int)std::lround((std::max(-0.5f, std::min(0.5f, dy[k])) + 0.5f) * 253.f); r |= (uint32_t)b << (k * 8); }

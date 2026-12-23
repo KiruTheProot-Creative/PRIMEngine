@@ -306,7 +306,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                 }
             };
             uint32_t conn[3]; connFor(f, conn);
-            if (f == F_PY && d.grass && d.grassDensity > 0) {   // grass blades on its top (drawn by the app, near you)
+            if (f == F_PY && d.grass && d.grassDensity > 0 && !smoothHere) {   // grass blades on its top (drawn by the app, near you)
                 GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.layer = (uint16_t)faceLayer(id, d, F_PY, x, y, z);
                 gt.height = (uint8_t)std::lround(std::min(1.5f, std::max(0.f, d.grassHeight)) / 1.5f * 255); gt.density = (uint8_t)std::lround(std::min(1.f, d.grassDensity) * 255);
                 const int side[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
@@ -314,13 +314,7 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     if (!grassy) gt.edges |= (uint8_t)(1 << k); }
                 int bl[3] = { 0, 0, 0 }; if (lit) for (int cc = 0; cc < 3; cc++) bl[cc] = lightAt(cc, x, y + 1, z);
                 gt.lit = packLit(1.f, bl, false);
-                bool keep = true;
-                if (smoothHere) {   // (on smooth ground: the blades stand on its slope; none on a steep one)
-                    float dy[4]; topHeights(x, y, z, dy);
-                    float lo = std::min(std::min(dy[0], dy[1]), std::min(dy[2], dy[3])), hi = std::max(std::max(dy[0], dy[1]), std::max(dy[2], dy[3]));
-                    if (hi - lo > 0.75f) keep = false; else gt.corners = smoothTopPack(dy);
-                }
-                if (keep) out.grass.push_back(gt);
+                out.grass.push_back(gt);
             }
             const int du[4] = { 0, 1, 1, 0 }, dv[4] = { 0, 0, 1, 1 };
             Vtx q[4]; int ao[4];
@@ -392,6 +386,23 @@ void buildMesh(const BlockRegistry& reg, const MeshInput& in, ChunkMesh& out) {
                     q[k].conn[0] = fconn[0]; q[k].conn[1] = fconn[1]; q[k].conn[2] = fconn[2];
                     const float* nn = moved[k] && !faceted ? sn[k] : N;
                     q[k].normal = packNormal(nn[0], nn[1], nn[2], fd);
+                }
+                if (d.grass && d.grassDensity > 0 && N[1] > 0.3f) {   // grass blades where the ground shows grass: on every side that lies flat enough, as thick as the grass is there; none on the dirt of a steep one
+                    GrassTop gt{}; gt.x = (uint8_t)x; gt.y = (uint8_t)y; gt.z = (uint8_t)z; gt.face = (uint8_t)f; gt.layer = (uint16_t)faceLayer(id, d, F_PY, x, y, z); float most = 0;
+                    for (int k = 0; k < 4; k++) {
+                        float ny = sn[k][1];
+                        if (faceted || !moved[k]) {   // (its flat triangles: the way they face at this corner)
+                            const Vtx &P = q[k], &A = q[(k + 1) & 3], &Bv = q[(k + 3) & 3]; float a1[3] = { A.x - P.x, A.y - P.y, A.z - P.z }, b1[3] = { Bv.x - P.x, Bv.y - P.y, Bv.z - P.z };
+                            float cr[3] = { a1[1] * b1[2] - a1[2] * b1[1], a1[2] * b1[0] - a1[0] * b1[2], a1[0] * b1[1] - a1[1] * b1[0] }, cl = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+                            ny = cl > 1e-5f ? (cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2] < 0 ? -cr[1] : cr[1]) / cl : N[1];
+                        }
+                        const float fl = grassFlat(ny); most = std::max(most, fl); gt.flat |= (uint32_t)std::lround(fl * 255) << (k * 8);
+                        gt.quad[0] |= grassQuadByte(q[k].x - c[0], k); gt.quad[1] |= grassQuadByte(q[k].y - c[1], k); gt.quad[2] |= grassQuadByte(q[k].z - c[2], k);
+                    }
+                    gt.height = (uint8_t)std::lround(std::min(1.5f, std::max(0.f, d.grassHeight)) / 1.5f * 255); gt.density = (uint8_t)std::lround(std::min(1.f, d.grassDensity * std::min(1.f, nl * 0.5f)) * 255);   // (a smaller side: fewer)
+                    int bl[3] = { 0, 0, 0 }; if (lit) for (int cc = 0; cc < 3; cc++) bl[cc] = lightAt(cc, L[0], L[1], L[2]);
+                    gt.lit = packLit(1.f, bl, false); gt.corners = 1; if (f == F_PY) { float dy[4]; topHeights(x, y, z, dy); gt.corners = smoothTopPack(dy); }
+                    if (most > 0.02f && gt.density > 0) out.grass.push_back(gt);
                 }
                 uint32_t t[6];
                 if (ao[0] + ao[2] > ao[1] + ao[3]) { uint32_t s[6] = { 0, 1, 2, 0, 2, 3 }; std::copy(s, s + 6, t); }

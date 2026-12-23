@@ -267,7 +267,7 @@ struct App {
     float reflRain = 0;   // how hard it rains where you are (0 under a roof): reflections are blurred by the ripples and the far ones hidden by the rain - cheaper ones then
     float ReflScale() const { static const float k[4] = { 1.f, 0.75f, 0.5f, 0.25f }; float s = k[std::clamp(settings.reflectRes, 0, 3)]; return reflRain > 0.3f ? std::min(s, 0.5f) : s; }
     // ---- grass blades: the grass tops near you, a patch of blades each (VS_Grass makes them from the instance and vertex ids)
-    struct GrassInstGpu { float pos[4]; uint32_t info[4]; };
+    struct GrassInstGpu { float pos[4]; uint32_t info[4], quad[4]; };
     ComPtr<ID3D11Buffer> grassBuf; ComPtr<ID3D11ShaderResourceView> grassSRV; UINT grassCap = 0; int grassDrawn = 0;
     ComPtr<ID3D11VertexShader> vsGrass; ComPtr<ID3D11PixelShader> psGrass;
     void DrawGrass();

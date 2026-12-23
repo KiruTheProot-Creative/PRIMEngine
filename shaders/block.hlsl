@@ -3841,7 +3841,9 @@ float4 PS_MotionBlur(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- grass blades: on grass tops near you (the mesher lists them), a 16 x 16
 // patch of pixel-wide blades each - most pixels of the top grow one, coloured like that pixel of the top texture, of its own height;
 // turned to face you, swaying in the wind, the ones at an open edge leaning out over it. Drawn without vertex buffers (vertex / instance id)
-struct GrassInst { float4 pos; uint4 info; };   // pos.xyz the block's corner (camera-relative); info.x the top texture's layer, y height | density << 8 | open sides << 16, z its lamp light (lit), w smooth ground's top corner heights (0: flat)
+struct GrassInst { float4 pos; uint4 info; uint4 quad; };   // (quad: on smooth ground the four corners' x, y, z in the block, -0.5..1.5, and how much grass shows at each: a byte a corner; pos.w which side)
+float4 grassBytes(uint v) { return float4(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255) / 255.0; }
+float grassAcross(float4 c, float2 s) { return lerp(lerp(c.x, c.y, s.x), lerp(c.w, c.z, s.x), s.y); }   // pos.xyz the block's corner (camera-relative); info.x the top texture's layer, y height | density << 8 | open sides << 16, z its lamp light (lit), w smooth ground's top corner heights (0: flat)
 StructuredBuffer<GrassInst> gGrass : register(t56);
 struct GOut { float4 pos : SV_Position; float3 rel : TEXCOORD0; nointerpolation float3 uvl : TEXCOORD1; float h : TEXCOORD2; nointerpolation uint lit : TEXCOORD3; };   // uvl: the top texture's pixel this blade is coloured by
 GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
@@ -3849,7 +3851,7 @@ GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     GrassInst g = gGrass[iid]; GOut o;
     o.rel = 0; o.uvl = 0; o.h = 0; o.lit = g.info.z; o.pos = float4(0, 0, 0, 1);
     uint blade = vid / 6, c = vid % 6, bx = blade % 16, bz = blade / 16;
-    int3 wb = int3(round(g.pos.xyz + gCamPos.xyz));
+    int3 wb = int3(round(g.pos.xyz + gCamPos.xyz)); if (g.info.w != 0) wb.y += (int)round(g.pos.w) * 517;   // (each side its own blades)
     float dist = length(g.pos.xyz + 0.5), maxDist = gBlocks.y;
     float fade = saturate((maxDist - dist) / max(maxDist * 0.3, 1));                                 // toward the end: fewer and shorter, then none
     float density = ((g.info.y >> 8) & 255) / 255.0 * lerp(0.4, 1, fade);
@@ -3858,10 +3860,11 @@ GOut VS_Grass(uint vid : SV_VertexID, uint iid : SV_InstanceID)
     float bh = hmax * (0.35 + 0.65 * hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 23))) * lerp(0.3, 1, fade);
     float2 jit = float2(hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 31)), hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 37))) - 0.5;
     float3 base = g.pos.xyz + float3((bx + 0.5 + jit.x * 0.5) / 16, 1, (bz + 0.5 + jit.y * 0.5) / 16);
-    if (g.info.w != 0) {   // on smooth ground: standing on its slope (its 4 top corners' heights, x0z0 x1z0 x1z1 x0z1)
-        float4 hc = (float4(g.info.w & 255, (g.info.w >> 8) & 255, (g.info.w >> 16) & 255, (g.info.w >> 24) & 255) - 1) / 253.0 - 0.5;
-        float fx = saturate((bx + 0.5) / 16), fz = saturate((bz + 0.5) / 16);
-        base.y += lerp(lerp(hc.x, hc.y, fx), lerp(hc.w, hc.z, fx), fz);
+    if (g.info.w != 0) {   // on smooth ground: standing on it as it really lies, only where it shows grass (on the steep it is dirt)
+        float2 s = saturate((float2(bx, bz) + 0.5 + jit * 0.8) / 16); float flat_ = grassAcross(grassBytes(g.quad.w), s);
+        if (hash01(int4(wb.x * 16 + bx, wb.z * 16 + bz, wb.y, 47)) > flat_ * 1.15 - 0.15) return o;
+        base = g.pos.xyz + float3(grassAcross(grassBytes(g.quad.x), s), grassAcross(grassBytes(g.quad.y), s), grassAcross(grassBytes(g.quad.z), s)) * 2 - 0.5;
+        bh *= lerp(0.55, 1, flat_);
     }
     uint edges = (g.info.y >> 16) & 15; float3 lean = 0;                                      // at an open edge: leaning out over it
     if (bx <= 1 && (edges & 1)) lean.x -= 1; if (bx >= 14 && (edges & 2)) lean.x += 1;

@@ -476,6 +476,16 @@ int main() {
                 if (g.corners) sloped++;
                 if (g.x == 22 - 16 && g.z == 22 - 16 && g.y == 0) { float h = (float)((g.corners & 255) - 1) / 253.f - 0.5f; flatMid = g.corners == 0 || std::fabs(h) < 0.01f; }
             }
+            {   // on hills: blades only where the ground shows grass, and on the slanted sides too (no rows of tufts on a cliff, no bare stripes on a slope)
+                auto hill = [&](int rise, int run, int& tops, int& sides, double& covered) {   // a hillside up `rise` for every `run`
+                    for (int x = 16; x < 32; x++) for (int z = 16; z < 32; z++) for (int y = 0; y < 15; y++) w->set(x, y, z, y <= std::min(13, (x - 16) * rise / run) ? grass : AIR);
+                    ChunkMesh h = meshChunk({ 1, 0, 1 }); tops = sides = 0; covered = 0;
+                    for (const GrassTop& g : h.grass) if (g.x >= 2 && g.x < 13 / std::max(1, rise) && g.z >= 3 && g.z < 13) { float f = 0; for (int k = 0; k < 4; k++) f += ((g.flat >> (k * 8)) & 255) / 255.f / 4; if (f < 0.25f) continue; (g.face == F_PY ? tops : sides)++; covered += f; }
+                };
+                int ct, cs, st, ss; double cc, sc; hill(3, 1, ct, cs, cc); hill(1, 1, st, ss, sc);
+                CHECK(ct + cs == 0 && st + ss > 60 && ss > 20, "grass blades: none on a cliff (%d), on a 45 degree slope on its slanted sides as well (%d tops, %d sides)", ct + cs, st, ss);
+                for (int x = 16; x < 32; x++) for (int z = 16; z < 32; z++) for (int y = 0; y < 15; y++) w->set(x, y, z, AIR);
+            }
             float plantLow = 9; for (const Vtx& v : m.cutout.v) if (v.x < 4.9f && v.z < 4.9f) plantLow = std::min(plantLow, v.y);
             CHECK(sloped >= 8 && flatMid && plantLow < 0.95f, "grass blades get their slope (%d tops), the flat middle stays flat, a plant sinks with the rounded edge (to y = %.2f)", sloped, plantLow);
             std::vector<uint16_t> cells(18 * 18 * 18, 0);
