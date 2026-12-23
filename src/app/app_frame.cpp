@@ -255,6 +255,15 @@ int App::RunQuickLook() {
             RebuildSolids(); waitLoaded(); s.eye = { gx + 0.3, gy + 1.7, gz - 2.9 }; s.target = { gx + 0.4, gy + 0.45, gz + 0.5 }; take(s, "chest_and_lever", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); doorGpu.clear(); RebuildSolids();
         }
+        {   // a beacon in a dark zone, just lit: its bowl, its fire, the light on its way through the pillars
+            DemoShot s = find("house_noon"); s.env = "dark"; s.weather = "clear"; s.hour = 13; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) + 30, gz = ifloor(s.eye.z) - 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone");
+            for (int x = -22; x <= 22; x++) for (int z = -6; z <= 40; z++) world->set(gx + x, gy - 1, gz + z, fl);
+            for (int k = 0; k < 5; k++) for (int y = 0; y < 6; y++) for (int q = -1; q <= 1; q += 2) world->set(gx + q * 5, gy + y, gz + 4 + k * 7, wl);
+            WorldObject b; b.id = nextObjId++; b.model = "@beacon"; ApplyPreset(b); b.pos = { gx + 0.5, (double)gy, gz + 6.5 }; objects.push_back(b); RebuildSolids(); waitLoaded();
+            EnvZone z; z.name = "Beacon test"; z.env = "dark"; z.look = "Dark zone"; z.dark = true; z.deep = 14; z.lo = { gx - 40, gy - 10, gz - 40 }; z.hi = { gx + 40, gy + 30, gz + 60 }; z.lift(LightAt(b), 1e6); z.front = 15; for (int k = 0; k < 90; k++) UpdateParticles(1 / 60.0);
+            shotZones = { z }; shotLook = "Dark zone"; s.eye = { gx + 1.6, gy + 2.2, gz + 0.6 }; s.target = { gx + 0.5, gy + 2.0, gz + 6.5 }; take(s, "beacon_lit", LightStyle::Classic, false); pics.back().loose = true;
+            shotZones.clear(); shotLook.clear(); UpdateLook(0, true); objects.resize(n0); RebuildSolids();
+        }
         {   // contraptions: a windmill part of the way round, a drawbridge half up (picked and made as the tool does it)
             DemoShot s = find("house_noon"); s.env = "temperate"; s.weather = "clear"; s.hour = 10.5f; const size_t n0 = objects.size(); const int gx = ifloor(s.eye.x) - 40, gz = ifloor(s.eye.z) - 40, gy = 60; const BlockId fl = reg.find("cobblestone"), wl = reg.find("stone"), wd = reg.find("planks"), lg = reg.find("log");
             for (int x = -10; x <= 10; x++) for (int z = -6; z <= 8; z++) if (!(x >= 3 && x <= 5 && z >= -3 && z <= 2)) world->set(gx + x, gy - 1, gz + z, fl);
@@ -289,14 +298,14 @@ int App::RunQuickLook() {
                 ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             };
             {   // the map editor: a dark zone drawn as its tool does it, a new beacon tied to it
-                const std::vector<EnvZone> keepZones = info.zones; const size_t n0 = objects.size(); const float keepUi = settings.uiScale; info.zones.clear(); mapEdWin = true; mapEdZoom = 3; mapEdQueued = 0; mapEdQueue.clear();
-                auto mapFrame = [&]() { titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize); MapEditorWindow(); ImGui::Render(); const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); };
+                const std::vector<EnvZone> keepZones = info.zones; const size_t n0 = objects.size(); const float keepUi = settings.uiScale; info.zones.clear(); mapEdWin = true; mapEdZoom = 2; const float keepFont = ImGui::GetStyle().FontScaleMain; ImGui::GetStyle().FontScaleMain = keepFont * 0.55f; settings.uiScale = 0.6f; mapEdQueued = 0; mapEdQueue.clear();
+                auto mapFrame = [&]() { titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImVec2((float)rw, (float)rh)); MapEditorWindow(); ImGui::Render(); const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); };
                 for (int f = 0; f < 700 && (f < 4 || !mapEdQueue.empty()); f++) { mapFrame(); swap->Present(0, 0); retired.clear(); }
                 const double x = mapEdCX, y = mapEdCZ; WorldObject b; b.id = nextObjId++; b.model = "@beacon"; ApplyPreset(b); b.name = "Hill beacon"; b.pos = { x + 6, 40, y - 4 }; objects.push_back(b); ZoneFromMap({ { x - 40, y - 24 }, { x - 6, y - 34 }, { x + 30, y - 20 }, { x + 22, y + 10 }, { x - 4, y + 4 }, { x - 20, y + 26 }, { x - 44, y + 12 } });
                 const bool good = info.zones.size() == 1 && info.zones[0].drawn() && info.zones[0].beacon == b.id && mapEdSelKind == 4 && info.zones[0].hi.y - info.zones[0].lo.y >= 64; Log(std::string("map editor: a dark zone drawn, ") + (good ? "tied to the beacon inside it, heights " + std::to_string(info.zones[0].lo.y) + " to " + std::to_string(info.zones[0].hi.y) : "FAILED")); if (!good) titleProblem = "drawing a dark zone on the map didn't work";
                 for (int f = 0; f < 3; f++) { mapFrame(); if (f < 2) { swap->Present(0, 0); retired.clear(); } }
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "map_editor_dark_zone"); SaveShot(std::string(path)); swap->Present(0, 0); retired.clear(); Log(path);
-                mapEdWin = false; if (world) { world->trackColumns = false; world->columnsChanged.clear(); } objects.resize(n0); info.zones = keepZones; ZonesSave(); mapEdSel = -1; mapEdSelKind = 0; settings.uiScale = keepUi;
+                mapEdWin = false; if (world) { world->trackColumns = false; world->columnsChanged.clear(); } objects.resize(n0); info.zones = keepZones; ZonesSave(); mapEdSel = -1; mapEdSelKind = 0; settings.uiScale = keepUi; ImGui::GetStyle().FontScaleMain = keepFont;
             }
             const std::vector<EnemyDef> keepFoes = enemyBook.list; if (!DifficultyFoe()) {   // (no enemy here: a stand-in for the difficulty screen)
                 MeshModel mm = meshModels["@chest"]; for (const char* c : { "s_idle", "s_guard" }) { AnimClip a; a.name = c; a.length = 1; mm.clips.push_back(a); } mm.name = "Stand-in"; meshModels["Stand-in"] = mm; EnemyDef d; d.id = "standin"; d.name = "Stand-in"; d.model = "Stand-in"; d.prefix = "s_"; enemyBook.list = { d };
