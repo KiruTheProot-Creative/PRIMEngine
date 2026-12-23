@@ -267,8 +267,9 @@ struct WorldMemory {
     std::vector<std::array<int, 4>> broken;            // x, y, z, the block that was there
     std::vector<Fired> fired;
     std::set<uint32_t> hidden, off, locked, held, kicked;   // object ids
+    std::set<uint32_t> slain;                           // enemies beaten since he last rested
     std::set<uint32_t> triggered;                       // trigger zones that work only once, used up
-    bool empty() const { return broken.empty() && fired.empty() && hidden.empty() && off.empty() && locked.empty() && held.empty() && kicked.empty() && triggered.empty(); }
+    bool empty() const { return broken.empty() && fired.empty() && hidden.empty() && off.empty() && locked.empty() && held.empty() && kicked.empty() && triggered.empty() && slain.empty(); }
 };
 
 } // namespace mc

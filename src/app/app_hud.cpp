@@ -69,14 +69,14 @@ bool App::SeesFrom(V3 eye, V3 at) const {   // nothing solid between (blocks, sh
     }
 void App::HudPickTarget() {
         if (!heroLocked) { heroLockId = 0; return; }
-        auto posOf = [&](const WorldObject& o) { auto it = dummyRt.find(o.id); return it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos; };
+        auto posOf = [&](const WorldObject& o) { return FoePos(o); };
         if (heroLockId) {   // (kept while it is there and near)
-            for (const WorldObject& o : objects) if (o.id == heroLockId && !Gone(o)) { V3 d = posOf(o) - player.feet; if (std::sqrt(d.x * d.x + d.z * d.z) < 20) return; }
+            for (const WorldObject& o : objects) if (o.id == heroLockId && IsFoe(o)) { V3 d = posOf(o) - player.feet; if (std::sqrt(d.x * d.x + d.z * d.z) < 20) return; }
             heroLockId = 0;
         }
         V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }; double best = 1e9;
         for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Dummy || Gone(o)) continue;
+            if (!IsFoe(o)) continue;
             V3 d = posOf(o) - player.feet; d.y = 0; double l = std::sqrt(d.x * d.x + d.z * d.z); if (l > 14 || l < 1e-3) continue;
             double facing = (d.x * fw.x + d.z * fw.z) / l; if (facing < 0.35) continue;   // (ahead of the camera, roughly)
             if (!SeesFrom(player.feet + V3{ 0, playRules.height * 0.85, 0 }, posOf(o) + V3{ 0, 1.1, 0 })) continue;   // (behind a wall)
@@ -85,7 +85,7 @@ void App::HudPickTarget() {
     }
 bool App::HudTargetPos(V3& at) const {
         if (!heroLockId) return false;
-        for (const WorldObject& o : objects) if (o.id == heroLockId) { auto it = dummyRt.find(o.id); at = it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos; return true; }
+        for (const WorldObject& o : objects) if (o.id == heroLockId) { at = FoePos(o); return true; }
         return false;
     }
 
@@ -239,6 +239,7 @@ void App::HudCombat(ImDrawList* dl) {
             HudTargetBar(dl, sp, rt.d.hp / std::max(1.f, rt.d.maxHp), st, rt.d.stunned > 0);
             if (rt.d.stunned > 0 && length(V3{ at.x - player.feet.x, 0, at.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5) hudFinisherNow = true;
         }
+        EnemyHud(dl);
         if (hudFinisherNow) {   // the finisher prompt: its key in an ember diamond with a glow, FINISHER, on a dark band with bronze lines above and below
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Finisher)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Finisher][0]);
@@ -319,6 +320,6 @@ void App::HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label) 
 
 bool App::QuestMarkerPos(V3& at) const {   // the quest marker's object, where it is now
         if (!quest.on || quest.marker.empty()) return false;
-        for (const WorldObject& o : objects) if (o.name == quest.marker && !Gone(o)) { auto it = dummyRt.find(o.id); at = it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos; return true; }
+        for (const WorldObject& o : objects) if (o.name == quest.marker && !Gone(o)) { at = FoePos(o); return true; }
         return false;
     }

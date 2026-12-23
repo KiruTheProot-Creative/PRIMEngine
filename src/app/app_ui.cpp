@@ -331,7 +331,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests(); LoadSpells(); LoadSkillTrees(); LoadNpcs();
+        LoadItems(); LoadQuests(); LoadSpells(); LoadSkillTrees(); LoadNpcs(); LoadEnemies();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -455,7 +455,7 @@ void App::StartPlay(bool grabMouse) {
         playSpawn = info.hasSpawn ? info.spawn : player.feet; playYaw = info.hasSpawn ? info.spawnYaw : player.yaw;
         UpdatePlayRules(); play = PlayState{}; play.start(player, playRules, playSpawn, playYaw);
         stepDist = 0; player.dashT = 0;
-        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; zoneRun = ZoneRun{}; zoneTold = 0; ContraptionsStop(); heroUse = HeroUseRun{}; useAnim.clear(); found.clear(); foundT = 0; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
+        broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; zoneRun = ZoneRun{}; zoneTold = 0; ContraptionsStop(); enemyRt.clear(); enemyEyesFx.clear(); heroUse = HeroUseRun{}; useAnim.clear(); found.clear(); foundT = 0; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); mapPicWorld.clear(); mapJobWorld.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
         journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
@@ -1090,6 +1090,7 @@ void App::Toolbar() {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
             ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
             ImGui::SameLine(); if (ImGui::Button("NPCs")) npcWin = !npcWin;
+            ImGui::SameLine(); if (ImGui::Button("Enemies")) enemyWin = !enemyWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The NPCs: their look, home and bed, their day and what they say");
             ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");

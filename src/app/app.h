@@ -25,6 +25,7 @@
 #include "../game/interact.h"
 #include "../game/loadzone.h"
 #include "../game/contraption.h"
+#include "../game/enemy.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -878,6 +879,14 @@ struct App {
     // to another place: an object (by name) in this world or in another world of this game
     void TravelTo(const std::string& worldName, const std::string& target);
     void HelperGuides(ImDrawList* dl);
+    // enemies (app_enemies.cpp)
+    struct EnemyRt { EnemyRun run; V3 pos{ 0, 0, 0 }, home{ 0, 0, 0 }, shove{ 0, 0, 0 }; double heading = 0, homeHeading = 0, vy = 0, off = 0, scale = 1, tall = 1.8, lookT = 0, wayT = 0, noWay = 0, fade = 0; bool ground = true, sees = false, straight = true, posed = false, sword = false, bladeOn = false, bladeWas = false;
+        NpcWay way; V3 wayTo{ 0, 0, 0 }; size_t wp = 0; int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; };
+    EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
+    void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
+    bool IsFoe(const WorldObject& o) const; bool FoeUp(const WorldObject& o) const; V3 FoePos(const WorldObject& o) const; void FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from);
+    void EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from); void EnemyDied(const WorldObject& o, const EnemyDef& d); void EnemySound(const EnemyDef& d, const EnemyRt& r, int k); void EnemyHits(); void EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d);
+    bool EnemyStraight(V3 a, V3 b) const; bool EnemyWay(EnemyRt& r, V3 goal, double dt, V3& dir); void EnemiesStep(double dt); void EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt); void DrawEnemies(int pass, V3 cam); void EnemyHud(ImDrawList* dl);
     // contraptions (app_contraption.cpp): blocks turning around a pivot
     std::map<uint32_t, TurnRun> turnRun; std::map<uint32_t, double> turnShadowAt; struct TurnSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; }; std::map<uint32_t, TurnSound> turnSounds;
     bool ContraptionOn(const WorldObject& o) const; double TurnedNow(const WorldObject& o) const; WorldObject PlacedNow(const WorldObject& o); std::vector<Box3> ContraptionBoxes(const WorldObject& o);

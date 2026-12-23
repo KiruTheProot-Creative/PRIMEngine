@@ -29,7 +29,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
-        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption";
+        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy";
         default: return o.model;
         }
     }
@@ -51,20 +51,20 @@ WorldMemory App::CaptureMemory() const {
             auto f = fired.find(i); int n = f == fired.end() ? 0 : f->second; bool c = counted.count(i) > 0;
             if (n > 0 || c) m.fired.push_back({ i, events[i].name, n, c });
         }
-        m.hidden = evHidden; m.off = evOff; m.locked = evLocked; m.held = evHeld; m.kicked = evKick; m.triggered = firedOnce;
+        m.hidden = evHidden; m.off = evOff; m.locked = evLocked; m.held = evHeld; m.kicked = evKick; m.triggered = firedOnce; m.slain = evSlain;
         return m;
     }
 
 void App::EvStart(bool keepFlags) {
         std::set<std::string> fl = evRun.flags;
-        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); touchNow.clear(); evSeen.clear(); evFlash.clear(); firedOnce.clear();
+        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evSlain.clear(); touchNow.clear(); evSeen.clear(); evFlash.clear(); firedOnce.clear();
         EvHost h(*this);
         auto mi = playMode ? worldMem.find(CurrentWorld()) : worldMem.end();
         if (mi != worldMem.end()) {   // been here before: what ran stays done, what was switched stays switched, broken walls stay broken
             const WorldMemory& m = mi->second; std::map<int, int> fired; std::set<int> counted;
             for (const auto& q : m.fired) if (q.card >= 0 && q.card < (int)events.size() && events[q.card].name == q.name) { if (q.count > 0) fired[q.card] = q.count; if (q.counted) counted.insert(q.card); }
             evRun.start(events, h, fired, counted);
-            evHidden = m.hidden; evOff = m.off; evLocked = m.locked; evHeld = m.held; evKick = m.kicked; firedOnce = m.triggered;
+            evHidden = m.hidden; evOff = m.off; evLocked = m.locked; evHeld = m.held; evKick = m.kicked; firedOnce = m.triggered; evSlain = m.slain;
             for (const auto& b : m.broken) if (world) { world->loadChunk(chunkOf(b[0], b[1], b[2])); if (world->get(b[0], b[1], b[2]) == (BlockId)b[3]) { broken.push_back({ b[0], b[1], b[2], (BlockId)b[3] }); world->set(b[0], b[1], b[2], AIR); } }   // (its chunk read in first: far away it isn't loaded yet)
             for (uint32_t id : m.held) doorRt[id].open();   // (doors events opened: open)
         } else evRun.start(events, h);
@@ -125,10 +125,11 @@ void App::RunAction(const EventDo& d) {
 
 void App::UpdateHelpers(double dt) {
         animTime += dt;
-        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); return; }
+        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); enemyRt.clear(); enemyEyesFx.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
         { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
+        { SlowTimer st{ this, "enemies (EnemiesStep)" }; EnemiesStep(dt); }
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
@@ -295,6 +296,7 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::Chest: case ObjKind::Lever: UseInspector(o); break;
         case ObjKind::LoadZone: ZoneInspector(o); break;
         case ObjKind::Contraption: ContraptionInspector(o); break;
+        case ObjKind::Enemy: EnemyInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
         case ObjKind::Bed: {
@@ -763,11 +765,12 @@ bool App::PlacePose(WorldObject& o) {
         FrameRef m = ModelNamed(placing); if (!m || !toolValid) return false;
         o.model = placing; o.yaw = placeYaw;
         if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
+        if (!placingEnemy.empty() && movingObj < 0 && dupFrom < 0) if (const EnemyDef* ed = enemyBook.find(placingEnemy)) { o.kind = ObjKind::Enemy; o.enemy.type = placingEnemy; o.folder = "Enemies"; o.collide = Collide::None; o.scale = HeroBodyScale() * ed->size; o.name = ed->name + " " + std::to_string(o.id); }
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
         if (IsBuiltin(placing) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
         if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }   // (after the preset: the spot's marker is the zone model, whose preset makes a trigger zone)
-        if (movingObj >= 0 && movingObj < (int)objects.size()) { o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
-        if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
+        if (movingObj >= 0 && movingObj < (int)objects.size()) { o.enemy = objects[movingObj].enemy; o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
+        if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.enemy = objects[dupFrom].enemy; if (objects[dupFrom].kind == ObjKind::Enemy) o.collide = Collide::None; o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
         if (Down(VK_MENU)) { o.pos = { toolHit.px, toolHit.py, toolHit.pz }; return true; }
         I3 a{ toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz };
         bool side = std::fmod(std::fabs(placeYaw) + 0.001, 180.0) > 45 && std::fmod(std::fabs(placeYaw) + 0.001, 180.0) < 135;
@@ -778,7 +781,7 @@ bool App::PlacePose(WorldObject& o) {
     }
 
 void App::StartPlacing(const std::string& model) {
-        placingPrefab.clear(); placingDummy = false; placingSpot = false;
+        placingPrefab.clear(); placingDummy = false; placingSpot = false; placingEnemy.clear();
         if (model == "@spot") {   // an NPC spot ("stand here and work"): the zone's little marker, only seen in the editor
             placing = "@zone"; placingSpot = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
             Toast("Placing an NPC spot: click to put it down, R turns it, right click stops"); return;
@@ -958,11 +961,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)" };
-          int k = 0; for (int i = 0; i < 17; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns around a pivot)", "Enemy (the Enemies window)" };
+          int k = 0; for (int i = 0; i < 18; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 17)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 18)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else { o.kind = nk; if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

@@ -91,7 +91,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -342,6 +342,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
         if (o.door.hand || o.door.heavy || o.door.keep) f << " hand " << o.door.hand << " " << (o.door.heavy ? 1 : 0) << " " << (o.door.keep ? 1 : 0);
         if (o.pickup.byHand) f << " byhand";
         if (o.kind == ObjKind::LoadZone) f << " spill " << o.spill;
+        if (o.kind == ObjKind::Enemy) f << " enemy " << esc(o.enemy.type) << " " << (o.enemy.heap ? 1 : 0);
         if (o.kind == ObjKind::Contraption) { const TurnSettings& T = o.turn;
             f << " turn " << T.how << " " << T.axis << " " << T.pivot.x << " " << T.pivot.y << " " << T.pivot.z << " " << T.speed << " " << T.angle << " " << T.ease << " " << (T.on ? 1 : 0) << " " << escText(soundUseText(T.moveSound)) << " " << escText(soundUseText(T.stopSound)); }
         if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
@@ -391,6 +392,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                     std::string a1, a2, a3; if (l >> a1 >> a2 >> a3) { soundUseFrom(unescText(a1), P.startSound); soundUseFrom(unescText(a2), P.moveSound); soundUseFrom(unescText(a3), P.stopSound); } }
                 continue; }
             if (t == "shipturn" || t == "coords") { std::string a; l >> a; continue; }   // (no longer used)
+            if (t == "enemy") { int h = 0; std::string n; if (l >> n >> h) { o.enemy.type = unesc(n); o.enemy.heap = h != 0; } continue; }
             if (t == "turn") { TurnSettings& T = o.turn; int on = 0; std::string s1, s2;
                 if (l >> T.how >> T.axis >> T.pivot.x >> T.pivot.y >> T.pivot.z >> T.speed >> T.angle >> T.ease >> on >> s1 >> s2) { T.how = std::clamp(T.how, 0, 2); T.axis = std::clamp(T.axis, 0, 2); T.on = on != 0; soundUseFrom(unescText(s1), T.moveSound); soundUseFrom(unescText(s2), T.stopSound); }
                 continue; }

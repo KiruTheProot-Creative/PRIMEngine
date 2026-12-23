@@ -349,6 +349,23 @@ int App::RunQuickLook() {
                     Log("skills: " + std::to_string(skillTrees.skills.size()) + " skills in skills.txt, " + (first.empty() ? std::string("none to pick") : first) + (added && back && conf ? ": a point added, taken back, added and confirmed" : ": buying FAILED"));
                     if (!first.empty() && !(added && back && conf)) titleProblem = "the Skills tab didn't work";
                 }
+                if (playMode) {   // a fight: a made-up enemy comes at him, cuts him, is beaten, leaves its Lumen, is back once he has rested
+                    MeshModel mm; mm.name = "Test enemy"; mm.unitScale = 1 / 16.0; auto part = [&](const char* nm, V3 j, V3 lo, V3 hi) { MeshPart p{}; for (int k = 0; k < 16; k++) p.parent[k] = k % 5 == 0; p.s[0] = p.s[1] = p.s[2] = 1; p.parentPart = -1; p.name = nm; p.pivot[0] = (float)j.x; p.pivot[1] = (float)j.y; p.pivot[2] = (float)j.z; const int pi = (int)mm.parts.size(); mm.parts.push_back(p);
+                        for (int f = 0; f < 6; f++) { const int a = f / 2, b = (a + 1) % 3, c = (a + 2) % 3; const uint32_t at = (uint32_t)mm.raw.size(); for (int k = 0; k < 4; k++) { double q[3]; const double L[3] = { lo.x, lo.y, lo.z }, H[3] = { hi.x, hi.y, hi.z }; q[a] = f % 2 ? L[a] : H[a]; const bool u = k == 1 || k == 2, v = k >= 2; q[b] = u ? H[b] : L[b]; q[c] = v ? H[c] : L[c]; MeshVert mv{}; for (int z = 0; z < 3; z++) mv.p[z] = (float)q[z]; mm.raw.push_back(mv); mm.vpart.push_back((uint16_t)pi); }
+                            for (uint32_t k : { 0u, 1u, 2u, 0u, 2u, 3u }) mm.idx.push_back(at + (f % 2 ? (k == 1 ? 2 : k == 2 ? 1 : k) : k)); } };
+                    part("torso", { 0, 16, 0 }, { -4, 0, -2 }, { 4, 30, 2 }); part("head", { 0, 30, 0 }, { -4, 30, -4 }, { 4, 38, 4 }); part("l_grip", { -5, 20, -3 }, { -6, 19, -4 }, { -4, 21, -2 });
+                    for (auto& c : std::vector<std::pair<const char*, float>>{ { "idle", 48 }, { "guard", 48 }, { "run", 17 }, { "walk", 36 }, { "notice", 30 }, { "collapse", 52 }, { "pile", 72 }, { "rise", 84 }, { "stagger", 60 }, { "hit_front", 12 }, { "hit_back", 12 }, { "hit_left", 12 }, { "hit_right", 12 }, { "slash_windup", 15 }, { "slash_strike", 6 }, { "slash_recover", 25 } }) { AnimClip a; a.name = std::string("t_") + c.first; a.length = c.second / 24; mm.clips.push_back(a); }
+                    mm.update(); meshModels[mm.name] = mm; const EnemyBook keepBook = enemyBook; const size_t n0 = objects.size(); const V3 home = player.feet; const float hp0 = play.health; const int gold0 = bag.gold;
+                    EnemyDef d = enemyFromModel(mm, "Tester"); d.id = "tester"; enemyBook.list.push_back(d); player.flying = false;
+                    WorldObject o; o.id = nextObjId++; o.kind = ObjKind::Enemy; o.enemy.type = d.id; o.model = mm.name; o.name = "Tester 1"; o.scale = HeroBodyScale(); o.collide = Collide::None; V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }; bool open = false;
+                    for (int a = 0; a < 16 && !open; a++) { fw = { std::sin(heroYaw + a * 0.3927), 0, std::cos(heroYaw + a * 0.3927) }; open = EnemyStraight(home, home + fw * 5.0); } o.pos = home + fw * 5.0; o.yaw = std::atan2(-fw.x, -fw.z) * 180 / 3.14159265358979 + 180; objects.push_back(o); enemyRt.erase(o.id); playerInvuln = 0;
+                    int f = 0; for (; f < 1500 && play.health >= hp0; f++) { EnemiesStep(1 / 60.0); playerInvuln = std::max(0.f, playerInvuln - 1 / 60.f); }
+                    const bool cut = play.health < hp0; const double dist = length(enemyRt[o.id].pos - player.feet); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear();
+                    for (int k = 0; k < 40 && !evSlain.count(o.id); k++) EnemyHurt(objects.back(), 9, 5, enemyRt[o.id].pos + V3{ 0, 1, 0 }, player.feet); const bool beaten = evSlain.count(o.id) > 0 && bag.gold == gold0 + d.lumen && !IsFoe(objects.back()); for (int k = 0; k < 200; k++) EnemiesStep(1 / 60.0); const bool heap = enemyRt[o.id].run.st == EnemyState::Pile; EnemiesReturn(); EnemiesStep(1 / 60.0); const bool back = IsFoe(objects.back());
+                    Log(std::string("enemy: ") + (cut ? "he came and cut the hero" : "he never reached the hero - FAILED") + " after " + std::to_string(f / 60.0) + " s from " + std::to_string(dist) + " blocks away" + (beaten ? ", beaten, 10 Lumen" : ", beating him FAILED") + (heap ? ", a heap" : ", no heap FAILED") + (back ? ", back after a rest" : ", not back FAILED"));
+                    if (!cut || !beaten || !heap || !back) titleProblem = "the enemy fight didn't work";
+                    objects.resize(n0); enemyBook = keepBook; enemyRt.clear(); enemyEyesFx.clear(); evSlain.clear(); meshModels.erase(mm.name); modelGpu.erase(mm.name); play.health = hp0; bag.gold = gold0; player.feet = home; player.vel = { 0, 0, 0 }; playerInvuln = 0;
+                }
                 if (playMode) {   // a drawbridge with him on it: a lever's flip, it turns, he rides along; a turntable takes him round
                     const size_t n0 = objects.size(); const V3 home = player.feet; BlockModel bm; bm.name = "Test turntable"; bm.resize(5, 1, 5); for (BlockId& v : bm.cells) v = reg.find("planks"); models.store(bm); ModelChanged(bm.name);
                     WorldObject o; o.id = nextObjId++; o.kind = ObjKind::Contraption; o.model = bm.name; o.name = "Turntable"; o.pos = home + V3{ 0, 30, 0 }; o.turn.how = 1; o.turn.axis = 1; o.turn.pivot = { 2.5, 0.5, 2.5 }; o.turn.angle = 90; o.turn.speed = 60; o.turn.on = false; objects.push_back(o);
@@ -980,7 +997,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow(); EnemiesWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());

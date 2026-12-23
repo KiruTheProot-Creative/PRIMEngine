@@ -751,6 +751,7 @@ void App::DrawParticles() {
         for (auto& kv : emitters) push(kv.second);
         for (auto& e : fx) push(e);
         for (auto& kv : npcFlames) push(kv.second);
+        if (playMode) for (auto& kv : enemyEyesFx) push(kv.second);
         for (auto& kv : emitters) {   // electric arcs: jagged bolts from the emitter to where it points, new ones many times a second (a bright core in a glow)
             const ParticleEmitter& e = kv.second; const ParticleSettings& S = e.s; if (!S.arc || !e.emittingNow) continue;
             double cy = std::cos(e.lastYaw * 3.14159265 / 180), sy = std::sin(e.lastYaw * 3.14159265 / 180);

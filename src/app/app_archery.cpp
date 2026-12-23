@@ -22,7 +22,7 @@ void App::ShootArrow(float power) {
         // where the crosshair points: along the view from the camera, the first solid thing (or far away)
         V3 eye = camPos, dir = camFwdNow; double L = 90; Hit h; if (world && world->raycast(eye, dir, L, h)) L = std::max(1.0, h.t);
         for (const WorldObject& o : objects) {   // (a training dummy in the way is a target too)
-            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto r = dummyRt.find(o.id); V3 p = (r != dummyRt.end() && r->second.moved ? r->second.pos : o.pos);
+            if (!IsFoe(o)) continue; V3 p = FoePos(o);
             V3 lo = p + V3{ 0, 0.3, 0 }, hi = p + V3{ 0, 1.7, 0 }; V3 on; double d = segmentDistance(eye, eye + dir * L, lo, hi, &on); if (d < 0.45) L = std::min(L, length(on - eye));
         }
         V3 target = eye + dir * L, aim = target - from; double al = length(aim); aim = al > 1e-6 ? aim * (1 / al) : dir;
@@ -43,10 +43,10 @@ void App::UpdateArrows(double dt) {
             if (!a.stuck) {
                 V3 before = a.pos; arrowStep(a, (float)dt, g, solid);
                 for (const WorldObject& o : objects) {   // a training dummy on the way: hit (the arrow is gone)
-                    if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto ri = dummyRt.find(o.id); if (ri == dummyRt.end() || ri->second.d.down > 0) continue;
-                    V3 p = ri->second.moved ? ri->second.pos : o.pos; V3 on; double d = segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, 1.7, 0 }, &on);
+                    if (!FoeUp(o)) continue;
+                    V3 p = FoePos(o); V3 on; double d = segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, 1.7, 0 }, &on);
                     if (d < 0.4) {
-                        ri->second.d.hitBy(a.dmg, a.stun, on, std::atan2(a.vel.x, a.vel.z) * 180 / 3.14159265358979);
+                        FoeHit(o, a.dmg, a.stun, on, p - a.vel);
                         ParticleSettings ps; ps.rate = 0; ps.burst = 14; ps.life = 0.35f; ps.spread = 70; ps.speed = 3; ps.size0 = 0.07f; ps.size1 = 0.01f; SpawnFx(ps, on, normalize(a.vel) * -1.0, 0xC9B79A);
                         gone = true; break;
                     }

@@ -64,6 +64,7 @@
 #include "../src/game/weather.h"
 #include "../src/game/loadzone.h"
 #include "../src/game/contraption.h"
+#include "../src/game/enemy.h"
 #include "../src/game/titlescreen.h"
 #include "../src/game/optionsmenu.h"
 #include "../src/game/hud.h"
@@ -2724,6 +2725,32 @@ int main() {
         saveObjects("/tmp/prim_use.txt", { c, v, dr, pk }); std::vector<WorldObject> B; loadObjects("/tmp/prim_use.txt", B);
         CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
               && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
+    }
+    {   // enemies: found by their clips; a whole fight against someone who stands there; flinching, kneeling, parried, dying, rising; giving up; saved
+        MeshModel m; m.name = "bones"; auto clip = [&](const std::string& n, float frames) { AnimClip c; c.name = "t_" + n; c.length = frames / 24; m.clips.push_back(c); };
+        for (const char* n : { "idle", "guard" }) clip(n, 48); for (const char* n : { "guard_walk", "guard_back", "guard_left", "guard_right" }) clip(n, 24); clip("walk", 36); clip("run", 17); clip("notice", 30); clip("collapse", 52); clip("pile", 72); clip("rise", 84); clip("stagger", 60);
+        for (const char* n : { "hit_front", "hit_back", "hit_left", "hit_right" }) clip(n, 12);
+        for (const char* n : { "slash", "thrust" }) { clip(std::string(n) + "_windup", 15); clip(std::string(n) + "_strike", 6); clip(std::string(n) + "_recover", 25); } clip("double_1_windup", 15); clip("double_1_strike", 6); clip("double_2_windup", 17); clip("double_2_strike", 6); clip("double_2_recover", 26); clip("broken_windup", 9);
+        EnemyDef d = enemyFromModel(m, "Bones"); const EnemyAttack* db = nullptr; for (const EnemyAttack& a : d.attacks) if (a.clip == "double") db = &a;
+        CHECK(d.prefix == "t_" && d.attacks.size() == 3 && db && enemyPieces(m, d, *db).size() == 5 && !*d.problem(&m) && *d.problem(nullptr) && !looksLikeEnemy(MeshModel{}), "enemies: an attack is found by its clips, in one part or two; one with clips missing isn't (%d)", (int)d.attacks.size());
+        const double px = 0.05; EnemyRun r; double x = 0, z = 9, yaw = 0; int hurt = 0, sw = 0, most = 0; std::set<int> kinds, states; bool turnedInStrike = false;
+        auto live = [&](double secs, bool sees = true, bool alive = true, double home = 0) { for (double t = 0; t < secs; t += 1 / 60.0) {
+            EnemySenses s; s.dist = std::hypot(x, z); s.angle = std::remainder(std::atan2(-x, z) * 57.2957795 - yaw, 360.0); s.sees = sees; s.heroAlive = alive; s.home = home; enemyStep(d, m, r, s, px, 1 / 60.0); states.insert((int)r.st);
+            if (r.st == EnemyState::Attack) { kinds.insert(r.atk); if (r.piece == 1 && r.turn > 0) turnedInStrike = true; } if (r.active && sw != r.swing) { sw = r.swing; hurt++; if (s.dist / px > 60) most++; }
+            yaw += std::clamp(s.angle, -r.turn / 60, r.turn / 60); double a = yaw / 57.2957795; x += (std::sin(a) * r.ahead + std::cos(a) * r.side) * px / 60; z -= (std::cos(a) * r.ahead - std::sin(a) * r.side) * px / 60; } };
+        enemyStart(d, r, false, false, 7); yaw = 170; live(3); const bool behind = r.st == EnemyState::Idle; yaw = 0; live(60);
+        CHECK(behind && hurt > 12 && hurt < 40 && kinds.size() == 3 && most == 0 && !turnedInStrike && std::hypot(x, z) < 3.2, "enemies: he isn't seen behind it; seen, it comes and attacks in every way it can, only from near (%d strikes, %.1f blocks away)", hurt, std::hypot(x, z));
+        while (r.st != EnemyState::Guard) live(0.02); float took = enemyHit(d, r, 8, 20, 2); const bool flinch = took == 8 && r.st == EnemyState::Hit && r.clip == "t_hit_left"; enemyHit(d, r, 8, 20, 0); enemyHit(d, r, 8, 20, 0); live(0.6); enemyHit(d, r, 1, 1, 0); const bool fedUp = r.st == EnemyState::Guard || r.st == EnemyState::Attack;
+        enemyHit(d, r, 1, 60, 0); const bool kneels = r.st == EnemyState::Stagger; took = enemyHit(d, r, 10, 20, 0); live(3); const bool up = r.st != EnemyState::Stagger; enemyParried(r); const bool parried = r.st == EnemyState::Stagger && r.clip == "t_stagger"; live(2.7);
+        CHECK(flinch && fedUp && kneels && took == 15 && up && parried, "enemies: they flinch, not for ever; staggered enough they kneel, and it hurts more; parried, they kneel too (%d %d %d %d %d)", flinch, fedUp, kneels, up, parried);
+        d.rises = 1; r.risesLeft = 1; enemyHit(d, r, 999, 0, 0); const bool first = !r.died && !r.fair() && enemyHit(d, r, 9, 0, 0) < 0; live(2.0); const bool out = r.st == EnemyState::Collapse && r.eyes == 0; live(1); const bool lies = r.st == EnemyState::Pile; live(3.2); const bool warned = r.st == EnemyState::Pile && r.eyes > 0; live(4.5); const bool again = r.fair() && r.hp > 30; enemyHit(d, r, 999, 0, 0); const bool last = r.died && r.dead; live(20);
+        CHECK(first && out && lies && again && last && r.st == EnemyState::Pile, "enemies: beaten they fall apart, their eyes go out; one that rises does it once and pays once (%d %d %d %d %d %d)", first, out, lies, warned, again, last);
+        enemyStart(d, r, true, false, 3); x = 0; z = 8; live(3); const bool still = r.st == EnemyState::Pile && r.eyes == 0; z = 4; live(0.3); const bool eyes = r.st == EnemyState::Pile && r.eyes > 0.3f; live(0.5); const bool rising = r.st == EnemyState::Rise;
+        enemyStart(d, r, false, false, 5); z = 9; live(3); live(8, false); const bool gaveUp = r.st == EnemyState::Idle && r.hp == d.health; live(3); live(1, true, false); const bool leaves = r.st == EnemyState::Home || r.st == EnemyState::Idle;
+        CHECK(still && eyes && rising && gaveUp && leaves, "enemies: a heap lies still until he is near, its eyes light first; out of sight or with him dead they go home (%d %d %d %d %d)", still, eyes, rising, gaveUp, leaves);
+        EnemyBook bk; d.id = bk.freeId("Old Bones"); d.weapon = "Basic Sword"; d.sounds[EnemyDef::Fall].file = "bones 1.wav"; bk.list.push_back(d); bk.save("/tmp/prim_en.txt"); EnemyBook b2; b2.load("/tmp/prim_en.txt"); const EnemyDef* q = b2.find("old_bones");
+        WorldObject o; o.kind = ObjKind::Enemy; o.enemy = { "old_bones", true }; o.model = "bones"; saveObjects("/tmp/prim_eo.txt", { o }); std::vector<WorldObject> os; loadObjects("/tmp/prim_eo.txt", os);
+        CHECK(q && q->name == "Bones" && q->weapon == "Basic Sword" && q->attacks.size() == 3 && q->attacks[0].damage == d.attacks[0].damage && q->sounds[EnemyDef::Fall].file == "bones 1.wav" && q->rises == 1 && b2.freeId("Old Bones") == "old_bones_2" && os.size() == 1 && os[0].kind == ObjKind::Enemy && os[0].enemy.type == "old_bones" && os[0].enemy.heap, "enemies: their kinds are saved with the project, the placed ones with the map");
     }
     {   // contraptions: turned around the pivot whichever way they stand; opening, shutting, turning, swaying; their boxes; riding; guessed; saved
         ModelFrame f{ 5, 1, 2, { 2.5, 0, 1 } }; bool rot = true; double worst = 0;

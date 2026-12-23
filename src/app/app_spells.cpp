@@ -75,9 +75,8 @@ void App::SpellFire(const SpellDef& sd, float power) {   // the spell's effect, 
         case SpellEffect::Bolt: {   // the locked dummy, else the nearest ahead in reach
             uint32_t best = 0; double bestD = 1e9; V3 bestAt{ 0, 0, 0 };
             for (const WorldObject& o : objects) {
-                if (o.kind != ObjKind::Dummy || Gone(o)) continue;
-                auto it = dummyRt.find(o.id); if (it == dummyRt.end() || it->second.d.down > 0) continue;
-                V3 at = (it->second.moved ? it->second.pos : o.pos) + V3{ 0, 1.1, 0 }, v = at - hand; double L = length(v);
+                if (!FoeUp(o)) continue;
+                V3 at = FoePos(o) + V3{ 0, 1.1, 0 }, v = at - hand; double L = length(v);
                 if (L > d->range) continue;
                 double ahead = L > 1e-6 ? (v.x * fw.x + v.z * fw.z) / std::max(1e-6, std::sqrt(v.x * v.x + v.z * v.z)) : 1;
                 if (o.id != heroLockId && ahead < 0.6) continue;
@@ -88,7 +87,7 @@ void App::SpellFire(const SpellDef& sd, float power) {   // the spell's effect, 
             else ps.dir = normalize(player.forward());
             SpawnFx(ps, hand, ps.dir, d->tint);
             if (best) {
-                DummyRt& r = dummyRt[best]; r.d.hitBy(power, d->stun, bestAt, std::atan2(bestAt.x - player.feet.x, bestAt.z - player.feet.z) * 180 / 3.14159265358979);
+                for (const WorldObject& o : objects) if (o.id == best) { FoeHit(o, power, d->stun, bestAt, player.feet); break; }
                 ParticleSettings hit = ps; hit.burst = 40; hit.spread = 180; hit.speed = 4; hit.life = 0.5f; SpawnFx(hit, bestAt, { 0, 1, 0 }, d->tint);
             }
             break; }

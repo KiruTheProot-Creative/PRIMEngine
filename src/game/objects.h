@@ -39,9 +39,9 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, COUNT = 22 };
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, COUNT = 23 };
 inline bool isZoneKind(ObjKind k) { return k == ObjKind::Trigger || k == ObjKind::LoadZone; }   // a box, not a model: its own size, nothing to bump into
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 21); }
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 22); }
 // a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
 // do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
 struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
@@ -156,6 +156,8 @@ struct TurnSettings {
     SoundUse moveSound, stopSound;                    // over and over while it moves; when it gets there
 };
 
+struct EnemyPlace { std::string type; bool heap = false; };   // an enemy on the map: its kind (EnemyDef::id); a heap of bones at the start
+
 struct WorldObject {
     uint32_t id = 0;
     std::string name, folder = "Props", model;
@@ -178,6 +180,7 @@ struct WorldObject {
     BreakSettings brk;                                // breakable: what breaks it, what is in it
     PhysSettings phys;                                // physics: static or dynamic
     BedSettings bed; SpotSettings spot;               // beds and NPC spots
+    EnemyPlace enemy;                                 // enemies
     TurnSettings turn;                                // contraptions
     UseSettings use;                                  // chests and levers
 };

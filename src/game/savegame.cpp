@@ -18,7 +18,7 @@ static std::string oneLine(std::string s) { for (char& c : s) if (c == '\n' || c
 static std::string fromLine(const std::string& s) { return s == "-" ? std::string() : s; }
 
 static const std::pair<const char*, std::set<uint32_t> WorldMemory::*> kIdSets[] = { { "w_hidden", &WorldMemory::hidden }, { "w_off", &WorldMemory::off }, { "w_locked", &WorldMemory::locked },
-    { "w_held", &WorldMemory::held }, { "w_kicked", &WorldMemory::kicked }, { "w_triggered", &WorldMemory::triggered } };
+    { "w_held", &WorldMemory::held }, { "w_kicked", &WorldMemory::kicked }, { "w_triggered", &WorldMemory::triggered }, { "w_slain", &WorldMemory::slain } };
 
 bool writeSave(const std::string& path, const SaveGame& g) {
     std::error_code ec; std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);

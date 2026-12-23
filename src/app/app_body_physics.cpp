@@ -67,7 +67,7 @@ void App::HeroRestStep(double dt) {
         if (!heroResting) return;
         heroRestT += dt;
         if (!heroRestHealed && (heroSt.shot == HeroShot::Rest || heroRestT > 0.7)) {   // (kneeling: all back, the journey saved, he comes back here)
-            heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
+            EnemiesReturn(); heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
             playSpawn = player.feet; playYaw = player.yaw;
             if (journeySlot >= 0) SaveJourney("Rested - saved"); else Toast("Rested");
         }
@@ -476,7 +476,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             blood.erase(std::remove_if(blood.begin(), blood.end(), [](const BloodDrop& b) { return b.life <= 0; }), blood.end());
             looseParts.erase(std::remove_if(looseParts.begin(), looseParts.end(), [&](const LoosePiece& lp) { return !dummyRt.count(lp.owner); }), looseParts.end());
         }
-        NpcHits();
+        NpcHits(); EnemyHits();
         bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
         for (TrailPt& t : swingTrail) t.age += (float)dt;
         swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const TrailPt& t) { return t.age > 0.16f; }), swingTrail.end());
@@ -566,8 +566,8 @@ double App::HeroStepLimit(double want) const {
         if (want == 0) return 0;
         const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }; const double px = HeroBodyScale() / 16.0;
         if (want > 0) for (const WorldObject& o : objects) {   // a target in the way: up to sword range (Lorey's test: 22 px ahead), not into it
-            if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto it = dummyRt.find(o.id); if (it != dummyRt.end() && it->second.d.down > 0) continue;
-            V3 d = (it != dummyRt.end() && it->second.moved ? it->second.pos : o.pos) - player.feet; if (std::fabs(d.y) > 1.5) continue;
+            if (!FoeUp(o)) continue;
+            V3 d = FoePos(o) - player.feet; if (std::fabs(d.y) > 1.5) continue;
             double ahead = d.x * fw.x + d.z * fw.z, side = std::fabs(d.x * fw.z - d.z * fw.x);
             if (ahead > 0 && side < 0.8) want = std::min(want, std::max(0.0, ahead - 20 * px));
         }

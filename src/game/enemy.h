@@ -1,0 +1,81 @@
+// enemy.h : enemies (the Enemies window writes enemies.txt): what a kind of enemy is, and how one of them thinks - standing about, noticing
+// him, running at him, circling on guard, attacking (windup, strike, recover), flinching, staggering, falling apart into a heap, rising from it.
+// Its clips are found by their names after a prefix (Lorey's skeleton: skel_). Plain C++, tested on Linux.
+#pragma once
+#include "meshmodel.h"
+#include "sound.h"
+#include <string>
+#include <vector>
+
+namespace mc {
+
+// one attack: the clips <prefix><clip>_windup / _strike / _recover, or in several parts <clip>_1_windup, _1_strike, _2_windup, _2_strike, _2_recover
+struct EnemyAttack {
+    std::string clip; float damage = 14;
+    float nearPx = 17, farPx = 43;                   // where its blade reaches, straight ahead (model pixels)
+    int from = 2, to = 5, from2 = 2, to2 = 5;        // the strike's frames that hurt (1: its first; 24 a second); its later parts'
+    float weight = 1;                                // how often it is chosen
+    bool heavy = false;                              // lands with a thud on the strike's last frame
+};
+struct EnemyDef {
+    enum Snd { Notice, Step, Swing, Thud, Hurt, Stagger, Fall, Rise, Skull, SOUNDS };
+    std::string id, name, model, prefix = "skel_", weapon;   // weapon: a sword of the project (Player > weapons), in his hand
+    float size = 1;                                  // against the hero's pixels
+    float health = 70, poise = 100;                  // poise: this much stagger and he is on his knee
+    float openDamage = 1.5f;                         // hits while he kneels count this much
+    int lumen = 10;                                  // what he leaves
+    int rises = 0;                                   // gets up again after dying, this many times (pays the last time only)
+    float sight = 14, hearing = 4, lose = 22;        // sees him this far ahead; notices him this near whichever way he looks; gives up beyond this (blocks from where he stood)
+    float speed = 1;                                 // how fast he moves (1: as his clips step)
+    float pause0 = 0.5f, pause1 = 1.5f;              // on guard between two attacks (seconds)
+    bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
+    std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
+    const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)
+};
+const char* enemySoundName(int s);
+bool looksLikeEnemy(const MeshModel& m, std::string* prefix = nullptr);        // has <prefix>idle, _run, _guard and an attack
+EnemyDef enemyFromModel(const MeshModel& m, const std::string& name);          // filled in from its clips (known attacks: Lorey's numbers)
+struct EnemyBook {
+    std::vector<EnemyDef> list;
+    const EnemyDef* find(const std::string& id) const; EnemyDef* find(const std::string& id);
+    std::string freeId(const std::string& name) const;
+    bool save(const std::string& path) const; bool load(const std::string& path);
+};
+
+enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home };
+struct EnemySenses {
+    double dist = 1e9, up = 0;                       // to the hero, flat (blocks); how much higher he is
+    double angle = 0;                                // how far he has to turn to face him (degrees, + the way yaw grows)
+    bool sees = false;                               // nothing solid between
+    bool heroAlive = true, mayAttack = true;         // (mayAttack: not too many of them are at it already)
+    double home = 0, homeTurn = 0;                   // how far from where he belongs; to face the way he stood
+    double bodyR = 0.3;                              // the hero's
+};
+struct EnemyRun {
+    EnemyState st = EnemyState::Idle; double t = 0;  // how long in it
+    float hp = 1, poise = 0; bool set = false;
+    std::string clip; double ct = 0; bool cut = false;   // what plays; cut: it changed this step (blend from the last pose)
+    int atk = -1, part = 0, piece = 0; double pt = 0;    // the attack: which, its part, 0 windup 1 strike 2 recover, how far into it
+    bool active = false; int swing = 0;              // the blade hurts now; counts strikes
+    double ahead = 0, side = 0, turn = 0;            // how he moves now (model pixels a second); how fast he may turn toward where he goes (degrees a second)
+    bool face = false;                               // ... to face the hero (else the way he walks)
+    double wait = 0, seen = 0, unseen = 0, fidget = 8; int strafe = 0, next = -1, flinches = 0; double calm = 0, sinceHit = 99;
+    float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
+    double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
+    uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
+    bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile; }
+    bool awake() const { return !down() && st != EnemyState::Idle && st != EnemyState::Home; }
+    bool fair() const { return set && !down(); }     // can be hit, locked on
+};
+void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t seed);
+void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySenses& s, double pxBlocks, double dt);
+// a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
+float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
+void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
+std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a);   // windup, strike, (windup, strike ...) recover: the clips; empty: not all there
+
+// his glowing eyes: the middles of the strongly violet dots on his head (file units, at rest; at most two), and the way they look
+struct EnemyEyes { int part = -1; std::vector<V3> at; V3 out{ 0, 0, -1 }; };
+EnemyEyes enemyEyes(const MeshModel& m);
+
+} // namespace mc

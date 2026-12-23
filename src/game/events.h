@@ -20,7 +20,7 @@ enum class Do { Message, OpenDoor, CloseDoor, LockDoor, UnlockDoor, MovePlatform
 // kinds kept only so older event files keep their numbers: the Metroid parts are gone (shots, scans, enemies and bosses, the HUD, visors,
 // cutscenes, the gunship's landing sites). The editor doesn't offer them and the game does nothing for them (enemies, the HUD and
 // cutscenes come back rebuilt)
-inline bool retiredWhen(When w) { return w == When::Shot || w == When::Defeated || w == When::ZoneCleared || w == When::FightStarts || w == When::BossPhase || w == When::Scanned; }
+inline bool retiredWhen(When w) { return w == When::Shot || w == When::FightStarts || w == When::BossPhase || w == When::Scanned; }
 inline bool retired(If) { return false; }
 inline bool retired(When w);
 inline bool retired(Do d);

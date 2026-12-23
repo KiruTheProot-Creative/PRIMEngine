@@ -643,6 +643,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if (lightShadowPass && AroundLight(o)) continue;
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
+                if (o.kind == ObjKind::Enemy && playMode) continue;   // (they walk about: DrawEnemies)
                 if (o.kind == ObjKind::Dummy && playMode) { DrawDummy(o, pass); continue; }   // (posed, wobbling, knocked over)
                 if (o.kind == ObjKind::Pickup) {   // pickups turn and bob; gone once taken
                     if (playMode && inv.has(o.id)) continue;
@@ -657,7 +658,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 for (const V3& off : PlatformOffsets(o)) { WorldObject at = o; at.pos = o.pos + off; DrawObject(at, pass); }
             }
             if (sunMarks && shadowPart != 1) GpuMark("shadows: sun - body, cables, debris");
-            if (shadowPart != 1) { DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); DrawNpcs(pass, camPos); DrawCables(pass, camPos); }
+            if (shadowPart != 1) { DrawDebris(pass, camPos); DrawBody(pass, camPos, cave && shadowPart == 0); DrawNpcs(pass, camPos); DrawEnemies(pass, camPos); DrawCables(pass, camPos); }
             cullOn = false; cullCount = false; cullCave = false;
         };
         auto drawChunkList = [&](const XMMATRIX& m, int pass, const std::vector<I3>& list) {   // only these chunks (the sun's kept maps: what came since they were drawn)
