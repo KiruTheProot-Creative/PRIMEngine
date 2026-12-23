@@ -27,6 +27,7 @@
 #include "../src/game/npcmove.h"
 #include "../src/game/swallowed.h"
 #include "../src/game/bodyshape.h"
+#include "../src/game/enemypack.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2733,6 +2734,34 @@ int main() {
         for (const char* n : { "slash", "thrust" }) { clip(std::string(n) + "_windup", 15); clip(std::string(n) + "_strike", 6); clip(std::string(n) + "_recover", 25); } clip("double_1_windup", 15); clip("double_1_strike", 6); clip("double_2_windup", 17); clip("double_2_strike", 6); clip("double_2_recover", 26); clip("broken_windup", 9);
         EnemyDef d = enemyFromModel(m, "Bones"); const EnemyAttack* db = nullptr; for (const EnemyAttack& a : d.attacks) if (a.clip == "double") db = &a;
         CHECK(d.prefix == "t_" && d.attacks.size() == 3 && db && enemyPieces(m, d, *db).size() == 5 && !*d.problem(&m) && *d.problem(nullptr) && !looksLikeEnemy(MeshModel{}), "enemies: an attack is found by its clips, in one part or two; one with clips missing isn't (%d)", (int)d.attacks.size());
+        {   // a group: walked and thinking exactly as in the game, against someone standing, then walking about
+            struct Got { int most = 0, starts = 0, close = 0, through = 0, warned = 0, behind = 0, behindCold = 0; double around = 0, first = 0; int woke = 0; };
+            auto fight = [&](int n, int atOnce, bool hall, bool moves, double secs, bool openHim = false) {
+                BlockRegistry er; registerBuiltinBlocks(er); World ew(er); ew.gen.layers = { { er.find("grass"), 2 }, { er.find("stone"), 4 } }; ew.stream({ 0, 0, 0 }, 3, 3, 100000); int gy = 0; { Hit h; ew.raycast({ 0.5, 20, 0.5 }, { 0, -1, 0 }, 40, h); gy = (int)std::floor(h.py + 0.01); }
+                if (hall) for (int Z = -14; Z <= 24; Z++) for (int X : { -2, 1 }) for (int y = 0; y < 3; y++) ew.set(X, gy + y, Z, er.find("stone"));
+                Got g; EnemyDef dd = d; dd.atOnce = atOnce; EnemyPack pack; struct One { EnemyRun r; EnemyWalk k; bool was = false; double heard = 9; }; std::vector<One> a((size_t)n); V3 hero{ 0, (double)gy, 0 }; double last = -9;
+                for (int i = 0; i < n; i++) { enemyStart(dd, a[i].r, false, false, 11 + i * 7); a[i].k.pos = { hall ? (i % 2) * 0.8 - 0.4 : (i - n * 0.5) * 1.5, (double)gy, 7.0 + i * 1.2 }; a[i].k.heading = i ? 0 : 180; }   // (only the first looks his way)
+                const double gap = 1 / 60.0; int frames = 0, ringed = 0;
+                for (double t = 0; t < secs; t += gap) {
+                    if (moves) { const double q = t * 0.35; hero = { std::sin(q) * 5, (double)gy, 5 - std::cos(q) * 5 }; }
+                    std::vector<PackFoe> foes; for (int i = 0; i < n; i++) foes.push_back({ (uint32_t)i + 1, a[i].k.pos, a[i].r.st, dd.atOnce, enemyRing(dd, 0.05), dd.call });
+                    auto o = pack.step(foes, hero, 0, openHim, [](V3, V3) { return true; }, [&](V3 p, V3 q) { return enemyStraight(ew, p, q); }, gap); int at = 0;
+                    for (int i = 0; i < n; i++) { One& e = a[i]; const PackOrder& w = o[i + 1]; EnemySenses s; V3 to = hero - e.k.pos; s.dist = std::hypot(to.x, to.z); s.angle = std::remainder(std::atan2(to.x, to.z) * 57.2957795 - e.k.heading, 360.0); s.sees = true; s.stuck = e.k.noWay; s.mayAttack = w.may; s.start = w.start; s.together = w.together; s.called = w.called; s.arc = w.arc; s.ring = enemyRing(dd, 0.05); s.mood = w.mood; s.drift = w.drift; s.open = openHim;
+                        enemyStep(dd, m, e.r, s, 0.05, gap); double budget = 1e9; enemyWalk(ew, e.k, e.r, w.goal, s.angle, 0, 1.8, 0.05, gap, budget); e.heard = w.warn ? 0 : e.heard + gap; g.warned += w.warn;
+                        for (int j = 0; j < n; j++) if (j != i) { V3 p, q; if (bodiesApart(e.k.pos, 0.42, a[j].k.pos, 0.42, 1.5, 0.5, p, q)) { V3 v = p; bool gr = true; const double y = e.k.pos.y; e.k.pos = ew.moveBox(e.k.pos, v, 0.28, 1.7, 1, gr, 0, 0); e.k.pos.y = y; } }
+                        const bool now = e.r.st == EnemyState::Attack; if (now && !e.was) { g.starts++; if (g.starts == 1) g.first = t; if (t - last < 0.4 - 1e-6) g.close++; last = t; if (std::fabs(std::remainder(std::atan2(e.k.pos.x - hero.x, e.k.pos.z - hero.z), 2 * 3.14159265)) > 1.8) { g.behind++; if (e.heard > 6) g.behindCold++; } } e.was = now; at += now; if (s.dist < 0.35) g.through++; }
+                    g.most = std::max(g.most, at); if (t > 8) { frames++; std::vector<double> an; for (One& e : a) an.push_back(std::atan2(e.k.pos.x - hero.x, e.k.pos.z - hero.z)); std::sort(an.begin(), an.end()); double wide = an[0] + 2 * 3.14159265 - an.back(); for (size_t i = 1; i < an.size(); i++) wide = std::max(wide, an[i] - an[i - 1]); ringed += wide < 3.5; }
+                }
+                for (One& e : a) g.woke += e.r.st != EnemyState::Idle; g.around = ringed / (double)std::max(1, frames); return g; };
+            const Got b3 = fight(3, 3, false, false, 40), b5 = fight(5, 3, false, false, 40), duel = fight(3, 1, false, false, 40), souls = fight(3, 2, false, false, 40), mv = fight(3, 3, false, true, 40), hall = fight(3, 3, true, false, 40), solo = fight(1, 3, false, false, 40);
+            auto say = [](const char* n, const Got& g) { std::printf("  group %s: first %.1f s, %d attacks, %d at once, too close together %d, round him %.0f%%, through him %d, from behind %d (%d unheard), woke %d\n", n, g.first, g.starts, g.most, g.close, g.around * 100, g.through, g.behind, g.behindCold, g.woke); };
+            say("brutal 3", b3); say("brutal 5", b5); say("duel 3", duel); say("souls 3", souls); say("moving", mv); say("hallway", hall); say("alone", solo);
+            CHECK(b3.woke == 3 && b5.woke == 5 && hall.woke == 3, "enemies together: one sees him, the others nearby wake");
+            CHECK(b3.around > 0.8 && b5.around > 0.8, "enemies together: they stand round him (%.2f, %.2f)", b3.around, b5.around);
+            CHECK(b3.most == 3 && b5.most == 3 && duel.most == 1 && souls.most == 2, "enemies together: brutal ones strike three at once, never more; duelists one by one (%d %d %d %d)", b3.most, b5.most, duel.most, souls.most);
+            CHECK(!b3.close && !b5.close && !mv.close && !b3.behindCold && !b5.behindCold && b3.behind > 0, "enemies together: in waves, not in the same instant, and from behind only after a sound");
+            CHECK(b3.starts > souls.starts && souls.starts >= duel.starts && b3.starts > solo.starts * 1.5 && mv.starts > 6 && hall.starts > 6, "enemies together: three brutal ones are far more than one, also when he walks about or stands in a hallway (%d %d %d %d %d %d)", b3.starts, souls.starts, duel.starts, solo.starts, mv.starts, hall.starts);
+        }
         const double px = 0.05; EnemyRun r; double x = 0, z = 9, yaw = 0; int hurt = 0, sw = 0, most = 0; std::set<int> kinds, states; bool turnedInStrike = false;
         auto live = [&](double secs, bool sees = true, bool alive = true, double home = 0) { for (double t = 0; t < secs; t += 1 / 60.0) {
             EnemySenses s; s.dist = std::hypot(x, z); s.angle = std::remainder(std::atan2(-x, z) * 57.2957795 - yaw, 360.0); s.sees = sees; s.heroAlive = alive; s.home = home; enemyStep(d, m, r, s, px, 1 / 60.0); states.insert((int)r.st);

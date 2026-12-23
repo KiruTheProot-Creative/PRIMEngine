@@ -367,6 +367,20 @@ int App::RunQuickLook() {
                     for (int k = 0; k < 40 && !evSlain.count(o.id); k++) EnemyHurt(objects.back(), 9, 5, enemyRt[o.id].pos + V3{ 0, 1, 0 }, player.feet); const bool beaten = evSlain.count(o.id) > 0 && bag.gold == gold0 + d.lumen && !IsFoe(objects.back()); for (int k = 0; k < 200; k++) EnemiesStep(1 / 60.0); const bool heap = enemyRt[o.id].run.st == EnemyState::Pile; EnemiesReturn(); EnemiesStep(1 / 60.0); const bool back = IsFoe(objects.back());
                     Log(std::string("enemy: ") + (cut ? "he came and cut the hero" : "he never reached the hero - FAILED") + " after " + std::to_string(f / 60.0) + " s from " + std::to_string(dist) + " blocks away" + (beaten ? ", beaten, 10 Lumen" : ", beating him FAILED") + (heap ? ", a heap" : ", no heap FAILED") + (back ? ", back after a rest" : ", not back FAILED") + "; thoughts" + thought);
                     if (!cut || !beaten || !heap || !back) titleProblem = "the enemy fight didn't work";
+                    {   // three of them together: they spread out round him and strike in waves, more than one at once
+                        objects.resize(n0); enemyRt.clear(); enemyEyesFx.clear(); evSlain.clear(); for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) world->set(fl.x + x, fl.y, fl.z + z, AIR);
+                        const V3 sd{ fw.z, 0, -fw.x }; std::vector<uint32_t> ids; for (int i = 0; i < 3; i++) { WorldObject q = o; q.id = nextObjId++; q.name = "Tester " + std::to_string(i + 2); q.pos = stand + fw * (4.5 + (i > 0)) + sd * (i == 1 ? 1.8 : i == 2 ? -1.8 : 0.0); objects.push_back(q); ids.push_back(q.id); }
+                        int most = 0, starts = 0, cutsG = 0, round = 0, k = 0; std::map<uint32_t, bool> was; bool pic = false; float lastH = play.health; const bool drive2 = demoDrive; demoDrive = true; demoCtl = Controls{}; playerInvuln = 0;
+                        for (; k < 1500; k++) {
+                            UpdateGame(1 / 60.0); player.feet = stand; player.vel = { 0, 0, 0 }; if (play.health < lastH - 0.5f) cutsG++; play.health = std::max(play.health, 60.f); lastH = play.health;
+                            int at = 0; std::vector<double> an; for (uint32_t id : ids) { const EnemyRt& q = enemyRt[id]; const bool now = q.run.st == EnemyState::Attack; at += now; starts += now && !was[id]; was[id] = now; an.push_back(std::atan2(q.pos.x - stand.x, q.pos.z - stand.z)); }
+                            std::sort(an.begin(), an.end()); double wide = an[0] + 2 * 3.14159265 - an[2]; for (size_t i = 1; i < an.size(); i++) wide = std::max(wide, an[i] - an[i - 1]); const bool ring = wide < 3.5; round += ring; most = std::max(most, at);
+                            if (k % 20 == 0) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                            if (!pic && ring && at >= 2 && k > 300) { pic = true; uiFrame(1 / 60.f); char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "enemy_group"); SaveShot(std::string(shot)); swap->Present(0, 0); retired.clear(); }
+                        }
+                        demoDrive = drive2; const bool good = most >= 2 && round > 500 && cutsG >= 5;
+                        Log("enemy group: three of them, " + std::to_string(starts) + " attacks in " + std::to_string(k / 60) + " s, " + std::to_string(most) + " at once, round him " + std::to_string(round * 100 / k) + "% of the time, " + std::to_string(cutsG) + " cuts" + (good ? "" : " - FAILED")); if (!good) titleProblem = "the enemies didn't fight together";
+                    }
                     objects.resize(n0); enemyBook = keepBook; enemyRt.clear(); enemyEyesFx.clear(); evSlain.clear(); for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -1; y <= 0; y++) world->set(fl.x + x, fl.y + y, fl.z + z, AIR); meshModels.erase(mm.name); modelGpu.erase(mm.name); play.health = hp0; bag.gold = gold0; player.feet = home; player.vel = { 0, 0, 0 }; playerInvuln = 0;
                 }
                 if (playMode) {   // a drawbridge with him on it: a lever's flip, it turns, he rides along; a turntable takes him round

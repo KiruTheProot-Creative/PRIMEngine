@@ -30,6 +30,7 @@ struct EnemyDef {
     float sight = 14, hearing = 4, lose = 22;        // sees him this far ahead; notices him this near whichever way he looks; gives up beyond this (blocks from where he stood)
     float speed = 1;                                 // how fast he moves (1: as his clips step)
     float pause0 = 0.5f, pause1 = 1.5f;              // on guard between two attacks (seconds)
+    int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
     std::vector<EnemyAttack> attacks; SoundUse sounds[SOUNDS];
     const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)
@@ -52,6 +53,10 @@ struct EnemySenses {
     bool heroAlive = true, mayAttack = true;         // (mayAttack: not too many of them are at it already)
     double home = 0, homeTurn = 0;                   // how far from where he belongs; to face the way he stood
     double bodyR = 0.3;                              // the hero's
+    // in a group (enemypack.h)
+    bool together = false, start = true, called = false;   // others fight him too; may begin an attack this moment; a friend woke him
+    double arc = 0, ring = 3, mood = 1; int drift = 1;     // his place round the hero: this far along the ring, which is this wide; his pauses times this; which way they circle
+    bool open = false;                               // the hero drinks or is out of breath: now
     double stuck = 0;                                // he has wanted to walk for this long and couldn't (seconds)
 };
 struct EnemyRun {
@@ -62,7 +67,8 @@ struct EnemyRun {
     bool active = false; int swing = 0;              // the blade hurts now; counts strikes
     double ahead = 0, side = 0, turn = 0;            // how he moves now (model pixels a second); how fast he may turn toward where he goes (degrees a second)
     bool face = false;                               // ... to face the hero (else the way he walks)
-    double wait = 0, seen = 0, unseen = 0, fidget = 8; int strafe = 0, next = -1, flinches = 0; double calm = 0, sinceHit = 99;
+    double wait = 0, seen = 0, unseen = 0, fidget = 8; int strafe = 0, next = -1, flinches = 0; bool around = false;   // (around: running to another side of him)
+    double calm = 0, sinceHit = 99;
     float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
     uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
@@ -75,6 +81,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
 // a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
+double enemyRing(const EnemyDef& d, double pxBlocks);   // where he waits for his turn: just out of his reach (blocks)
 std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a);   // windup, strike, (windup, strike ...) recover: the clips; empty: not all there
 
 // ---- his footing: the ground there, blocks of any shape, smooth ground and objects alike (up / down: how far from p.y to look). False: none, or a wall

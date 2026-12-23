@@ -77,8 +77,12 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
 void App::EnemiesStep(double dt) {
         if (!playMode) { if (!enemyRt.empty()) enemyRt.clear(); enemyEyesFx.clear(); return; }
         if (enemyWorld != CurrentWorld()) { enemyRt.clear(); enemyEyesFx.clear(); enemyWorld = CurrentWorld(); }
-        const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0; int busy = 0; for (auto& kv : enemyRt) busy += kv.second.run.st == EnemyState::Attack;
+        const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0;
         const double pxb = HeroBodyScale() / 16.0; std::set<uint32_t> seen;
+        // those who fight him together share one mind (enemypack.h): who goes where round him, who strikes when
+        std::vector<PackFoe> foes; for (const WorldObject& o : objects) { if (o.kind != ObjKind::Enemy || Gone(o)) continue; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || !it->second.run.set) continue; foes.push_back({ o.id, it->second.pos, it->second.run.st, d->atOnce, enemyRing(*d, pxb * d->size), d->call }); }
+        const V3 lk = player.forward(); const bool open = (heroSt.over >= 0 && heroSt.overDrink) || !stam.can(1, playRules.staminaLimits);
+        std::map<uint32_t, PackOrder> orders = enemyPack.step(foes, player.feet, std::atan2(lk.x, lk.z), open, [&](V3 a, V3 b) { return SeesFrom(a + V3{ 0, 1.4, 0 }, b + V3{ 0, 1.4, 0 }); }, [&](V3 a, V3 b) { return enemyStraight(*world, a, b); }, dt);
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || Gone(o)) continue; const EnemyDef* d = enemyBook.find(o.enemy.type); if (!d) continue;
             auto mi = meshModels.find(d->model); if (mi == meshModels.end() || !world->loaded(ifloor(o.pos.x), ifloor(o.pos.y), ifloor(o.pos.z))) continue; const MeshModel& m = mi->second;
@@ -91,10 +95,11 @@ void App::EnemiesStep(double dt) {
             V3 th = player.feet - r.pos; const double away = std::hypot(th.x, th.z); if (away > 72 && r.posed && r.run.st != EnemyState::Collapse) continue;   // (far away: he waits)
             EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead(); s.bodyR = player.halfW;
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
-            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage; s.mayAttack = busy < 2 && !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay;
-            const bool wasAtt = r.run.st == EnemyState::Attack; enemyStep(*d, m, r.run, s, px, dt); if (!wasAtt && r.run.st == EnemyState::Attack) busy++;
+            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage; s.mayAttack = !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay;
+            V3 goal = player.feet; if (auto w = orders.find(o.id); w != orders.end()) { const PackOrder& q = w->second; goal = q.goal; s.mayAttack = s.mayAttack && q.may; s.start = q.start; s.together = q.together; s.called = q.called && !player.flying; s.arc = q.arc; s.ring = enemyRing(*d, px); s.drift = q.drift; s.mood = q.mood; s.open = open; if (q.warn) EnemySound(*d, r, EnemyDef::Notice); }
+            enemyStep(*d, m, r.run, s, px, dt);
             for (int q = 0; q < EnemyDef::SOUNDS; q++) if (r.run.sounds & (1u << q)) EnemySound(*d, r, q); r.run.sounds = 0;
-            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : player.feet, s.angle, s.homeTurn, r.tall, px, dt, enemyLookBudget);
+            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : goal, s.angle, s.homeTurn, r.tall, px, dt, enemyLookBudget);
             if (r.run.st == EnemyState::Home && r.noWay > 4 && !NpcSeen(r.pos) && !NpcSeen(r.home)) { r.pos = r.home; r.heading = r.homeHeading; r.noWay = 0; }   // (no way back: put there once nobody looks)
             if (r.pos.y < -64) { evSlain.insert(o.id); r.run.dead = true; r.run.hp = 0; r.run.st = EnemyState::Pile; r.pos = r.home; }
             // in each other: they make room
@@ -197,6 +202,8 @@ void App::EnemiesWindow() {
             sl("On his knee: x", "##enop", &d.openDamage, 1, 4, "%.2f damage"); sl("Size", "##ensz", &d.size, 0.5f, 3, "%.2f"); Prop("Lumen"); ImGui::InputInt("##enlu", &d.lumen); d.lumen = std::max(0, d.lumen); done(); Prop("Rises again"); ImGui::SliderInt("##enri", &d.rises, 0, 3, d.rises ? "%d times" : "never"); done();
             ImGui::SeparatorText("Mind"); sl("Sees ahead", "##ensi", &d.sight, 2, 40, "%.0f blocks"); sl("Hears", "##enhe", &d.hearing, 0, 20, "%.1f blocks"); sl("Follows up to", "##enlo", &d.lose, 5, 80, "%.0f blocks"); sl("Speed", "##ensp", &d.speed, 0.5f, 2.5f, "x %.2f");
             Prop("Between attacks"); ImGui::DragFloatRange2("##enpa", &d.pause0, &d.pause1, 0.02f, 0, 8, "%.1f s", "%.1f s"); done();
+            ImGui::SeparatorText("In a group"); Prop("How mean"); { const char* n[] = { "Duel: one by one", "Souls-like: now and then two", "Brutal: three together" }; int k = std::clamp(d.atOnce, 1, 3) - 1; if (ImGui::Combo("##engr", &k, n, 3)) { d.atOnce = k + 1; save = true; } } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Two or more who fight you spread out round you and take turns. This is how many of them attack at the same time.");
+            sl("Wakes friends", "##enca", &d.call, 0, 30, d.call <= 0 ? "never" : "within %.0f blocks");
             ImGui::SeparatorText("Attacks");
             for (size_t i = 0; i < d.attacks.size(); i++) { EnemyAttack& a = d.attacks[i]; ImGui::PushID((int)i); ImGui::Text("%s", a.clip.c_str()); Prop("Damage"); ImGui::SliderFloat("##ad", &a.damage, 0, 100, "%.0f"); done(); Prop("How often"); ImGui::SliderFloat("##aw", &a.weight, 0, 5, a.weight <= 0 ? "never" : "%.1f"); done(); ImGui::PopID(); }
             ImGui::SeparatorText("Eyes"); if (ImGui::Checkbox("Glow##ene", &d.eyes)) save = true; float ec[3] = { ((d.eyeColor >> 16) & 255) / 255.f, ((d.eyeColor >> 8) & 255) / 255.f, (d.eyeColor & 255) / 255.f }; ImGui::SameLine(); if (ImGui::ColorEdit3("##enec", ec, ImGuiColorEditFlags_NoInputs)) d.eyeColor = ((uint32_t)std::lround(ec[0] * 255) << 16) | ((uint32_t)std::lround(ec[1] * 255) << 8) | (uint32_t)std::lround(ec[2] * 255); done();
