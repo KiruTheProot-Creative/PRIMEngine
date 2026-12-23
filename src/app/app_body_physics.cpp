@@ -26,14 +26,14 @@ float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised 
         float kept = dmg * (1 - blockTakes(pct)), cost = kept * 0.8f + 4;
         if (stam.value < cost) { float part = std::max(0.f, stam.value) / std::max(1.f, cost); kept *= part; stam.spend(stam.value); combatCancel(heroCombat); heroCombat.guard = CombatState::Off; Toast("Guard broken"); }   // (out of breath: the guard breaks, the rest of the blow gets through)
         else { stam.spend(cost); combatBlockHit(heroCombat); }
-        SkillUse("shield"); GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
+        SkillUse("shield"); if (!clipSounds.clips.count(heroCombatClips.blockHit)) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);   // (else the block's own sound, on its clip)
         return dmg - kept;
     }
 void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
         if (!playMode || play.dead() || playerInvuln > 0 || dmg <= 0) return;
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
-        play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
+        play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; ClipEvent("hero_is_cut", player.feet + V3{ 0, 1.1, 0 }); if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
         if (play.health > 0) HeroHitReact(dmg * playRules.damageTaken, from, true);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
         if (play.health <= 0) { play.health = 0; static std::string why; why = "defeated by " + by; play.cause = why.c_str(); }
@@ -184,7 +184,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (two && HeroArmed(WeaponKind::Sword)) { ci.shield = true; ci.parry = ci.bash = false; }   // (a greatsword blocks with its blade)
             static const CombatClips greatClips = greatswordClips(); CombatClips cc = two ? greatClips : combatClips;   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
             if (weaponMoves && !set.empty() && m.findClip(set + "guard") >= 0) cc.guard = set + "guard";
-            if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
+            heroCombatClips = cc; if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
             heroStepOn = playMode && heroCombat.move != Move::None && combatSteps(m) && !heroLedge && heroFin.which < 0;   // (v30: the attack's own steps - the clips play in place)
             heroStepVel = heroStepOn && dt > 1e-5 ? HeroStepLimit(heroCombat.stepPx * k / 16.0) / dt : 0;
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
@@ -234,6 +234,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
+        HeroClipSounds(m, dt);
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
         heroAnimOn = true;
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
@@ -431,7 +432,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                 else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
                 if (hit) {   // the worn weapon's numbers (its damage with his attributes, its stagger), the skill trees' ranks; the use skill the hit raises
                     float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
-                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) SkillUse(use);
+                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) { SkillUse(use); BladeSound(heroCombat.move == Move::Bash, true, where); }
                 }
             }
             // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had

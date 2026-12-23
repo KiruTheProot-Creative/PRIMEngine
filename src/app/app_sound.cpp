@@ -34,8 +34,8 @@ void App::InitAudio() {
         if (FAILED(XAudio2Create(&xa, 0, XAUDIO2_DEFAULT_PROCESSOR))) { Log("sound: XAudio2 could not start"); return; }
         if (FAILED(xa->CreateMasteringVoice(&master))) { Log("sound: no sound device"); xa->Release(); xa = nullptr; return; }
         XAUDIO2_VOICE_DETAILS d; master->GetVoiceDetails(&d); masterChannels = (int)d.InputChannels; audioOk = true;
-        if (FAILED(xa->CreateSubmixVoice(&gameMix, d.InputChannels, d.InputSampleRate, XAUDIO2_VOICE_USEFILTER))) gameMix = nullptr;   // the game's sounds go through here (muffled under water)
-        mixRate = d.InputSampleRate;
+        if (FAILED(xa->CreateSubmixVoice(&gameMix, d.InputChannels, d.InputSampleRate, XAUDIO2_VOICE_USEFILTER, 1))) gameMix = nullptr;   // the game's sounds go through here (muffled under water)
+        mixRate = d.InputSampleRate; RoomStart();
     }
 
 void App::UpdateMuffle(double dt, bool under) {   // under water: a low-pass filter on everything but menus and music
@@ -49,7 +49,7 @@ void App::UpdateMuffle(double dt, bool under) {   // under water: a low-pass fil
 void App::ShutdownAudio() {   // (on quitting, before the sounds' data goes: XAudio's own thread still reads it until its voices are gone)
         StopSoundBackground(); TitleMusicStop();
         for (Voice& v : voices) if (v.v) v.v->DestroyVoice(); voices.clear();
-        if (gameMix) gameMix->DestroyVoice(); gameMix = nullptr;
+        RoomStop(); if (gameMix) gameMix->DestroyVoice(); gameMix = nullptr;
         if (master) master->DestroyVoice(); master = nullptr; if (xa) xa->Release(); xa = nullptr; audioOk = false;
     }
 
@@ -120,7 +120,7 @@ IXAudio2SourceVoice* App::PlaySound(const SoundUse& s, float vol, const V3* at, 
         WAVEFORMATEX fmt{}; fmt.wFormatTag = WAVE_FORMAT_IEEE_FLOAT; fmt.nChannels = (WORD)w->channels; fmt.nSamplesPerSec = (DWORD)w->rate; fmt.wBitsPerSample = 32;
         fmt.nBlockAlign = (WORD)(4 * w->channels); fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
         bool viaMix = gameMix && soundCat != SND_MENUS && soundCat != SND_MUSIC;
-        XAUDIO2_SEND_DESCRIPTOR sd{ 0, viaMix ? (IXAudio2Voice*)gameMix : (IXAudio2Voice*)master }; XAUDIO2_VOICE_SENDS sends{ 1, &sd };
+        const bool viaRoom = viaMix && roomMixV; XAUDIO2_SEND_DESCRIPTOR sd[2]{ { 0, viaMix ? (IXAudio2Voice*)gameMix : (IXAudio2Voice*)master }, { 0, roomMixV } }; XAUDIO2_VOICE_SENDS sends{ viaRoom ? 2u : 1u, sd };   // (the game's sounds also go into the room: what comes back of them)
         IXAudio2SourceVoice* v = nullptr; if (FAILED(xa->CreateSourceVoice(&v, &fmt, 0, 4.f, nullptr, &sends))) return nullptr;
         UINT32 frames = (UINT32)(w->samples.size() / w->channels), begin = (UINT32)std::clamp((double)s.trimStart * w->rate, 0.0, (double)frames - 1);
         UINT32 len = s.length > 0 ? (UINT32)std::min<double>(s.length * w->rate, frames - begin) : 0;
@@ -129,11 +129,12 @@ IXAudio2SourceVoice* App::PlaySound(const SoundUse& s, float vol, const V3* at, 
         float volume = s.volume * vol * CatVolume(soundCat);
         if (at) {   // in the world: quieter with distance, and from its side
             V3 d = *at - player.eye(); double dist = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-            volume *= (float)std::clamp(1.0 - dist / 40.0, 0.0, 1.0); volume *= volume > 0 ? 1.f : 0.f;
+            const float near1 = (float)std::clamp(1.0 - dist / 40.0, 0.0, 1.0), roomK = std::min(3.f, (float)std::max(0.0, 1.0 - dist / 60.0) / std::max(0.05f, near1)); volume *= near1;   // (far away you hear more of the room than of the sound itself)
             if (w->channels == 1 && masterChannels >= 2 && dist > 0.01) {
                 V3 r = Norm(cross({ 0, 1, 0 }, player.forward())); float pan = (float)std::clamp((d.x * r.x + d.y * r.y + d.z * r.z) / dist, -1.0, 1.0);
                 std::vector<float> m(masterChannels, 0.f); m[0] = std::sqrt(0.5f * (1 - pan)); m[1] = std::sqrt(0.5f * (1 + pan));
                 v->SetOutputMatrix(viaMix ? (IXAudio2Voice*)gameMix : (IXAudio2Voice*)master, 1, masterChannels, m.data());
+                if (viaRoom) { const float q[2] = { m[0] * roomK, m[1] * roomK }; v->SetOutputMatrix(roomMixV, 1, 2, q); }
             }
         }
         v->SetVolume(volume); v->SetFrequencyRatio(soundCat == SND_MUSIC ? 1.f : randomPitch(s, soundSeed));   // (music: never pitched - not by its pitch, not by a random change)
@@ -628,7 +629,8 @@ Surface* App::SurfaceUnder() {   // in water: the water; else the block under he
         if (!world) return nullptr;
         auto tagAt = [&](double x, double y, double z) -> Surface* {
             BlockId b = world->get(ifloor(x), ifloor(y), ifloor(z)); if (b == AIR) return nullptr;
-            const BlockDef& d = reg.get(b); return d.surface.empty() ? nullptr : surfaces.find(d.surface);
+            const BlockDef& d = reg.get(b); if (d.grass && d.surface == "Dirt") if (Surface* g = surfaces.find("Grass"); g && !g->step.empty()) return g;   // (earth with blades on top: grass)
+            return d.surface.empty() ? nullptr : surfaces.find(d.surface);
         };
         V3 f = player.feet;
         { BlockId b = world->get(ifloor(f.x), ifloor(f.y + 0.1), ifloor(f.z)); if (b != AIR && reg.get(b).liquid) if (Surface* s = tagAt(f.x, f.y + 0.1, f.z)) return s; }
@@ -742,6 +744,7 @@ void App::UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumpe
             if (!has || !sf->replace) PlaySoundIn(SND_MOVEMENT, own, v);
             if (has) PlaySoundIn(SND_MOVEMENT, sf->*layer, v * std::max(0.f, sf->volume));
         };
+        if (HeroClipsSound()) { if (landed && playerSounds.landVolume(fallSpeed) > 0) landWait = 0.12f; stepDist = 0; return; }   // (his feet and his jumps sound from their own frames)
         if (player.onGround) {
             stepDist += (float)(std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z) * dt);
             if (stepDist >= std::max(0.2f, playerSounds.stepEvery)) { stepDist = 0; both(playerSounds.step, &Surface::step, 1); }

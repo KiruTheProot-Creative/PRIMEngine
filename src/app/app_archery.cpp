@@ -41,12 +41,12 @@ void App::UpdateArrows(double dt) {
         for (size_t i = 0; i < arrows.size();) {
             Arrow& a = arrows[i]; bool gone = false;
             if (!a.stuck) {
-                V3 before = a.pos; arrowStep(a, (float)dt, g, solid);
+                V3 before = a.pos; arrowStep(a, (float)dt, g, solid); if (a.stuck) ClipEvent("arrow_sticks", a.pos);
                 for (const WorldObject& o : objects) {   // a training dummy on the way: hit (the arrow is gone)
                     if (!FoeUp(o)) continue;
                     V3 p = FoePos(o); V3 on; double d = segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, 1.7, 0 }, &on);
                     if (d < 0.4) {
-                        FoeHit(o, a.dmg, a.stun, on, p - a.vel);
+                        FoeHit(o, a.dmg, a.stun, on, p - a.vel); { const EnemyDef* ed = o.kind == ObjKind::Enemy ? enemyBook.find(o.enemy.type) : nullptr; ClipEvent(!ed || ed->blood ? "sword_on_flesh" : "sword_on_bone", on, 0.7f); }
                         ParticleSettings ps; ps.rate = 0; ps.burst = 14; ps.life = 0.35f; ps.spread = 70; ps.speed = 3; ps.size0 = 0.07f; ps.size1 = 0.01f; SpawnFx(ps, on, normalize(a.vel) * -1.0, 0xC9B79A);
                         gone = true; break;
                     }

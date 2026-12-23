@@ -72,7 +72,7 @@ void App::EnemyHits() {   // his blade (swept since the last frame) or his shiel
             const bool hit = heroCombat.move == Move::Bash ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, r.tall, rad) : bladeHas && bladePrevHas && (bladeHitsBody(r.body, bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], 0.05, &where) || bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, r.tall, rad, &where));   // (his bones as they are now, or the middle of him)
             if (!hit) continue; r.swingBy = heroCombat.swing;
             float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
-            EnemyHurt(o, moveDamage(heroCombat.move) * dm, moveStun(heroCombat.move) * sm, where, player.feet); SkillUse(use);
+            const EnemyDef* ed = enemyBook.find(o.enemy.type); BladeSound(heroCombat.move == Move::Bash, !ed || ed->blood, where); EnemyHurt(o, moveDamage(heroCombat.move) * dm, moveStun(heroCombat.move) * sm, where, player.feet); SkillUse(use);
         }
     }
 
@@ -86,7 +86,7 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
         if (heroCombat.parryWindow && ahead) {
             enemyParried(r.run); r.shove = to * (2.2 / l); V3 at = player.feet + to * (0.5 / l) + V3{ 0, 1.2, 0 };
             ParticleSettings ps; ps.rate = 0; ps.burst = 34; ps.life = 0.35f; ps.spread = 180; ps.speed = 5; ps.gravity = -8; ps.size0 = 0.06f; ps.size1 = 0.01f; ps.glow = 4; ps.shape = PShape::Spark; SpawnFx(ps, at, { 0, 1, 0 }, 0xFFD890);
-            EnemySound(d, r, EnemyDef::Stagger); SkillUse("shield"); return;
+            EnemySound(d, r, EnemyDef::Stagger); ClipEvent("parry_works", at); SkillUse("shield"); return;
         }
         (void)o; HurtPlayer(a.damage, r.pos, d.name);
     }
@@ -115,7 +115,7 @@ void App::EnemiesStep(double dt) {
                 if (heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
                     const FinisherDef& fd = finishers[heroFin.which]; double q = std::min(1.0, heroFin.t / 0.2); q = q * q * (3 - 2 * q); r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * q; r.heading = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * q - 180; r.run.ct = heroFin.t;
                     const double f = heroFin.t * 24, a = fd.eyesOut.first, b = fd.eyesOut.second; if (a >= 0) r.run.eyes = f < a ? 1.f : f < b ? (std::fmod(f, 3.0) < 1.5 ? 0.85f : 0.15f) : 0.f;
-                    for (const auto& mk : fd.marks) if (heroFin.prevT * 24 < mk.first && f >= mk.first) { const std::string& w = mk.second; const int k = w == "break_apart" || w == "lands" || w == "skull_lands" || w == "victim_lands" ? EnemyDef::Fall : w == "chop" || w == "stab" || w == "cut" || w == "plunge" || w == "skull_kicked" || w == "shield_contact" || w == "kick_contact" ? EnemyDef::Hurt : -1; if (k >= 0) EnemySound(*d, r, k); }
+                    if (!clipSounds.finishers.count(fd.hero)) for (const auto& mk : fd.marks) if (heroFin.prevT * 24 < mk.first && f >= mk.first) { const std::string& w = mk.second; const int k = w == "break_apart" || w == "lands" || w == "skull_lands" || w == "victim_lands" ? EnemyDef::Fall : w == "chop" || w == "stab" || w == "cut" || w == "plunge" || w == "skull_kicked" || w == "shield_contact" || w == "kick_contact" ? EnemyDef::Hurt : -1; if (k >= 0) EnemySound(*d, r, k); }
                 }
                 for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
                 EnemyPose(o, r, *d, m, dt); if (d->blood && heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) FinisherBlood(finishers[heroFin.which], m, r.lastPose, r.at); continue;

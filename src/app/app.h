@@ -58,6 +58,8 @@
 #include "../game/ambient.h"
 #include <deque>
 #include "../game/surfaces.h"
+#include "../game/clipsounds.h"
+#include "../game/roomsound.h"
 #include "../game/buildmodes.h"
 #include "../game/physics.h"
 #include "../game/flicker.h"
@@ -1440,6 +1442,16 @@ struct App {
     void InitAudio();
     IXAudio2SubmixVoice* gameMix = nullptr; UINT32 mixRate = 48000; float muffleNow = 0;
     void UpdateMuffle(double dt, bool under);
+    // ---- echo and reverb from the world (app_echo.cpp, roomsound.h)
+    IXAudio2SubmixVoice* roomMixV = nullptr; IUnknown* roomFx = nullptr; RoomProbe roomProbe; RoomSound roomNow; int roomTab = 0;   // roomTab: its settings are open (heard in the editor too)
+    void RoomStart(); void RoomStop(); void UpdateRoom(double dt); void RoomTab(); bool RoomSelfTest();
+    // ---- sounds on the animations' frames (clipsounds.h): from the project's *sounds*.json
+    ClipSounds clipSounds; ClipListener clipListen; std::vector<std::string> clipSoundFiles; std::string clipSoundsError, clipMissingNames; int clipMissing = -1; std::map<std::string, int> clipPlayed;   // (played: counted, for the tests)
+    CombatClips heroCombatClips; WeaponDraw::Stage drawStageWas = WeaponDraw::Away; float landWait = 0, landHeard = 0; int hitSoundSwing = -1, hitSounds = 0;
+    void LoadClipSounds(); void ClipSoundsTab(); void ImportSoundPacks(); int SoundPackSlots(const SurfaceSet& pack);
+    void PlayClipSet(const std::string& set, float vol, float pitch, const V3* at); void PlayClipMark(const ClipMark& k, const V3& at);
+    bool ClipEvent(const char* what, const V3& at, float vol = 1);   // something happened (a cut lands, a parry): its sound (false: none for it)
+    void BladeSound(bool bash, bool bleeds, const V3& at); bool HeroClipsSound() const; void HeroClipSounds(const MeshModel& m, double dt);
     void ShutdownAudio();
     std::string SoundsDir() const { return projectDir + "/sounds"; }
     std::shared_ptr<WavData> LoadSound(const std::string& file);

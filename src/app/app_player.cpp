@@ -64,6 +64,8 @@ void App::PlayerEditor() {   // the Player window: the hero's body and moves, hi
             if (ImGui::BeginTabItem("Weapons")) { ImGui::BeginChild("weapons"); WeaponsTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Playtest gear")) { PlayGearTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Sounds")) { SoundsTab(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Animation sounds")) { ClipSoundsTab(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Echo")) { RoomTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Soundtrack")) { SoundtrackTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Surfaces")) { SurfacesTab(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
