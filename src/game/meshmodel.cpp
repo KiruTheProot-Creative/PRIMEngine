@@ -584,6 +584,12 @@ std::vector<MeshVert> MeshModel::posedFrom(const std::vector<double>& pose, cons
 // ------------------------------------------------------------------ Blockbench (.bbmodel): cubes and meshes, bones (groups), null objects,
 // IK chains and animations. Groups become moving parts (their elements move with them, a group inside a group hangs from it), null objects become
 // parts without corners (IK targets, poles, sockets), an IK chain bends a limb so its end reaches its target (two bones: upper and lower).
+// a face's corners in the order round its edge, as Blockbench sorts them (its file lists a quad's corners in any order)
+static void bbRound(std::vector<std::string>& q, std::map<std::string, V3>& at) {
+    if (q.size() != 4) return;
+    auto apart = [&](int b1, int b2, int t, int c) { const V3 o = at[q[b1]], ax = normalize(at[q[b2]] - o); auto off = [&](V3 p) { p = p - o; return p - ax * dot(p, ax); }; return dot(off(at[q[t]]), off(at[q[c]])) < 0; };
+    if (apart(1, 2, 0, 3)) q = { q[2], q[0], q[1], q[3] }; else if (apart(0, 1, 2, 3)) q = { q[0], q[2], q[1], q[3] };
+}
 static double bbNum(const Json& j, double def = 0) {   // a keyframe value: a number, or a number in a string (Molang: other expressions count as 0)
     if (j.type == Json::Number) return j.num(def);
     if (j.type == Json::String) { const std::string& t = j.str(); char* e = nullptr; double v = std::strtod(t.c_str(), &e); return e && e != t.c_str() ? v : def; }
@@ -721,6 +727,23 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
             }
             if (!at.empty()) mid = mid * (1.0 / at.size());
             const Json& fs_ = el["faces"];
+            std::vector<std::array<V3, 3>> skin; std::vector<const Json*> skinOf;   // all its triangles: to tell the outside from the inside
+            for (const auto& kvf : fs_.o) {
+                std::vector<std::string> q; for (size_t c = 0; c < kvf.second["vertices"].size(); c++) q.push_back(kvf.second["vertices"][c].str());
+                bool ok = q.size() == 3 || q.size() == 4; for (auto& id : q) ok = ok && at.count(id) > 0; if (!ok) continue;
+                bbRound(q, at); skin.push_back({ at[q[0]], at[q[1]], at[q[2]] }); skinOf.push_back(&kvf.second); if (q.size() == 4) { skin.push_back({ at[q[0]], at[q[2]], at[q[3]] }); skinOf.push_back(&kvf.second); }
+            }
+            // is the open air on that side? a ray from the face crosses the rest of the skin an even number of times (three, a little apart: one may graze an edge)
+            auto airThere = [&](V3 from, V3 dir, const Json* self) {
+                const double L = length(dir); if (L < 1e-12) return true; dir = dir * (1 / L); const V3 s1 = normalize(cross(dir, std::fabs(dir.y) < 0.9 ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 })), s2 = cross(dir, s1); int even = 0;
+                for (int k = 0; k < 3; k++) {
+                    const V3 d = dir + s1 * (0.0231 * (k - 0.9)) + s2 * (0.0173 * (k == 1 ? 1.3 : -0.7)); int n = 0;
+                    for (size_t i = 0; i < skin.size(); i++) { if (skinOf[i] == self) continue; const V3 e1 = skin[i][1] - skin[i][0], e2 = skin[i][2] - skin[i][0], p = cross(d, e2); const double det = dot(e1, p); if (std::fabs(det) < 1e-12) continue;
+                        const V3 q = from - skin[i][0]; const double u = dot(q, p) / det; if (u < 0 || u > 1) continue; const V3 r = cross(q, e1); const double w = dot(d, r) / det; if (w < 0 || u + w > 1) continue; n += dot(e2, r) / det > 1e-7; }
+                    even += n % 2 == 0;
+                }
+                return even >= 2;
+            };
             for (const auto& kvf : fs_.o) {
                 const Json& face = kvf.second;
                 if (face["texture"].isNull() || face["texture"].type == Json::Bool) continue;
@@ -730,19 +753,11 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
                 if (ids.size() < 3 || ids.size() > 4) continue;
                 bool ok = true; for (auto& id : ids) ok &= at.count(id) > 0; if (!ok) continue;
                 auto vert = [&](const std::string& id) { V3 q = at[id]; const Json& uvj = face["uv"][id]; return MeshVert{ { (float)q.x, (float)q.y, (float)q.z }, { (float)(uvj[0].num() / us.first), (float)(uvj[1].num() / us.second) }, { 0, 0, 0 } }; };
-                if (ids.size() == 4) {   // Blockbench lists a quad's corners in any order: the order whose two halves face the same way goes round its edge
-                    static const int orders[3][4] = { { 0, 1, 2, 3 }, { 0, 1, 3, 2 }, { 0, 2, 1, 3 } };
-                    double best = -1e30; int pick = 0;
-                    for (int oi = 0; oi < 3; oi++) {
-                        V3 a = at[ids[orders[oi][0]]], b = at[ids[orders[oi][1]]], c = at[ids[orders[oi][2]]], d = at[ids[orders[oi][3]]];
-                        V3 n1 = cross(b - a, c - a), n2 = cross(c - a, d - a); double s = dot(n1, n2);
-                        if (s > best) { best = s; pick = oi; }
-                    }
-                    std::vector<std::string> o4(4); for (int c = 0; c < 4; c++) o4[c] = ids[orders[pick][c]]; ids = o4;
-                }
-                V3 a = at[ids[0]], b = at[ids[1]], c = at[ids[2]], n = cross(b - a, c - a);
+                bbRound(ids, at);
+                V3 a = at[ids[0]], b = at[ids[1]], c = at[ids[2]], n = cross(b - a, c - a), n1 = n;
                 if (ids.size() == 4) n = n + cross(c - a, at[ids[3]] - a);
-                V3 fc = (a + b + c) * (1.0 / 3); if (dot(n, fc - mid) < 0) n = n * -1;   // (outwards: away from the mesh's middle)
+                V3 fc = (a + b + c) * (1.0 / 3); const bool front = airThere(fc, n1, &face), back = airThere(fc, n1 * -1.0, &face);
+                if (back && !front) n = n * -1;   // (outwards: where the air is - a hollow shield's back too. Air on both sides or none, a cloth or a wall inside: the side Blockbench shows)
                 float ref[3] = { (float)n.x, (float)n.y, (float)n.z };
                 B.tri(vert(ids[0]), vert(ids[1]), vert(ids[2]), ti, ref);
                 if (ids.size() == 4) B.tri(vert(ids[0]), vert(ids[2]), vert(ids[3]), ti, ref);
