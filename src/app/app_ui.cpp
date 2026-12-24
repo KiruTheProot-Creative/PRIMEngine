@@ -1074,6 +1074,8 @@ void App::MenuBar() {
             if (ImGui::MenuItem("Play", "F5")) StartPlay();
             if (ImGui::MenuItem("Game settings")) Select(Sel::Game);
             if (ImGui::MenuItem("Player (body, moves, health)")) { playerEdOpen = true; focusPlayerEd = true; }
+            if (ImGui::MenuItem("Echo and reverb")) { playerEdOpen = true; focusPlayerEd = true; playerTabWant = "Echo"; }
+            if (ImGui::MenuItem("Animation sounds (sound packs)")) { playerEdOpen = true; focusPlayerEd = true; playerTabWant = "Animation sounds"; }
             if (ImGui::MenuItem("Screens (title, pause, options, HUD)")) { screensOpen = true; focusScreens = true; }
             if (ImGui::MenuItem("Item maker (weapons, armor, everything he carries)")) itemsWin = true;
             if (ImGui::MenuItem("Quests (stories, objectives, rewards)")) questsWin = true;

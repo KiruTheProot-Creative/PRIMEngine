@@ -59,13 +59,14 @@ void App::PlayerEditor() {   // the Player window: the hero's body and moves, hi
         ImGui::SetNextWindowPos(ImVec2(mv->WorkPos.x + mv->WorkSize.x * 0.5f, mv->WorkPos.y + mv->WorkSize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
         if (focusPlayerEd) { ImGui::SetNextWindowFocus(); focusPlayerEd = false; }
         if (!ImGui::Begin("Player", &playerEdOpen)) { ImGui::End(); return; }
-        if (ImGui::BeginTabBar("##player")) {
+        if (ImGui::BeginTabBar("##player", ImGuiTabBarFlags_TabListPopupButton | ImGuiTabBarFlags_FittingPolicyScroll)) {
+            auto want = [&](const char* t) { if (playerTabWant != t) return (ImGuiTabItemFlags)ImGuiTabItemFlags_None; playerTabWant.clear(); return (ImGuiTabItemFlags)ImGuiTabItemFlags_SetSelected; };   // (opened from the Game menu; the little arrow at the left lists every tab)
             if (ImGui::BeginTabItem("Body and movement")) { ImGui::BeginChild("body"); BodyTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Weapons")) { ImGui::BeginChild("weapons"); WeaponsTab(); ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Playtest gear")) { PlayGearTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Sounds")) { SoundsTab(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Animation sounds")) { ClipSoundsTab(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Echo")) { RoomTab(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Animation sounds", nullptr, want("Animation sounds"))) { ClipSoundsTab(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Echo", nullptr, want("Echo"))) { RoomTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Soundtrack")) { SoundtrackTab(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Surfaces")) { SurfacesTab(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();

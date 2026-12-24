@@ -1443,7 +1443,7 @@ struct App {
     IXAudio2SubmixVoice* gameMix = nullptr; UINT32 mixRate = 48000; float muffleNow = 0;
     void UpdateMuffle(double dt, bool under);
     // ---- echo and reverb from the world (app_echo.cpp, roomsound.h)
-    IXAudio2SubmixVoice* roomMixV = nullptr; IUnknown* roomFx = nullptr; RoomProbe roomProbe; RoomSound roomNow; int roomTab = 0;   // roomTab: its settings are open (heard in the editor too)
+    IXAudio2SubmixVoice* roomMixV = nullptr; IUnknown* roomFx = nullptr; RoomProbe roomProbe; RoomSound roomNow; int roomTab = 0; std::string playerTabWant;   // (playerTabWant: the Player window opens on this tab)   roomTab: its settings are open (heard in the editor too)
     void RoomStart(); void RoomStop(); void UpdateRoom(double dt); void RoomTab(); bool RoomSelfTest();
     // ---- sounds on the animations' frames (clipsounds.h): from the project's *sounds*.json
     ClipSounds clipSounds; ClipListener clipListen; std::vector<std::string> clipSoundFiles; std::string clipSoundsError, clipMissingNames; int clipMissing = -1; std::map<std::string, int> clipPlayed;   // (played: counted, for the tests)
