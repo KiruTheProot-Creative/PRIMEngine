@@ -114,7 +114,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead()) return;
         GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
         {   // he faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
-            double sp = std::hypot(player.vel.x, player.vel.z);
+            heroWalkedT = heroMoveHeld ? 0.f : heroCarried ? 9.f : heroWalkedT + (float)dt;
             if (!heroYawSet) { heroYaw = player.yaw; heroYawSet = true; }
             if (heroBow.aiming() || heroBow.stage == BowState::Release) {   // (the bow up: his legs stay planted and his upper body turns to the aim; past 45 degrees his feet turn after it)
                 double tw = std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979), lim = 45 * 3.14159265358979 / 180;
@@ -123,10 +123,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             else if (heroLocked) {   // (locked on: he faces the target - a training dummy in view - else where the camera looks)
                 V3 tp; double want = player.yaw; if (HudTargetPos(tp)) want = std::atan2(tp.x - player.feet.x, tp.z - player.feet.z);
                 double dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979); heroYaw += dyaw * std::min(1.0, dt * 14); }
-            else if (sp > 0.3 && !heroRollOn) {
-                double want = std::atan2(player.vel.x, player.vel.z), dyaw = std::remainder(want - heroYaw, 2 * 3.14159265358979);
-                heroYaw += dyaw * std::min(1.0, dt * 12);
-            }
+            else heroYaw = turnToWalk(heroYaw, player.vel, heroWalkedT < 0.25f, heroRollOn || heroCarried, dt);   // (a quick tap of a key: he finishes turning)
         }
         V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) }, rt{ fw.z, 0, -fw.x };
         double standH = std::max(0.3f, r.height), k = r.bodyScale > 0 ? r.bodyScale : standH / std::max(0.05, m.sy);
@@ -487,9 +484,9 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
         }
         NpcHits(); EnemyHits();
         bladePrev[0] = bladeNow[0]; bladePrev[1] = bladeNow[1]; bladePrevHas = bladeHas;
-        for (TrailPt& t : swingTrail) t.age += (float)dt;
-        swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const TrailPt& t) { return t.age > 0.16f; }), swingTrail.end());
-        if (bladeHas && heroCombat.move != Move::None && heroCombat.move != Move::Bash && heroCombat.piece == Piece::Strike) swingTrail.push_back({ bladeNow[0], bladeNow[1], 0 });
+        for (SwingPt& t : swingTrail) t.age += (float)dt;
+        swingTrail.erase(std::remove_if(swingTrail.begin(), swingTrail.end(), [](const SwingPt& t) { return t.age > 0.16f; }), swingTrail.end());
+        if (bladeHas && heroCombat.move != Move::None && heroCombat.move != Move::Bash && heroCombat.piece == Piece::Strike) swingTrail.push_back({ bladeNow[0], bladeNow[1], 0, heroCombat.swing });
     }
 
 void App::DrawDummy(const WorldObject& o, int pass) {
@@ -554,14 +551,8 @@ bool App::BeginFinisher(const WorldObject& who) {   // on this one, whatever he 
         return true;
     }
 
-void App::DummyHud(ImDrawList* dl) {   // over the view: the swing trail, each dummy's health and stun bars, damage numbers, the finisher prompt
+void App::DummyHud(ImDrawList* dl) {   // over the view: each dummy's health and stun bars, damage numbers, the finisher prompt
         DrawArrows(dl);
-        for (size_t i = 1; i < swingTrail.size(); i++) {
-            const TrailPt& p = swingTrail[i - 1], & q = swingTrail[i]; ImVec2 a, b, c, d;
-            if (!Project(p.a, a) || !Project(p.b, b) || !Project(q.a, c) || !Project(q.b, d)) continue;
-            int al = (int)(150 * (1 - q.age / 0.16f)); ImU32 col = IM_COL32(235, 240, 255, std::max(0, al));
-            dl->AddQuadFilled(a, b, d, c, col);
-        }
         const float ui = settings.uiScale;
         for (const WorldObject& o : objects) {
             if (o.kind != ObjKind::Dummy || Gone(o)) continue; auto it = dummyRt.find(o.id); if (it == dummyRt.end()) continue;
@@ -594,7 +585,7 @@ double App::HeroStepLimit(double want) const {
             if (ahead > 0 && side < 0.8) want = std::min(want, std::max(0.0, ahead - 20 * px));
         }
         V3 at = player.feet + fw * (want + (want > 0 ? 1 : -1) * player.halfW);   // an edge: he stays on it (a step down is fine)
-        if (want != 0 && world && world->boxFree(at + V3{ 0, -0.62, 0 }, player.halfW * 0.5, 0.6)) return 0;
+        if (want != 0 && world && !world->groundBelow(at, player.halfW * 0.5, 0.62)) return 0;
         return want;
     }
 bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, and it is in his hand

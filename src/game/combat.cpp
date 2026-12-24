@@ -282,6 +282,24 @@ double combatTravel(const std::string& clip, float t) {
     const std::vector<float>& v = it->second; float f = std::max(0.f, t) * 24; size_t i = (size_t)f; if (i + 1 >= v.size()) return v.back();
     return v[i] + (v[i + 1] - v[i]) * (f - (float)i);
 }
+double turnToWalk(double yaw, V3 vel, bool keysHeld, bool carried, double dt) {
+    if (!keysHeld || carried || std::hypot(vel.x, vel.z) <= 0.3) return yaw;
+    return yaw + std::remainder(std::atan2(vel.x, vel.z) - yaw, 2 * 3.14159265358979) * std::min(1.0, dt * 12);
+}
+std::vector<SwingPt> smoothSwing(const std::vector<SwingPt>& p, int steps) {
+    std::vector<SwingPt> out; steps = std::max(1, steps); const int n = (int)p.size();
+    auto cr = [](V3 a, V3 b, V3 c, V3 d, double t) { return (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (t * t) + (b * 3.0 - a - c * 3.0 + d) * (t * t * t)) * 0.5; };
+    for (int i = 0; i < n; i++) {
+        out.push_back(p[i]); if (i + 1 >= n || p[i + 1].cut != p[i].cut) continue;
+        const SwingPt& q0 = i > 0 && p[i - 1].cut == p[i].cut ? p[i - 1] : p[i], & q3 = i + 2 < n && p[i + 2].cut == p[i].cut ? p[i + 2] : p[i + 1];
+        const V3 d0 = p[i].b - p[i].a, d1 = p[i + 1].b - p[i + 1].a; const double l0 = length(d0), l1 = length(d1);
+        for (int k = 1; k < steps; k++) {
+            const double t = (double)k / steps; SwingPt s; s.cut = p[i].cut; s.age = p[i].age + (p[i + 1].age - p[i].age) * (float)t; s.a = cr(q0.a, p[i].a, p[i + 1].a, q3.a, t);
+            const V3 d = cr(q0.b - q0.a, d0, d1, q3.b - q3.a, t); const double l = length(d); s.b = s.a + (l > 1e-9 ? d * ((l0 + (l1 - l0) * t) / l) : d); out.push_back(s);
+        }
+    }
+    return out;
+}
 bool combatSteps(const MeshModel& m) { return m.findClip("ss_light_4_windup") >= 0; }
 float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; case Move::Light4: return 10; case Move::Light5: return 22; default: return 0; } }
 float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; case Move::Light4: return 25; case Move::Light5: return 50; default: return 0; } }

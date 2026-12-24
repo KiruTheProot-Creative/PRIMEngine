@@ -781,6 +781,14 @@ void App::DrawParticles() {
                 strip(0.05, bright * 1.2);    // the core
             }
         }
+        if (playMode && swingTrail.size() > 1) {   // the sword's swing: a smooth curve behind the blade, brightest at the tip and where the blade is now
+            const std::vector<SwingPt> s = smoothSwing(swingTrail, 8);
+            for (size_t i = 1; i < s.size(); i++) {
+                const SwingPt& p = s[i - 1], & q = s[i]; if (p.cut != q.cut) continue; const V3 mid = (p.a + p.b + q.a + q.b) * 0.25 - camPos; order.push_back({ -dot(mid, mid), soft.size() });
+                auto vtx = [&](const SwingPt& w, bool tip) { const V3 r = (tip ? w.b : w.a) - camPos; return PVtx{ { (float)r.x, (float)r.y, (float)r.z }, { tip ? 1.f : 0.f, std::clamp(w.age / 0.16f, 0.f, 1.f) }, { 0.86f, 0.9f, 1.f, 0.6f }, { 0, 0, 21, 6 }, { 0, 0, 0 } }; };
+                soft.push_back(vtx(p, false)); soft.push_back(vtx(p, true)); soft.push_back(vtx(q, true)); soft.push_back(vtx(p, false)); soft.push_back(vtx(q, true)); soft.push_back(vtx(q, false));
+            }
+        }
         particleCount = (int)((add.size() + soft.size()) / 6);
         if (add.empty() && soft.empty()) return;
         if (!order.empty()) {   // soft ones: far ones first

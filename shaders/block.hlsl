@@ -3164,6 +3164,7 @@ float4 PS_Particle(POut i) : SV_Target
     else if (shape == 3) a = max(abs(q.x), abs(q.y)) < 0.75 ? 1 : 0;                                   // pixel
     else if (shape == 4) a = exp(-pow((r - 0.7) * 7, 2));                                                // ring
     else if (shape == 20) a = exp(-q.x * q.x * 3.2) * 0.75 + exp(-q.x * q.x * 28) * 0.6;                    // ribbon: soft edges, a bright line down its middle
+    else if (shape == 21) a = (q.x * q.x * 0.75 + exp(-pow((q.x - 0.93) * 16, 2)) * 0.6) * (1 - smoothstep(0.96, 1, q.x)) * pow(saturate(1 - q.y), 1.4);   // a sword's swing: x from the guard to the tip, y how long ago
     else if (shape == 6) { float2 g = q - float2(-0.32, 0.32); a = exp(-pow((r - 0.78) * 9, 2)) * 0.8 + exp(-dot(g, g) * 40) * 0.9 + 0.08 * saturate(1 - r); }   // bubble: a thin rim, a glint
     else if (shape == 7)                                                                                // mist: softer and wider than smoke
     {

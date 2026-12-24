@@ -73,6 +73,7 @@ public:
     bool raycast(V3 origin, V3 dir, double maxT, Hit& hit) const;
     bool solidAt(int x, int y, int z) const;          // unloaded chunks count as solid so you never fall through
     bool boxFree(V3 feet, double halfW, double height) const;   // also checks objectSolids
+    bool groundBelow(V3 feet, double halfW, double down) const;   // something to stand on within `down` below (or half a block above: a slope) - blocks, objects, and smooth ground, which is only a surface
     // smooth ground's surface around a region, gathered once (a move checks many boxes close together)
     struct SmoothNear { bool any = false; std::vector<SmoothTri> tris; std::vector<I3> buried; };
     void smoothNear(const double lo[3], const double hi[3], SmoothNear& out) const;

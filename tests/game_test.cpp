@@ -3131,6 +3131,24 @@ int main() {
             CHECK(in && back == 6 && front == 6 && std::fabs(std::fabs(vol) - 120) < 0.5, "Blockbench: a curved shield's back is there (%d back, %d front, %.1f inside; %s)", back, front, vol, err.c_str());
         }
     }
+    {   // not locked on: the step back at the end of a cut doesn't turn him; walking does. And the swing's curve
+        for (int keys = 0; keys < 2; keys++) for (int fps : { 30, 60, 144 }) {
+            double yaw = 0.4, most = 0, old = 0.4, oldMost = 0; const double k = 1.8 / 32; float t = 0; double at = 0;
+            for (; t < 0.6f; t += 1.f / fps) { const double px = combatTravel("ss_light_1_recover", t); const double v = (px - at) * k * fps; at = px;
+                const V3 vel{ std::sin(yaw) * v, 0, std::cos(yaw) * v }, vOld{ std::sin(old) * v, 0, std::cos(old) * v }; yaw = turnToWalk(yaw, vel, keys != 0, true, 1.0 / fps); most = std::max(most, std::fabs(yaw - 0.4)); old = turnToWalk(old, vOld, true, false, 1.0 / fps); oldMost = std::max(oldMost, std::fabs(old - 0.4)); }
+            CHECK(most < 1e-9 && oldMost > 0.8, "a cut without a target: he keeps facing where he struck (%.2f; the old way turned him %.1f rad)", most, oldMost);
+        }
+        double y = 0; for (int i = 0; i < 60; i++) y = turnToWalk(y, { 2, 0, 0 }, true, false, 1 / 60.0); double thrown = 0; for (int i = 0; i < 60; i++) thrown = turnToWalk(thrown, { 0, 0, -4 }, false, false, 1 / 60.0); CHECK(std::fabs(y - 1.5708) < 0.01 && thrown == 0, "walking turns him, being thrown back does not");
+        std::vector<SwingPt> pts; for (int i = 0; i < 5; i++) { const double a = i * 0.6; pts.push_back({ { std::sin(a) * 0.5, 1, std::cos(a) * 0.5 }, { std::sin(a) * 1.6, 1, std::cos(a) * 1.6 }, 0.16f - i * 0.03f, 1 }); } pts.push_back({ { 5, 5, 5 }, { 6, 5, 5 }, 0, 2 });
+        const auto sm = smoothSwing(pts, 8); double off = 0, len = 0; for (const SwingPt& s : sm) if (s.cut == 1) { off = std::max(off, std::fabs(std::hypot(s.b.x, s.b.z) - 1.6)); len = std::max(len, std::fabs(length(s.b - s.a) - 1.1)); } CHECK(sm.size() == 4 * 8 + 2 && off < 0.06 && len < 1e-6, "the swing's trail is round (%.3f off the circle) and two swings are not joined", off);
+    }
+    {   // stepping into a swing: ground ahead on blocks, on smooth ground (flat and hilly), and none past an edge
+        BlockRegistry r3; registerBuiltinBlocks(r3); const BlockId sm = r3.find("dirt"), st = r3.find("stone"); { BlockDef d = r3.get(sm); d.smooth = true; r3.put(sm, d); } World w3(r3);
+        for (int cx = -2; cx <= 3; cx++) for (int cy = -1; cy <= 1; cy++) for (int cz = -2; cz <= 2; cz++) w3.set(cx * 16, cy * 16, cz * 16, AIR);
+        for (int x = -8; x < 24; x++) for (int z = -8; z < 24; z++) for (int y = 0; y < 5; y++) w3.set(x, y, z, x < 0 ? st : sm); for (int x = 12; x < 24; x++) for (int z = -8; z < 24; z++) w3.set(x, 5, z, sm);
+        int flat = 0, hill = 0, old = 0; double y; for (int i = 0; i < 20; i++) { const V3 a{ 3 + i * 0.27, 5.001, 6.3 + i * 0.31 }; flat += w3.groundBelow(a, 0.15, 0.62); old += !w3.boxFree(a - V3{ 0, 0.62, 0 }, 0.15, 0.6); Hit h; const V3 b{ 10 + i * 0.2, 8, 7.2 }; if (w3.raycast(b, { 0, -1, 0 }, 5, h)) { y = 8 - h.t; hill += w3.groundBelow({ b.x, y + 0.01, b.z }, 0.15, 0.62); } }
+        CHECK(flat == 20 && hill == 20 && w3.groundBelow({ -4.5, 5, 3.5 }, 0.15, 0.62) && !w3.groundBelow({ -9.5, 5, 3.5 }, 0.15, 0.62) && !w3.groundBelow({ 3, 6.2, 6 }, 0.15, 0.62), "a swing's step finds the ground on smooth terrain (flat %d, hilly %d of 20; before: %d), on blocks, and stops at an edge", flat, hill, old);
+    }
     {   // echo and reverb from the world, and sounds on the animations' frames
         BlockDef st; st.name = "t_stone"; st.surface = "Rock"; BlockDef gr; gr.name = "t_grass"; gr.surface = "Grass"; BlockRegistry rg; registerBuiltinBlocks(rg); const BlockId S = rg.add(st), G = rg.add(gr); World q(rg);
         auto box = [&](int x0, int y0, int z0, int x1, int y1, int z1, BlockId id) { for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) q.set(x, y, z, id); };

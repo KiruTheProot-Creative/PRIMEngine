@@ -59,6 +59,12 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
 // hits: a blade swept from last frame's line (a0-a1) to this frame's (b0-b1) - does it touch a standing body (a capsule: feet, height, radius)?
 // where: about where it touched. A sphere (the shield, bashing) the same way.
 double segmentDistance(V3 p0, V3 p1, V3 q0, V3 q1, V3* onP = nullptr);
+// not locked on he turns to face the way he walks: his own walking only. A swing's steps (its recovery steps back), a blow that throws him
+// back or a slope move him without turning him (turned to a step back, "back" is the other way, and he whirls round and round)
+double turnToWalk(double yaw, V3 vel, bool keysHeld, bool carried, double dt);
+// the blade's way through the air: points of one swing, newest last; smooth in between (the blade keeps its length)
+struct SwingPt { V3 a, b; float age = 0; int cut = 0; };   // a: by the guard, b: the tip; cut: which swing
+std::vector<SwingPt> smoothSwing(const std::vector<SwingPt>& pts, int steps);
 bool bladeHits(V3 a0, V3 a1, V3 b0, V3 b1, V3 feet, double height, double radius, V3* where = nullptr);
 bool sphereHits(V3 c, double r, V3 feet, double height, double radius);
 

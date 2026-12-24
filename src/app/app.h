@@ -391,7 +391,7 @@ struct App {
     std::vector<LoosePiece> looseParts;   // parts cut off in a finisher (the head), flying and lying about until their dummy stands up again
     std::map<uint32_t, DummyRt> dummyRt;   // play: each training dummy's state, by object id
     V3 bladeNow[2], bladePrev[2], shieldNow{ 0, 0, 0 }; bool bladeHas = false, bladePrevHas = false, shieldHas = false;   // his sword's blade line and his shield, this frame and last (hits)
-    struct TrailPt { V3 a, b; float age; }; std::vector<TrailPt> swingTrail;   // the sword's swing trail (drawn over the view)
+    std::vector<SwingPt> swingTrail;   // the sword's swing trail (drawn with the particles: in the world's light)
     struct FinisherRun { int which = -1; uint32_t victim = 0; float t = 0, L = 0, prevT = 0, rate = 1, stopLeft = 0; V3 feet{ 0, 0, 0 }; double yaw = 0; V3 vPos{ 0, 0, 0 }, vFrom{ 0, 0, 0 }; double vYaw = 0, vYawFrom = 0; } heroFin;   // a finisher playing
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
@@ -577,7 +577,7 @@ struct App {
     CombatClips combatClips; CombatState heroCombat;   // sword and shield (combat.h): the stance, attacks, block, parry, bash
     bool heroKeyAttack = false, heroKeyBlock = false, heroKeyParry = false, heroKeyBash = false;   // this frame's combat keys (HeroControls -> UpdateBody)
     bool HeroTwoHanded() const; double heroSink = 0;   // (how far below his box he is drawn: slopes)
-    double heroStepVel = 0; bool heroStepOn = false; bool heroWinded = false; bool heroKeyLower = false;   // (v34) a greatsword; an attack carrying him ahead (blocks/s); out of breath; the bow let down
+    double heroStepVel = 0; bool heroStepOn = false, heroCarried = false; float heroWalkedT = 9; bool heroWinded = false; bool heroKeyLower = false;   // (v34) a greatsword; an attack carrying him ahead (blocks/s); out of breath; the bow let down
     double HeroStepLimit(double want) const;   // how far an attack may carry him: up to a target, never off an edge
     bool HeroArmed(WeaponKind k) const;   // he carries that kind and it is drawn (in his hand)   // drawing his weapons and putting them away (weapons.h); how long since he last fought
     std::vector<WorldObject> heroWeapons;   // in play: the weapons he carries, where they are this frame (drawn with his body)

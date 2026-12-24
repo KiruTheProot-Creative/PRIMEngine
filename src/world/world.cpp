@@ -465,6 +465,10 @@ void World::smoothNear(const double lo[3], const double hi[3], SmoothNear& out) 
     if (out.any) smoothSurface(cls, x0, y0, z0, x1, y1, z1, out.tris, &out.buried);
 }
 bool World::boxFree(V3 f, double h, double H) const { return boxFreeWith(f, h, H, nullptr); }
+bool World::groundBelow(V3 f, double h, double down) const {
+    if (!boxFree(f - V3{ 0, down, 0 }, h, down - 0.02)) return true;
+    Hit hit; return raycast(f + V3{ 0, 0.5, 0 }, { 0, -1, 0 }, down + 0.5, hit);   // (a box wholly under smooth ground's surface touches nothing: a ray finds it)
+}
 bool World::boxFreeWith(V3 f, double h, double H, const SmoothNear* sn, bool objects) const {
     const double e = 1e-5;
     double lo[3] = { f.x - h + e, f.y + e, f.z - h + e }, hi[3] = { f.x + h - e, f.y + H - e, f.z + h - e };

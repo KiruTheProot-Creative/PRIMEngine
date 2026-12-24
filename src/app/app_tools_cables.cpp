@@ -401,8 +401,9 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                     }
                 }
             }
+            heroCarried = false;
             if (heroRollOn) { c.push = true; c.pushVel = heroRollVel; c.jump = false; }
-            else if (heroStepOn && player.onGround && heroCombat.move != Move::None && (heroStepVel != 0 || heroCombat.piece != Piece::Windup)) { c.push = true; c.pushVel = V3{ std::sin(heroYaw), 0, std::cos(heroYaw) } * heroStepVel; }   // (stepping into the swing)
+            else if (heroStepOn && player.onGround && heroCombat.move != Move::None && (heroStepVel != 0 || heroCombat.piece != Piece::Windup)) { heroCarried = c.push = true; c.pushVel = V3{ std::sin(heroYaw), 0, std::cos(heroYaw) } * heroStepVel; }   // (stepping into the swing)
         }
         heroJumpPrev = jumpDown; heroDodgePrev = dodgeDown; heroCrouchKeyPrev = crouchKey;
         if (playMode) HudStaminaStep((float)dt, heroSprint && std::hypot(player.vel.x, player.vel.z) > 1.0);   // (stamina: sprinting drains it, a pause brings it back)
