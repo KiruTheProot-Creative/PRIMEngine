@@ -109,6 +109,7 @@ void App::EnemiesStep(double dt) {
                 enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0, o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180;
                 auto e = enemyEyesOf.find(d->model); if (e == enemyEyesOf.end()) enemyEyesOf[d->model] = mc::enemyEyes(m);
             }
+            enemyLevel(r.run, difficulty(journeyHard).health, difficulty(journeyHard).poise);
             r.scale = k; r.tall = std::max(0.8, m.sy * k * 0.92);
             if (ShifterWatches(o)) { r.run.st = EnemyState::Idle; r.run.clip = shiftClip; r.run.ct = shiftPoseAt; EnemyPose(o, r, *d, m, dt); continue; }   // (the Shifter: not a move while it watches)
             if (r.run.st == EnemyState::Finished) {   // a finisher on him: where and how its clip has him
@@ -186,7 +187,7 @@ void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, 
             auto mi = meshModels.find(d->model); const double stand = mi == meshModels.end() ? 2.5 : enemyKneels(*d, mi->second);
             if (kneels && heroFin.which < 0 && length(V3{ r.pos.x - player.feet.x, 0, r.pos.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5 && FoeFinishable(o) && !FinishersFor(d->model).empty()) hudFinisherNow = true;
             ImVec2 sp; if (!Project(r.pos + V3{ 0, r.tall + 0.4, 0 }, sp)) continue;
-            HudTargetBar(dl, sp, r.run.hp / std::max(1.f, d->health), kneels ? (float)std::max(0.0, 1 - r.run.t / stand) : r.run.poise / std::max(1.f, d->poise), kneels);
+            HudTargetBar(dl, sp, r.run.hp / enemyHealth(*d, r.run), kneels ? (float)std::max(0.0, 1 - r.run.t / stand) : r.run.poise / enemyPoise(*d, r.run), kneels);
         }
     }
 

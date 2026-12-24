@@ -67,6 +67,7 @@ struct EnemySenses {
 struct EnemyRun {
     EnemyState st = EnemyState::Idle; double t = 0;  // how long in it
     float hp = 1, poise = 0; bool set = false;
+    float tough = 1, firm = 1;                       // the journey's level: his health and his poise, times this (enemyLevel)
     std::string clip; double ct = 0; bool cut = false;   // what plays; cut: it changed this step (blend from the last pose)
     int atk = -1, part = 0, piece = 0; double pt = 0;    // the attack: which, its part, 0 windup 1 strike 2 recover, how far into it
     bool active = false; int swing = 0;              // the blade hurts now; counts strikes
@@ -82,6 +83,9 @@ struct EnemyRun {
     bool fair() const { return set && !down(); }     // can be hit, locked on
 };
 void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t seed);
+void enemyLevel(EnemyRun& r, float health, float poise);   // (changed in a fight: he keeps his share of both)
+inline float enemyHealth(const EnemyDef& d, const EnemyRun& r) { return d.health * r.tough > 1 ? d.health * r.tough : 1.f; }
+inline float enemyPoise(const EnemyDef& d, const EnemyRun& r) { return d.poise * r.firm > 1 ? d.poise * r.firm : 1.f; }
 void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySenses& s, double pxBlocks, double dt);
 // a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);

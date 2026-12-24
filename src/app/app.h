@@ -523,7 +523,7 @@ struct App {
     bool MenuHeroDraw(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse); void RenderMenuHero(float dt);
     bool menuHeroFree = false; PictureCamera menuHeroCam;   // (the character creator: its own camera)
     // the difficulty (app_difficulty.cpp; difficulty.h): the journey's; its screen: the level under the pointer, how often it was asked (3: gone)
-    int journeyHard = kNormal, flowHard = kNormal, flowAsk = 0, flowAskYes = 0; float flowAskT = 0, hardFade = 0, eyeX = 1249, eyeY = 440, eyeS = 0.8f, hardBars[2] = { 1, 1 }; bool menuFoeOn = false, journeyFell = false; int foeFor = -1; double foeFade = 0; std::vector<double> foePose, foeFrom;
+    int journeyHard = kNormal, flowHard = kNormal, flowAsk = 0, flowAskYes = 0; float flowAskT = 0, hardFade = 0, eyeX = 1249, eyeY = 440, eyeS = 0.8f, hardBars[4] = { 1, 1, 1, 1 }; bool menuFoeOn = false, journeyFell = false; int foeFor = -1; double foeFade = 0; std::vector<double> foePose, foeFrom;
     void DifficultyDraw(ImDrawList* dl, const uik::MenuSpace& m, float dt, float a, ImVec2 mouse, bool click); bool DifficultyKey(WPARAM k, bool repeat); void DifficultyBegin(); bool RenderMenuFoe(float w, float h, float dt); const EnemyDef* DifficultyFoe() const; void JourneyFell(); void JourneyOver();
     void DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what);
     // the character creator (app_creator.cpp; keeperlook.h): the keeper's look now, his head in small pictures (hair styles, the journeys)

@@ -63,7 +63,7 @@ bool App::DifficultyKey(WPARAM k, bool repeat) {
 void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, ImVec2 mouse, bool click) {
         const float s = m.s; const ImVec2 scr = ImGui::GetIO().DisplaySize; const bool last = flowHard == kOneLife; const Difficulty& D = difficulty(flowHard);
         auto ease = [&](float& v, float to, float secs) { v += (to - v) * (1 - std::exp(-dt * 4 / secs)); };
-        ease(hardFade, last ? 1.f : 0.f, 0.35f); ease(hardBars[0], D.damage, 0.25f); ease(hardBars[1], D.speed, 0.25f);
+        ease(hardFade, last ? 1.f : 0.f, 0.35f); const float lv[4] = { D.damage, D.speed, D.health, D.poise }; for (int i = 0; i < 4; i++) ease(hardBars[i], lv[i], 0.25f);
         const bool ask = flowAsk > 0; ease(eyeX, ask ? 834.f : 1249.f, 0.9f); ease(eyeY, flowAsk >= 2 ? 290.f : ask ? 350.f : 440.f, 0.9f); ease(eyeS, flowAsk == 3 ? 2.6f : flowAsk == 2 ? 2.1f : flowAsk == 1 ? 1.35f : 0.8f, 0.9f);
         dl->AddRectFilled(ImVec2(0, 0), scr, col(0x060607, 0.62f * a));
         UiGlow(dl, m.P(1375, 497), 540 * s, 0x96969C, 0.26f * a * (1 - hardFade));
@@ -80,13 +80,14 @@ void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, 
             if (on) UiDiamond(dl, m.P(L + 29, y + 29), 6 * s, col(pal::textBright, a)); SpacedText(dl, 26 * s, m.P(L + 52, y + 29), col(on ? 0xFFFFFF : 0xA9A9A9, a), difficulty(i).name, 0.05f, 0);
             if (over && click && flowHard != i) { flowHard = i; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); }
         }
-        { const float w = SpacedWidth(24 * s, D.about, 0.02f) / s; SpacedText(dl, 24 * s * std::min(1.f, W / std::max(1.f, w)), m.P(L, 678), col(0xCFCFCF, a), D.about, 0.02f, 0); }
-        for (int i = 0; i < 2; i++) {   // (the mark in the middle: 100 %)
-            const float y = 739 + i * 43.f, x0 = L + 228, x1 = L + W - 102; SpacedText(dl, 23 * s, m.P(L, y), col(pal::metalHi, a), i ? "Speed of enemies" : "Damage you take", 0.02f, 0);
-            dl->AddRectFilled(m.P(x0, y - 3), m.P(x1, y + 3), col(0xA9A9A9, 0.18f * a)); dl->AddRectFilled(m.P(x0, y - 3), m.P(x0 + (x1 - x0) * std::min(1.f, hardBars[i] / 2), y + 3), col(pal::text, a)); dl->AddLine(m.P((x0 + x1) * 0.5f, y - 8), m.P((x0 + x1) * 0.5f, y + 8), col(0x8A8A8A, a), 1);
-            char t[16]; snprintf(t, sizeof t, "%d %%", (int)std::lround((i ? D.speed : D.damage) * 100)); SpacedText(dl, 26 * s, m.P(L + W, y), col(0xFFFFFF, a), t, 0.01f, 1);
+        { const float w = SpacedWidth(24 * s, D.about, 0.02f) / s; SpacedText(dl, 24 * s * std::min(1.f, W / std::max(1.f, w)), m.P(L, 640), col(0xCFCFCF, a), D.about, 0.02f, 0); }
+        static const char* kBar[4] = { "Damage you take", "Speed of enemies", "Health of enemies", "Poise of enemies" }; const float most = 3.5f;
+        for (int i = 0; i < 4; i++) {   // (the mark: 100 %)
+            const float y = 690 + i * 38.f, x0 = L + 228, x1 = L + W - 102; SpacedText(dl, 23 * s, m.P(L, y), col(pal::metalHi, a), kBar[i], 0.02f, 0);
+            dl->AddRectFilled(m.P(x0, y - 3), m.P(x1, y + 3), col(0xA9A9A9, 0.18f * a)); dl->AddRectFilled(m.P(x0, y - 3), m.P(x0 + (x1 - x0) * std::min(1.f, hardBars[i] / most), y + 3), col(pal::text, a)); dl->AddLine(m.P(x0 + (x1 - x0) / most, y - 8), m.P(x0 + (x1 - x0) / most, y + 8), col(0x8A8A8A, a), 1);
+            char t[16]; snprintf(t, sizeof t, "%d %%", (int)std::lround(lv[i] * 100)); SpacedText(dl, 26 * s, m.P(L + W, y), col(0xFFFFFF, a), t, 0.01f, 1);
         }
-        SpacedText(dl, 21 * s, m.P(L, 832), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0.02f, 0);
+        SpacedText(dl, 21 * s, m.P(L, 846), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0.02f, 0);
         auto button = [&](float x, float y, float w, float h, const char* t, bool main) {
             const bool over = !padLast && inRectM(mouse, x, y, w, h); dl->AddRectFilled(m.P(x, y), m.P(x + w, y + h), main || over ? col(0xA9A9A9, (over ? 0.26f : 0.16f) * a) : col(0x000000, 0.6f * a));
             dl->AddRect(m.P(x, y), m.P(x + w, y + h), main ? col(pal::textBright, a) : col(0xA9A9A9, (over ? 0.8f : 0.4f) * a), 0.f, 0, 1.f); SpacedText(dl, 19 * s, m.P(x + w * 0.5f, y + h * 0.5f), col(main || over ? 0xFFFFFF : pal::metalHi, a), t, 0.14f); return over && click; };

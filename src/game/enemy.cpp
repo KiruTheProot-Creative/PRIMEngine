@@ -106,7 +106,7 @@ static void play(EnemyRun& r, const std::string& c, bool again = false) { if (r.
 static bool passed(double was, double now, double frame) { return was < frame * F && now >= frame * F; }
 
 void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t seed) {
-    r = EnemyRun{}; r.rng = seed * 2654435761u | 1; r.hp = d.health; r.risesLeft = d.rises; r.set = true; r.heap = heap; r.dead = dead; r.fidget = 4 + r.rnd() * 12;
+    const float tough = r.tough, firm = r.firm; r = EnemyRun{}; r.tough = tough; r.firm = firm; r.rng = seed * 2654435761u | 1; r.hp = enemyHealth(d, r); r.risesLeft = d.rises; r.set = true; r.heap = heap; r.dead = dead; r.fidget = 4 + r.rnd() * 12;
     if (heap || dead) { r.st = EnemyState::Pile; r.eyes = 0; r.clip = d.prefix + "pile"; r.ct = r.rnd() * 3; } else { r.clip = d.prefix + "idle"; r.ct = r.rnd() * 3; }
     if (dead) r.hp = 0;
 }
@@ -128,7 +128,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
     if (!r.set) enemyStart(d, r, false, false, r.rng);
     const std::string& P = d.prefix; const double sp = d.speed, before = r.ct; r.cut = false; r.sounds = 0; r.died = false; r.active = false; r.ahead = r.side = r.turn = 0; r.face = true;
     r.t += dt; r.ct += dt; r.sinceHit += dt; r.calm = std::max(0.0, r.calm - dt); if (r.calm <= 0 && r.sinceHit > 2.5) r.flinches = 0;
-    if (r.sinceHit > 3 && r.st != EnemyState::Stagger) r.poise = std::max(0.f, r.poise - (float)dt * d.poise * 0.25f);
+    if (r.sinceHit > 3 && r.st != EnemyState::Stagger) r.poise = std::max(0.f, r.poise - (float)dt * enemyPoise(d, r) * 0.25f);
     const double body = std::max(0.0, s.bodyR - 0.1) / pxb, px = std::max(0.0, s.dist / pxb - body);   // (to the near side of him, in his pixels)
     const bool level = std::fabs(s.up) < 1.6, spots = s.heroAlive && s.sees && std::fabs(s.up) < 6 && (s.dist < d.hearing || (s.dist < d.sight && std::fabs(s.angle) < 75));
     if (s.sees && s.heroAlive) r.unseen = 0; else r.unseen += dt;
@@ -213,7 +213,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
     case EnemyState::Pile:
         if (r.dead) break;
         if (r.wake < 0) { if (s.heroAlive && s.sees && std::fabs(s.up) < 3 && s.dist < (r.heap ? 4.5 : 9) && (r.heap || r.t > 3.5)) r.wake = 0; }
-        else { r.wake += dt; r.eyes = (float)std::min(1.0, r.wake / 0.5); if (r.wake >= 0.6) { go(r, EnemyState::Rise); play(r, P + "rise"); r.cut = false; r.eyes = 1; r.hp = r.heap ? d.health : d.health * 0.6f; r.poise = 0; r.heap = false; r.wake = -1; } }
+        else { r.wake += dt; r.eyes = (float)std::min(1.0, r.wake / 0.5); if (r.wake >= 0.6) { go(r, EnemyState::Rise); play(r, P + "rise"); r.cut = false; r.eyes = 1; r.hp = enemyHealth(d, r) * (r.heap ? 1 : 0.6f); r.poise = 0; r.heap = false; r.wake = -1; } }
         break;
     case EnemyState::Rise:
         if (passed(before, r.ct, 20)) sound(EnemyDef::Rise);
@@ -224,12 +224,16 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
     case EnemyState::Home:
         r.face = false;
         if (spots && s.home < d.lose * 0.8) { go(r, EnemyState::Chase); break; }
-        if (s.home < 0.5) { r.hp = d.health; r.poise = 0; play(r, P + "idle"); r.turn = 160; if (std::fabs(s.homeTurn) < 4) { go(r, EnemyState::Idle); r.fidget = 6 + r.rnd() * 10; } break; }
+        if (s.home < 0.5) { r.hp = enemyHealth(d, r); r.poise = 0; play(r, P + "idle"); r.turn = 160; if (std::fabs(s.homeTurn) < 4) { go(r, EnemyState::Idle); r.fidget = 6 + r.rnd() * 10; } break; }
         play(r, P + "walk"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = WALK * sp; r.turn = 200;
         break;
     }
 }
 
+void enemyLevel(EnemyRun& r, float health, float poise) {
+    if (r.tough == health && r.firm == poise) return; health = std::max(0.01f, health); poise = std::max(0.01f, poise);
+    r.hp *= health / r.tough; r.poise *= poise / r.firm; r.tough = health; r.firm = poise;
+}
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side) {
     if (!r.fair()) return -1;
     const bool kneels = r.st == EnemyState::Stagger; if (kneels) dmg *= d.openDamage; r.hp -= dmg; r.sinceHit = 0; r.unseen = 0; r.sounds |= 1u << EnemyDef::Hurt;
@@ -240,7 +244,7 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
     }
     if (r.st == EnemyState::Rise || kneels) return dmg;   // (pulling himself together, or on his knee already)
     r.poise += stagger;
-    if (r.poise >= d.poise) { r.poise = 0; go(r, EnemyState::Stagger); play(r, d.prefix + "stagger", true); return dmg; }
+    if (r.poise >= enemyPoise(d, r)) { r.poise = 0; go(r, EnemyState::Stagger); play(r, d.prefix + "stagger", true); return dmg; }
     const bool swinging = r.st == EnemyState::Attack && (r.piece == 1 || (r.piece == 0 && (r.part > 0 || r.pt > 0.35)));   // (too far into the swing to be stopped)
     if (swinging || r.calm > 0) return dmg;
     if (++r.flinches >= 3) { r.calm = 2.2; r.flinches = 0; }   // (hit three times in a row, he has had enough: the next ones don't stop him, and he strikes back)
