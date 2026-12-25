@@ -950,6 +950,14 @@ void App::EditorUI() {
         Viewport();
     }
 
+void App::PopupsWatch() {   // a question that is open must be answerable: everything else waits for it (under a white veil)
+        ImGuiWindow* q = ImGui::GetTopMostPopupModal(); if (!q) { popupHeld = 0; return; }
+        captureNext = false; if (captured) { Capture(false); if (playMode && !talk.choosing) paused = true; }   // (the game had the mouse caught: nothing could be clicked, not even the question)
+        const ImVec2 D = ImGui::GetIO().DisplaySize, mid(q->Pos.x + q->Size.x * 0.5f, q->Pos.y + q->Size.y * 0.5f);
+        if (q->WasActive && D.x > 64 && D.y > 64 && (mid.x < 0 || mid.y < 0 || mid.x > D.x || mid.y > D.y)) ImGui::SetWindowPos(q, ImVec2(std::max(0.f, (D.x - q->Size.x) * 0.5f), std::max(0.f, (D.y - q->Size.y) * 0.5f)));
+        const double was = popupHeld; popupHeld += frameDt; if (was < 20 && popupHeld >= 20) HangNote(std::string("the question \"") + q->Name + "\" has been open for 20 s, at " + std::to_string((int)q->Pos.x) + "," + std::to_string((int)q->Pos.y) + ", " + std::to_string((int)q->Size.x) + "x" + std::to_string((int)q->Size.y) + (q->WasActive ? "" : ", NOT DRAWN"));
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (popupHeld > 1 && !q->WasActive)) ImGui::ClosePopupToLevel(0, true);   // (Esc: never mind; one nobody draws any more: gone)
+    }
 void App::Popups() {
         if (wantPopup) { ImGui::OpenPopup(wantPopup); wantPopup = nullptr; }
         AssetPopups();

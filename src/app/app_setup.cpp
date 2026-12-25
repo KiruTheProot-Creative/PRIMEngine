@@ -354,6 +354,7 @@ void App::Init() {
         }
         static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = gameOnly ? nullptr : ini.c_str();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        ImGui::GetCurrentContext()->ConfigNavWindowingKeyNext = ImGui::GetCurrentContext()->ConfigNavWindowingKeyPrev = 0;   // (no Ctrl+Tab window switcher: Ctrl is sprint and Tab the menu, and it lays a white veil over everything)
         Style();
         ImGui_ImplWin32_Init(hwnd); ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
         PadInit();   // (controllers)

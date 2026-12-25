@@ -138,6 +138,7 @@ using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 using namespace mc;
 
+void HangStart(); void HangBeat(); void HangAfter(int ms); void HangNote(const std::string& what);   // main.cpp: a freeze writes where it stands into hang.txt
 inline std::string g_shotLog;   // screenshot mode: errors go to this file instead of a message box
 inline void Log(const std::string& line) { if (g_shotLog.empty()) return; std::ofstream f(g_shotLog, std::ios::app); f << line << "\n"; }
 [[noreturn]] inline void Fatal(const std::string& what, HRESULT hr = S_OK) {
@@ -1828,7 +1829,7 @@ struct App {
     void EditorUI();
 
     // ---- questions (import, delete)
-    void Popups();
+    void Popups(); void PopupsWatch(); double popupHeld = 0; bool presentBad = false, asleep = false;   // a question is open: the mouse is free, and it is on the screen
 
     // ================================================================== screenshot mode (--screenshots <folder>)
     std::string shotDir; bool quickLook = false;

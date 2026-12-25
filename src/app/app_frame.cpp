@@ -29,6 +29,21 @@ int App::RunQuickLook() {
             BlockDef d = reg.get(lampB); d.name = c.first; d.lightColor = c.second; if (!reg.find(c.first)) reg.add(d);
         }
         CreateWorld("Quick look", 0); Capture(false); buildDemo(*world, reg);
+        std::string blocked;   // (a wrong one fails the quick look, below)
+        {   // a freeze says where it stands; a question that opens while the game has the mouse can be answered
+            HangStart(); HangAfter(700); HangBeat(); Sleep(2600); HangBeat(); Sleep(600); HangAfter(1 << 30); std::ifstream hf(shotDir + "/hang.txt"); std::string ht((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>()); if (ht.find("RunQuickLook") == std::string::npos || ht.find("went on by itself") == std::string::npos) blocked = "a freeze wasn't reported: " + ht;
+            for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); }
+            const bool cap0 = captured, play0 = playMode; captured = true; ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse; newName = "Test"; wantPopup = "New world"; bool opened = false, freed = false;
+            for (int f = 0; f < 4; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); opened = opened || ImGui::GetTopMostPopupModal() != nullptr; } freed = !captured && !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true); for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); } ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false); const bool closed = !ImGui::GetTopMostPopupModal();
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true); ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, true); for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); } ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, true); bool veil = false; for (int f = 0; f < 20; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); veil = veil || ImGui::GetCurrentContext()->NavWindowingTarget; }
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, false); ImGui::GetIO().AddKeyEvent(ImGuiKey_LeftCtrl, false); ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false); for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); }
+            if (!opened || !freed || !closed || veil) blocked += " the interface can be blocked (question opened " + std::to_string(opened) + ", mouse freed " + std::to_string(freed) + ", Esc closes it " + std::to_string(closed) + ", Ctrl+Tab veil " + std::to_string(veil) + ")";
+            {   // minimised: the panels keep their size
+                const float w0 = ImGui::GetMainViewport()->Size.x; asleep = true; for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); } asleep = false; if (std::fabs(ImGui::GetMainViewport()->Size.x - w0) > 1) blocked += " minimising squashes the panels";
+            }
+            captured = cap0; playMode = play0; paused = false; Log(blocked.empty() ? "freezes are reported, questions can always be answered: yes" : "FAILED: " + blocked);
+        }
         auto waitLoaded = [&]() {
             I3 pc = chunkOf(ifloor(player.feet.x), ifloor(player.feet.y), ifloor(player.feet.z)); int frames = 0;
             for (; frames < 3000; frames++) {
@@ -285,7 +300,7 @@ int App::RunQuickLook() {
             s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); RebuildSolids();
         }
-        std::string titleProblem;
+        std::string titleProblem = blocked;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
             auto uiFrame = [&](float dt) {
                 titleOld.clear();
@@ -1153,7 +1168,9 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         ImGui::GetStyle().FontScaleMain = settings.uiScale;
         titleOld.clear();   // (the last frame has been drawn: the closed title's textures can go)
         GameFontStep();   // (the game's font, the first time a game screen shows: ImGui takes fonts between frames)
-        ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
+        ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
+        if (ImVec2& ds = ImGui::GetIO().DisplaySize; asleep || ds.x < 32 || ds.y < 32) ds = ImVec2((float)cw, (float)ch);   // (minimised: the window has no size - the panels keep theirs instead of being squashed to nothing)
+        ImGui::NewFrame();
         if (emissionDirty && !ImGui::IsAnyItemActive()) { emissionDirty = false; ChangeBlocks([] {}); }   // an emission map or its light changed: textures, block light and models again
         ev = EditorView();
         if (titleOn) TitleFrame((float)dt);   // (the title screen: nothing else - Options can open over it)
@@ -1174,7 +1191,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         }
         OptionsFrame((float)dt);   // (the game's Options menu: over the title screen or the pause menu)
         if (showSettings) SettingsWindow();
-        Popups();
+        Popups(); PopupsWatch();
         ScreenSoundsWatch();
         TitleBlackFade((float)dt);
         ImGui::Render();
@@ -1201,7 +1218,8 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
 void App::Frame(double dt) {
         FrameBody(dt);
         CpuMark("waiting for the screen (VSync) or the card");
-        swap->Present(settings.vsync ? 1 : 0, (!settings.vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        const HRESULT shown = swap->Present(settings.vsync ? 1 : 0, (!settings.vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        if (FAILED(shown) && !presentBad) { presentBad = true; char t[160]; snprintf(t, sizeof t, "the graphics card stopped answering (0x%08X, reason 0x%08X)", (unsigned)shown, (unsigned)dev->GetDeviceRemovedReason()); HangNote(t); }
         retired.clear();
         CpuMark("frame cap (waiting on purpose)"); FrameCap();
         CpuEnd(); NoteFrame(); BenchNote();
