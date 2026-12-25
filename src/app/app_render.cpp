@@ -168,6 +168,7 @@ void App::GpuEnd() {
             }
             if (bench.on && bench.cost) { if (bench.measuring) { bench.gAcc += tot; bench.gN++; } }
             else if (bench.on && bench.t > 0.5) { bench.gms.push_back((float)tot); for (auto& kv : now) bench.gpuSum[kv.first] += kv.second; }
+            if (perfCheck) { now["whole frame"] = tot; perfGpu.push_back(now); }
             for (auto& kv : gpuT.ms) kv.second *= 0.9;
             for (auto& kv : now) gpuT.ms[kv.first] += kv.second * 0.1;
             gpuT.total = gpuT.total * 0.9 + tot * 0.1;
@@ -932,22 +933,22 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         UpdateCaveCulling(vp);
         {   // the depth of everything solid first (no colour: cheap), so the heavy lighting runs once per pixel, not once for every wall behind it
             ID3D11RenderTargetView* four[4] = { hdrRTV.Get(), surfRTV.Get(), indRTV.Get(), albRTV.Get() };
-            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->PSSetShader(nullptr, nullptr, 0); fadeDepthPass = true; drawChunks(vp, 0, false, true); fadeDepthPass = false;
+            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->PSSetShader(nullptr, nullptr, 0); if (perfSplit) GpuMark("blocks 1: solid depth"); fadeDepthPass = true; drawChunks(vp, 0, false, true); fadeDepthPass = false;
             if (settings.hideHidden) {   // that depth made small, for hiding what is behind things a frame or two from now
-                ctx->OMSetRenderTargets(0, nullptr, nullptr); HizBuild(vp);
+                if (perfSplit) GpuMark("blocks 2: depth made small"); ctx->OMSetRenderTargets(0, nullptr, nullptr); HizBuild(vp);
                 ctx->RSSetViewports(1, &v); ctx->RSSetState(rsCull.Get()); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
             } else hizHave = false;
-            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); drawChunks(vp, 1, false, true);   // leaves too: only their holes (after the hiding map: it stays as it was)
+            ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); if (perfSplit) GpuMark("blocks 3: leaf depth"); drawChunks(vp, 1, false, true);   // leaves too: only their holes (after the hiding map: it stays as it was)
             ctx->OMSetRenderTargets(4, four, dsv.Get()); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
         }
         GpuMark("grass blades"); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
         DrawGrass(vp);   // on the grass tops near you: before the blocks' lighting (they write their own depth), so the ground they cover isn't lit for nothing
         GpuMark("blocks and models"); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
-        ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(vp, 0, true, true);
+        ctx->PSSetShader(psOpaque.Get(), nullptr, 0); if (perfSplit) GpuMark("blocks 4: solid light"); drawChunks(vp, 0, true, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
         partsDrawnShown = partsDrawn; partsCulledShown = partsCulled; caveHiddenShown = caveHidden; cookHiddenShown = cookHidden; lodDrawnShown = lodDrawn; hizHiddenShown = hizHidden; cascDrawnShown = cascDrawn; cascDrawn = 0; triViewShown = triView; triSunShown = triSun; triView = 0; triSun = 0; lshFacesShown = lshFacesDrawn; lshFacesDrawn = 0;
         ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);   // (their depth is already there: each leaf pixel lit once - the nearest)
-        ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(vp, 1, false, true);
+        ctx->PSSetShader(psCutout.Get(), nullptr, 0); if (perfSplit) GpuMark("blocks 5: leaf light"); drawChunks(vp, 1, false, true);
         ctx->OMSetDepthStencilState(dsOn.Get(), 0);
 
         GpuMark("ambient occlusion");

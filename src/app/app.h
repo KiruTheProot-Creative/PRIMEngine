@@ -1848,7 +1848,8 @@ struct App {
     ComPtr<ID3D11Texture2D> cascStatic; ComPtr<ID3D11DepthStencilView> cascStaticDSV[4]; bool cascStaticOk[4] = { false, false, false, false };   // every map's blocks and still things, kept (slice c for map c)
     std::vector<I3> cascAdd[4]; bool cascEdit[4] = { false, false, false, false }; uint64_t cascFullAt[4] = { 0, 0, 0, 0 }; uint64_t cascHidSig = 0;   // per map: chunks to draw on top of the kept part at its next beat; blocks changed in it (taken away?) - all again soon; when it was last drawn whole
     std::vector<I3> meshesAdded, meshesEdited;   // this frame's new chunk meshes: only added to (a new chunk, or new light / a neighbour came) - or its blocks changed
-    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool facingRest = false;   // (the perf check: the sides left out drawn after all, behind the rest - they must change nothing)
+    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool perfSplit = false; std::vector<std::map<std::string, double>> perfGpu;   // the perf check: the blocks' passes timed one by one; each finished frame's times as they are
+    bool facingRest = false;   // (the perf check: the sides left out drawn after all, behind the rest - they must change nothing)
     bool facingOn = true, shortIndex = true, oneList = true;   // oneList: what the camera sees is worked out once a frame, not in each pass
      uint64_t triMirror = 0, viewDraws = 0;   // facingOn: sides turned away from the eye are not sent (facing.h)
     uint64_t triView = 0, triSun = 0, triViewShown = 0, triSunShown = 0;   // triangles drawn a frame: the camera's view (depth + lit passes), the sun's maps
