@@ -247,7 +247,7 @@ struct alignas(16) FrameCB {
 };
 struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4] = { 0, 1, 0, 0 }, az[4] = { 0, 0, 1, 0 }; };   // axes: objects are turned and sized
 
-struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; FaceSort sortO, sortC; UINT inst = 0; std::vector<GrassTop> grass; uint32_t ver = 0;   // ver: its blocks' version when this mesh was made (a new mesh, same version: only light or a neighbour changed)
+struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; FaceSort sortO, sortC; DXGI_FORMAT ixO = DXGI_FORMAT_R32_UINT, ixC = DXGI_FORMAT_R32_UINT; UINT inst = 0; std::vector<GrassTop> grass; uint32_t ver = 0;   // ver: its blocks' version when this mesh was made (a new mesh, same version: only light or a neighbour changed)
     bool fadeNew = true, fadeShown = false, fading = false, fadeGone = false; double fadeT0 = 0; };   // (fading in / out as far copies take over or give way - App::UpdateFades)   // grass: its grass tops (blades drawn on the ones near you)   // inst: its place in the origins list (its own while it exists)
 struct ModelGpu { std::vector<std::pair<I3, GpuChunk>> parts; std::vector<Box3> boxes, boxesStill; bool mesh = false; ComPtr<ID3D11ShaderResourceView> tex; };   // boxesStill: without the moving parts (an open door)
 struct alignas(16) PreviewCB { float vp[16]; float light[4]; float x[4]; };
@@ -1054,6 +1054,7 @@ struct App {
     void BgSpent(double ms) { bgLeft -= ms; }
     void UploadInto(ComPtr<ID3D11Buffer>& b, UINT bind, const void* data, UINT bytes);
     void Upload(const MeshData& m, ComPtr<ID3D11Buffer>& vb, ComPtr<ID3D11Buffer>& ib, UINT& n);
+    void UploadBlocks(const MeshData& m, const FaceSort& s, ComPtr<ID3D11Buffer>& vb, ComPtr<ID3D11Buffer>& ib, UINT& n, DXGI_FORMAT& ix);   // a chunk's or far group's: numbered with 16 bits where that is enough (ix: which); n: everything once
     std::deque<ChunkMesh> meshWait; uint64_t tidyUnloads = ~0ull;   // meshWait: built, not taken in yet (a few milliseconds a frame)
     void CollectMeshes();
     // ---- cave culling: which chunks can be seen from the camera (through air, never back toward it)
@@ -1258,7 +1259,7 @@ struct App {
     std::unordered_set<I3, I3Hash> lodSumBusy, lodBuildBusy[4]; uint64_t lodEpoch = 1; std::vector<LodResult> lodResults;   // (in the background now; results not taken in yet)
     std::shared_ptr<const LodSummary> lodAirPtr = std::make_shared<const LodSummary>();
     bool LodIdle() const { bool b = lodSumBusy.empty(); for (int k = 0; k < 4; k++) b = b && lodBuildBusy[k].empty(); return b && lodQueuePos >= lodQueue.size() && lodPending.empty() && !lodMore && lodResults.empty(); }
-    struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; FaceSort sort; bool built = false; UINT inst = 0; bool fadeShown = false, fading = false, inSel = false; double fadeT0 = 0; };
+    struct LodGroup { ComPtr<ID3D11Buffer> vb, ib; UINT n = 0; FaceSort sort; DXGI_FORMAT ix = DXGI_FORMAT_R32_UINT; bool built = false; UINT inst = 0; bool fadeShown = false, fading = false, inSel = false; double fadeT0 = 0; };
     std::unordered_map<I3, LodGroup, I3Hash> lodGroups[4];   // [level]
     std::unordered_set<I3, I3Hash> lodDirty[4];             // groups to build (again)
     std::unordered_map<I3, I3, I3Hash> lodWaitOn[4]; I3 lodBuildScanAt{ INT_MIN, 0, 0 };   // a group not ready yet: the chunk it was missing (looked at first next time); where the build list was last looked through
@@ -1847,7 +1848,7 @@ struct App {
     ComPtr<ID3D11Texture2D> cascStatic; ComPtr<ID3D11DepthStencilView> cascStaticDSV[4]; bool cascStaticOk[4] = { false, false, false, false };   // every map's blocks and still things, kept (slice c for map c)
     std::vector<I3> cascAdd[4]; bool cascEdit[4] = { false, false, false, false }; uint64_t cascFullAt[4] = { 0, 0, 0, 0 }; uint64_t cascHidSig = 0;   // per map: chunks to draw on top of the kept part at its next beat; blocks changed in it (taken away?) - all again soon; when it was last drawn whole
     std::vector<I3> meshesAdded, meshesEdited;   // this frame's new chunk meshes: only added to (a new chunk, or new light / a neighbour came) - or its blocks changed
-    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool facingOn = true; uint64_t triMirror = 0, viewDraws = 0;   // facingOn: sides turned away from the eye are not sent (facing.h)
+    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool facingOn = true, shortIndex = true; uint64_t triMirror = 0, viewDraws = 0;   // facingOn: sides turned away from the eye are not sent (facing.h)
     uint64_t triView = 0, triSun = 0, triViewShown = 0, triSunShown = 0;   // triangles drawn a frame: the camera's view (depth + lit passes), the sun's maps
     XMFLOAT4X4 cascVPs[4]; V3 cascCam[4]; V3 cascSun[4]; float cascR0[4] = { 0, 0, 0, 0 }; bool cascValid[4] = { false, false, false, false }; int cascSize = 0, cascDrawn = 0, cascDrawnShown = 0;   // the sun's maps: when each was drawn
     ComPtr<ID3D11Texture2D> primePrevZ; ComPtr<ID3D11ShaderResourceView> primePrevZSRV; bool primePrevZOk = false;   // PrimeScaler: the frame before's depth   // auto resolution: a share of the render scale, and the time since it last changed

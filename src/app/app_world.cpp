@@ -1619,6 +1619,14 @@ void App::Upload(const MeshData& m, ComPtr<ID3D11Buffer>& vb, ComPtr<ID3D11Buffe
         UploadInto(ib, D3D11_BIND_INDEX_BUFFER, m.i.data(), (UINT)(m.i.size() * 4));
     }
 
+void App::UploadBlocks(const MeshData& m, const FaceSort& s, ComPtr<ID3D11Buffer>& vb, ComPtr<ID3D11Buffer>& ib, UINT& n, DXGI_FORMAT& ix) {
+        n = s.on ? s.all() : (UINT)m.i.size(); ix = DXGI_FORMAT_R32_UINT; if (!n) { vb.Reset(); ib.Reset(); return; }   // (sorted: the list goes on after n - the sides again, in another order)
+        UploadInto(vb, D3D11_BIND_VERTEX_BUFFER, m.v.data(), (UINT)(m.v.size() * sizeof(Vtx)));
+        if (!shortIndex || m.v.size() > 0xFFFF) { UploadInto(ib, D3D11_BIND_INDEX_BUFFER, m.i.data(), (UINT)(m.i.size() * 4)); return; }
+        static std::vector<uint16_t> half; half.resize(m.i.size()); for (size_t k = 0; k < half.size(); k++) half[k] = (uint16_t)m.i[k];
+        ix = DXGI_FORMAT_R16_UINT; UploadInto(ib, D3D11_BIND_INDEX_BUFFER, half.data(), (UINT)(half.size() * 2));
+    }
+
 void App::CollectMeshes() {
         { std::vector<ChunkMesh> got; workers->collect(got); for (auto& m : got) meshWait.push_back(std::move(m)); }
         auto t0 = std::chrono::steady_clock::now(); double lim = loadingOn ? 40.0 : BgLimit(2.0);   // (a lot finished at once: the rest next frame - it was up to 7 ms)
@@ -1639,8 +1647,8 @@ void App::CollectMeshes() {
                 bool edited = !gi.second && g.ver != ver; g.ver = ver;
                 std::vector<I3>& to = edited ? meshesEdited : meshesAdded; if (to.size() < 512) to.push_back(m.pos);
             }
-            if (gi.second) { chunkFadeNew.push_back(m.pos); g.inst = InstAlloc(); InstSet(g.inst, m.pos.x * (double)CS, m.pos.y * (double)CS, m.pos.z * (double)CS); } Upload(m.opaque, g.vbO, g.ibO, g.nO); Upload(m.cutout, g.vbC, g.ibC, g.nC); Upload(m.water, g.vbW, g.ibW, g.nW); g.grass = std::move(m.grass);
-            g.sortO = m.sortO; g.sortC = m.sortC; if (g.sortO.on) g.nO = g.sortO.all(); if (g.sortC.on) g.nC = g.sortC.all();   // (the index list goes on after that: the sides again, in another order)
+            if (gi.second) { chunkFadeNew.push_back(m.pos); g.inst = InstAlloc(); InstSet(g.inst, m.pos.x * (double)CS, m.pos.y * (double)CS, m.pos.z * (double)CS); } UploadBlocks(m.opaque, m.sortO, g.vbO, g.ibO, g.nO, g.ixO); UploadBlocks(m.cutout, m.sortC, g.vbC, g.ibC, g.nC, g.ixC); Upload(m.water, g.vbW, g.ibW, g.nW); g.grass = std::move(m.grass);
+            g.sortO = m.sortO; g.sortC = m.sortC;
             if (meshesChanged.size() < 512) meshesChanged.push_back(V3{ (m.pos.x + 0.5) * CS, (m.pos.y + 0.5) * CS, (m.pos.z + 0.5) * CS });   // (lamps near it: their shadow maps again)
         }
         BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());

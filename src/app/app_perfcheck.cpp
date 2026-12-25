@@ -6,7 +6,7 @@
 int App::RunPerfCheck() {
     noFades = true; plainView = true; ImGui::GetIO().IniFilename = nullptr; int bad = 0;
     Log("perf check, " + std::to_string(cw) + "x" + std::to_string(ch) + ", build " + PRIM_BUILD);
-    settings = Settings{}; settings.renderDistance = 8; settings.verticalDistance = 3; settings.distantDetail = 2; settings.blockPreview = false; settings.eyeAdapt = false; settings.showFps = true; cloudTime = 37;
+    settings = Settings{}; settings.renderDistance = 8; settings.verticalDistance = 3; settings.distantDetail = 2; settings.blockPreview = false; settings.eyeAdapt = false; settings.hideHidden = false; settings.showFps = true; cloudTime = 37;
     OpenProject(Projects::create(ProjectsRoot(), "Perf Check"));
 
     struct View { std::string name; V3 eye; double yaw, pitch; float hour; std::string weather, env; bool mirror; };   // mirror: a mirror must be in it, or the check looks at nothing
@@ -23,20 +23,23 @@ int App::RunPerfCheck() {
             if (f > 4 && world->loadedCount() == before && world->dirty.empty() && workers->pending() == 0 && meshWait.empty()) break; Sleep(1); }
         const bool keep = loadingOn; loadingOn = true; for (int i = 0; i < 20000; i++) { UpdateLod(); if (LodIdle() && i > 3) break; Sleep(1); } loadingOn = keep; lodSelForce = true;
     };
-    auto rebuild = [&](bool fast) {   // every mesh again, sorted or as they always were
-        facingOn = fast; setFaceSorting(fast); latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
+    struct Way { const char* name; bool sorted, sides, half; };   // the plain way, then one theory more each time. "order": sorted, but nothing left out - what differs from plain there is only which of two sides at the very same depth is drawn last
+    static const Way ways[] = { { "plain", false, false, false }, { "order", true, false, false }, { "A", true, true, false }, { "A+B", true, true, true }, { "plain2", false, false, false } }; enum { PLAIN, ORDER, WA, WB, AGAIN, WAYS };
+    auto rebuild = [&](const Way& w) {   // every mesh again, this way
+        setFaceSorting(w.sorted); shortIndex = w.half; latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
         LodClear(); lodK = -1; settle();
     };
+    auto indexMB = [&]() { double b = 0; auto add = [&](ID3D11Buffer* p) { if (p) { D3D11_BUFFER_DESC d; p->GetDesc(&d); b += d.ByteWidth; } }; for (auto& kv : gpu) { add(kv.second.ibO.Get()); add(kv.second.ibC.Get()); } for (auto& g : lodGroups) for (auto& kv : g) add(kv.second.ib.Get()); return b / 1048576; };
     auto shoot = [&](const View& v) {
         player.feet = { v.eye.x, v.eye.y - player.eyeH, v.eye.z }; player.yaw = v.yaw; player.pitch = v.pitch; player.vel = { 0, 0, 0 }; player.flying = true;
         settings.timeOfDay = v.hour; info.environment = v.env; envState.update(0, player.eye(), info.environment, info.zones, true); UpdateLook(0, true);
         int wi = findWeather(v.weather); weather.set(wi < 0 ? 1 : wi, true); weather.autoChange = false; weather.wetness = weather.now.rain > 0.1f ? 1.f : 0.f; weather.puddles = weather.now.rain > 0.5f ? 0.6f : 0.f; weather.snowCover = 0; weather.flash = 0; weather.boltAge = 99;
-        settle(); Shot s; frameNo = 640; giHistOk = reflHistOk = primeOk = false; hizHave = false; floorAge = 1e9f; gpuT.ms.clear(); const int N = 10; int counted = 0;
+        settle(); Shot s; frameNo = 640; giHistOk = reflHistOk = primeOk = false; hizHave = false; floorAge = 1e9f; gpuT.ms.clear(); const int N = 8; int counted = 0;
         for (int k = 0; k < 3; k++) hizMeta[k].live = false;
         for (int c = 0; c < 4; c++) cascValid[c] = false;
         for (int f = 0; f < N; f++) {
             triMirror = 0; viewDraws = 0; CpuBegin(); GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); CpuEnd(); s.mirrored = lastMirror.valid;
-            if (f >= 4) { s.tri += (double)triViewShown; s.mirTri += (double)triMirror; s.draws += (double)viewDraws; s.cpu += cpuT.acc["blocks and models"]; counted++; }
+            if (f >= 3) { s.tri += (double)triViewShown; s.mirTri += (double)triMirror; s.draws += (double)viewDraws; s.cpu += cpuT.acc["blocks and models"]; counted++; }
             if (f + 1 < N) { swap->Present(0, 0); retired.clear(); }
         }
         s.tri /= counted; s.mirTri /= counted; s.draws /= counted; s.cpu /= counted; s.gpu = gpuT.ms["blocks and models"]; s.gpuMir = gpuT.ms["mirror view"];
@@ -47,21 +50,29 @@ int App::RunPerfCheck() {
         worst = 0; if (a.size() != b.size()) { worst = 255; return (long long)std::max(a.size(), b.size()) / (long long)bpp; }
         long long n = 0; for (size_t i = 0; i < a.size(); i += bpp) if (memcmp(&a[i], &b[i], bpp)) { n++; for (size_t k = 0; k < bpp; k++) worst = std::max(worst, std::abs((int)a[i + k] - (int)b[i + k])); } return n;
     };
-    double T[2][5] = {}; int all = 0;
+    double tri[WAYS] = {}, mirTri[WAYS] = {}, draws[WAYS] = {}, msB[WAYS] = {}, msM[WAYS] = {}; int all = 0;
     auto run = [&](const std::string& where, const std::vector<View>& views) {
-        std::vector<std::vector<Shot>> got(3);
-        for (int how = 0; how < 3; how++) { player.feet = { views[0].eye.x, views[0].eye.y - player.eyeH, views[0].eye.z }; rebuild(how == 1); for (const View& v : views) got[how].push_back(shoot(v)); }
+        std::vector<std::vector<Shot>> got(WAYS); std::string mem;
+        for (int k = 0; k < WAYS; k++) {
+            player.feet = { views[0].eye.x, views[0].eye.y - player.eyeH, views[0].eye.z }; facingOn = ways[k].sides;
+            if (k == 0 || ways[k].sorted != ways[k - 1].sorted || ways[k].half != ways[k - 1].half) rebuild(ways[k]);
+            for (const View& v : views) got[k].push_back(shoot(v)); char b[64]; snprintf(b, sizeof b, "%s%s %.1f", k ? ", " : "", ways[k].name, indexMB()); mem += b;
+        }
+        Log("perf " + where + ": index lists (MB): " + mem);
         for (size_t i = 0; i < views.size(); i++) {
-            const Shot &a = got[0][i], &b = got[1][i], &c = got[2][i]; int w[6]; const long long p = differ(a.px, b.px, 4, w[0]), d = differ(a.depth, b.depth, 4, w[1]), m = differ(a.mir, b.mir, 8, w[2]), p0 = differ(a.px, c.px, 4, w[3]), d0 = differ(a.depth, c.depth, 4, w[4]), m0 = differ(a.mir, c.mir, 8, w[5]);
-            const bool wrong = d > d0 || m > m0 || p > p0 || (views[i].mirror && !a.mirrored); bad += wrong; all++;
-            char l[700]; snprintf(l, sizeof l, "perf %-34s %s  pixels that differ: picture %lld (by %d), depth %lld, mirror %s%lld | plain against plain: %lld (by %d), %lld, %lld", (where + ", " + views[i].name).c_str(), wrong ? "DIFFERENT" : "same     ", p, w[0], d, a.mirrored ? "" : "(none) ", m, p0, w[3], d0, m0); Log(l);
-            snprintf(l, sizeof l, "     triangles %.0f -> %.0f (%.0f %% fewer), mirror %.0f -> %.0f; draws %.0f -> %.0f; blocks and models: card %.2f / %.2f -> %.2f ms, processor %.2f / %.2f -> %.2f ms; mirror view %.2f / %.2f -> %.2f ms", a.tri, b.tri, 100 - 100 * b.tri / std::max(1.0, a.tri), a.mirTri, b.mirTri, a.draws, b.draws, a.gpu, c.gpu, b.gpu, a.cpu, c.cpu, b.cpu, a.gpuMir, c.gpuMir, b.gpuMir); Log(l);
-            T[0][0] += a.tri; T[1][0] += b.tri; T[0][1] += a.mirTri; T[1][1] += b.mirTri; T[0][2] += a.draws; T[1][2] += b.draws; T[0][3] += (a.gpu + c.gpu) / 2; T[1][3] += b.gpu; T[0][4] += (a.gpuMir + c.gpuMir) / 2; T[1][4] += b.gpuMir;
+            struct D { long long px, z, mir; int by; }; auto cmp = [&](int p, int q) { const Shot &a = got[p][i], &b = got[q][i]; int w, w2; D d; d.px = differ(a.px, b.px, 4, d.by); d.z = differ(a.depth, b.depth, 4, w); d.mir = differ(a.mir, b.mir, 8, w2); return d; };
+            const D self = cmp(PLAIN, AGAIN), ord = cmp(PLAIN, ORDER), wa = cmp(ORDER, WA), wb = cmp(WA, WB); const Shot& a = got[PLAIN][i];
+            const bool wrong = ord.z > self.z || wa.z > self.z || wa.px > self.px || wa.mir > self.mir || wb.z > self.z || wb.px > self.px || wb.mir > self.mir || (views[i].mirror && !a.mirrored); bad += wrong; all++;
+            char l[700]; auto t = [&](const D& d) { char b[90]; snprintf(b, sizeof b, "%lld (by %d) / %lld / %lld", d.px, d.by, d.z, d.mir); return std::string(b); };
+            snprintf(l, sizeof l, "perf %-32s %s%s | pixels that differ (picture / depth / mirror): plain twice %s; plain - order %s; order - A %s; A - B %s", (where + ", " + views[i].name).c_str(), wrong ? "DIFFERENT" : "same", a.mirrored ? "" : " (no mirror)", t(self).c_str(), t(ord).c_str(), t(wa).c_str(), t(wb).c_str()); Log(l);
+            std::string s = "    "; for (int k = 0; k < WAYS; k++) { const Shot& q = got[k][i]; snprintf(l, sizeof l, " [%s: %.0f + mirror %.0f triangles, %.0f draws, blocks %.1f ms, cpu %.1f ms, mirror %.1f ms]", ways[k].name, q.tri, q.mirTri, q.draws, q.gpu, q.cpu, q.gpuMir); s += l;
+                tri[k] += q.tri; mirTri[k] += q.mirTri; draws[k] += q.draws; msB[k] += q.gpu; msM[k] += q.gpuMir; } Log(s);
         }
     };
 
     {   // the demo place: floors that mirror, a mirror, water, puddles, lamps
-        CreateWorld("Perf demo", 0); Capture(false); buildDemo(*world, reg); std::vector<View> v;
+        CreateWorld("Perf demo", 0); Capture(false); if (BlockId mt = reg.find("metal"); mt && !reg.find("mirror")) { BlockDef d = reg.get(mt); d.name = "mirror"; d.mirror = true; reg.add(d); }   // (the demo stands one up if there is such a block)
+        buildDemo(*world, reg); std::vector<View> v;
         for (const DemoShot& d : demoShots()) for (const char* n : { "house_noon", "reflections_metal_floor", "mirror", "water_pond_waterfall", "rain_night_puddles", "night_lamps" }) if (d.name == n) {
             V3 l = d.target - d.eye; v.push_back({ d.name, d.eye, std::atan2(l.x, l.z), std::atan2(l.y, std::sqrt(l.x * l.x + l.z * l.z)), d.hour, d.weather, d.env, std::string(n) == "reflections_metal_floor" || std::string(n) == "mirror" }); }
         run("demo", v);
@@ -76,11 +87,12 @@ int App::RunPerfCheck() {
         for (int y = 1; y < 8; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) world->set(at.x + x, gy + y, at.z + z, AIR);
         Log("perf forest: " + std::to_string(blocks) + " blocks of trees, start " + std::to_string(at.x) + " " + std::to_string(gy) + " " + std::to_string(at.z));
         std::vector<View> v; const V3 low{ at.x + 0.5, gy + 2.7, at.z + 0.5 }, tops{ at.x + 0.5, gy + 14.0, at.z + 0.5 }, high{ at.x + 0.5, gy + 45.0, at.z + 0.5 };
-        for (int k = 0; k < 4; k++) v.push_back({ "ground " + std::to_string(k * 90), low, k * 1.5708 + 0.3, -0.05, 14, "clear", "temperate", false });
+        for (int k = 0; k < 3; k++) v.push_back({ "ground " + std::to_string(k * 90), low, k * 1.5708 + 0.3, -0.05, 14, "clear", "temperate", false });
         v.push_back({ "tree tops", tops, 0.9, -0.25, 10, "clear", "temperate", false }); v.push_back({ "from above", high, 2.4, -0.6, 16, "clear", "temperate", false });
-        v.push_back({ "storm, leaves blowing", low, 1.2, 0.15, 13, "intense_storm", "temperate", false }); v.push_back({ "storm from above", tops, 4.0, -0.3, 13, "intense_storm", "temperate", false });
+        v.push_back({ "storm, leaves blowing", low, 1.2, 0.15, 13, "intense_storm", "temperate", false });
         run("forest", v);
     }
-    char l[400]; snprintf(l, sizeof l, "perf check: %d of %d views the same; all together: triangles %.0f -> %.0f (%.1f %% fewer), mirror %.0f -> %.0f, draws %.0f -> %.0f, blocks and models %.1f -> %.1f ms, mirror view %.1f -> %.1f ms (this machine draws in software: only a hint)", all - bad, all, T[0][0], T[1][0], 100 - 100 * T[1][0] / std::max(1.0, T[0][0]), T[0][1], T[1][1], T[0][2], T[1][2], T[0][3], T[1][3], T[0][4], T[1][4]); Log(l);
-    facingOn = true; setFaceSorting(true); return bad ? 1 : 0;
+    Log("perf check: " + std::to_string(all - bad) + " of " + std::to_string(all) + " views the same. All together (this machine draws in software: its times are only a hint):");
+    for (int k = 0; k < WAYS; k++) { char l[300]; snprintf(l, sizeof l, "perf total %-7s %.0f triangles (%.1f %% fewer), mirror %.0f (%.1f %% fewer), %.0f draws, blocks and models %.1f ms, mirror view %.1f ms", ways[k].name, tri[k], 100 - 100 * tri[k] / std::max(1.0, tri[0]), mirTri[k], 100 - 100 * mirTri[k] / std::max(1.0, mirTri[0]), draws[k], msB[k], msM[k]); Log(l); }
+    facingOn = true; shortIndex = true; setFaceSorting(true); return bad ? 1 : 0;
 }

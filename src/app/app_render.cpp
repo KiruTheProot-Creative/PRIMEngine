@@ -621,7 +621,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (fadeDepthPass && pass == 0) { bool f = instCpu[(size_t)g.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }   // (the depth pass: a fading chunk leaves out its faded pixels)
                 UINT stride = sizeof(Vtx), off = 0;
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : pass == 1 ? g.vbC.GetAddressOf() : g.vbW.GetAddressOf(), &stride, &off);
-                ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : pass == 1 ? g.ibC.Get() : g.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
+                ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : pass == 1 ? g.ibC.Get() : g.ibW.Get(), pass == 0 ? g.ixO : pass == 1 ? g.ixC : DXGI_FORMAT_R32_UINT, 0);
                 drawSides(pass == 0 ? g.sortO : pass == 1 ? g.sortC : unsorted, n, ox, oy, oz, (float)CS, g.inst); if (counting) drawnChunks += pass == 0;
             }
             if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2) {   // the far copies (the camera's view; a lake's mirror view if set)
@@ -633,7 +633,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     if (!BoxVisible(m, ox, oy, oz, (float)sz) || BehindMirror(ox, oy, oz, (float)sz)) return;
                     if (fadeDepthPass) { bool f = instCpu[(size_t)it->second.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
                     UINT stride = sizeof(Vtx), off = 0;
-                    ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
+                    ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), it->second.ix, 0);
                     drawSides(it->second.sort, it->second.n, ox, oy, oz, (float)sz, it->second.inst); if (counting) lodDrawn++;
                 };
                 for (const LodDraw& d : lodDraw) drawGroup(d, false);
@@ -680,7 +680,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (!BoxVisible(m, ox, oy, oz, (float)CS)) continue;
                 UINT stride = sizeof(Vtx), off = 0;
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : g.vbC.GetAddressOf(), &stride, &off);
-                ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : g.ibC.Get(), DXGI_FORMAT_R32_UINT, 0);
+                ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : g.ibC.Get(), pass == 0 ? g.ixO : g.ixC, 0);
                 ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); triSun += n / 3;
             }
             { ID3D11Buffer* nb = nullptr; UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, &nb, &st, &of); }

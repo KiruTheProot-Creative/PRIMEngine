@@ -288,7 +288,7 @@ void App::LodSetSummary(I3 c, std::shared_ptr<const LodSummary> sm) {
 void App::LodTake(LodResult& r) {   // a far group's mesh, done: shown from now on
         auto li = lodGroups[r.k].try_emplace(r.c); LodGroup& lg = li.first->second;
         if (li.second) { lg.inst = InstAlloc(); double gs = (double)(CS << r.k); InstSet(lg.inst, r.c.x * gs, r.c.y * gs, r.c.z * gs); }
-        Upload(r.mesh, lg.vb, lg.ib, lg.n); lg.sort = r.sort; if (lg.sort.on) lg.n = lg.sort.all(); lg.built = true; lodSelGen++;
+        UploadBlocks(r.mesh, r.sort, lg.vb, lg.ib, lg.n, lg.ix); lg.sort = r.sort; lg.built = true; lodSelGen++;
     }
 
 void App::UpdateLod() {   // each frame: boil down far chunks and build far groups (a few milliseconds at most)
