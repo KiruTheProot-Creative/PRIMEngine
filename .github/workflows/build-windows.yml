@@ -70,8 +70,18 @@ jobs:
           name: quicklook
           path: quicklook
 
+      - name: Perf check (branch expie-perf - the plain and the fast way of drawing, every pixel compared)
+        if: ${{ !cancelled() && github.ref_name == 'expie-perf' }}
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--perfcheck perfcheck" -PassThru
+          if (-not $p.WaitForExit(1500000)) { $p.Kill(); Get-Content perfcheck/log.txt; throw "Perf check timed out" }
+          Get-Content perfcheck/log.txt
+          if (Test-Path perfcheck/crash.txt) { "----- crash.txt -----"; Get-Content perfcheck/crash.txt }
+          if ($p.ExitCode -ne 0) { throw "Perf check: the pictures are not the same (exit $($p.ExitCode))" }
+
       - name: Publish the quick look to the "quicklook" branch
-        if: ${{ always() }}
+        if: ${{ always() && github.ref_name != 'expie-perf' }}
         shell: pwsh
         run: |
           if (-not (Test-Path quicklook)) { exit 0 }
@@ -100,7 +110,7 @@ jobs:
           path: shots
 
       - name: Publish screenshots to the "screenshots" branch
-        if: ${{ always() && inputs.screenshots }}
+        if: ${{ always() && inputs.screenshots && github.ref_name != 'expie-perf' }}
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing

@@ -71,6 +71,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     SetProcessDPIAware();
     App app; g_app = &app;
     std::string args = cmd ? cmd : ""; size_t sp = args.find("--screenshots"), ql = args.find("--quicklook");
+    if (size_t pc = args.find("--perfcheck"); pc != std::string::npos) { app.perfCheck = true; args = "--quicklook" + args.substr(pc + 11); ql = 0; }
     if (ql != std::string::npos) { app.quickLook = true; args = "--screenshots" + args.substr(ql + 11); sp = 0; }   // (a quick look: a few small pictures, checked)
     if (sp != std::string::npos) {   // draw the demo scene from a few places, save PNGs, quit
         std::string dir = args.substr(sp + 13); while (!dir.empty() && dir[0] == ' ') dir.erase(0, 1); if (dir.empty()) dir = app.quickLook ? "quicklook" : "screenshots";
@@ -84,7 +85,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     RECT cr; GetClientRect(app.hwnd, &cr); app.cw = std::max<int>(2, cr.right); app.ch = std::max<int>(2, cr.bottom);
     app.Init();
     g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
-    if (!app.shotDir.empty()) { int code = 0; if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
+    if (!app.shotDir.empty()) { int code = 0; if (app.perfCheck) code = app.RunPerfCheck(); else if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
         MSG msg; while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) run = false; TranslateMessage(&msg); DispatchMessageA(&msg); }

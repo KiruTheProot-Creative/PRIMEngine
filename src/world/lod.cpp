@@ -307,6 +307,7 @@ void LodWorkers::run() {
             job = std::move(q.front()); q.pop_front(); busy++;
         }
         LodResult r = lodRunJob(reg, job);
+        if (r.type == 1 && faceSorting()) sortByFacing(r.mesh, r.sort);
         std::lock_guard<std::mutex> l(m); done.push_back(std::move(r)); busy--;
     }
 }

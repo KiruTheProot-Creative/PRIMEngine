@@ -1640,6 +1640,7 @@ void App::CollectMeshes() {
                 std::vector<I3>& to = edited ? meshesEdited : meshesAdded; if (to.size() < 512) to.push_back(m.pos);
             }
             if (gi.second) { chunkFadeNew.push_back(m.pos); g.inst = InstAlloc(); InstSet(g.inst, m.pos.x * (double)CS, m.pos.y * (double)CS, m.pos.z * (double)CS); } Upload(m.opaque, g.vbO, g.ibO, g.nO); Upload(m.cutout, g.vbC, g.ibC, g.nC); Upload(m.water, g.vbW, g.ibW, g.nW); g.grass = std::move(m.grass);
+            g.sortO = m.sortO; g.sortC = m.sortC; if (g.sortO.on) g.nO = g.sortO.all(); if (g.sortC.on) g.nC = g.sortC.all();   // (the index list goes on after that: the sides again, in another order)
             if (meshesChanged.size() < 512) meshesChanged.push_back(V3{ (m.pos.x + 0.5) * CS, (m.pos.y + 0.5) * CS, (m.pos.z + 0.5) * CS });   // (lamps near it: their shadow maps again)
         }
         BgSpent(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());

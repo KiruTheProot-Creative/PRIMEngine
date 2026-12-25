@@ -596,6 +596,16 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 for (auto& kv : gpu) { double x = (kv.first.x + 0.5) * CS - camPos.x, y = (kv.first.y + 0.5) * CS - camPos.y, z = (kv.first.z + 0.5) * CS - camPos.z; if (kv.second.nO || kv.second.nC || kv.second.nW) viewOrder.push_back({ (float)(x * x + y * y + z * z), &kv }); }
                 std::sort(viewOrder.begin(), viewOrder.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             }
+            // the camera's and the mirror's view leave out what is turned away from them (the card would, but only after working out every corner);
+            // the eye comes from the view itself: a mirror's is the mirrored one. Shadows need all sides
+            float eye[3] = {}; bool byFacing = facingOn && pass != 2 && shadowPart == 0 && (cave || mirrorCullAxis >= 0);
+            if (byFacing) { XMFLOAT4X4 em; XMStoreFloat4x4(&em, m); byFacing = eyeOf(&em._11, eye); }
+            static const FaceSort unsorted;
+            auto drawSides = [&](const FaceSort& s, UINT n, float ox, float oy, float oz, float size, UINT inst) {
+                FaceRange r[2]{ { 0, n }, {} }; int k = 1;
+                if (byFacing && s.on) { const float e[3] = { eye[0] - ox, eye[1] - oy, eye[2] - oz }; k = facingRanges(s, facingSides(s, e, size, fc.extra[2]), r); }
+                for (int i = 0; i < k; i++) { ctx->DrawIndexedInstanced(r[i].count, 1, r[i].first, 0, inst); if (cave) { triView += r[i].count / 3; viewDraws++; } else if (sunMarks) triSun += r[i].count / 3; else if (mirrorCullAxis >= 0) triMirror += r[i].count / 3; }
+            };
             auto any = gpu.begin();
             if (shadowPart != 2) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
                 auto& kv = cave ? *viewOrder[vi].second : *any; if (!cave) ++any;
@@ -612,8 +622,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 UINT stride = sizeof(Vtx), off = 0;
                 ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : pass == 1 ? g.vbC.GetAddressOf() : g.vbW.GetAddressOf(), &stride, &off);
                 ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : pass == 1 ? g.ibC.Get() : g.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
-                ctx->DrawIndexedInstanced(n, 1, 0, 0, g.inst); if (counting) drawnChunks += pass == 0;
-                if (cave) triView += n / 3; else if (sunMarks) triSun += n / 3;
+                drawSides(pass == 0 ? g.sortO : pass == 1 ? g.sortC : unsorted, n, ox, oy, oz, (float)CS, g.inst); if (counting) drawnChunks += pass == 0;
             }
             if ((cave || mirrorFar) && pass == 0 && lodK && shadowPart != 2) {   // the far copies (the camera's view; a lake's mirror view if set)
                 auto drawGroup = [&](const LodDraw& d, bool goingOnly) {
@@ -625,7 +634,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     if (fadeDepthPass) { bool f = instCpu[(size_t)it->second.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
                     UINT stride = sizeof(Vtx), off = 0;
                     ctx->IASetVertexBuffers(0, 1, it->second.vb.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(it->second.ib.Get(), DXGI_FORMAT_R32_UINT, 0);
-                    ctx->DrawIndexedInstanced(it->second.n, 1, 0, 0, it->second.inst); if (counting) lodDrawn++; if (cave) triView += it->second.n / 3;
+                    drawSides(it->second.sort, it->second.n, ox, oy, oz, (float)sz, it->second.inst); if (counting) lodDrawn++;
                 };
                 for (const LodDraw& d : lodDraw) drawGroup(d, false);
                 for (const LodDraw& d : lodFading) drawGroup(d, true);
