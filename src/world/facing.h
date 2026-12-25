@@ -29,6 +29,8 @@ bool faceSorting();
 int facingSides(const FaceSort& s, const float eye[3], float size, float sway);
 // what to draw for these sides: 0, 1 or 2 pieces of the index list. Returns how many
 int facingRanges(const FaceSort& s, int sides, FaceRange out[2]);
+// the sides facingRanges(s, sides) leaves out, each once (at most 6 pieces): only to check that they really show nothing
+int leftOutRanges(const FaceSort& s, int sides, FaceRange out[6]);
 // where a view-projection looks from (row vectors, as the shaders use it: 16 floats, row by row). false: a parallel view (the sun)
 bool eyeOf(const float m[16], float eye[3]);
 

@@ -45,6 +45,7 @@ static void tryMesh(const MeshData& before, double size, P origin, std::mt19937&
         const double far = e % 3 == 0 ? size * 1.5 : e % 3 == 1 ? 60 : 260, wind = e % 2 ? 0 : 0.5 + 2 * U(rng), t = U(rng) * 500;
         P eye{ size / 2 + (U(rng) - 0.5) * 2 * far, size / 2 + (U(rng) - 0.5) * far * (e % 4 == 0 ? 0.1 : 1), size / 2 + (U(rng) - 0.5) * 2 * far };
         const float ef[3] = { (float)eye.x, (float)eye.y, (float)eye.z }; FaceRange r[2]; const int n = facingRanges(s, facingSides(s, ef, (float)size, (float)wind), r);
+        { FaceRange o[6]; const int k = leftOutRanges(s, facingSides(s, ef, (float)size, (float)wind), o); uint32_t sum = 0, sent = 0; for (int q = 0; q < k; q++) sum += o[q].count; for (int q = 0; q < n; q++) sent += r[q].count; if (sum + sent < s.all()) same = false; }
         std::vector<char> in(m.i.size() / 3, 0); for (int k = 0; k < n; k++) for (uint32_t q = r[k].first / 3; q < (r[k].first + r[k].count) / 3; q++) in[q]++;
         P we{ eye.x + origin.x, eye.y + origin.y, eye.z + origin.z }; T.views++; T.two += n == 2;
         // each triangle once is enough: look a triangle up by its corners (what is drawn twice would be wrong too)

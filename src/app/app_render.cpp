@@ -606,6 +606,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (byFacing && s.on) { const float e[3] = { eye[0] - ox, eye[1] - oy, eye[2] - oz }; k = facingRanges(s, facingSides(s, e, size, fc.extra[2]), r); }
                 if (perfCheck && cave) { PerfRec q{ ox, oy, oz, size, { eye[0], eye[1], eye[2] }, {}, fc.extra[2], s.have, 0, (int)s.at[0], (int)n, 0, s.on, s.sways }; const float e[3] = { eye[0] - ox, eye[1] - oy, eye[2] - oz }; q.sides = facingSides(s, e, size, fc.extra[2]); for (int f = 0; f < 6; f++) q.edge[f] = s.edge[f]; for (int i = 0; i < k; i++) q.sent += (int)r[i].count; perfRec.push_back(q); }
                 for (int i = 0; i < k; i++) { ctx->DrawIndexedInstanced(r[i].count, 1, r[i].first, 0, inst); if (cave) { triView += r[i].count / 3; viewDraws++; } else if (sunMarks) triSun += r[i].count / 3; else if (mirrorCullAxis >= 0) triMirror += r[i].count / 3; }
+                if (facingRest && byFacing && s.on) { FaceRange o[6]; const float e[3] = { eye[0] - ox, eye[1] - oy, eye[2] - oz }; const int kr = leftOutRanges(s, facingSides(s, e, size, fc.extra[2]), o);
+                    for (int i = 0; i < kr; i++) { ctx->DrawIndexedInstanced(o[i].count, 1, o[i].first, 0, inst); if (cave) { triView += o[i].count / 3; viewDraws++; } else if (mirrorCullAxis >= 0) triMirror += o[i].count / 3; } }
             };
             // the camera's view, once a frame: what shows, where, which sides of it - then each pass only goes down the list
             struct Seen { const GpuChunk* g; const LodGroup* l; UINT inst; bool fades; uint8_t kO, kC; FaceRange rO[2], rC[2]; };

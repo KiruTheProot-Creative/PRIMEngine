@@ -83,6 +83,13 @@ int facingRanges(const FaceSort& s, int sides, FaceRange out[2]) {
     return n;
 }
 
+int leftOutRanges(const FaceSort& s, int sides, FaceRange out[6]) {
+    FaceRange r[2]; const int k = facingRanges(s, sides, r); int in = 0, n = 0;
+    for (int q = 0; q < FaceSort::SLOTS; q++) for (int i = 0; i < k; i++) if (s.at[q + 1] > s.at[q] && s.at[q] >= r[i].first && s.at[q + 1] <= r[i].first + r[i].count) in |= 1 << FACE_SLOT[q];
+    for (int q = 0; q < 6; q++) if (!(in >> FACE_SLOT[q] & 1) && s.at[q + 1] > s.at[q]) out[n++] = { s.at[q], s.at[q + 1] - s.at[q] };
+    return n;
+}
+
 bool eyeOf(const float m[16], float eye[3]) {   // the one point that lands nowhere on the picture: x, y and w all 0 there
     double A[3][3], r[3]; const int col[3] = { 0, 1, 3 };
     for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) A[i][j] = m[j * 4 + col[i]]; r[i] = -(double)m[12 + col[i]]; }

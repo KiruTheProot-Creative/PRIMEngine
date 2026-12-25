@@ -23,11 +23,11 @@ int App::RunPerfCheck() {
             if (f > 4 && world->loadedCount() == before && world->dirty.empty() && workers->pending() == 0 && meshWait.empty()) break; Sleep(1); }
         const bool keep = loadingOn; loadingOn = true; for (int i = 0; i < 20000; i++) { UpdateLod(); if (LodIdle() && i > 3) break; Sleep(1); } loadingOn = keep; lodSelForce = true;
     };
-    struct Way { const char* name; bool sorted, sides, half, list; };   // the plain way, then one theory more each time. "order": sorted, but nothing left out - what differs from plain there is only which of two sides at the very same depth is drawn last
+    struct Way { const char* name; bool sorted, sides, half, list; };   // the plain way, then one theory more each time. "order": what A sends, in its order, and then also all it leaves out: the same as A to the last pixel, or A leaves out too much. (Plain against order: every triangle in both, only their order differs - where two sides lie at the very same depth, the one drawn last shows)
     static const Way ways[] = { { "plain", false, false, false, false }, { "order", true, false, false, false }, { "A", true, true, false, false }, { "A+B", true, true, true, false }, { "A+B+C", true, true, true, true }, { "plain2", false, false, false, false } }; enum { PLAIN, ORDER, WA, WB, WC, AGAIN, WAYS };
     auto rebuild = [&](const Way& w) {   // every mesh again, this way
         setFaceSorting(w.sorted); shortIndex = w.half; latestSeq.clear(); for (auto& kv : world->chunks) world->dirty.insert(kv.first);
-        LodClear(); lodK = -1; settle();
+        for (auto& kv : gpu) InstFree(kv.second.inst); gpu.clear(); LodClear(); lodK = -1; settle();
     };
     auto indexMB = [&]() { double b = 0; auto add = [&](ID3D11Buffer* p) { if (p) { D3D11_BUFFER_DESC d; p->GetDesc(&d); b += d.ByteWidth; } }; for (auto& kv : gpu) { add(kv.second.ibO.Get()); add(kv.second.ibC.Get()); } for (auto& g : lodGroups) for (auto& kv : g) add(kv.second.ib.Get()); return b / 1048576; };
     auto shoot = [&](const View& v) {
@@ -54,22 +54,17 @@ int App::RunPerfCheck() {
     auto run = [&](const std::string& where, const std::vector<View>& views) {
         std::vector<std::vector<Shot>> got(WAYS); std::string mem;
         for (int k = 0; k < WAYS; k++) {
-            player.feet = { views[0].eye.x, views[0].eye.y - player.eyeH, views[0].eye.z }; facingOn = ways[k].sides; oneList = ways[k].list;
-            if (k == 0 || ways[k].sorted != ways[k - 1].sorted || ways[k].half != ways[k - 1].half) rebuild(ways[k]);
+            player.feet = { views[0].eye.x, views[0].eye.y - player.eyeH, views[0].eye.z }; facingOn = ways[k].sorted; facingRest = k == ORDER; oneList = ways[k].list;
+            rebuild(ways[k]);   // (every way from nothing: far copies end up a little different depending on where the camera was before)
             for (const View& v : views) got[k].push_back(shoot(v)); char b[64]; snprintf(b, sizeof b, "%s%s %.1f", k ? ", " : "", ways[k].name, indexMB()); mem += b;
         }
         Log("perf " + where + ": index lists (MB): " + mem);
         for (size_t i = 0; i < views.size(); i++) {
             struct D { long long px, z, mir; int by; }; auto cmp = [&](int p, int q) { const Shot &a = got[p][i], &b = got[q][i]; int w, w2; D d; d.px = differ(a.px, b.px, 4, d.by); d.z = differ(a.depth, b.depth, 4, w); d.mir = differ(a.mir, b.mir, 8, w2); return d; };
             const D self = cmp(PLAIN, AGAIN), ord = cmp(PLAIN, ORDER), wa = cmp(ORDER, WA), wb = cmp(WA, WB), wc = cmp(WB, WC); const Shot& a = got[PLAIN][i];
-            const bool wrong = ord.z > self.z || wa.z > self.z || wa.px > self.px || wa.mir > self.mir || wb.z > self.z || wb.px > self.px || wb.mir > self.mir || wc.z > self.z || wc.px > self.px || wc.mir > self.mir || (views[i].mirror && !a.mirrored); bad += wrong; all++;
+            const bool wrong = ord.z > self.z || ord.px > (long long)a.px.size() / 4 / 50 || wa.z > self.z || wa.px > self.px || wa.mir > self.mir || wb.z > self.z || wb.px > self.px || wb.mir > self.mir || wc.z > self.z || wc.px > self.px || wc.mir > self.mir || (views[i].mirror && !a.mirrored); bad += wrong; all++;
             char l[700]; auto t = [&](const D& d) { char b[90]; snprintf(b, sizeof b, "%lld (by %d) / %lld / %lld", d.px, d.by, d.z, d.mir); return std::string(b); };
             snprintf(l, sizeof l, "perf %-32s %s%s | pixels that differ (picture / depth / mirror): plain twice %s; plain - order %s; order - A %s; A - B %s; B - C %s", (where + ", " + views[i].name).c_str(), wrong ? "DIFFERENT" : "same", a.mirrored ? "" : " (no mirror)", t(self).c_str(), t(ord).c_str(), t(wa).c_str(), t(wb).c_str(), t(wc).c_str()); Log(l);
-            {   // A and A+B hold the same meshes: any chunk they treat differently is a riddle - say which
-                const auto &ra = got[WA][i].rec, &rb = got[WB][i].rec; int said = 0; if (ra.size() != rb.size()) Log("     draws listed: " + std::to_string(ra.size()) + " / " + std::to_string(rb.size()));
-                for (size_t q = 0; q < std::min(ra.size(), rb.size()) && said < 6; q++) if (ra[q].sent != rb[q].sent || ra[q].total != rb[q].total) { said++;
-                    for (const PerfRec* r : { &ra[q], &rb[q] }) { snprintf(l, sizeof l, "     draw %d: at %.4f %.4f %.4f size %.0f eye %.5f %.5f %.5f sway %.3f on %d sways %d have %02x sides %02x edges %.4f %.4f %.4f %.4f %.4f %.4f always %d total %d sent %d", (int)q, r->x, r->y, r->z, r->size, r->eye[0], r->eye[1], r->eye[2], r->sway, r->on, r->sways, r->have, r->sides, r->edge[0], r->edge[1], r->edge[2], r->edge[3], r->edge[4], r->edge[5], r->always, r->total, r->sent); Log(l); } }
-            }
             std::string s = "    "; for (int k = 0; k < WAYS; k++) { const Shot& q = got[k][i]; snprintf(l, sizeof l, " [%s: %.0f + mirror %.0f triangles, %.0f draws, blocks %.1f ms, cpu %.1f ms, mirror %.1f ms]", ways[k].name, q.tri, q.mirTri, q.draws, q.gpu, q.cpu, q.gpuMir); s += l;
                 tri[k] += q.tri; mirTri[k] += q.mirTri; draws[k] += q.draws; cpu[k] += q.cpu; msB[k] += q.gpu; msM[k] += q.gpuMir; } Log(s);
         }
