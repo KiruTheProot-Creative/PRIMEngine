@@ -522,7 +522,7 @@ void App::BindModelTex(const ModelGpu& g, const std::string& model, float glowNo
         if (g.mesh) ctx->PSSetShaderResources(9, 1, g.tex.GetAddressOf());
         const ModelEmit& me = ModelEmitOf(model); ID3D11ShaderResourceView* es = me.on ? me.srv.Get() : nullptr; ctx->PSSetShaderResources(15, 1, &es);
         TexMaterial m = materials.of(ModelMatKey(model)); MeshMatCB d{};
-        float mm[8] = { m.shine, m.metal, m.glow * glowNow, m.glowFrom, m.bumps, m.coat, (me.on ? m.emit : 0.f) * glowNow, 0 }; std::memcpy(d.mm0, mm, sizeof mm);
+        float mm[8] = { m.shine, m.metal, m.glow * glowNow, m.glowFrom, m.bumps, m.coat, (me.on ? m.emit : 0.f) * glowNow, drawLumen }; std::memcpy(d.mm0, mm, sizeof mm);
         if (m.fake != FakeShine::Off && m.fakeStrength > 0) {   // fake shine
             ID3D11ShaderResourceView* pic = m.fake == FakeShine::Picture && m.fakePreset >= SHINE_PRESETS ? ShinePic(m.fakeMap) : nullptr;
             ID3D11ShaderResourceView* mask = ShinePic(m.fakeMask);

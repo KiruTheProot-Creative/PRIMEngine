@@ -16,6 +16,7 @@
 #include "../game/armor.h"
 #include "../game/keeperlook.h"
 #include "../game/difficulty.h"
+#include "../game/lumenlight.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
@@ -902,7 +903,9 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; };
+        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; };   // gone: he has turned into light
+    std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
+    void LumenStep(double dt); void LumenPay(LumenLight& l); void LumenSettle(bool drop); int LumenOwed() const; bool LumenTurns(uint32_t id, const EnemyDef& d) const { return !d.boss && id != kShifterId; }
     // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture
     std::map<std::string, SaveGame::Shifted> shifterMem; ShifterRun shiftRun; ShifterSettings shiftSet; std::string shiftZone, shiftBodyKey; MeshModel shiftBody, shiftShape; std::vector<uint8_t> shiftHead; ComPtr<ID3D11ShaderResourceView> shiftSkin; ModelGpu shiftSword; std::string shiftSwordOf;
     // hiding: the place it has, how far it leans out of it (0 hidden .. 1), where the eye was when it was chosen; looking for a place a little each frame; its buffers, kept

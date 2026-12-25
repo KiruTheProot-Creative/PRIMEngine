@@ -37,6 +37,7 @@ std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() 
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
+        LumenSettle(false);
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.frozen = npcFrozen; g.shifter = shifterMem; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();

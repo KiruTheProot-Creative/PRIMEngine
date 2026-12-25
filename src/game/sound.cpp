@@ -119,6 +119,7 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
         { "door_locked", "It won't open (locked, no key)", &PlayerSounds::doorLocked, "Doors" },
         { "chest_open", "A chest opens (none: as a door)", &PlayerSounds::chestOpen, "Doors" }, { "lever_pull", "A lever is pulled (none: as a door)", &PlayerSounds::leverPull, "Doors" },
         { "item_taken", "Something picked up or found in a chest", &PlayerSounds::itemTaken, "Doors" },
+        { "lumen_glow", "A fallen enemy turns into light", &PlayerSounds::lumenGlow, "Enemies" }, { "lumen_taken", "Its light reaches the hero (Lumen)", &PlayerSounds::lumenTaken, "Enemies" },
         { "water_in", "Into the water", &PlayerSounds::waterIn, "Water" }, { "water_out", "Out of the water", &PlayerSounds::waterOut, "Water" },
         { "underwater", "Under water (a loop)", &PlayerSounds::underwater, "Water" },
     };

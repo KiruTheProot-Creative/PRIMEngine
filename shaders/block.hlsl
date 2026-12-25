@@ -260,6 +260,13 @@ Texture2D gShineTex : register(t27);   // your own shine picture (black: nothing
 Texture2D gShineMask : register(t28);  // where it shines, laid out like the model's own picture
 float4 albedoAt(float3 uvl) { return uvl.z > 16000 ? gMeshTex.Sample(gSamp, uvl.xy) : gTex.Sample(gSamp, uvl); }
 SamplerState gLinear : register(s2);
+// a fallen enemy turning into light (lumenlight.h): gMM1.w 0 as he is .. 1 all white, .. 2 dissolved, pixel by pixel of his own picture
+float lumenLeft(float3 uvl)   // how far this pixel is from going (below 0: gone); 1 when he isn't dissolving
+{
+    if (uvl.z < 16000 || gMM1.w <= 0) return 1;
+    float2 size; gMeshTex.GetDimensions(size.x, size.y); float2 q = floor(frac(uvl.xy) * min(size, 128));
+    return 0.02 + 0.98 * frac(sin(dot(q, float2(12.9898, 78.233))) * 43758.5453) - max(0, gMM1.w - 1) * 1.02;
+}
 // ---- lava lights what is around it: a top-down map of the lava near you (how much of each column is lava, and how high), blurred by
 // its smaller copies. A surface gets light from the lava below and beside it, more facing it, less the higher above it it is
 Texture2D gLavaMap : register(t51);
@@ -967,6 +974,11 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
         float3 em = i.uvl.z < 16000 ? gEmitTex.Sample(gSamp, i.uvl).rgb : gMeshEmit.Sample(gSamp, i.uvl.xy).rgb;
         c += em * gTint * m.b.z * (ls == 2 ? 4.0 : 2.5);
     }
+    if (i.uvl.z > 16000 && gMM1.w > 0)                                                            // turning into light: white, gold where it is about to go
+    {
+        float gone = gMM1.w > 1 ? saturate(1 - lumenLeft(i.uvl) / 0.22) : 0, g = saturate(gMM1.w);
+        c = lerp(c, lerp(float3(1, 0.96, 0.88) * (1.6 + 0.5 * lumOf(albedo0)), float3(1, 0.66, 0.22) * 4.2, gone), g); indirect *= 1 - g; m.a.xy *= 1 - g; mshine *= 1 - g; metal *= 1 - g;
+    }
     if (i.lamp.a > 0.5)                                                                               // the lamp itself glows in its colour
     {
         c = (dot(albedo0, float3(0.2126, 0.7152, 0.0722)) * hue * 0.85 + albedo0 * hue * 0.3) * 3.2 * gExtra.w * gAnim;
@@ -1092,7 +1104,7 @@ PSOut PS_Cutout(VSOut i, bool front : SV_IsFrontFace)
 {
     fadeClip(i.fade, i.pos.xy);
     float4 t = withOverlay(albedoAt(i.uvl), i);
-    clip(t.a - 0.5);
+    clip(min(t.a - 0.5, lumenLeft(i.uvl)));
     PSOut o; float3 n; float sh; float3 ind;
     o.albedo = float4(t.rgb, i.uvl.z < 16000 ? gMats[(uint)round(i.uvl.z)].c.x : 0);
     if (i.mat.z >= 0) o.albedo.a = i.mat.z;   // (the block's own roughness)
@@ -1104,7 +1116,7 @@ PSOut PS_Cutout(VSOut i, bool front : SV_IsFrontFace)
 
 // leaves, glass and other see-through blocks in the depth-only pass: only their holes (so the lit pass after it shades each pixel once,
 // not once for every leaf behind another - in a forest that was many layers of full lighting)
-void PS_CutoutDepth(VSOut i) { fadeClip(i.fade, i.pos.xy); clip(withOverlay(albedoAt(i.uvl), i).a - 0.5); }
+void PS_CutoutDepth(VSOut i) { fadeClip(i.fade, i.pos.xy); clip(min(withOverlay(albedoAt(i.uvl), i).a - 0.5, lumenLeft(i.uvl))); }
 void PS_FadeDepth(VSOut i) { fadeClip(i.fade, i.pos.xy); }   // (the solid depth pass, for the few chunks / far groups fading this moment)
 
 // the see-through preview of the block you are about to place
@@ -1124,7 +1136,7 @@ ShOut VS_Shadow(VSIn i)
     float layer; float3 p = sway(MESH_REL(i), i.layer, i.uv.y, layer);
     ShOut o; o.pos = mul(float4(p, 1), gShadowVP); o.uvl = float3(i.uv, layer); return o;
 }
-void PS_ShadowCutout(ShOut i) { clip(albedoAt(i.uvl).a - 0.5); }
+void PS_ShadowCutout(ShOut i) { clip(min(albedoAt(i.uvl).a - 0.5, lumenLeft(i.uvl))); }
 ShOut VS_WaterMap(VSIn i)   // the water map: only the water's tops, seen from straight above
 {
     ShOut o; o.pos = mul(float4(MESH_REL(i), 1), gWaterVP); o.uvl = float3(i.uv, 0);

@@ -34,6 +34,7 @@
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
 #include "../src/game/difficulty.h"
+#include "../src/game/lumenlight.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2857,6 +2858,20 @@ int main() {
             CHECK(b3.most == 3 && b5.most == 3 && duel.most == 1 && souls.most == 2, "enemies together: brutal ones strike three at once, never more; duelists one by one (%d %d %d %d)", b3.most, b5.most, duel.most, souls.most);
             CHECK(!b3.close && !b5.close && !mv.close && !b3.behindCold && !b5.behindCold && b3.behind > 0, "enemies together: in waves, not in the same instant, and from behind only after a sound");
             CHECK(b3.starts > souls.starts && souls.starts >= duel.starts && b3.starts > solo.starts * 1.5 && mv.starts > 6 && hall.starts > 6, "enemies together: three brutal ones are far more than one, also when he walks about or stands in a hallway (%d %d %d %d %d %d)", b3.starts, souls.starts, duel.starts, solo.starts, mv.starts, hall.starts);
+        }
+        {   // a fallen enemy turns into light: it glows, comes apart, every mote reaches the hero - standing, or running away
+            std::vector<V3> pts; for (int i = 0; i < 40; i++) pts.push_back({ 0.1 * (i % 7), 0.05 * (i % 5), 0.1 * (i % 3) });
+            for (int run = 0; run < 3; run++) {
+                LumenLight l; l.lumen = 10; V3 hero{ 3, 1.2, 0 }; const int idle = l.step(1 / 60.0, hero); l.on = true; int melts = 0, arrives = 0, overs = 0; double tM = 0, tA = 0, tO = 0, t = 0; bool grows = true, sane = true, late = false; float was = 0; const double dt = run == 2 ? 0.25 : 1 / 60.0;
+                for (; t < 12 && !overs; t += dt) {
+                    if (run == 1) hero.x += 5.6 * dt; const int e = l.step(dt, hero); if (e & LumenLight::Melt) { melts++; tM = t; l.fill(pts, { 0.3, 0.1, 0.1 }, 7); } if (e & LumenLight::Arrive) { arrives++; tA = t; late = l.body() < 1; } if (e & LumenLight::Over) { overs++; tO = t; }
+                    grows = grows && l.body() >= was; was = l.body(); for (const LumenMote& m : l.motes) { sane = sane && std::isfinite(m.pos.x) && std::fabs(m.pos.x) < 200; }
+                }
+                CHECK(!idle && melts == 1 && arrives == 1 && overs == 1 && grows && sane && !late && tA > tM && tO >= tA && tO < 7 && l.body() == 2 && l.bright() < 0.01f, "lumen light %d: dissolves at %.2f s, the first light arrives at %.2f, the last at %.2f", run, tM, tA, tO);
+            }
+            LumenLight a, b, none; a.lumen = 10; b.lumen = 120; b.on = none.on = true; none.step(0.6, { 0, 0, 0 }); none.fill({}, { 1, 0, 0 }, 3); const bool own = !none.motes.empty() && length(none.motes[0].pos - V3{ 1, 0, 0 }) < 0.5;
+            CHECK(b.count() > a.count() && a.count() > none.count() && none.count() > 0 && own, "lumen light: more Lumen, more light (%d %d %d)", none.count(), a.count(), b.count());
+            EnemyBook k, k2; EnemyDef e; e.id = "x"; k.list.push_back(e); e.id = "y"; e.boss = true; k.list.push_back(e); k.save("/tmp/prim_boss.txt"); k2.load("/tmp/prim_boss.txt"); CHECK(k2.list.size() == 2 && !k2.list[0].boss && k2.list[1].boss, "enemies: being a boss is kept in the file");
         }
         {   // the difficulty: more health, and a stagger meter that fills slower (or both the other way)
             const float dmg[] = { 24, 24, 30, 26.4f, 38.4f }, st[] = { 14, 14, 21, 17.5f, 35 }; EnemyDef e = d; e.health = 100; e.poise = 70; e.rises = 1; int kill[kDifficulties], kneel[kDifficulties];   // (a plain iron sword's five cuts)

@@ -131,7 +131,7 @@ void App::RunAction(const EventDo& d) {
 
 void App::UpdateHelpers(double dt) {
         animTime += dt;
-        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); ShifterTake(false); enemyRt.clear(); enemyEyesFx.clear(); return; }
+        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); ShifterTake(false); enemyRt.clear(); enemyEyesFx.clear(); lumenLights.clear(); lumenFx.ps.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
         { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
@@ -737,7 +737,8 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
         V3 k = objectStretch(o, *m);   // doors: stretched to Width x Height
         V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); ax = ax * k.x; ay = ay * k.y; az = az * k.z;   // (tilted and rolled only by a cutscene)
         for (auto& part : g.parts) {
-            const GpuChunk& gc = part.second; UINT n = pass == 0 ? gc.nO : pass == 1 ? gc.nC : gc.nW; if (!n) continue;
+            const GpuChunk& gc = part.second; const bool light = drawLumen > 0 && pass == 1 && gc.nO; if (drawLumen > 0 && pass == 0) continue;   // (turning into light: all of him with the see-through things, his pixels go one by one)
+            const UINT n = light || pass == 0 ? gc.nO : pass == 1 ? gc.nC : gc.nW; if (!n) continue;
             V3 l{ part.first.x * (double)CS - m->pivot.x, part.first.y * (double)CS - m->pivot.y, part.first.z * (double)CS - m->pivot.z };
             V3 org = o.pos - cam + ax * l.x + ay * l.y + az * l.z;
             if (cullOn) {   // culling: a part (16 x 16 x 16 of the model) outside this view, or past the fog, is not drawn
@@ -751,8 +752,8 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
             ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { (float)ax.x, (float)ax.y, (float)ax.z, 0 }, { (float)ay.x, (float)ay.y, (float)ay.z, 0 }, { (float)az.x, (float)az.y, (float)az.z, 0 } };
             ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
             UINT stride = sizeof(Vtx), off = 0;
-            ctx->IASetVertexBuffers(0, 1, pass == 0 ? gc.vbO.GetAddressOf() : pass == 1 ? gc.vbC.GetAddressOf() : gc.vbW.GetAddressOf(), &stride, &off);
-            ctx->IASetIndexBuffer(pass == 0 ? gc.ibO.Get() : pass == 1 ? gc.ibC.Get() : gc.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
+            ctx->IASetVertexBuffers(0, 1, light || pass == 0 ? gc.vbO.GetAddressOf() : pass == 1 ? gc.vbC.GetAddressOf() : gc.vbW.GetAddressOf(), &stride, &off);
+            ctx->IASetIndexBuffer(light || pass == 0 ? gc.ibO.Get() : pass == 1 ? gc.ibC.Get() : gc.ibW.Get(), DXGI_FORMAT_R32_UINT, 0);
             ctx->DrawIndexed(n, 0, 0);
         }
     }

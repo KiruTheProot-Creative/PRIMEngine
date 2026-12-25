@@ -564,6 +564,7 @@ void App::CollectLights() {
             double f = std::min(1.0, lightLeft / 2.0); V3 lc{ ((lightTint >> 16) & 255) / 255.0, ((lightTint >> 8) & 255) / 255.0, (lightTint & 255) / 255.0 };
             simple(player.feet + V3{ 0, playRules.height * 0.85, 0 }, 10, lc * (2.6 * f));
         }
+        if (playMode) for (const auto& kv : lumenLights) if (const float b = kv.second.bright(); b > 0.01f) { auto e = enemyRt.find(kv.first); if (e != enemyRt.end()) simple(kv.second.middle(e->second.pos + V3{ 0, 0.5, 0 }) + V3{ 0, 0.25, 0 }, 7, V3{ 1.0, 0.80, 0.46 } * (3.0 * std::sqrt(b))); }   // (a fallen enemy turning into light: it wanders to the hero with the motes)
         { V3 la; if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
         {   // real lamp blocks, fading out toward their distance (no popping as you walk away)
@@ -751,6 +752,7 @@ void App::DrawParticles() {
         for (auto& kv : emitters) push(kv.second);
         for (auto& e : fx) push(e);
         for (auto& kv : npcFlames) push(kv.second);
+        if (playMode) push(lumenFx);
         if (playMode) for (auto& kv : enemyEyesFx) push(kv.second);
         for (auto& kv : emitters) {   // electric arcs: jagged bolts from the emitter to where it points, new ones many times a second (a bright core in a glow)
             const ParticleEmitter& e = kv.second; const ParticleSettings& S = e.s; if (!S.arc || !e.emittingNow) continue;

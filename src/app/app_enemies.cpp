@@ -51,7 +51,7 @@ void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 fr
     }
 void App::EnemyDied(const WorldObject& o, const EnemyDef& d) {   // for good (until he rests): his Lumen, the events
         evSlain.insert(o.id); if (heroLockId == o.id) heroLockId = 0;
-        if (d.lumen > 0) { bag.gold += d.lumen; Toast("+" + std::to_string(d.lumen) + " Lumen"); }
+        { LumenLight l; l.lumen = d.lumen; if (LumenTurns(o.id, d) && enemyRt.count(o.id)) lumenLights[o.id] = l; else LumenPay(l); }   // (his light brings them; a boss, the Shifter: at once)
         Signal(When::Defeated, o.name, d.name);
         for (const WorldObject& z : objects) {   // (a zone whose last enemy this was)
             if (z.kind != ObjKind::Trigger) continue; FrameRef f = ModelOf(z); if (!f) continue; const Box3 b = objectBounds(z, *f); bool mine = false, left = false;
@@ -59,7 +59,40 @@ void App::EnemyDied(const WorldObject& o, const EnemyDef& d) {   // for good (un
             if (mine && !left) Signal(When::ZoneCleared, z.name);
         }
     }
+// ---------------------------------------------------------------- the fallen turn into light (lumenlight.h)
+void App::LumenPay(LumenLight& l) { if (l.paid) return; l.paid = true; if (l.lumen > 0) { bag.gold += l.lumen; Toast("+" + std::to_string(l.lumen) + " Lumen"); } }
+int App::LumenOwed() const { int n = 0; for (const auto& kv : lumenLights) if (!kv.second.paid) n += kv.second.lumen; return n; }
+void App::LumenSettle(bool drop) { for (auto& kv : lumenLights) LumenPay(kv.second); if (drop) { lumenLights.clear(); lumenFx.ps.clear(); } }   // (saving, another world, a rest: what is still in the air is his)
+void App::LumenStep(double dt) {
+        const V3 chest = player.feet + V3{ 0, player.height * 0.62, 0 };
+        for (auto it = lumenLights.begin(); it != lumenLights.end();) {
+            LumenLight& l = it->second; auto e = enemyRt.find(it->first); if (e == enemyRt.end()) { LumenPay(l); it = lumenLights.erase(it); continue; } EnemyRt& r = e->second;
+            auto mi = meshModels.find(r.at.model); const V3 mid = r.pos + V3{ 0, 0.35, 0 };
+            if (!l.on) {   // he falls first (a finisher has ended already)
+                const int c = mi == meshModels.end() ? -1 : mi->second.findClip(r.run.clip);
+                if (heroFin.which < 0 && (r.run.st == EnemyState::Pile || r.run.st == EnemyState::Finished || c < 0 || r.run.ct >= mi->second.clips[c].length * 0.65 || l.waited > 6)) { l.on = true; r.run.eyes = 0; PlaySoundIn(SND_ENEMIES, playerSounds.lumenGlow, 1, &mid); }
+            }
+            const int did = l.step(dt, chest);
+            if (did & LumenLight::Melt) {   // his motes: from all over him, as he lies there
+                std::vector<V3> from; if (mi != meshModels.end() && r.lastPose.size() == mi->second.parts.size() * 9) {
+                    const MeshModel& m = mi->second; const std::vector<MeshVert> v = m.posedFrom(r.lastPose); const size_t tris = m.idx.size() / 3, want = std::min<size_t>(400, tris * 4); uint32_t q = it->first * 2654435761u | 1; auto rnd = [&] { q = q * 1664525u + 1013904223u; return (q >> 8) / 16777216.0; };
+                    std::vector<double> area(tris); double all = 0; for (size_t t = 0; t < tris; t++) { const V3 a = m.blockPos(v[m.idx[t * 3]]), b = m.blockPos(v[m.idx[t * 3 + 1]]), c = m.blockPos(v[m.idx[t * 3 + 2]]); all += length(cross(b - a, c - a)); area[t] = all; }
+                    for (size_t k = 0; k < want && all > 0; k++) { const size_t t = std::min(tris - 1, (size_t)(std::lower_bound(area.begin(), area.end(), rnd() * all) - area.begin())); double u = rnd(), w = rnd(); if (u + w > 1) { u = 1 - u; w = 1 - w; } const V3 a = m.blockPos(v[m.idx[t * 3]]), b = m.blockPos(v[m.idx[t * 3 + 1]]), c = m.blockPos(v[m.idx[t * 3 + 2]]); from.push_back(objectPoint(r.at, m.frame(), a + (b - a) * u + (c - a) * w)); }
+                }
+                l.fill(from, mid, it->first);
+            }
+            if (did & LumenLight::Arrive) { l.paid = false; LumenPay(l); GameSnd(&PlayerSounds::lumenTaken, SND_MOVEMENT); }
+            if (l.body() >= 2) { r.gone = true; r.body.clear(); }
+            if (did & LumenLight::Over) it = lumenLights.erase(it); else ++it;
+        }
+        ParticleEmitter& em = lumenFx; em.ps.clear(); em.s.additive = true; em.s.shape = PShape::Dot; em.s.color0 = 0xFFFFFF; em.s.color1 = 0xFFC247; em.s.alpha0 = em.s.alpha1 = 1; em.s.size0 = em.s.size1 = 0.045f; em.s.glow = 3.4f; em.s.light = false; em.s.spin = 0;
+        for (const auto& kv : lumenLights) for (const LumenMote& m : kv.second.motes) {   // white as they leave him, gold on their way, a short tail behind the fast ones
+            if (m.taken || m.age <= 0) continue; const double v = length(m.vel); const int tail = std::min(4, (int)(v * 0.6));
+            for (int k = 0; k <= tail; k++) { Particle p; p.pos = m.pos - m.vel * (0.012 * k); p.life = 1; p.age = (float)std::clamp(0.1 + m.age * 0.9, 0.1, 0.98); p.size = m.size * (float)std::min(1.0, m.age / 0.12) * (1 - 0.18f * k); em.ps.push_back(p); }
+        }
+    }
 void App::EnemiesReturn() {   // he rested, or came back to life: they all stand again
+        LumenSettle(true);
         for (auto& kv : worldMem) kv.second.slain.clear(); evSlain.clear(); enemyRt.clear(); enemyEyesFx.clear(); if (heroLockId) heroLockId = 0;
     }
 void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundSet& s = d.sounds[k]; V3 at = r.pos + V3{ 0, 1, 0 }; if (s.empty()) { if (k == EnemyDef::Step) NpcStepSound(r.pos); return; } PlaySoundIn(SND_ENEMIES, s, 1, &at); }
@@ -93,8 +126,8 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
 
 void App::EnemiesStep(double dt) {
         if (!playMode) for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) { o.scale = HeroBodyScale() * d->size; o.collide = Collide::None; }   // (on the map as big as he will be)
-        if (!playMode) { if (!enemyRt.empty()) enemyRt.clear(); enemyEyesFx.clear(); return; }
-        if (enemyWorld != CurrentWorld()) { enemyRt.clear(); enemyEyesFx.clear(); enemyWorld = CurrentWorld(); }
+        if (!playMode) { if (!enemyRt.empty()) enemyRt.clear(); enemyEyesFx.clear(); lumenLights.clear(); lumenFx.ps.clear(); return; }
+        if (enemyWorld != CurrentWorld()) { LumenSettle(true); enemyRt.clear(); enemyEyesFx.clear(); enemyWorld = CurrentWorld(); }
         const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0;
         const double pxb = HeroBodyScale() / 16.0; std::set<uint32_t> seen;
         // those who fight him together share one mind (enemypack.h): who goes where round him, who strikes when
@@ -106,9 +139,10 @@ void App::EnemiesStep(double dt) {
             auto mi = meshModels.find(d->model); if (mi == meshModels.end() || !world->loaded(ifloor(o.pos.x), ifloor(o.pos.y), ifloor(o.pos.z))) continue; const MeshModel& m = mi->second;
             seen.insert(o.id); EnemyRt& r = enemyRt[o.id]; const double k = HeroBodyScale() * d->size, px = pxb * d->size;
             if (!r.run.set) {
-                enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0, o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180;
+                enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0, o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180; r.gone = r.run.dead && LumenTurns(o.id, *d);   // (beaten before he left: nothing lies there any more)
                 auto e = enemyEyesOf.find(d->model); if (e == enemyEyesOf.end()) enemyEyesOf[d->model] = mc::enemyEyes(m);
             }
+            if (r.gone) { enemyEyesFx.erase(o.id); continue; }
             enemyLevel(r.run, difficulty(journeyHard).health, difficulty(journeyHard).poise);
             r.scale = k; r.tall = std::max(0.8, m.sy * k * 0.92);
             if (ShifterWatches(o)) { r.run.st = EnemyState::Idle; r.run.clip = shiftClip; r.run.ct = shiftPoseAt; EnemyPose(o, r, *d, m, dt); continue; }   // (the Shifter: not a move while it watches)
@@ -144,6 +178,7 @@ void App::EnemiesStep(double dt) {
             if (r.run.active && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && heroFin.which < 0 && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
         }
         for (auto it = enemyRt.begin(); it != enemyRt.end();) { if (seen.count(it->first)) { ++it; continue; } enemyEyesFx.erase(it->first); it = enemyRt.erase(it); }
+        LumenStep(dt);
     }
 
 void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt) {   // his body as it is now, his sword, his eyes
@@ -172,7 +207,7 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
 
 void App::DrawEnemies(int pass, V3 cam) {
         if (!playMode) return;
-        for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (!r.posed) continue; DrawObject(r.at, pass, cam, &r.gpu); if (r.sword && (kv.first != kShifterId || shiftSwordShows)) DrawObject(r.swordAt, pass, cam, kv.first == kShifterId && shiftDark && shiftSwordOf == r.swordAt.model ? &shiftSword : nullptr); }
+        for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (!r.posed || r.gone) continue; auto lu = lumenLights.find(kv.first); drawLumen = lu == lumenLights.end() ? 0.f : lu->second.body(); DrawObject(r.at, pass, cam, &r.gpu); if (r.sword && (kv.first != kShifterId || shiftSwordShows)) DrawObject(r.swordAt, pass, cam, kv.first == kShifterId && shiftDark && shiftSwordOf == r.swordAt.model ? &shiftSword : nullptr); drawLumen = 0; }
     }
 
 void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, damage numbers
@@ -232,7 +267,7 @@ void App::EnemiesWindow() {
             if (d.weapon.empty()) Hint("Pick your Basic Sword here so it shows in his hand (the swords come from the Item maker).");
             auto sl = [&](const char* label, const char* id, float* v, float a, float b, const char* fmt) { Prop(label); ImGui::SliderFloat(id, v, a, b, fmt); done(); };
             ImGui::SeparatorText("Body"); sl("Health", "##enhp", &d.health, 5, 1000, "%.0f"); sl("Poise", "##enpo", &d.poise, 10, 500, "%.0f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("This much stagger brings him to his knee. A light cut gives about 20, a heavy one 45, the bash 60.");
-            sl("On his knee: x", "##enop", &d.openDamage, 1, 4, "%.2f damage"); sl("Size", "##ensz", &d.size, 0.5f, 3, "%.2f"); Prop("Lumen"); ImGui::InputInt("##enlu", &d.lumen); d.lumen = std::max(0, d.lumen); done(); Prop("Rises again"); ImGui::SliderInt("##enri", &d.rises, 0, 3, d.rises ? "%d times" : "never"); done();
+            sl("On his knee: x", "##enop", &d.openDamage, 1, 4, "%.2f damage"); sl("Size", "##ensz", &d.size, 0.5f, 3, "%.2f"); Prop("Lumen"); ImGui::InputInt("##enlu", &d.lumen); d.lumen = std::max(0, d.lumen); done(); Prop("Boss"); if (ImGui::Checkbox("##enbo", &d.boss)) save = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("The others turn into white-gold light when they fall for good, and it brings the hero their Lumen.\nA boss does not: he stays lying there and pays at once."); Prop("Rises again"); ImGui::SliderInt("##enri", &d.rises, 0, 3, d.rises ? "%d times" : "never"); done();
             sl("Kneels for", "##enkn", &d.kneel, 0, 8, "%.1f s"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Poise broken: this long on his knee. Finisher (F) works in this time.");
             if (m) { const double tall = m->sy * HeroBodyScale() * d.size; ImGui::TextDisabled("%.2f blocks tall", tall); float need = 0; int n = 0; for (int i : FinishersFor(d.model)) { need = finishers[i].victimPx; n++; }
                 if (n && std::fabs(need - d.size) > 0.03f) { ImGui::TextColored(ImVec4(1, 0.7f, 0.35f, 1), "His %d finishers are made for size %.2f: blade and boot miss him at this one.", n, need); if (ImGui::Button("Make him that size")) { d.size = need; save = true; } } else if (n) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.55f, 1), "ok  %d finishers fit him", n); else Hint("No finishers for him: his model needs the fin_ clips (skeleton_rigged_v3), the hero's too (body_animations v38)."); }
