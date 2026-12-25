@@ -752,7 +752,14 @@ void App::DrawParticles() {
         for (auto& kv : emitters) push(kv.second);
         for (auto& e : fx) push(e);
         for (auto& kv : npcFlames) push(kv.second);
-        if (playMode) push(lumenFx);
+        if (playMode) {
+            push(lumenFx);
+            for (const Particle& p : lumenFx.ps) {   // (each one: a small bright square in its glow, white first, then gold)
+                const V3 r = p.pos - camPos; if (dot(r, camFwdNow) < -1) continue; const float g = std::clamp(p.age * 1.25f, 0.f, 1.f), z = 0.034f * p.size; order.push_back({ -dot(r, r), soft.size() });
+                static const float c[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+                for (auto& cc : c) soft.push_back({ { (float)r.x, (float)r.y, (float)r.z }, { cc[0], cc[1] }, { 1.9f, 1.8f - 0.75f * g, 1.6f - 1.4f * g, 1.f }, { z, 0, 22, 2 }, { 0, 0, 0 } });
+            }
+        }
         if (playMode) for (auto& kv : enemyEyesFx) push(kv.second);
         for (auto& kv : emitters) {   // electric arcs: jagged bolts from the emitter to where it points, new ones many times a second (a bright core in a glow)
             const ParticleEmitter& e = kv.second; const ParticleSettings& S = e.s; if (!S.arc || !e.emittingNow) continue;

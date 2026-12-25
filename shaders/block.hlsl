@@ -977,7 +977,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     if (i.uvl.z > 16000 && gMM1.w > 0)                                                            // turning into light: white, gold where it is about to go
     {
         float gone = gMM1.w > 1 ? saturate(1 - lumenLeft(i.uvl) / 0.22) : 0, g = saturate(gMM1.w);
-        c = lerp(c, lerp(float3(1, 0.96, 0.88) * (1.6 + 0.5 * lumOf(albedo0)), float3(1, 0.66, 0.22) * 4.2, gone), g); indirect *= 1 - g; m.a.xy *= 1 - g; mshine *= 1 - g; metal *= 1 - g;
+        c = lerp(c, lerp(float3(1, 0.96, 0.88) * (1.7 + 0.5 * lumOf(albedo0)), float3(1, 0.5, 0.09) * 2.2, gone), g); indirect *= 1 - g; m.a.xy *= 1 - g; mshine *= 1 - g; metal *= 1 - g;
     }
     if (i.lamp.a > 0.5)                                                                               // the lamp itself glows in its colour
     {
@@ -3191,6 +3191,7 @@ float4 PS_Particle(POut i) : SV_Target
     }
     else if (shape == 9) a = exp(-r * r * 6) * saturate(1 - r);                                          // mote: a tiny speck
     else if (shape == 5) a = exp(-r * r * 9) + exp(-abs(q.x) * 14) * saturate(1 - abs(q.y)) + exp(-abs(q.y) * 14) * saturate(1 - abs(q.x));   // flare
+    else if (shape == 22) a = max(abs(q.x), abs(q.y)) < 0.7 ? 1 : 0;                                    // a spark of a fallen enemy's light: a small square, glowing in its own colour
     else a = exp(-r * r * 4.5) * saturate(1 - r);                                                        // soft dot
     // soft where it meets the world
     float zb = gSceneDepth.Load(int3(i.pos.xy, 0));
@@ -3198,6 +3199,7 @@ float4 PS_Particle(POut i) : SV_Target
     a *= saturate((scene - here) * 3);
     float4 air = particleAir(i.rel, i.pos.xy);
     if (i.soft < 0.5) return float4(i.col.rgb * a * air.a, 0);                                          // glowing: added on top (the fog dims it)
+    if (shape == 22) return float4(i.col.rgb * air.a + air.rgb, saturate(a * i.col.a));                  // (laid over what is behind, so it stays gold against a bright sky)
     if (shape == 9)   // a mote: only seen where light falls on it (a sunbeam through a window, a lamp)
     {
         float sun = 0;

@@ -85,7 +85,7 @@ void App::LumenStep(double dt) {
             if (l.body() >= 2) { r.gone = true; r.body.clear(); }
             if (did & LumenLight::Over) it = lumenLights.erase(it); else ++it;
         }
-        ParticleEmitter& em = lumenFx; em.ps.clear(); em.s.additive = true; em.s.shape = PShape::Dot; em.s.color0 = 0xFFFFFF; em.s.color1 = 0xFFC247; em.s.alpha0 = em.s.alpha1 = 1; em.s.size0 = em.s.size1 = 0.045f; em.s.glow = 3.4f; em.s.light = false; em.s.spin = 0;
+        ParticleEmitter& em = lumenFx; em.ps.clear(); em.s.additive = true; em.s.shape = PShape::Dot; em.s.color0 = 0xFFFFFF; em.s.color1 = 0xFFA526; em.s.alpha0 = em.s.alpha1 = 1; em.s.size0 = em.s.size1 = 0.13f; em.s.glow = 1.5f; em.s.light = false; em.s.spin = 0;
         for (const auto& kv : lumenLights) for (const LumenMote& m : kv.second.motes) {   // white as they leave him, gold on their way, a short tail behind the fast ones
             if (m.taken || m.age <= 0) continue; const double v = length(m.vel); const int tail = std::min(4, (int)(v * 0.6));
             for (int k = 0; k <= tail; k++) { Particle p; p.pos = m.pos - m.vel * (0.012 * k); p.life = 1; p.age = (float)std::clamp(0.1 + m.age * 0.9, 0.1, 0.98); p.size = m.size * (float)std::min(1.0, m.age / 0.12) * (1 - 0.18f * k); em.ps.push_back(p); }

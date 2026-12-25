@@ -4,7 +4,7 @@
 
 namespace mc {
 
-int LumenLight::count() const { return std::min(260, 50 + std::max(0, lumen) * 2); }
+int LumenLight::count() const { return std::min(320, 80 + std::max(0, lumen) * 3); }
 
 void LumenLight::fill(const std::vector<V3>& from, V3 mid, uint32_t seed) {
     uint32_t r = seed * 2654435761u | 1; auto rnd = [&] { r = r * 1664525u + 1013904223u; return (r >> 8) / 16777216.0; };
