@@ -1836,7 +1836,7 @@ struct App {
     void SaveShot(const std::string& path, std::vector<uint8_t>* keep = nullptr);
     void RunScreenshots();
     int RunPerfCheck();   // --perfcheck <folder>: the same views drawn the plain way and the fast way (branch expie-perf) - every pixel compared, what is sent counted, timed. 0: the same
-    bool perfCheck = false;
+    bool perfCheck = false; struct PerfRec { float x, y, z, size, eye[3], edge[6], sway; int have, sides, always, total, sent; bool on, sways; }; std::vector<PerfRec> perfRec;   // (each chunk and far group drawn, and why which sides)
     int RunQuickLook();   // --quicklook <folder>: a few small pictures of the demo place, checked (colour, light, broken pixels, the styles) - 0: all fine
 
     // ================================================================== frame
@@ -1848,7 +1848,8 @@ struct App {
     ComPtr<ID3D11Texture2D> cascStatic; ComPtr<ID3D11DepthStencilView> cascStaticDSV[4]; bool cascStaticOk[4] = { false, false, false, false };   // every map's blocks and still things, kept (slice c for map c)
     std::vector<I3> cascAdd[4]; bool cascEdit[4] = { false, false, false, false }; uint64_t cascFullAt[4] = { 0, 0, 0, 0 }; uint64_t cascHidSig = 0;   // per map: chunks to draw on top of the kept part at its next beat; blocks changed in it (taken away?) - all again soon; when it was last drawn whole
     std::vector<I3> meshesAdded, meshesEdited;   // this frame's new chunk meshes: only added to (a new chunk, or new light / a neighbour came) - or its blocks changed
-    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool facingOn = true, shortIndex = true; uint64_t triMirror = 0, viewDraws = 0;   // facingOn: sides turned away from the eye are not sent (facing.h)
+    const char* sunBlocksMark = "shadows: sun - blocks, near map"; bool facingOn = true, shortIndex = true, oneList = true;   // oneList: what the camera sees is worked out once a frame, not in each pass
+     uint64_t triMirror = 0, viewDraws = 0;   // facingOn: sides turned away from the eye are not sent (facing.h)
     uint64_t triView = 0, triSun = 0, triViewShown = 0, triSunShown = 0;   // triangles drawn a frame: the camera's view (depth + lit passes), the sun's maps
     XMFLOAT4X4 cascVPs[4]; V3 cascCam[4]; V3 cascSun[4]; float cascR0[4] = { 0, 0, 0, 0 }; bool cascValid[4] = { false, false, false, false }; int cascSize = 0, cascDrawn = 0, cascDrawnShown = 0;   // the sun's maps: when each was drawn
     ComPtr<ID3D11Texture2D> primePrevZ; ComPtr<ID3D11ShaderResourceView> primePrevZSRV; bool primePrevZOk = false;   // PrimeScaler: the frame before's depth   // auto resolution: a share of the render scale, and the time since it last changed

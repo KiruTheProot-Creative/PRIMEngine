@@ -27,6 +27,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Virus scanner check (Microsoft Defender on the new PRIMEngine.exe - a warning, not a failure)
+        if: ${{ github.ref_name != 'expie-perf' || !contains(github.event.head_commit.message, '[quick]') }}
         shell: pwsh
         continue-on-error: true
         run: |
@@ -42,6 +43,7 @@ jobs:
           else { "Defender: nothing found in PRIMEngine.exe (exit $LASTEXITCODE)" }
 
       - name: Check shaders compile
+        if: ${{ github.ref_name != 'expie-perf' || !contains(github.event.head_commit.message, '[quick]') }}
         shell: pwsh
         run: |
           $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object { $_.FullName -match "x64" } | Select-Object -Last 1
@@ -56,6 +58,7 @@ jobs:
           }
 
       - name: Quick look (a few small pictures, checked)
+        if: ${{ github.ref_name != 'expie-perf' || !contains(github.event.head_commit.message, '[quick]') }}
         shell: pwsh
         run: |
           $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--quicklook quicklook" -PassThru
@@ -75,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--perfcheck perfcheck" -PassThru
-          if (-not $p.WaitForExit(1500000)) { $p.Kill(); Get-Content perfcheck/log.txt; throw "Perf check timed out" }
+          if (-not $p.WaitForExit(2100000)) { $p.Kill(); Get-Content perfcheck/log.txt; throw "Perf check timed out" }
           Get-Content perfcheck/log.txt
           if (Test-Path perfcheck/crash.txt) { "----- crash.txt -----"; Get-Content perfcheck/crash.txt }
           if ($p.ExitCode -ne 0) { throw "Perf check: the pictures are not the same (exit $($p.ExitCode))" }
@@ -137,6 +140,7 @@ jobs:
           Copy-Item -Recurse shaders out/shaders
           Copy-Item -Recurse assets out/assets
           Copy-Item README.md out/
+          if ('${{ github.ref_name }}' -eq 'expie-perf') { Set-Content -Encoding ascii 'out/Perf check.bat' "@echo off`r`ncd /d `"%~dp0`"`r`necho Drawing test places the old and the new way. Leave the window alone until this closes itself.`r`nstart /wait PRIMEngine.exe --perfcheck perfcheck`r`nnotepad perfcheck\log.txt" }
 
       - uses: actions/upload-artifact@v4
         with:
