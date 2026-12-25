@@ -737,7 +737,7 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
         V3 k = objectStretch(o, *m);   // doors: stretched to Width x Height
         V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); ax = ax * k.x; ay = ay * k.y; az = az * k.z;   // (tilted and rolled only by a cutscene)
         for (auto& part : g.parts) {
-            const GpuChunk& gc = part.second; const bool light = drawLumen > 0 && pass == 1 && gc.nO; if (drawLumen > 0 && pass == 0) continue;   // (turning into light: all of him with the see-through things, his pixels go one by one)
+            const GpuChunk& gc = part.second; const bool light = drawLumen != 0 && pass == 1 && gc.nO; if (drawLumen != 0 && pass == 0) continue;   // (turning into light: all of him with the see-through things, his pixels go one by one)
             const UINT n = light || pass == 0 ? gc.nO : pass == 1 ? gc.nC : gc.nW; if (!n) continue;
             V3 l{ part.first.x * (double)CS - m->pivot.x, part.first.y * (double)CS - m->pivot.y, part.first.z * (double)CS - m->pivot.z };
             V3 org = o.pos - cam + ax * l.x + ay * l.y + az * l.z;

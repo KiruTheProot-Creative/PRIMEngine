@@ -102,7 +102,7 @@ void App::ClimbDownGo() {   // over the edge in front of him, onto the ladder or
     }
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on && !zoneRun.stage;
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on && !zoneRun.stage && !bossEnd.on;
         if (talkClickHold && !ActDown(Act::Attack)) talkClickHold = false;   // (an answer was clicked: the click isn't an attack)
         act = act && !talkClickHold;   // (the magic wheel open: his hands are busy)
         {   // the target button (Zelda style): held, he faces where the camera looks and strafes, walks back and side-rolls; with enemies later it locks onto them

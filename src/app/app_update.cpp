@@ -9,9 +9,9 @@ void App::UpdateGame(double dt) {
         UpdateWheel(dt); dt *= WheelTimeScale();   // the magic wheel (held: the world at a quarter speed, the mouse points instead of looking)
         UpdateRadial();   // build modes: holding Tab (the mouse moves its pointer, not the view)
         if ((Playing() || (playMode && demoDrive)) && !frozen) {
-            if (!talk.on && !zoneRun.stage) { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
+            if (!talk.on && !zoneRun.stage && !bossEnd.on) { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
             Controls c; bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on);   // (a replay: its keys count, the window needn't be in front)
-            if (fg && Playing() && !talk.on && !zoneRun.stage) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
+            if (fg && Playing() && !talk.on && !zoneRun.stage && !bossEnd.on) { c.forward = ActDown(Act::Forward); c.back = ActDown(Act::Back); c.left = ActDown(Act::Left); c.right = ActDown(Act::Right); c.jump = ActDown(Act::Jump); c.sneak = ActDown(Act::Walk);
                                    c.sprint = ActDown(Act::Sprint) && (playMode || (!Down('Z') && !Down('Y')));
                                    if (playMode) PadMove(c, dt); }   // (a controller: the sticks)
             if (demoDrive) c = demoCtl;

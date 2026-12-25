@@ -904,8 +904,14 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; };   // gone: he has turned into light
+        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; V3 leftAt{ 0, 0, 0 }; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
+    // bosses (app_boss.cpp)
+    std::map<std::string, EnemyMoves> enemyMoves; void LoadEnemyMoves(); const EnemyMoves* MovesOf(const EnemyDef& d) const; bool EnemyWeapon(const EnemyDef& d, const MeshModel& m, WeaponDef& w) const;
+    struct BossEnd { bool on = false; uint32_t id = 0; double t = 0, yaw = 0, spark = 0; int side = 1; V3 at{ 0, 0, 0 }; } bossEnd;   // the scene of his defeat
+    uint32_t bossId = 0; float bossLag = 1, bossIn = 0, bossTellT = 0; bool bossMusic = false; SoundUse bossMusicWas; Move heroCutSeen = Move::None; float heroCutT = 0;
+    void BossSmoke(V3 feet, double tall, bool back); void BossLeaps(EnemyRt& r, const EnemyDef& d, double px); float BossFire(const EnemyRt& r, const EnemyDef& d) const; bool BossFalls(const WorldObject& o, const EnemyDef& d); void BossStep(double dt); void BossCamera(V3& eye, V3& target, float& fov) const;
+    void BossBar(ImDrawList* dl); std::string BossCuts(const EnemyDef& d) const; bool BossHealthKey(WPARAM k); std::vector<V3> BodyPoints(const EnemyRt& r, const MeshModel& m, size_t want, uint32_t seed) const; bool EnemyAway(uint32_t id) const { auto it = enemyRt.find(id); return it != enemyRt.end() && it->second.run.hidden; }
     void LumenStep(double dt); void LumenPay(LumenLight& l); void LumenSettle(bool drop); int LumenOwed() const; bool LumenTurns(uint32_t id, const EnemyDef& d) const { return !d.boss && id != kShifterId; }
     // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture
     std::map<std::string, SaveGame::Shifted> shifterMem; ShifterRun shiftRun; ShifterSettings shiftSet; std::string shiftZone, shiftBodyKey; MeshModel shiftBody, shiftShape; std::vector<uint8_t> shiftHead; ComPtr<ID3D11ShaderResourceView> shiftSkin; ModelGpu shiftSword; std::string shiftSwordOf;
@@ -919,7 +925,7 @@ struct App {
     EnemyPack enemyPack; EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
     void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
     bool IsFoe(const WorldObject& o) const; bool FoeUp(const WorldObject& o) const; V3 FoePos(const WorldObject& o) const; void FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from);
-    void EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from); void EnemyDied(const WorldObject& o, const EnemyDef& d); void EnemySound(const EnemyDef& d, const EnemyRt& r, int k); void EnemyHits(); void EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d);
+    void EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from); void EnemyDied(const WorldObject& o, const EnemyDef& d, bool now = false); void EnemySound(const EnemyDef& d, const EnemyRt& r, int k); void EnemyHits(); void EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d);
     bool HeroCutBy(const V3 a[2], const V3 b[2]) const; void EnemiesStep(double dt); void EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt); void DrawEnemies(int pass, V3 cam); void EnemyHud(ImDrawList* dl);
     // contraptions (app_contraption.cpp): blocks turning around a pivot
     std::map<uint32_t, TurnRun> turnRun; std::map<uint32_t, double> turnShadowAt; struct TurnSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; }; std::map<uint32_t, TurnSound> turnSounds;

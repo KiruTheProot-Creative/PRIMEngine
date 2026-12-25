@@ -6,6 +6,7 @@
 #include "sound.h"
 #include "../world/world.h"
 #include "npcmove.h"
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,9 +20,11 @@ struct EnemyAttack {
     float weight = 1;                                // how often it is chosen
     float lunge = 0;                                 // winding up too far away, he comes this fast (model pixels a second)
     bool heavy = false;                              // lands with a thud on the strike's last frame
+    float later = 0;                                 // the damage of its later parts (0: the same)
+    std::string body;                                // its first part hits with this bone, not the blade (a shoulder)
 };
 struct EnemyDef {
-    enum Snd { Notice, Step, Swing, Thud, Hurt, Stagger, Fall, Rise, Skull, SOUNDS };
+    enum Snd { Notice, Step, Swing, Thud, Hurt, Stagger, Fall, Rise, Skull, Vanish, Appear, Dodge, Burn, SOUNDS };
     std::string id, name, model, prefix = "skel_", weapon;   // weapon: a sword of the project (Player > weapons), in his hand
     float size = 1;                                  // against the hero's pixels
     float health = 70, poise = 100;                  // poise: this much stagger and he is on his knee
@@ -33,12 +36,25 @@ struct EnemyDef {
     float pause0 = 0.5f, pause1 = 1.5f;              // on guard between two attacks (seconds)
     float kneel = 2.5f;                              // his poise broken: this long on his knee, open to a finisher (seconds; needs a <prefix>stunned clip)
     int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
-    bool boss = false;                               // a boss: he does not turn into light when he falls (lumenlight.h)
+    bool boss = false;                               // a boss: no finisher on him, hits don't stop his attacks, a big health bar; he does not turn into light when he falls (lumenlight.h)
+    SoundUse music;                                  // plays while he fights
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)
     bool eyes = true; uint32_t eyeColor = 0xA24CFF;  // glowing eyes (the picture's violet pixels on his head)
     bool inOrder = false;                            // his attacks one after the other, always the same way round (else by weight)
     std::vector<EnemyAttack> attacks; SoundSet sounds[SOUNDS];   // (several for one moment: a random one each time)
     const char* problem(const MeshModel* m) const;   // what is missing ("": nothing)
+};
+// what a kind's clips cannot hold (Lorey's .json next to its model): how far it goes while they play, where the blade is, how it burns away
+struct EnemyMoves {
+    std::string prefix; std::map<std::string, std::vector<float>> ahead, side;   // by clip: the way gone at each frame (model pixels; + ahead, + to his right)
+    std::map<std::string, float> speed;              // looping clips: as they step (pixels a second)
+    std::map<std::string, std::pair<float, float>> blade;   // strikes: the frames in which the blade is ahead of him
+    bool hasGrip = false; V3 grip{ 0, 0, 0 };        // the point of his sword (its file's pixels) that l_grip holds
+    std::vector<std::pair<float, float>> glow, burnt;   // his defeat: frame, how much (0..1)
+    bool load(const std::string& json);              // false: not such a file
+    static double at(const std::vector<float>& t, double frame); static float curve(const std::vector<std::pair<float, float>>& c, double frame);
+    double gone(const std::map<std::string, std::vector<float>>& t, const std::string& clip, double from, double to) const;   // the way between two moments of a clip (seconds)
+    bool burns() const { return !burnt.empty(); }
 };
 const char* enemySoundName(int s);
 bool looksLikeEnemy(const MeshModel& m, std::string* prefix = nullptr);        // has <prefix>idle, _run, _guard and an attack
@@ -51,7 +67,7 @@ struct EnemyBook {
     bool save(const std::string& path) const; bool load(const std::string& path);
 };
 
-enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished };   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good)
+enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished, Dodge, Blink };   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good. Blink: gone in smoke, back somewhere else)
 struct EnemySenses {
     double dist = 1e9, up = 0;                       // to the hero, flat (blocks); how much higher he is
     double angle = 0;                                // how far he has to turn to face him (degrees, + the way yaw grows)
@@ -63,6 +79,8 @@ struct EnemySenses {
     bool together = false, start = true, called = false;   // others fight him too; may begin an attack this moment; a friend woke him
     double arc = 0, ring = 3, mood = 1; int drift = 1;     // his place round the hero: this far along the ring, which is this wide; his pauses times this; which way they circle
     bool open = false;                               // the hero drinks or is out of breath: now
+    bool swung = false;                              // the hero just began a cut
+    const EnemyMoves* moves = nullptr;               // his kind's
     double stuck = 0;                                // he has wanted to walk for this long and couldn't (seconds)
 };
 struct EnemyRun {
@@ -79,9 +97,10 @@ struct EnemyRun {
     float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
     uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
+    double dodgeWait = 3, blinkWait = 6, farT = 0; int threats = 0, dodgeAt = 3, hurts = 0; bool hidden = false, leap = false, back = false, quick = false;   // hidden: in no place at all; leap (this step): he needs a new place; back: he is there again; quick: his next windup is shorter
     bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile || st == EnemyState::Finished; }
     bool awake() const { return !down() && st != EnemyState::Idle && st != EnemyState::Home; }
-    bool fair() const { return set && !down(); }     // can be hit, locked on
+    bool fair() const { return set && !down() && !hidden; }     // can be hit, locked on
 };
 void enemyStart(const EnemyDef& d, EnemyRun& r, bool heap, bool dead, uint32_t seed);
 void enemyLevel(EnemyRun& r, float health, float poise);   // (changed in a fight: he keeps his share of both)
@@ -93,6 +112,7 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
 double enemyKneels(const EnemyDef& d, const MeshModel& m);                    // from his poise breaking until he stands again (seconds)
 bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r);   // on his knee now, time enough for a finisher
+bool enemyBlinkSpot(const World& w, V3 from, V3 home, double leash, V3 hero, double look, double pxBlocks, uint32_t rnd, V3& out);   // a place for him to come back: 3 to 5 blocks from the hero, rather behind or beside him, on his floor, in his sight, not in a wall
 double finisherRoom(const World& w, V3 feet, double yaw, const struct FinisherDef& f);   // how much of the room it needs is there (1: all; steps and slopes are fine, walls and pits not; yaw: radians, sin x cos z)
 int finisherPick(const std::vector<int>& which, const std::vector<double>& room, const std::vector<int>& used, uint32_t rnd);   // of these: one that fits (none: one of those that nearly do), the one played least so far; -1: none at all
 double enemyRing(const EnemyDef& d, double pxBlocks);   // where he waits for his turn: just out of his reach (blocks)

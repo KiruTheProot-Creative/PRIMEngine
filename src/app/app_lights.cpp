@@ -564,6 +564,8 @@ void App::CollectLights() {
             double f = std::min(1.0, lightLeft / 2.0); V3 lc{ ((lightTint >> 16) & 255) / 255.0, ((lightTint >> 8) & 255) / 255.0, (lightTint & 255) / 255.0 };
             simple(player.feet + V3{ 0, playRules.height * 0.85, 0 }, 10, lc * (2.6 * f));
         }
+        if (playMode && bossEnd.on) { auto e = enemyRt.find(bossEnd.id); for (const WorldObject& o : objects) if (o.id == bossEnd.id && e != enemyRt.end()) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) { const float f = -BossFire(e->second, *d), b = f > 1 ? std::max(0.f, 2 - f) : f; if (b > 0.02f) simple(e->second.pos + V3{ 0, 1.1, 0 }, 11, V3{ 1.0, 0.42, 0.12 } * (5.0 * b)); }   // (a boss burning up)
+        }
         if (playMode) for (const auto& kv : lumenLights) if (const float b = kv.second.bright(); b > 0.01f) { auto e = enemyRt.find(kv.first); if (e != enemyRt.end()) simple(kv.second.middle(e->second.pos + V3{ 0, 0.5, 0 }) + V3{ 0, 0.25, 0 }, 7, V3{ 1.0, 0.80, 0.46 } * (3.0 * std::sqrt(b))); }   // (a fallen enemy turning into light: it wanders to the hero with the motes)
         { V3 la; if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });

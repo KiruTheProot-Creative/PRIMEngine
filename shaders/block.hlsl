@@ -263,9 +263,9 @@ SamplerState gLinear : register(s2);
 // a fallen enemy turning into light (lumenlight.h): gMM1.w 0 as he is .. 1 all white, .. 2 dissolved, pixel by pixel of his own picture
 float lumenLeft(float3 uvl)   // how far this pixel is from going (below 0: gone); 1 when he isn't dissolving
 {
-    if (uvl.z < 16000 || gMM1.w <= 0) return 1;
+    if (uvl.z < 16000 || gMM1.w == 0) return 1;   // (below 0: the same in fire)
     float2 size; gMeshTex.GetDimensions(size.x, size.y); float2 q = floor(frac(uvl.xy) * min(size, 128));
-    return 0.02 + 0.98 * frac(sin(dot(q, float2(12.9898, 78.233))) * 43758.5453) - max(0, gMM1.w - 1) * 1.02;
+    return 0.02 + 0.98 * frac(sin(dot(q, float2(12.9898, 78.233))) * 43758.5453) - max(0, abs(gMM1.w) - 1) * 1.02;
 }
 // ---- lava lights what is around it: a top-down map of the lava near you (how much of each column is lava, and how high), blurred by
 // its smaller copies. A surface gets light from the lava below and beside it, more facing it, less the higher above it it is
@@ -973,6 +973,12 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     {
         float3 em = i.uvl.z < 16000 ? gEmitTex.Sample(gSamp, i.uvl).rgb : gMeshEmit.Sample(gSamp, i.uvl.xy).rgb;
         c += em * gTint * m.b.z * (ls == 2 ? 4.0 : 2.5);
+    }
+    if (i.uvl.z > 16000 && gMM1.w < 0)                                                            // burning up from the inside: dark red, orange, nearly white; black where it is about to go
+    {
+        float far = -gMM1.w, g = saturate(far), gone = far > 1 ? saturate(1 - lumenLeft(i.uvl) / 0.2) : 0, lum = lumOf(albedo0);
+        float3 fire = lerp(float3(1.1, 0.10, 0.02), float3(2.6, 1.15, 0.34), g * g) * (0.55 + 0.9 * lum); fire = lerp(fire, float3(3.4, 0.9, 0.12), gone);
+        c = lerp(c, fire, saturate(g * 1.15)); indirect *= 1 - g; m.a.xy *= 1 - g; mshine *= 1 - g; metal *= 1 - g;
     }
     if (i.uvl.z > 16000 && gMM1.w > 0)                                                            // turning into light: white, gold where it is about to go
     {

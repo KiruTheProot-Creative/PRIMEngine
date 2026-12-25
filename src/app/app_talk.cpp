@@ -31,7 +31,7 @@ float App::TalkTextWidth(const std::string& s, bool key) const {   // (1080p pix
     }
 
 int App::NpcTalkInReach() const {   // the NPC in front of him (2 blocks, within 60 degrees of where he faces) with something to say now
-        if (!playMode || zoneRun.stage || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
+        if (!playMode || zoneRun.stage || bossEnd.on || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bd = 1e9; int minute = NpcMinuteNow();
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {
             const NpcRt& r = npcRt[i]; if (!r.placed || r.at.lying || r.dark.on) continue;   // (asleep in bed: not now)

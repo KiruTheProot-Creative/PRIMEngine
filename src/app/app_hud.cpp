@@ -71,7 +71,7 @@ void App::HudPickTarget() {
         if (!heroLocked) { heroLockId = 0; return; }
         auto posOf = [&](const WorldObject& o) { return FoePos(o); };
         if (heroLockId) {   // (kept while it is there and near)
-            for (const WorldObject& o : objects) if (o.id == heroLockId && IsFoe(o)) { V3 d = posOf(o) - player.feet; if (std::sqrt(d.x * d.x + d.z * d.z) < 20) return; }
+            for (const WorldObject& o : objects) if (o.id == heroLockId && (IsFoe(o) || EnemyAway(o.id))) { V3 d = posOf(o) - player.feet; if (std::sqrt(d.x * d.x + d.z * d.z) < 20) return; }
             heroLockId = 0;
         }
         V3 fw{ std::sin(player.yaw), 0, std::cos(player.yaw) }; double best = 1e9;
@@ -220,7 +220,7 @@ void App::HudCombat(ImDrawList* dl) {
         HUD_FRAME
         HudPickTarget();
         V3 tp;
-        if (HudTargetPos(tp)) {
+        if (HudTargetPos(tp) && !EnemyAway(heroLockId)) {
             const WorldObject* to = nullptr; for (const WorldObject& o : objects) if (o.id == heroLockId) to = &o;
             FrameRef f = to ? ModelOf(*to) : FrameRef{};
             if (to && f && heroFin.victim != to->id) {
@@ -239,7 +239,7 @@ void App::HudCombat(ImDrawList* dl) {
             HudTargetBar(dl, sp, rt.d.hp / std::max(1.f, rt.d.maxHp), st, rt.d.stunned > 0);
             if (rt.d.stunned > 0 && length(V3{ at.x - player.feet.x, 0, at.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5) hudFinisherNow = true;
         }
-        EnemyHud(dl);
+        EnemyHud(dl); BossBar(dl);
         if (hudFinisherNow) {   // the finisher prompt: its key in an ember diamond with a glow, FINISHER, on a dark band with bronze lines above and below
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Finisher)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Finisher][0]);

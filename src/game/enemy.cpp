@@ -3,6 +3,7 @@
 #include "combat.h"
 #include "game.h"
 #include "../core/vfs.h"
+#include "../core/json.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -12,9 +13,27 @@ namespace mc {
 
 static const double WALK = 12, RUN = 42.4, GUARD = 12, SIDE = 10, F = 1 / 24.0;
 
-const char* enemySoundName(int s) { static const char* n[] = { "Notices him", "A step", "Swings", "A heavy blow lands", "Is hit", "On his knee", "Falls apart", "Rises", "Shoves his skull back" }; return s >= 0 && s < EnemyDef::SOUNDS ? n[s] : ""; }
+const char* enemySoundName(int s) { static const char* n[] = { "Notices him", "A step", "Swings", "A heavy blow lands", "Is hit", "On his knee", "Falls apart", "Rises", "Shoves his skull back", "Vanishes in smoke", "Comes back elsewhere", "Dodges", "Burns away" }; return s >= 0 && s < EnemyDef::SOUNDS ? n[s] : ""; }
 static double lenOf(const MeshModel& m, const std::string& c) { int k = m.findClip(c); return k < 0 ? 0 : std::max(0.02, (double)m.clips[k].length); }
 static bool has(const MeshModel& m, const std::string& c) { return m.findClip(c) >= 0; }
+
+bool EnemyMoves::load(const std::string& text) {
+    *this = EnemyMoves{}; if (text.find("\"forward_px\"") == std::string::npos) return false; Json j; if (!parseJson(text, j) || !j.has("forward_px")) return false;
+    auto table = [](const Json& o, std::map<std::string, std::vector<float>>& to) { for (const auto& kv : o.o) { std::vector<float>& v = to[kv.first]; for (const Json& x : kv.second.a) v.push_back((float)x.num()); if (v.empty()) to.erase(kv.first); } };
+    auto curveOf = [](const Json& a, std::vector<std::pair<float, float>>& to) { for (const Json& p : a.a) if (p.size() >= 2) to.push_back({ (float)p[0].num(), (float)p[1].num() }); };
+    table(j["forward_px"], ahead); table(j["right_px"], side); for (const auto& kv : j["loop_speed_px_s"].o) speed[kv.first] = (float)kv.second.num();
+    for (const auto& kv : j["strikes"].o) if (const Json& b = kv.second["blade_ahead_frames"]; b.size() >= 2) blade[kv.first] = { (float)b[0].num(), (float)b[1].num() };
+    if (const Json& g = j["sword"]["grip_point"]; g.size() >= 3) { hasGrip = true; grip = { g[0].num(), g[1].num(), g[2].num() }; }
+    curveOf(j["defeat"]["glow"], glow); curveOf(j["defeat"]["burnt_away"], burnt);
+    if (ahead.empty()) return false; const std::string& c = ahead.begin()->first; const size_t u = c.find('_'); prefix = u == std::string::npos ? "" : c.substr(0, u + 1); return !prefix.empty();
+}
+double EnemyMoves::at(const std::vector<float>& t, double f) { if (t.empty()) return 0; f = std::clamp(f, 0.0, (double)t.size() - 1); const size_t i = std::min(t.size() - 1, (size_t)f), k = std::min(t.size() - 1, i + 1); return t[i] + (t[k] - t[i]) * (f - i); }
+float EnemyMoves::curve(const std::vector<std::pair<float, float>>& c, double f) {
+    if (c.empty()) return 0; if (f <= c[0].first) return c[0].second;
+    for (size_t i = 1; i < c.size(); i++) if (f <= c[i].first) { const double w = std::max(1e-6f, c[i].first - c[i - 1].first); return (float)(c[i - 1].second + (c[i].second - c[i - 1].second) * (f - c[i - 1].first) / w); }
+    return c.back().second;
+}
+double EnemyMoves::gone(const std::map<std::string, std::vector<float>>& t, const std::string& clip, double a, double b) const { auto it = t.find(clip); return it == t.end() ? 0 : at(it->second, b / F) - at(it->second, a / F); }
 
 std::vector<std::string> enemyPieces(const MeshModel& m, const EnemyDef& d, const EnemyAttack& a) {
     const std::string b = d.prefix + a.clip; std::vector<std::string> v;
@@ -35,6 +54,7 @@ static const float SKEL_SIZE = 1.276f, SKEL_SPEED = 0.8f;   // the skeleton: 2.5
 EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
     EnemyDef d; d.name = name; d.model = m.name; looksLikeEnemy(m, &d.prefix);
     d.blood = d.prefix != "skel_"; if (d.prefix == "skel_") { d.size = SKEL_SIZE; d.speed = SKEL_SPEED; }
+    if (d.prefix == "lord_") { d.boss = true; d.eyes = false; d.health = 900; d.poise = 200; d.lumen = 250; d.kneel = 3.2f; d.sight = 18; d.hearing = 8; d.lose = 80; d.pause0 = 0.4f; d.pause1 = 1.2f; d.atOnce = 1; d.call = 0; }   // (the first boss)
     std::vector<std::string> names;
     for (const AnimClip& c : m.clips) {
         const std::string e = "_windup"; if (c.name.rfind(d.prefix, 0) != 0 || c.name.size() <= d.prefix.size() + e.size() || c.name.compare(c.name.size() - e.size(), e.size(), e)) continue;
@@ -48,6 +68,9 @@ EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
         else if (n == "double") { a.damage = 12; a.from = 3; a.to = 5; a.from2 = 2; a.to2 = 5; a.weight = 2; }
         else if (n == "slam") { a.damage = 26; a.nearPx = 16; a.farPx = 46; a.weight = 1.2f; a.heavy = true; }
         else if (n == "thrust") { a.damage = 17; a.nearPx = 23; a.farPx = 52; a.weight = 1.6f; }
+        else if (n == "crush") { a.damage = 24; a.later = 36; a.nearPx = 14; a.farPx = 44; a.weight = 2; a.heavy = true; }
+        else if (n == "reap") { a.damage = 18; a.later = 22; a.nearPx = 14; a.farPx = 42; a.weight = 2; }
+        else if (n == "ram") { a.damage = 20; a.later = 26; a.nearPx = 20; a.farPx = 62; a.weight = 1.4f; a.from = 3; a.to = 8; a.body = "l_shoulder"; }
         if (!enemyPieces(m, d, a).empty()) d.attacks.push_back(a);
     }
     return d;
@@ -71,7 +94,8 @@ bool EnemyBook::save(const std::string& path) const {
     for (const EnemyDef& e : list) {
         f << "enemy " << tok(e.id) << "\n name " << tok(e.name) << "\n model " << tok(e.model) << "\n prefix " << tok(e.prefix) << "\n weapon " << tok(e.weapon) << "\n body " << e.size << " " << e.health << " " << e.poise << " " << e.openDamage << " " << e.lumen << " " << e.rises
           << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n blood " << (e.blood ? 1 : 0) << (e.boss ? "\n boss 1" : "") << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
-        for (const EnemyAttack& a : e.attacks) f << " attack " << tok(a.clip) << " " << a.damage << " " << a.nearPx << " " << a.farPx << " " << a.from << " " << a.to << " " << a.from2 << " " << a.to2 << " " << a.weight << " " << (a.heavy ? 1 : 0) << "\n";
+        for (const EnemyAttack& a : e.attacks) f << " attack " << tok(a.clip) << " " << a.damage << " " << a.nearPx << " " << a.farPx << " " << a.from << " " << a.to << " " << a.from2 << " " << a.to2 << " " << a.weight << " " << (a.heavy ? 1 : 0) << "\n" << (a.later > 0 || !a.body.empty() ? " attackmore " + std::to_string(a.later) + " " + tok(a.body) + "\n" : std::string());
+        if (!e.music.empty()) f << " music " << escText(soundUseText(e.music)) << "\n";
         for (int k = 0; k < EnemyDef::SOUNDS; k++) for (const SoundUse& u : e.sounds[k].sounds) if (!u.empty()) f << " sound " << k << " " << escText(soundUseText(u)) << "\n";   // (a line each)
         f << "end\n";
     }
@@ -95,6 +119,8 @@ bool EnemyBook::load(const std::string& path) {
         else if (k == "group") l >> e->atOnce >> e->call;
         else if (k == "eyes") { int on = 1; l >> on >> e->eyeColor; e->eyes = on != 0; }
         else if (k == "attack") { EnemyAttack t; int hv = 0; if (l >> a >> t.damage >> t.nearPx >> t.farPx >> t.from >> t.to >> t.from2 >> t.to2 >> t.weight >> hv) { t.clip = untok(a); t.heavy = hv != 0; e->attacks.push_back(t); } }
+        else if (k == "attackmore") { float v = 0; if (l >> v >> a && !e->attacks.empty()) { e->attacks.back().later = v; e->attacks.back().body = untok(a); } }
+        else if (k == "music") { SoundUse u; if (l >> a && soundUseFrom(unescText(a), u)) e->music = u; }
         else if (k == "sound") { int i = -1; if (l >> i >> a && i >= 0 && i < EnemyDef::SOUNDS) { SoundUse u; if (soundUseFrom(unescText(a), u)) e->sounds[i].sounds.push_back(u); } }
     }
     for (EnemyDef& q : list) { q.size = std::clamp(q.size, 0.3f, 4.f); q.health = std::max(1.f, q.health); q.poise = std::max(1.f, q.poise); q.speed = std::clamp(q.speed, 0.2f, 4.f); q.rises = std::clamp(q.rises, 0, 9); q.atOnce = std::clamp(q.atOnce, 1, 9); q.kneel = std::clamp(q.kneel, 0.f, 30.f); if (version < 2 && q.prefix == "skel_" && q.size == 1) { q.size = SKEL_SIZE; if (q.speed == 1) q.speed = SKEL_SPEED; } q.call = std::clamp(q.call, 0.f, 60.f); }
@@ -127,7 +153,10 @@ double enemyRing(const EnemyDef& d, double pxb) { double reach = 30; for (const 
 
 void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySenses& s, double pxb, double dt) {
     if (!r.set) enemyStart(d, r, false, false, r.rng);
-    const std::string& P = d.prefix; const double sp = d.speed, before = r.ct; r.cut = false; r.sounds = 0; r.died = false; r.active = false; r.ahead = r.side = r.turn = 0; r.face = true;
+    const std::string& P = d.prefix; const double sp = d.speed, before = r.ct; r.cut = false; r.sounds = 0; r.died = false; r.active = false; r.ahead = r.side = r.turn = 0; r.face = true; r.leap = r.back = false;
+    const std::string clip0 = r.clip; const EnemyMoves* mv = s.moves; auto pace = [&](const char* c, double usual) { if (mv) { auto i = mv->speed.find(P + c); if (i != mv->speed.end()) return (double)i->second; } return usual; };
+    const double RUNS = pace("run", RUN), WALKS = pace("walk", WALK), GUARDS = pace("guard_walk", GUARD), SIDES = pace("guard_left", SIDE), LR = mv && has(m, P + "run") ? lenOf(m, P + "run") : 17 * F, LG = mv && has(m, P + "guard_walk") ? lenOf(m, P + "guard_walk") * 0.5 : 0.5;
+    r.dodgeWait = std::max(0.0, r.dodgeWait - dt); r.blinkWait = std::max(0.0, r.blinkWait - dt);
     r.t += dt; r.ct += dt; r.sinceHit += dt; r.calm = std::max(0.0, r.calm - dt); if (r.calm <= 0 && r.sinceHit > 2.5) r.flinches = 0;
     if (r.sinceHit > 3 && r.st != EnemyState::Stagger) r.poise = std::max(0.f, r.poise - (float)dt * enemyPoise(d, r) * 0.25f);
     const double body = std::max(0.0, s.bodyR - 0.1) / pxb, px = std::max(0.0, s.dist / pxb - body);   // (to the near side of him, in his pixels)
@@ -135,8 +164,17 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
     if (s.sees && s.heroAlive) r.unseen = 0; else r.unseen += dt;
     auto sound = [&](int k) { r.sounds |= 1u << k; };
     double reach = 30; for (const EnemyAttack& a : d.attacks) reach = std::max(reach, (double)a.farPx);
-    const bool lost = !s.heroAlive || r.unseen > 6 || s.home > d.lose;
+    const bool lost = !s.heroAlive || r.unseen > (d.boss ? 25 : 6) || s.home > d.lose;
     if (!r.down()) r.eyes = std::min(1.f, r.eyes + (float)dt * 3);
+    const bool ready = r.st == EnemyState::Guard || r.st == EnemyState::Chase;
+    if (ready && s.swung && s.sees && px < 48 && std::fabs(s.angle) < 80 && has(m, P + "dodge_back") && ++r.threats >= r.dodgeAt && r.dodgeWait <= 0) {   // the hero begins a cut: every third or fourth time he sees it coming
+        r.threats = 0; r.dodgeAt = 3 + (r.rnd() < 0.5f); r.dodgeWait = 2.5; const float q = r.rnd(); std::string c = q < 0.4f ? "dodge_back" : q < 0.7f ? "dodge_left" : "dodge_right"; if (!has(m, P + c)) c = "dodge_back";
+        go(r, EnemyState::Dodge); play(r, P + c, true); sound(EnemyDef::Dodge); return;
+    }
+    if (has(m, P + "blink_out") && has(m, P + "blink_in")) {   // the shadow step: he can't get near him, has been cut too often, or just so
+        r.farT = r.st == EnemyState::Chase && px > 90 ? r.farT + dt : 0;
+        if (ready && r.blinkWait <= 0 && s.mayAttack && s.heroAlive && (r.farT > 1.6 || r.hurts >= 6 || s.stuck > 1.5 || (s.sees && r.rnd() < dt * 0.10))) { go(r, EnemyState::Blink); play(r, P + "blink_out", true); r.hurts = 0; r.farT = 0; r.blinkWait = 9 + r.rnd() * 6; return; }
+    }
 
     switch (r.st) {
     case EnemyState::Idle:
@@ -152,9 +190,9 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         if (lost) { go(r, EnemyState::Home); break; }
         if (level && s.sees && s.together && !s.mayAttack && s.dist < s.ring + 0.6) { go(r, EnemyState::Guard); r.wait = r.rnd() * 0.3; r.seen = 0; break; }   // (not his turn: round him)
         if (level && s.sees && px < reach * 0.75) { go(r, EnemyState::Guard); r.wait = 0.15 + r.rnd() * 0.5; r.seen = 0; break; }
-        if (s.stuck > 0.3) { play(r, P + "guard"); r.ahead = RUN * sp; r.turn = 400; r.face = false; break; }   // (no way to him: he stands ready, not running on the spot)
-        play(r, P + "run"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = RUN * sp; r.turn = 400; r.face = false;
-        if (passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 4) || passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 13)) sound(EnemyDef::Step);
+        if (s.stuck > 0.3) { play(r, P + "guard"); r.ahead = RUNS * sp; r.turn = 400; r.face = false; break; }   // (no way to him: he stands ready, not running on the spot)
+        play(r, P + "run"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = RUNS * sp; r.turn = 400; r.face = false;
+        if (passed(std::fmod(before, LR), std::fmod(r.ct, LR), LR / F * 4 / 17) || passed(std::fmod(before, LR), std::fmod(r.ct, LR), LR / F * 13 / 17)) sound(EnemyDef::Step);
         break;
     case EnemyState::Guard: {   // facing him: circling, closing in, backing off, until it is time
         if (lost) { go(r, EnemyState::Home); break; }
@@ -162,25 +200,25 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         r.turn = 220; r.wait -= dt; r.seen -= dt; if (s.open) r.wait = std::min(r.wait, 0.0);
         if (s.together && !s.mayAttack) {   // others are at him: to his own side of him, circling there until it is his turn
             r.around = s.stuck < 0.3 && std::fabs(s.arc) > (r.around ? 0.5 : 1.3);
-            if (r.around) { play(r, P + "run"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = RUN * sp; r.turn = 400; r.face = false; if (passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 4) || passed(std::fmod(before, 17 * F), std::fmod(r.ct, 17 * F), 13)) sound(EnemyDef::Step); break; }
+            if (r.around) { play(r, P + "run"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = RUNS * sp; r.turn = 400; r.face = false; if (passed(std::fmod(before, LR), std::fmod(r.ct, LR), LR / F * 4 / 17) || passed(std::fmod(before, LR), std::fmod(r.ct, LR), LR / F * 13 / 17)) sound(EnemyDef::Step); break; }
             const int way = s.dist < s.ring - 0.5 ? -1 : s.dist > s.ring + 0.5 ? 1 : 0; const char* c = way < 0 ? "guard_back" : way > 0 ? "guard_walk" : s.drift < 0 ? "guard_left" : "guard_right"; if (!has(m, P + c)) c = "guard";
-            play(r, P + c); if (way) r.ahead = way * GUARD * sp; else if (std::string(c) != "guard") r.side = s.drift * SIDE * sp;
-            if (r.ahead || r.side) { r.ct = r.cut ? r.ct : before + dt * sp; if (passed(std::fmod(before, 0.5), std::fmod(r.ct, 0.5), 6)) sound(EnemyDef::Step); }
+            play(r, P + c); if (way) r.ahead = way * GUARDS * sp; else if (std::string(c) != "guard") r.side = s.drift * SIDES * sp;
+            if (r.ahead || r.side) { r.ct = r.cut ? r.ct : before + dt * sp; if (passed(std::fmod(before, LG), std::fmod(r.ct, LG), LG / F * 0.5)) sound(EnemyDef::Step); }
             break;
         }
         r.around = false;
         if (r.wait <= 0 && s.mayAttack) {
             if (r.next < 0 || r.next >= (int)d.attacks.size()) r.next = pickAttack(d, m, r, px, true);
             const int now = pickAttack(d, m, r, px, false);
-            if (std::fabs(s.angle) < 30 && now >= 0 && s.start && (now == r.next || r.wait < -0.8 || px < d.attacks[r.next].nearPx)) { go(r, EnemyState::Attack); r.atk = now; r.order = now + 1; r.part = 0; r.piece = 0; r.pt = 0; r.next = -1; play(r, enemyPieces(m, d, d.attacks[now])[0], true); break; }
+            if (std::fabs(s.angle) < 30 && now >= 0 && s.start && (now == r.next || r.wait < -0.8 || px < d.attacks[r.next].nearPx)) { go(r, EnemyState::Attack); r.atk = now; r.order = now + 1; r.part = 0; r.piece = 0; r.pt = r.quick ? 5 * F : 0; r.quick = false; r.next = -1; play(r, enemyPieces(m, d, d.attacks[now])[0], true); break; }
         }
         if (r.seen <= 0) { float q = r.rnd(); r.strafe = q < 0.36f ? -1 : q < 0.72f ? 1 : 0; r.seen = 0.7 + r.rnd() * 1.1; }
         const double want = r.wait <= 0 && r.next >= 0 ? d.attacks[r.next].nearPx + (d.attacks[r.next].farPx - d.attacks[r.next].nearPx) * 0.4 : reach * 0.72; int way = px > want + (r.wait <= 0 ? 3 : 5) ? 1 : px < (r.wait <= 0 ? want - 14 : 20) ? -1 : 0;
         const char* c = way > 0 ? "guard_walk" : way < 0 ? "guard_back" : r.strafe < 0 ? "guard_left" : r.strafe > 0 ? "guard_right" : "guard"; if (!has(m, P + c)) c = "guard";
         const bool rush = way > 0 && r.wait <= 0 && px > want + 9 && std::fabs(s.angle) < 40;   // (his moment has come and he is too far: the last bit at a run)
-        if (rush) { play(r, P + "run"); r.ahead = RUN * sp; r.ct = r.cut ? r.ct : before + dt * sp; break; }
-        play(r, P + c); if (way) r.ahead = way * GUARD * sp; else if (r.strafe && std::string(c) != "guard") r.side = r.strafe * SIDE * sp;
-        if (r.ahead || r.side) { r.ct = r.cut ? r.ct : before + dt * sp; if (passed(std::fmod(before, 0.5), std::fmod(r.ct, 0.5), 6)) sound(EnemyDef::Step); }
+        if (rush) { play(r, P + "run"); r.ahead = RUNS * sp; r.ct = r.cut ? r.ct : before + dt * sp; break; }
+        play(r, P + c); if (way) r.ahead = way * GUARDS * sp; else if (r.strafe && std::string(c) != "guard") r.side = r.strafe * SIDES * sp;
+        if (r.ahead || r.side) { r.ct = r.cut ? r.ct : before + dt * sp; if (passed(std::fmod(before, LG), std::fmod(r.ct, LG), LG / F * 0.5)) sound(EnemyDef::Step); }
         break; }
     case EnemyState::Attack: {
         if (r.atk < 0 || r.atk >= (int)d.attacks.size()) { go(r, EnemyState::Guard); break; }
@@ -188,13 +226,14 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         double was = r.pt; r.pt += dt;
         for (int guard = 0; guard < 3; guard++) {
             const size_t i = (size_t)(r.part * 2 + r.piece); const double L = i < pc.size() ? lenOf(m, pc[i]) : 0; if (i < pc.size() && r.pt < L) break;
-            if (r.piece == 1 && a.heavy) sound(EnemyDef::Thud);
+            if (r.piece == 1 && a.heavy && i + 2 >= pc.size()) sound(EnemyDef::Thud);
             r.pt = std::max(0.0, r.pt - L); was = -1; const size_t nx = i + 1; if (nx >= pc.size()) { go(r, EnemyState::Guard); r.wait = (d.pause0 + r.rnd() * std::max(0.f, d.pause1 - d.pause0)) * s.mood; r.seen = 0; play(r, P + "guard"); return; }
             if (r.piece == 0) { r.piece = 1; r.swing++; sound(EnemyDef::Swing); } else if (nx + 1 == pc.size()) r.piece = 2; else { r.part++; r.piece = 0; }
             r.clip = pc[nx]; r.cut = false;   // (the pieces follow one another without a seam)
         }
         r.ct = r.pt; (void)was; if (r.piece == 0) { r.turn = 170; if (a.lunge > 0 && px > a.nearPx + 8) r.ahead = a.lunge; }   // (he turns after him while he winds up, never while he strikes)
-        if (r.piece == 1) { const int f0 = r.part ? a.from2 : a.from, f1 = r.part ? a.to2 : a.to; r.active = r.pt >= (f0 - 1) * F && r.pt < f1 * F + 1e-4; }
+        if (r.piece == 1) { const int f0 = r.part ? a.from2 : a.from, f1 = r.part ? a.to2 : a.to; r.active = r.pt >= (f0 - 1) * F && r.pt < f1 * F + 1e-4;
+            if (mv) if (auto b = mv->blade.find(r.clip); b != mv->blade.end()) r.active = r.pt >= (b->second.first - 0.8) * F && r.pt <= (b->second.second + 0.5) * F; }
         break; }
     case EnemyState::Hit:
         if (r.t >= lenOf(m, r.clip)) { go(r, EnemyState::Guard); r.wait = r.calm > 0 ? 0 : 0.2 + r.rnd() * 0.5; r.seen = 0; play(r, P + "guard"); }
@@ -207,7 +246,7 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         if (r.t >= enemyKneels(d, m)) { go(r, EnemyState::Guard); r.wait = 0.4; r.poise = 0; play(r, P + "guard"); }
         break;
     case EnemyState::Collapse: {
-        if (passed(before, r.ct, 15)) sound(EnemyDef::Fall);
+        if (passed(before, r.ct, mv && mv->burns() ? 27 : 15)) sound(EnemyDef::Fall);
         const double f = r.ct / F; r.eyes = f < 22 ? 1.f : f < 30 ? (std::fmod(f, 3.0) < 1.5 ? 0.85f : 0.15f) : 0.f;
         if (r.t >= lenOf(m, P + "collapse")) { go(r, EnemyState::Pile); r.clip = P + "pile"; r.ct = 0; r.eyes = 0; r.wake = -1; }
         break; }
@@ -221,13 +260,26 @@ void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySe
         r.turn = r.ct > 62 * F ? 200 : 0;
         if (r.t >= lenOf(m, P + "rise")) { go(r, EnemyState::Guard); r.wait = 0.3 + r.rnd() * 0.6; play(r, P + "guard"); }
         break;
+    case EnemyState::Dodge: {   // (slow on purpose: a little faster than drawn, or he would never get away)
+        r.ct += dt * 0.6; if (r.ct >= lenOf(m, r.clip)) { go(r, EnemyState::Guard); r.wait = 0.1 + r.rnd() * 0.4; r.seen = 0; r.calm = 1; play(r, P + "guard"); }
+        break; }
+    case EnemyState::Blink: {
+        const double OUT = 22 * F; if (r.part == 0) {
+            if (!r.hidden && r.t >= OUT) { r.hidden = true; r.leap = true; r.wait = 0.5 + r.rnd() * 0.3; sound(EnemyDef::Vanish); }
+            else if (r.hidden) { if (r.wait >= 0.25 && r.wait - dt < 0.25) sound(EnemyDef::Appear); r.wait -= dt; if (r.wait <= 0) { r.hidden = false; r.back = true; r.part = 1; r.clip = P + "blink_in"; r.ct = 0; r.cut = false; } }
+        } else { r.turn = 200; if (r.ct >= lenOf(m, r.clip)) { go(r, EnemyState::Guard); r.wait = 0; r.seen = 0; r.quick = true; r.next = -1; play(r, P + "guard"); } }
+        break; }
     case EnemyState::Finished: r.face = false; break;   // (the finisher moves him)
     case EnemyState::Home:
         r.face = false;
         if (spots && s.home < d.lose * 0.8) { go(r, EnemyState::Chase); break; }
-        if (s.home < 0.5) { r.hp = enemyHealth(d, r); r.poise = 0; play(r, P + "idle"); r.turn = 160; if (std::fabs(s.homeTurn) < 4) { go(r, EnemyState::Idle); r.fidget = 6 + r.rnd() * 10; } break; }
-        play(r, P + "walk"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = WALK * sp; r.turn = 200;
+        if (s.home < 0.5) { r.hp = enemyHealth(d, r); r.poise = 0; r.hurts = 0; play(r, P + "idle"); r.turn = 160; if (std::fabs(s.homeTurn) < 4) { go(r, EnemyState::Idle); r.fidget = 6 + r.rnd() * 10; } break; }
+        play(r, P + "walk"); r.ct = r.cut ? r.ct : before + dt * sp; r.ahead = WALKS * sp; r.turn = 200;
         break;
+    }
+    if (mv && dt > 1e-9 && (r.st == EnemyState::Attack || r.st == EnemyState::Dodge || r.st == EnemyState::Collapse)) {   // the way his clips take him: they play in place
+        auto way = [&](const std::map<std::string, std::vector<float>>& t) { return r.clip == clip0 && r.ct >= before ? mv->gone(t, r.clip, before, r.ct) : mv->gone(t, clip0, before, 1e9) + mv->gone(t, r.clip, 0, r.ct); };
+        r.ahead += way(mv->ahead) / dt; r.side += way(mv->side) / dt;
     }
 }
 
@@ -243,11 +295,13 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
         if (r.risesLeft > 0) r.risesLeft--; else { r.dead = true; r.died = true; }
         return dmg;
     }
-    if (r.st == EnemyState::Rise || kneels) return dmg;   // (pulling himself together, or on his knee already)
+    r.hurts++; if (r.st == EnemyState::Rise || kneels) return dmg;   // (pulling himself together, or on his knee already)
     r.poise += stagger;
+    if (r.st == EnemyState::Blink) { r.poise = std::min(r.poise, enemyPoise(d, r) * 0.99f); return dmg; }   // (leaving, or just back: nothing stops that)
     if (r.poise >= enemyPoise(d, r)) { r.poise = 0; go(r, EnemyState::Stagger); play(r, d.prefix + "stagger", true); return dmg; }
     const bool swinging = r.st == EnemyState::Attack && (r.piece == 1 || (r.piece == 0 && (r.part > 0 || r.pt > 0.35)));   // (too far into the swing to be stopped)
-    if (swinging || r.calm > 0) return dmg;
+    if (swinging || r.calm > 0 || (d.boss && (r.st == EnemyState::Attack || r.st == EnemyState::Dodge))) return dmg;
+    if (d.boss) r.calm = 4;   // (a boss flinches now and then, never cut after cut)
     if (++r.flinches >= 3) { r.calm = 2.2; r.flinches = 0; }   // (hit three times in a row, he has had enough: the next ones don't stop him, and he strikes back)
     static const char* n[] = { "hit_front", "hit_back", "hit_left", "hit_right" }; go(r, EnemyState::Hit); play(r, d.prefix + n[std::clamp(side, 0, 3)], true);
     return dmg;
@@ -255,7 +309,17 @@ float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int sid
 void enemyParried(EnemyRun& r) { if (!r.fair()) return; const size_t u = r.clip.find('_'); const std::string p = u == std::string::npos ? "" : r.clip.substr(0, u + 1); r.poise = 0; go(r, EnemyState::Stagger); play(r, p + "stagger", true); }
 
 double enemyKneels(const EnemyDef& d, const MeshModel& m) { const double L = lenOf(m, d.prefix + "stagger"); return d.kneel > 0 && has(m, d.prefix + "stunned") ? 18 * F + d.kneel + std::max(0.1, L - 44 * F) : L; }
-bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r) { return r.st == EnemyState::Stagger && r.t > 10 * F && r.t < enemyKneels(d, m) - 14 * F; }
+bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r) { return !d.boss && r.st == EnemyState::Stagger && r.t > 10 * F && r.t < enemyKneels(d, m) - 14 * F; }
+bool enemyBlinkSpot(const World& w, V3 from, V3 home, double leash, V3 hero, double look, double pxb, uint32_t rnd, V3& out) {
+    double best = -1e9; const double eye = 28 * pxb; auto rnd1 = [&] { rnd = rnd * 1664525u + 1013904223u; return (rnd >> 8) / 16777216.0; };
+    for (int k = 0; k < 28; k++) {
+        const double a = look + 3.14159265358979 + (rnd1() - 0.5) * 6.2831853, r = 3.0 + rnd1() * 2.0; const V3 p = hero + V3{ std::sin(a), 0, std::cos(a) } * r; double y;
+        if (std::hypot(p.x - home.x, p.z - home.z) > leash || !enemyFloor(w, { p.x, hero.y, p.z }, 1.1, 1.3, y)) continue; const V3 q{ p.x, y, p.z };
+        if (!w.boxFree(q + V3{ 0, 0.05, 0 }, 0.45, std::max(1.6, 32 * pxb)) || !enemyStraight(w, q, hero)) continue; Hit h; V3 d = hero + V3{ 0, eye, 0 } - (q + V3{ 0, eye, 0 }); const double L = length(d); if (L > 1e-6 && w.raycast(q + V3{ 0, eye, 0 }, d * (1 / L), L, h)) continue;
+        const double behind = (1 - std::cos(a - look)) * 0.5, score = behind * 1.2 + std::min(1.0, std::hypot(q.x - from.x, q.z - from.z) / 4) + rnd1() * 0.6; if (score > best) { best = score; out = q; }
+    }
+    return best > -1e8;
+}
 double finisherRoom(const World& w, V3 feet, double yaw, const FinisherDef& f) {
     const V3 fw{ std::sin(yaw), 0, std::cos(yaw) }, rt{ fw.z, 0, -fw.x }; double clear = 1;
     for (double s : { 0.0, f.room.y > 0.7 ? f.room.y : 0.0 }) for (double a = 0.4; a <= f.room.x + 1e-6; a += 0.4) {

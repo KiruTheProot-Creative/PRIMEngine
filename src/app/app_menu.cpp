@@ -83,7 +83,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
 
 // ---------------------------------------------------------------- opening, closing, keys
 void App::OpenGameMenu(int tab) {
-        if (zoneRun.stage) return;   // (on his way through a loading zone)
+        if (zoneRun.stage || bossEnd.on) return;   // (on his way through a loading zone)
         if (!playMode || menuOn) return;
         menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
         paused = true; Capture(false); GameSnd(&PlayerSounds::menuOpen);
