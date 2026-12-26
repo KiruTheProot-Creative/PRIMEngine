@@ -355,7 +355,7 @@ void App::Init() {
         static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = gameOnly ? nullptr : ini.c_str();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         ImGui::GetCurrentContext()->ConfigNavWindowingKeyNext = ImGui::GetCurrentContext()->ConfigNavWindowingKeyPrev = 0;   // (no Ctrl+Tab window switcher: Ctrl is sprint and Tab the menu, and it lays a white veil over everything)
-        Style();
+        Style(); { ImVec4* c = ImGui::GetStyle().Colors; c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.02f, 0.02f, 0.03f, 0.55f); c[ImGuiCol_NavWindowingDimBg] = ImVec4(0, 0, 0, 0); }   // (behind a question: dark, not a white veil)
         ImGui_ImplWin32_Init(hwnd); ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
         PadInit();   // (controllers)
 
@@ -967,8 +967,26 @@ void App::DeleteWorld(const std::string& folder) {
         RefreshWorlds(); Toast("Deleted the world " + folder);
     }
 
+// ---------------------------------------------------------------- never locked out: what could make every panel deaf, looked at each frame
+std::string App::InputState() const {   // what has the mouse and the keys now (for hang.txt)
+        const ImGuiContext& g = *ImGui::GetCurrentContext(); const ImGuiIO& io = g.IO; std::string s; auto add = [&](const char* n, const std::string& v) { s += "  " + std::string(n) + ": " + v + "\n"; }; auto win = [](const ImGuiWindow* w) { return w ? std::string(w->Name) + " at " + std::to_string((int)w->Pos.x) + "," + std::to_string((int)w->Pos.y) + " " + std::to_string((int)w->Size.x) + "x" + std::to_string((int)w->Size.y) + (w->WasActive ? "" : " NOT DRAWN") : std::string("-"); };
+        add("question open", win(ImGui::GetTopMostPopupModal())); std::string p; for (const ImGuiPopupData& q : g.OpenPopupStack) p += "[" + win(q.Window) + "] "; add("menus open", p.empty() ? "-" : p); add("held by", win(g.ActiveIdWindow) + (g.ActiveId ? " (something is held)" : "")); add("under the mouse", win(g.HoveredWindow)); add("keys go to", win(g.NavWindow)); add("being moved", win(g.MovingWindow)); add("switching windows", win(g.NavWindowingTarget));
+        char b[400]; snprintf(b, sizeof b, "in front %d, enabled %d, size %dx%d, mouse %.0f,%.0f buttons %d%d%d, dragging %d, wants mouse %d keys %d text %d, mouse off %d", GetForegroundWindow() == hwnd, IsWindowEnabled(hwnd) != 0, cw, ch, io.MousePos.x, io.MousePos.y, io.MouseDown[0], io.MouseDown[1], io.MouseDown[2], g.DragDropActive, io.WantCaptureMouse, io.WantCaptureKeyboard, io.WantTextInput, (io.ConfigFlags & ImGuiConfigFlags_NoMouse) != 0); add("window", b);
+        snprintf(b, sizeof b, "screen %d, playing %d, caught %d, paused %d, menu %d, options %d, title %d, talking %d, scene %d, loading %d, benchmark %d, picture %dx%d, %.0f fps", (int)screen, playMode, captured, paused, menuOn, optOn, titleOn, talk.on, (int)(bossEnd.on || scene.on), loadingOn, bench.on, rw, rh, fps); add("engine", b); return s;
+    }
+void App::InputWatch() {   // (after the window's news is in, before the panels are built)
+        if (!shotDir.empty()) return; ImGuiIO& io = ImGui::GetIO(); const bool front = GetForegroundWindow() == hwnd;
+        if (captured && !front && !bench.replay) { if ((awayT += frameDt) > 0.25) { Capture(false); if (playMode) paused = true; awayT = 0; } } else awayT = 0;   // (the mouse still caught while another program is in front: let go)
+        if (!captured && (io.ConfigFlags & ImGuiConfigFlags_NoMouse)) io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+        const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0; const int vk[3] = { swapped ? VK_RBUTTON : VK_LBUTTON, swapped ? VK_LBUTTON : VK_RBUTTON, VK_MBUTTON };   // a button let go somewhere else: the panels still think it is held, and nothing else answers
+        for (int i = 0; i < 3; i++) { if (io.MouseDown[i] && !(GetAsyncKeyState(vk[i]) & 0x8000)) { if ((stuckT[i] += frameDt) > 0.3) { io.AddMouseButtonEvent(i, false); if (GetCapture() == hwnd) ReleaseCapture(); stuckT[i] = 0; } } else stuckT[i] = 0; }
+        const bool key = front && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState(VK_F12) & 0x8000);   // Ctrl+Shift+F12: whatever holds everything up is let go, and what it was is written down
+        if (key && !unstickPrev) { HangNote("he pressed Ctrl+Shift+F12\n" + InputState()); if (captured) Capture(false); if (ImGui::GetCurrentContext()->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, false); ImGui::ClearActiveID(); io.ClearInputKeys(); io.ClearInputMouse(); wantPopup = nullptr; captureNext = false; ReleaseCapture(); EnableWindow(hwnd, TRUE); if (playMode && !paused && !titleOn) paused = true; Toast("Let go of everything. What was stuck is in hang.txt"); }
+        unstickPrev = key;
+    }
+
 void App::Capture(bool on) {
-        if (captured == on) return;
+        if (captured == on) return; if (on && shotDir.empty() && !bench.replay && GetForegroundWindow() != hwnd) return;   // (another program is in front: never take the mouse from there)
         captured = on; ShowCursor(on ? FALSE : TRUE);
         ImGuiIO& io = ImGui::GetIO();
         if (on) {

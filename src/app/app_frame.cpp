@@ -1219,7 +1219,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         GameFontStep();   // (the game's font, the first time a game screen shows: ImGui takes fonts between frames)
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
         if (ImVec2& ds = ImGui::GetIO().DisplaySize; asleep || ds.x < 32 || ds.y < 32) ds = ImVec2((float)cw, (float)ch);   // (minimised: the window has no size - the panels keep theirs instead of being squashed to nothing)
-        ImGui::NewFrame();
+        InputWatch(); ImGui::NewFrame();
         if (emissionDirty && !ImGui::IsAnyItemActive()) { emissionDirty = false; ChangeBlocks([] {}); }   // an emission map or its light changed: textures, block light and models again
         ev = EditorView();
         if (titleOn) TitleFrame((float)dt);   // (the title screen: nothing else - Options can open over it)
