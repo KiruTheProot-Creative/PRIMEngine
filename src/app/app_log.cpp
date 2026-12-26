@@ -65,7 +65,7 @@ std::string App::WhoseWindow(HWND w) const {
     }
 void App::CoverWatch() {
         if (!shotDir.empty()) return; const HWND front = GetForegroundWindow(); if (front != frontWas) { frontWas = front; LogI(front == hwnd ? "In front now: this window" : "In front now: " + WhoseWindow(front)); }
-        if (uiClock - coverAt < 0.25 && uiClock >= coverAt) return; coverAt = uiClock; const bool hung = IsHungAppWindow(hwnd) != 0; if (hung != hungWas) { hungWas = hung; if (hung) LogE("Windows thinks this window doesn't answer any more (though it does)"); else LogI("Windows sees that the window answers again"); }
+        if (uiClock - coverAt < 0.25 && uiClock >= coverAt) return; coverAt = uiClock; const bool hung = IsHungAppWindow(hwnd) != 0; if (hung != hungWas) { hungWas = hung; if (hung) { char b[160]; const DWORD qs = GetQueueStatus(QS_ALLINPUT); snprintf(b, sizeof b, "WINDOWS THINKS THIS WINDOW IS DEAD, though the engine runs (messages waiting: new 0x%04X, all 0x%04X)", LOWORD(qs), HIWORD(qs)); LogE(b); } else LogI("Windows sees that the window answers again"); }
         POINT p{}; HWND over = nullptr; RECT c{}; if (!asleep && GetCursorPos(&p) && GetClientRect(hwnd, &c)) { POINT q = p; ScreenToClient(hwnd, &q); if (PtInRect(&c, q)) over = GetAncestor(WindowFromPoint(p), GA_ROOT); }
         if (over == hwnd) over = nullptr; if (over == coverWas) return; coverWas = over; if (over) LogW("ANOTHER WINDOW LIES OVER THIS ONE where the mouse is, it gets the clicks: " + WhoseWindow(over)); else LogI("Nothing lies over the window where the mouse is");
     }
@@ -73,7 +73,8 @@ void App::CoverWatch() {
 // ---------------------------------------------------------------- the keys and the mouse: what is really pressed, what the window hears of it, what the engine makes of it.
 // When it doesn't react although the picture goes on, one of the three is where it stops - each has its own line
 void App::Hear(UINT m, WPARAM w, LPARAM l) {   // (every message the window gets)
-        int vk = 0; switch (m) { case WM_KEYDOWN: case WM_SYSKEYDOWN: vk = (int)(w & 255); if (l & (1 << 30)) { if (!(GetAsyncKeyState(vk) & 0x8000) && uiClock - heard.saidAt[0] > 5) { heard.saidAt[0] = uiClock; LogW("INPUT: the window hears a held key (" + KeyLabel(vk) + "), but asked directly Windows says nothing is pressed: walking and building ask directly"); } return; } heard.keys++; break;
+        int vk = 0; switch (m) { case WM_KEYDOWN: case WM_SYSKEYDOWN: vk = (int)(w & 255); if (l & (1 << 30)) { static int odd = 0; if (GetAsyncKeyState(vk) & 0x8000) odd = 0; else odd++;   // (one or two: just let go) 
+            if (odd > 5 && uiClock - heard.saidAt[0] > 5) { heard.saidAt[0] = uiClock; LogW("INPUT: the window hears a held key (" + KeyLabel(vk) + "), but asked directly Windows says nothing is pressed: walking and building ask directly"); } return; } heard.keys++; break;
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: vk = VK_LBUTTON; heard.clicks++; break; case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: vk = VK_RBUTTON; heard.clicks++; break; case WM_INPUT: heard.raw++; break; case WM_MOUSEMOVE: heard.moves++; break; default: return; }
         if (vk) heard.told[vk] = true; const DWORD age = GetTickCount() - (DWORD)GetMessageTime(); if (age < 600000) { heard.late = std::max(heard.late, (unsigned)age); if (age > 250 && uiClock - heard.saidAt[1] > 2) { heard.saidAt[1] = uiClock; LogW("INPUT: a key or mouse message came " + std::to_string(age) + " ms late"); } }
     }

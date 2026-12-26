@@ -184,9 +184,21 @@ static LRESULT Handle(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcA(h, m, w, l);
 }
 
+// Windows takes a window for dead when its messages weren't read for 5 s, and lays a dead copy ("Ghost") over it that swallows every click. In the
+// background, with nothing coming in, PeekMessage alone didn't count as reading on a Windows of today: the loop ran at 30 pictures a second and was
+// called dead all the same - and for good, since the copy kept away whatever would have woken it. So: a message comes at least twice a second (the
+// timer), the waiting is a waiting for messages, and no copy is ever laid over this window
+bool App::PumpMessages() {
+    static bool timer = false; if (!timer) timer = SetTimer(hwnd, 0x5052, 500, nullptr) != 0;
+    MSG msg; while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) return false; TranslateMessage(&msg); DispatchMessageA(&msg); } return true;
+}
+void App::RestFor(double seconds) {   // (a message ends the rest early: it is read right after)
+    if (seconds > 0) MsgWaitForMultipleObjectsEx(0, nullptr, (DWORD)(seconds * 1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+}
+
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     SetUnhandledExceptionFilter(CrashReport); std::set_terminate(OnTerminate); _set_invalid_parameter_handler(BadCall); _set_purecall_handler(PureCall);
-    SetProcessDPIAware();
+    SetProcessDPIAware(); DisableProcessWindowsGhosting();
     App app; g_app = &app;
     std::string args = cmd ? cmd : ""; size_t sp = args.find("--screenshots"), ql = args.find("--quicklook");
     if (size_t pc = args.find("--perfcheck"); pc != std::string::npos) { app.perfCheck = true; args = "--quicklook" + args.substr(pc + 11); ql = 0; }
@@ -210,12 +222,11 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
         HangBeat();
-        MSG msg; while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) { if (msg.message == WM_QUIT) run = false; TranslateMessage(&msg); DispatchMessageA(&msg); }
-        if (!run) break;
+        if (!app.PumpMessages()) break;
         auto now = std::chrono::steady_clock::now(); double dt = std::chrono::duration<double>(now - last).count(); last = now;
         app.asleep = IsIconic(app.hwnd) != 0; app.Frame(std::min(dt, 0.1));
         if (!app.bench.on && !app.bench.loading && (app.asleep || GetForegroundWindow() != app.hwnd)) {   // another program is in front: 30 pictures a second (minimised: 15). VSync doesn't hold a window nobody sees, and the card belongs to the others now
-            const double want = app.asleep ? 1 / 15.0 : 1 / 30.0, used = std::chrono::duration<double>(std::chrono::steady_clock::now() - now).count(); if (used < want) Sleep((DWORD)((want - used) * 1000));
+            const double want = app.asleep ? 1 / 15.0 : 1 / 30.0, used = std::chrono::duration<double>(std::chrono::steady_clock::now() - now).count(); app.RestFor(want - used);
         }
     }
     LogI("Closing"); HangAfter(60000);   // (closing: saving a big world may take a moment)

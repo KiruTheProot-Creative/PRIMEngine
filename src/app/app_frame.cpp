@@ -53,6 +53,11 @@ int App::RunQuickLook() {
                 const Screen s0 = screen; playMode = false; paused = false; captured = false; shapeMenu = true; screen = Screen::Game; Capture(true); const bool plays = Playing(); Capture(false); shapeMenu = false; screen = s0;
                 heard.keys = 0; SendMessageA(hwnd, WM_KEYDOWN, VK_F13, 1); SendMessageA(hwnd, WM_KEYUP, VK_F13, 0xC0000001); Log("Input: plays after a click beside a menu " + std::to_string(plays) + ", keys heard " + std::to_string(heard.keys)); if (!plays || heard.keys != 1) blocked += " a click beside an open menu leaves him deaf, or the keys aren't counted";
             }
+            {   // in the background, with nothing coming in for longer than Windows' patience (5 s): still alive for Windows, and messages still arrive
+                HWND other = CreateWindowA("STATIC", "in front", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 200, 100, nullptr, nullptr, GetModuleHandleA(nullptr), nullptr); SetForegroundWindow(other); int beats = 0; const auto t0 = std::chrono::steady_clock::now(); bool dead = false;
+                while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 8) { PumpMessages(); RestFor(1 / 30.0); beats++; dead = dead || IsHungAppWindow(hwnd); } heard.keys = 0; PostMessageA(hwnd, WM_KEYDOWN, VK_F13, 1); PostMessageA(hwnd, WM_KEYUP, VK_F13, 0xC0000001); PumpMessages(); DestroyWindow(other);
+                Log("In the background for 8 s: " + std::to_string(beats) + " rounds, dead for Windows " + std::to_string(dead) + ", keys heard after it " + std::to_string(heard.keys)); if (dead || heard.keys != 1 || beats > 2000) blocked += " Windows takes it for dead in the background";
+            }
             captured = cap0; playMode = play0; paused = false; Log(blocked.empty() ? "freezes are reported, questions can always be answered: yes" : "FAILED: " + blocked);
         }
         auto waitLoaded = [&]() {

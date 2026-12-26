@@ -924,6 +924,7 @@ struct App {
     std::map<std::string, Cutscene> cutscenes; std::set<std::string> scenesSeen; float sceneBlack = 0, bladeLit = 0; ParticleEmitter bladeFire; V3 bladeAt{ 0, 0, 0 }; double bladeOwes = 0; uint32_t bladeSeed = 7;
     HRESULT presentWas = S_OK; void PresentWatch(HRESULT got); std::string WhoseWindow(HWND w) const; void CoverWatch(); HWND frontWas = nullptr, coverWas = nullptr; double coverAt = 0; bool hungWas = false;
     struct Heard { unsigned keys = 0, clicks = 0, raw = 0, moves = 0, late = 0; bool told[256] = {}; float wait[256] = {}; bool was[256] = {}; double deafT = 0, stillT = 0, saidAt[8] = {}, clickAt = -9; int inVain = 0; V3 at; POINT cur{}; unsigned rawWas = 0; double rawT = 0; } heard;   // what the window hears of the keys and the mouse, against what is really pressed
+    bool PumpMessages(); void RestFor(double seconds);   // the window's messages, read so that Windows sees it (main.cpp); false: quit
     void Hear(UINT m, WPARAM w, LPARAM l); void HearWatch();   // is what we draw really shown? (app_log.cpp)
     std::string InputState() const; void InputWatch(); double awayT = 0, stuckT[3] = { 0, 0, 0 }; bool unstickPrev = false;   // never locked out of the panels (app_setup.cpp)
     bool SceneOn() const { return bossEnd.on || scene.on; } const Cutscene* SceneOf(const EnemyDef& d) const; bool SceneWaits(uint32_t id) const; float SceneTorch(V3 p, float* red = nullptr) const; bool SceneStageFind(const EnemyRt& r, const Cutscene& c, CutsceneStage& st, double& startY) const;
