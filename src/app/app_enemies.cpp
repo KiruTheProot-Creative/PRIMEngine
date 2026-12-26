@@ -175,7 +175,7 @@ void App::EnemiesStep(double dt) {
             // in each other: they make room
             if (!r.run.down() && !r.run.hidden) {
                 auto shift = [&](V3& at, V3 by, double w, double h) { V3 v = by, b0 = at; bool g = true; at = world->moveBox(at, v, w, h, 1, g, 0, 0); at.y = b0.y; }; V3 a, b;
-                if (!heroSwim && !heroLedge && !player.flying && bodiesApart(r.pos, 0.3, player.feet, std::max(0.2, (double)player.halfW), 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(player.feet, b, player.halfW, player.height); }
+                if (!heroSwim && !heroLedge && !player.flying && bodiesApart(r.pos, d->boss ? 0.42 * d->size : 0.3, player.feet, std::max(0.2, (double)player.halfW), 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(player.feet, b, player.halfW, player.height); }
                 for (auto& kv : enemyRt) if (kv.first != o.id && !kv.second.run.down() && bodiesApart(r.pos, 0.42, kv.second.pos, 0.42, 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(kv.second.pos, b, 0.28, 1.7); }
             }
             for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
