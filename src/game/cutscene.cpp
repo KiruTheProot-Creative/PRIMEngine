@@ -49,6 +49,10 @@ int CutsceneRun::step(const Cutscene& c, double dt) {
 }
 int CutsceneRun::read(const Cutscene& c) { if (!open || line < 0 || line >= (int)c.lines.size()) return 0; open = false; if (t < c.lines[line].holds - 1) { t = c.lines[line].holds; return Jumped; } return 0; }
 
-V3 CutsceneStage::world(V3 p) const { const V3 rt{ -dir.z, 0, dir.x }; double a = p.z - z; if (a > 0) a *= k; return at + (rt * p.x + V3{ 0, p.y + std::max(0.0, a) * lift, 0 } + dir * a) * px; }   // (right of the hero, who looks against dir)
+static double edge(double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); }
+double CutsceneStage::fit(double full, double free) { const double lo = 0.32 * stop * std::max(1.0, size), hi = 0.66 * stop; gap = std::clamp(full - free, 0.0, std::max(0.0, (hi - lo) * 0.8)); k = std::min(1.0, free / (full - gap)); return k; }
+double CutsceneStage::along(double z_) const { double a = z_ - z; const double lo = 0.32 * stop * std::max(1.0, size), hi = 0.66 * stop; if (gap > 0 && hi > lo) a -= gap * std::clamp((a - lo) / (hi - lo), 0.0, 1.0); return a > 0 ? a * k : a; }
+V3 CutsceneStage::view(V3 p) const { const double w = 1 - edge(((p.z - z) / stop - 0.34) / 0.36), s = 1 + (size - 1) * w; return { p.x * s, p.y * s, z + (p.z - z) * s }; }
+V3 CutsceneStage::world(V3 p) const { const V3 rt{ -dir.z, 0, dir.x }; const double a = along(p.z); return at + (rt * p.x + V3{ 0, p.y + std::max(0.0, a) * lift, 0 } + dir * a) * px; }   // (right of the hero, who looks against dir)
 
 }

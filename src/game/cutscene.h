@@ -29,7 +29,10 @@ struct CutsceneRun {                                 // it playing
     int step(const Cutscene& c, double dt);          // what happened: a line opens now, it is over
     int read(const Cutscene& c);                     // the open line has been read: on to what comes after it
 };
-// where it plays: from the other one's place toward where the hero comes from; a room too short for it: the hero's way is squeezed; lift: the floor rises that much a block toward him
-struct CutsceneStage { V3 at{ 0, 0, 0 }, dir{ 0, 0, 1 }; double px = 1.8 / 32, k = 1, z = -88, lift = 0; V3 world(V3 p) const; };   // at: his feet; dir: toward the hero
+// where it plays: from the other one's place toward where the hero comes from. A room too short for it: first the empty middle between them goes (gap: pixels left out),
+// then all of it is squeezed (k). size: how big the other one is against the scene's own; lift: the floor rises that much a block toward the hero
+struct CutsceneStage { V3 at{ 0, 0, 0 }, dir{ 0, 0, 1 }; double px = 1.8 / 32, k = 1, z = -88, lift = 0, gap = 0, size = 1, stop = 200;   // stop: how far from him the hero stops (pixels)
+    double along(double z_) const; V3 world(V3 p) const; V3 view(V3 p) const; double fit(double full, double free);   // along: that place's distance from him; view: a point of the camera (near him it goes with his size, near the hero it stays); fit: into this many pixels, how much of it is left
+    };   // at: his feet; dir: toward the hero
 
 }

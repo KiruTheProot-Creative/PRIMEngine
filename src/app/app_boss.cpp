@@ -85,7 +85,7 @@ float App::BossFire(const EnemyRt& r, const EnemyDef& d) const {   // how far he
     }
 bool App::BossFalls(const WorldObject& o, const EnemyDef& d) {   // the last blow: a short scene, his control off. What he leaves comes at its end
         const EnemyMoves* mv = MovesOf(d); auto it = enemyRt.find(o.id); if (!d.boss || !mv || !mv->burns() || it == enemyRt.end()) return false;
-        const EnemyRt& r = it->second; bossEnd = BossEnd{}; bossEnd.id = o.id; bossEnd.on = true; bossEnd.at = r.pos; bossEnd.yaw = r.heading * 3.14159265358979 / 180;
+        const EnemyRt& r = it->second; bossEnd = BossEnd{}; bossEnd.id = o.id; bossEnd.on = true; bossEnd.at = r.pos; bossEnd.scale = r.scale; bossEnd.yaw = r.heading * 3.14159265358979 / 180;
         const V3 f{ std::sin(bossEnd.yaw), 0, std::cos(bossEnd.yaw) }, rt{ f.z, 0, -f.x }; const double u = r.scale / 16; double room[2]; for (int k = 0; k < 2; k++) { const V3 from = r.pos + V3{ 0, 1.2, 0 }, dir = normalize(rt * (k ? -1.0 : 1.0) * 46 + V3{ 0, 4, 0 }); Hit h; room[k] = world->raycast(from, dir, 46 * u, h) ? h.t : 99; }
         bossEnd.side = room[1] > room[0] ? -1 : 1; player.vel = { 0, 0, 0 }; return true;
     }
@@ -113,7 +113,7 @@ void App::BossStep(double dt) {
 void App::BossCamera(V3& eye, V3& target, float& fov) const {   // beside them at first, then closer to him; back again when he burns (his own frame: right, up, ahead; model pixels)
         struct Key { double f; V3 e, t; float v; }; static const Key K[] = { { 0, { 52, 24, 16 }, { 0, 18, 10 }, 48 }, { 31, { 46, 20, -2 }, { 0, 17, -12 }, 46 }, { 60, { 24, 18, 6 }, { 0, 21, -25 }, 42 }, { 88, { 15, 13, 6 }, { 0, 22, -25 }, 44 }, { 108, { 34, 18, 20 }, { 0, 20, -22 }, 50 }, { 176, { 44, 22, 32 }, { 0, 13, -10 }, 50 } };
         const double f = bossEnd.t * 24; int i = 0; const int n = (int)(sizeof K / sizeof K[0]); while (i + 2 < n && f > K[i + 1].f) i++; double k = std::clamp((f - K[i].f) / (K[i + 1].f - K[i].f), 0.0, 1.0); k = k * k * (3 - 2 * k);
-        const V3 fw{ std::sin(bossEnd.yaw), 0, std::cos(bossEnd.yaw) }, rt{ fw.z, 0, -fw.x }; const double u = HeroBodyScale() / 16.0; auto W = [&](V3 h) { return bossEnd.at + (rt * (h.x * bossEnd.side) + V3{ 0, h.y, 0 } + fw * h.z) * u; };
+        const V3 fw{ std::sin(bossEnd.yaw), 0, std::cos(bossEnd.yaw) }, rt{ fw.z, 0, -fw.x }; const double u = bossEnd.scale / 16.0; auto W = [&](V3 h) { return bossEnd.at + (rt * (h.x * bossEnd.side) + V3{ 0, h.y, 0 } + fw * h.z) * u; };
         eye = W(K[i].e + (K[i + 1].e - K[i].e) * k); target = W(K[i].t + (K[i + 1].t - K[i].t) * k); fov = (float)(K[i].v + (K[i + 1].v - K[i].v) * k);
     }
 

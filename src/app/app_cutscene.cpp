@@ -25,8 +25,8 @@ bool App::SceneStageFind(const EnemyRt& r, const Cutscene& c, CutsceneStage& st,
             for (double s = 0.5; s <= full + 0.5; s += 0.5) {
                 V3 p = r.pos + dir * s; bool ok = false; for (double up : { 0.0, 0.5, 1.0, -0.5, -1.0 }) { p.y = y + up + 0.04; if (world->boxFree(p, 0.26, 1.7) && !world->boxFree(p - V3{ 0, 0.55, 0 }, 0.26, 0.4)) { ok = true; y += up; break; } } if (!ok) break; free = s; ys.push_back(y);   // (room for him, and a floor)
             }
-            free = std::max(1.0, free - 0.5); if (free <= best) continue; best = free; st.at = r.pos; st.dir = dir; st.px = px; st.z = c.z; st.k = std::min(1.0, free / full); st.lift = 0;
-            auto yAt = [&](double a) { return ys[(size_t)std::clamp(a / 0.5 + 0.5, 0.0, (double)ys.size() - 1)]; }; const double stop = (c.to - c.z) * px * st.k; if (stop > 0.5) st.lift = (yAt(stop) - r.pos.y) / stop; startY = yAt((c.from - c.z) * px * st.k);
+            free = std::max(1.0, free - 0.5); if (free <= best) continue; best = free; st.at = r.pos; st.dir = dir; st.px = px; st.z = c.z; st.stop = std::max(20.0, c.to - c.z); st.size = r.scale / HeroBodyScale(); st.fit(c.from - c.z, free / px); st.lift = 0;
+            auto yAt = [&](double a) { return ys[(size_t)std::clamp(a / 0.5 + 0.5, 0.0, (double)ys.size() - 1)]; }; const double stop = st.along(c.to) * px; if (stop > 0.5) st.lift = (yAt(stop) - r.pos.y) / stop; startY = yAt(st.along(c.from) * px);
         }
         return best > 0;
     }
@@ -75,7 +75,7 @@ void App::SceneStep(double dt) {
         EnemyRt& r = it->second; const Cutscene& c = *scene.c;
         if (scene.pre > 0) {   // a short black; behind it he is put where he walks in
             sceneBlack = (float)std::clamp(1 - (scene.pre - 0.08) / 0.32, 0.0, 1.0); if ((scene.pre -= dt) > 0) return; scene.pre = 0; sceneBlack = 1; player.feet.y = scene.startY + 0.02; ScenePlaceHero(c.from, true); scene.run.on = true; finCamW = 1; r.run.clip.clear();
-            sceneLit = SceneLit{}; sceneLit.id = scene.id; sceneLit.at = r.pos; sceneLit.dir = scene.st.dir; sceneLit.span = (c.to - c.z) * scene.st.px * scene.st.k; sceneLit.outNear = c.outNear; sceneLit.outFar = c.outFar; sceneLit.relight = c.relight; sceneLit.on = true;
+            sceneLit = SceneLit{}; sceneLit.id = scene.id; sceneLit.at = r.pos; sceneLit.dir = scene.st.dir; sceneLit.span = scene.st.along(c.to) * scene.st.px; sceneLit.outNear = c.outNear; sceneLit.outFar = c.outFar; sceneLit.relight = c.relight; sceneLit.on = true;
         }
         // skipping: the jump key held a moment
         const bool hold = scene.maySkip && scene.run.t > 6 && GetForegroundWindow() == hwnd && !menuOn && ActDown(Act::Jump); scene.held = hold ? scene.held + dt : 0; if (scene.held > 0.6) { SceneEnd(*d, r, true); return; }
@@ -106,11 +106,11 @@ void App::ScenePose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const C
 
 // ---------------------------------------------------------------- the fire along his blade
 void App::SceneBladeFire(double dt) {
-        ParticleSettings& s = bladeFire.s; s.additive = true; s.glow = 1.7f; s.shape = PShape::Smoke; s.color0 = 0xFFB040; s.color1 = 0xC81E04; s.alpha0 = 0.75f; s.alpha1 = 0; s.size0 = 0.15f; s.size1 = 0.035f; s.gravity = 1.5f; s.drag = 1.2f; s.rate = 0; s.collide = false; s.light = false; bladeFire.update(dt, { 0, 0, 0 }, 0, nullptr, false); bladeLit = 0;
+        ParticleSettings& s = bladeFire.s; s.additive = true; s.glow = 1.7f; s.shape = PShape::Smoke; s.color0 = 0xFFB040; s.color1 = 0xC81E04; s.alpha0 = 0.75f; s.alpha1 = 0; { auto q = enemyRt.find(sceneLit.id); const float z = q == enemyRt.end() ? 1.f : (float)(q->second.scale / std::max(0.05, HeroBodyScale())); s.size0 = 0.15f * z; s.size1 = 0.035f * z; } s.gravity = 1.5f; s.drag = 1.2f; s.rate = 0; s.collide = false; s.light = false; bladeFire.update(dt, { 0, 0, 0 }, 0, nullptr, false); bladeLit = 0;
         bladeFire.ps.erase(std::remove_if(bladeFire.ps.begin(), bladeFire.ps.end(), [](const Particle& p) { return p.age >= p.life; }), bladeFire.ps.end());
         if (!sceneLit.on) return; auto it = enemyRt.find(sceneLit.id); const EnemyDef* d = nullptr; for (const WorldObject& o : objects) if (o.id == sceneLit.id) d = enemyBook.find(o.enemy.type); const Cutscene* c = d ? SceneOf(*d) : nullptr; if (!c || it == enemyRt.end() || c->fire.empty()) return;
         const EnemyRt& r = it->second; if (r.run.dead || r.run.hidden || !r.bladeOn || !r.sword) return; const double to = scene.on ? c->fireTo(scene.run.t) : c->fire.back().second; if (to <= 0) return;
-        const double u = HeroBodyScale() / 16.0, big = scene.on ? 1 - 0.45 * std::clamp((scene.run.t - c->title) / 60, 0.0, 1.0) : 0.55; V3 ax = r.blade1[1] - r.blade1[0]; const double L = length(ax); if (L < 0.1) return; ax = ax * (1 / L); const double a0 = std::clamp((c->fireAt - 2.6) * u, 0.0, L), a1 = std::clamp((c->fireAt - 2.6 + to) * u, a0, L);
+        const double u = r.scale / 16.0, big = scene.on ? 1 - 0.45 * std::clamp((scene.run.t - c->title) / 60, 0.0, 1.0) : 0.55; V3 ax = r.blade1[1] - r.blade1[0]; const double L = length(ax); if (L < 0.1) return; ax = ax * (1 / L); const double a0 = std::clamp((c->fireAt - 2.6) * u, 0.0, L), a1 = std::clamp((c->fireAt - 2.6 + to) * u, a0, L);
         bladeAt = r.blade1[0] + ax * ((a0 + a1) * 0.5); bladeLit = (float)(big * std::min(1.0, to / 12)); bladeOwes += dt * (a1 - a0) * (90 + 160 * big); auto rnd = [&] { bladeSeed = bladeSeed * 1664525u + 1013904223u; return (bladeSeed >> 8) / 16777216.0; };
         const V3 mv0 = r.bladeWas && dt > 1e-4 ? (r.blade1[0] - r.blade0[0]) * (0.25 / dt) : V3{ 0, 0, 0 }, mv1 = r.bladeWas && dt > 1e-4 ? (r.blade1[1] - r.blade0[1]) * (0.25 / dt) : V3{ 0, 0, 0 };
         for (; bladeOwes >= 1; bladeOwes -= 1) { if (bladeFire.ps.size() > 700) continue; const double t = rnd(), a = a0 + (a1 - a0) * t; Particle p; const V3 off{ rnd() - 0.5, rnd() - 0.5, rnd() - 0.5 }; p.pos = r.blade1[0] + ax * a + off * (1.6 * u); V3 v = mv0 + (mv1 - mv0) * (a / L); const double vl = length(v); if (vl > 3) v = v * (3 / vl); p.vel = v + off * 0.7 + V3{ 0, 0.35, 0 }; p.life = (float)(0.22 + 0.3 * rnd()); p.size = (float)((0.55 + 0.7 * rnd()) * (0.55 + 0.45 * big)); p.rot = (float)(rnd() * 6.28); p.seed = bladeSeed; bladeFire.ps.push_back(p); }
@@ -118,7 +118,7 @@ void App::SceneBladeFire(double dt) {
 
 // ---------------------------------------------------------------- its camera, its picture
 void App::SceneCamera(V3& eye, V3& target, float& fov) const {
-        V3 e, a; double f = 40; const Cutscene& c = *scene.c; c.camera(scene.run.t, e, a, f); if (scene.blend > 0) { const double k = scene.blend * scene.blend * (3 - 2 * scene.blend); e = e + (scene.fromEye - e) * k; a = a + (scene.fromAt - a) * k; f = f + (scene.fromFov - f) * k; } eye = scene.st.world(e); target = scene.st.world(a); fov = (float)f;
+        V3 e, a; double f = 40; const Cutscene& c = *scene.c; c.camera(scene.run.t, e, a, f); if (scene.blend > 0) { const double k = scene.blend * scene.blend * (3 - 2 * scene.blend); e = e + (scene.fromEye - e) * k; a = a + (scene.fromAt - a) * k; f = f + (scene.fromFov - f) * k; } eye = scene.st.world(scene.st.view(e)); target = scene.st.world(scene.st.view(a)); fov = (float)f;
     }
 void App::SceneDraw(ImDrawList* dl) {   // his name, how to skip it, the black
         if (!playMode) return; const float s = rh / 1080.f, cx = vx + (float)rw * 0.5f; auto col = [](int R, int G, int B, float a) { return IM_COL32(R, G, B, (int)(255 * std::clamp(a, 0.f, 1.f))); };

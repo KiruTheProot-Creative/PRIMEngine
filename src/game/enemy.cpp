@@ -54,7 +54,7 @@ static const float SKEL_SIZE = 1.276f, SKEL_SPEED = 0.8f;   // the skeleton: 2.5
 EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
     EnemyDef d; d.name = name; d.model = m.name; looksLikeEnemy(m, &d.prefix);
     d.blood = d.prefix != "skel_"; if (d.prefix == "skel_") { d.size = SKEL_SIZE; d.speed = SKEL_SPEED; }
-    if (d.prefix == "lord_") { d.boss = true; d.eyes = false; d.health = 900; d.poise = 200; d.lumen = 250; d.kneel = 3.2f; d.sight = 18; d.hearing = 8; d.lose = 80; d.pause0 = 0.4f; d.pause1 = 1.2f; d.atOnce = 1; d.call = 0; }   // (the first boss)
+    if (d.prefix == "lord_") { d.boss = true; d.eyes = false; d.size = 1.3f; d.health = 2500; d.poise = 250; d.lumen = 750; d.kneel = 3.2f; d.sight = 18; d.hearing = 8; d.lose = 80; d.pause0 = 0.4f; d.pause1 = 1.2f; d.atOnce = 1; d.call = 0; }   // (the first boss)
     std::vector<std::string> names;
     for (const AnimClip& c : m.clips) {
         const std::string e = "_windup"; if (c.name.rfind(d.prefix, 0) != 0 || c.name.size() <= d.prefix.size() + e.size() || c.name.compare(c.name.size() - e.size(), e.size(), e)) continue;

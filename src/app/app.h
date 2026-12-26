@@ -910,7 +910,7 @@ struct App {
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)
     std::map<std::string, EnemyMoves> enemyMoves; void LoadEnemyMoves(); const EnemyMoves* MovesOf(const EnemyDef& d) const; bool EnemyWeapon(const EnemyDef& d, const MeshModel& m, WeaponDef& w) const;
-    struct BossEnd { bool on = false; uint32_t id = 0; double t = 0, yaw = 0, spark = 0; int side = 1; V3 at{ 0, 0, 0 }; } bossEnd;   // the scene of his defeat
+    struct BossEnd { bool on = false; uint32_t id = 0; double t = 0, yaw = 0, spark = 0, scale = 1; int side = 1; V3 at{ 0, 0, 0 }; } bossEnd;   // the scene of his defeat
     // the scene before a boss's fight (app_cutscene.cpp; cutscene.h)
     struct Scene { bool on = false, maySkip = false; uint32_t id = 0; const Cutscene* c = nullptr; CutsceneRun run; CutsceneStage st; double pre = 0, startY = 0, held = 0, blend = 0, fromFov = 40; V3 fromEye, fromAt; } scene;   // pre: the short black before it; blend: the camera glides on after a line read early
     struct SceneLit { bool on = false; uint32_t id = 0; V3 at{ 0, 0, 0 }, dir{ 0, 0, 1 }; double span = 10, f = -1e6, outNear = 0, outFar = 0, relight = 0; float k = 1; } sceneLit;   // the lights round him: going out from the hero's side, back again red; f: frames since the reveal began
