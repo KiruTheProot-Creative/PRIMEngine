@@ -977,7 +977,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     if (i.uvl.z > 16000 && gMM1.w < 0)                                                            // burning up from the inside: dark red, orange, nearly white; black where it is about to go
     {
         float far = -gMM1.w, g = saturate(far), gone = far > 1 ? saturate(1 - lumenLeft(i.uvl) / 0.2) : 0, lum = lumOf(albedo0);
-        float3 fire = lerp(float3(1.1, 0.10, 0.02), float3(2.6, 1.15, 0.34), g * g) * (0.55 + 0.9 * lum); fire = lerp(fire, float3(3.4, 0.9, 0.12), gone);
+        float3 fire = lerp(float3(0.9, 0.05, 0.01), float3(2.3, 0.42, 0.035), g * g) * (0.35 + 1.3 * lum) + float3(1.2, 0.55, 0.12) * pow(saturate(g), 6) * lum * lum; fire = lerp(fire, float3(2.9, 0.50, 0.03), gone);
         c = lerp(c, fire, saturate(g * 1.15)); indirect *= 1 - g; m.a.xy *= 1 - g; mshine *= 1 - g; metal *= 1 - g;
     }
     if (i.uvl.z > 16000 && gMM1.w > 0)                                                            // turning into light: white, gold where it is about to go
