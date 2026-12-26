@@ -35,6 +35,7 @@
 #include "../src/core/unzip.h"
 #include "../src/game/difficulty.h"
 #include "../src/game/lumenlight.h"
+#include "../src/game/cape.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2803,6 +2804,24 @@ int main() {
         CHECK(B.size() == 4 && B[0].kind == ObjKind::Chest && B[0].use.items.size() == 5 && B[0].use.items[2].name == "Tower key" && B[0].use.items[3].amount == 40 && B[0].use.key == "Rusty key" && B[0].use.faceYaw == 90 && B[1].kind == ObjKind::Lever && B[1].use.opens == "Barred door" && B[1].use.stays
               && B[2].door.hand == 2 && B[2].door.heavy && B[2].door.keep && B[3].pickup.byHand && !B[0].pickup.byHand, "chests, levers, one-sided and heavy doors and things to pick up are saved with the world");
     }
+    {   // capes: a made-up one read from its model; it hangs, follows, never goes into the body, starts anew after a jump
+        MeshModel cm; cm.name = "cape"; cm.unitScale = 1 / 16.0; auto point = [&](int c, int r, bool in) { MeshVert v{}; v.p[0] = (c - 3) * (1.9f + r * 0.12f); v.p[1] = 30.f - r * 2.9f; v.p[2] = 3.6f + (in ? 0.f : 0.5f); v.uv[0] = (in ? 0.5f : 0) + c * 0.07f; v.uv[1] = r / 8.f; return v; };
+        for (int in = 0; in < 2; in++) for (int r = 0; r < 8; r++) for (int c = 0; c < 6; c++) for (int k : { 0, 1, 2, 1, 3, 2 }) { cm.idx.push_back((uint32_t)cm.raw.size()); cm.raw.push_back(point(c + (k & 1), r + (k >> 1), in != 0)); }
+        cm.update(); CapeShape s, no; MeshModel other; other.raw.resize(60); const bool read = s.from(cm) && s.cols == 7 && s.rows == 9 && !no.from(other) && std::fabs(s.rest[0].z - 3.85) < 1e-4;
+        const double px = 1.8 / 32; bool ok = read; std::string said;
+        for (int q = 0; q < 4; q++) {
+            Cape c; c.make(s, q); V3 at{ 0, 5, 0 }; double worst = 1, deep = 0, trail = 0, still = 0, lowest = 1e9; bool sane = true, fresh = true; std::vector<MeshVert> v; std::vector<uint32_t> idx;
+            for (int f = 0; f < 600; f++) {
+                if (f >= 180 && f < 420) at.z -= 5.0 / 60; if (f == 500) at.x += 30;   // stands, runs, stands, is somewhere else
+                std::vector<V3> hang = c.rest; for (V3& h : hang) h = at + h * px; const std::vector<BodyBox> body{ { at + V3{ 0, 21, 0 } * px, { 4 * px, 0, 0 }, { 0, 9 * px, 0 }, { 0, 0, 2.5 * px }, 0 }, { at + V3{ 0, 6, 0 } * px, { 3.5 * px, 0, 0 }, { 0, 6 * px, 0 }, { 0, 0, 2 * px }, 1 } };
+                c.step(1 / 60.0, CapeCloth{}, hang, { 0, 0, 1 }, body, 5, { 0, 0, 0 }, px); c.mesh(body, { 0, 0, 1 }, px, at, v, idx); const V3 hem = c.p[(size_t)((c.rows - 1) * c.cols + c.cols / 2)];
+                for (const V3& p : c.p) { sane &= std::isfinite(p.x + p.y + p.z); lowest = std::min(lowest, p.y); } worst = std::max(worst, c.stretch(px)); for (const MeshVert& w : v) { const V3 p = at + V3{ w.p[0], w.p[1], w.p[2] }; deep = std::max(deep, length(capeOut(p, body, 0, { 0, 0, 1 }) - p) / px); }
+                if (f == 170) still = (hem.z - at.z) / px; if (f == 400) trail = (hem.z - at.z) / px; if (f == 501) fresh = std::fabs(hem.x - at.x) < 4 * px;
+            }
+            const bool good = sane && fresh && worst < 1.35 && deep < 0.35 && still > 2 && still < 6 && trail > still + 3 && lowest > 5 && v.size() == idx.size() / 6 * 4 && !v.empty(); ok &= good; char t[160]; snprintf(t, sizeof t, " %s%d: hem %.0f px behind him, running %.0f, stretched %.2f, %.2f px inside;", good ? "" : "FAIL ", q, still, trail, worst, deep); said += t;
+        }
+        CHECK(ok, "capes:%s", said.c_str());
+    }
     {   // a boss: its clips' numbers from a .json; its strikes carry it forward; no finisher, not even parried; hits don't stop it; it dodges now and then; the shadow step; saved
         MeshModel m; m.name = "lord"; auto clip = [&](const std::string& n, float frames) { AnimClip c; c.name = "lord_" + n; c.length = frames / 24; m.clips.push_back(c); };
         for (auto& c : std::vector<std::pair<const char*, float>>{ { "idle", 144 }, { "guard", 64 }, { "guard_walk", 30 }, { "guard_back", 30 }, { "guard_left", 30 }, { "guard_right", 30 }, { "walk", 36 }, { "run", 24 }, { "notice", 54 }, { "collapse", 150 }, { "pile", 24 }, { "stagger", 70 }, { "stunned", 44 }, { "hit_front", 14 }, { "hit_back", 14 }, { "hit_left", 14 }, { "hit_right", 14 }, { "dodge_back", 32 }, { "dodge_left", 34 }, { "dodge_right", 34 }, { "blink_out", 30 }, { "blink_in", 36 },
@@ -2834,8 +2853,8 @@ int main() {
             int found = 0, wrong = 0, behind = 0; for (uint32_t q = 1; q < 200; q++) { const V3 hero{ -5.5 + (q % 7) * 1.7, fy, -5.0 + (q % 5) * 2.2 }; if (!w.boxFree(hero + V3{ 0, 0.05, 0 }, 0.4, 1.7)) continue; V3 at; if (!enemyBlinkSpot(w, { 0.5, fy, 5 }, { 0.5, fy, 5 }, 18, hero, 0, px, q * 77, at)) continue; found++; const double l = std::hypot(at.x - hero.x, at.z - hero.z); behind += at.z < hero.z; wrong += l < 2.95 || l > 5.05 || std::fabs(at.x - 0.5) > 7.6 || std::fabs(at.z - 0.5) > 7.6 || !w.boxFree(at + V3{ 0, 0.05, 0 }, 0.4, 1.7) || std::fabs(at.y - fy) > 0.1; }
             CHECK(found > 150 && !wrong && behind > found * 0.55, "boss: he comes back 3 to 5 blocks from the hero, in the room, never in a wall, more often behind him (%d places, %d behind)", found, behind);
         }
-        d.id = "lord"; d.health = 1250; d.music.file = "music/a fight.wav"; EnemyBook a, b; a.list.push_back(d); a.save("/tmp/prim_lord.txt"); b.load("/tmp/prim_lord.txt"); const EnemyDef* q = b.find("lord"); const EnemyAttack* ram = nullptr; if (q) for (const EnemyAttack& x : q->attacks) if (x.clip == "ram") ram = &x;
-        CHECK(q && q->boss && q->health == 1250 && q->music.file == "music/a fight.wav" && ram && ram->body == "l_shoulder" && ram->later == 26 && q->attacks.size() == 2, "boss: his health, his music and his shoulder are kept in the file");
+        d.id = "lord"; d.health = 1250; d.music.file = "music/a fight.wav"; d.cape = "red cape"; d.leaves = "his_blade"; EnemyBook a, b; a.list.push_back(d); a.save("/tmp/prim_lord.txt"); b.load("/tmp/prim_lord.txt"); const EnemyDef* q = b.find("lord"); const EnemyAttack* ram = nullptr; if (q) for (const EnemyAttack& x : q->attacks) if (x.clip == "ram") ram = &x;
+        CHECK(q && q->boss && q->health == 1250 && q->music.file == "music/a fight.wav" && ram && ram->body == "l_shoulder" && ram->later == 26 && q->cape == "red cape" && q->leaves == "his_blade" && q->attacks.size() == 2, "boss: his health, his music and his shoulder are kept in the file");
     }
     {   // enemies: found by their clips; a whole fight against someone who stands there; flinching, kneeling, parried, dying, rising; giving up; saved
         MeshModel m; m.name = "bones"; auto clip = [&](const std::string& n, float frames) { AnimClip c; c.name = "t_" + n; c.length = frames / 24; m.clips.push_back(c); };

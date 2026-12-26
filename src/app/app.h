@@ -17,6 +17,7 @@
 #include "../game/keeperlook.h"
 #include "../game/difficulty.h"
 #include "../game/lumenlight.h"
+#include "../game/cape.h"
 #include "../game/quests.h"
 #include "../game/worldmap.h"
 #include "../game/mapnotes.h"
@@ -904,13 +905,15 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; V3 leftAt{ 0, 0, 0 }; };   // gone: he has turned into light; leftAt: where he vanished
+        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)
     std::map<std::string, EnemyMoves> enemyMoves; void LoadEnemyMoves(); const EnemyMoves* MovesOf(const EnemyDef& d) const; bool EnemyWeapon(const EnemyDef& d, const MeshModel& m, WeaponDef& w) const;
     struct BossEnd { bool on = false; uint32_t id = 0; double t = 0, yaw = 0, spark = 0; int side = 1; V3 at{ 0, 0, 0 }; } bossEnd;   // the scene of his defeat
-    uint32_t bossId = 0; float bossLag = 1, bossIn = 0, bossTellT = 0; bool bossMusic = false; SoundUse bossMusicWas; Move heroCutSeen = Move::None; float heroCutT = 0;
+    uint32_t bossId = 0; float bossLag = 1, bossIn = 0, bossTellT = 0; bool bossMusic = false; double capeWind = 0; SoundUse bossMusicWas; Move heroCutSeen = Move::None; float heroCutT = 0;
     void BossSmoke(V3 feet, double tall, bool back); void BossLeaps(EnemyRt& r, const EnemyDef& d, double px); float BossFire(const EnemyRt& r, const EnemyDef& d) const; bool BossFalls(const WorldObject& o, const EnemyDef& d); void BossStep(double dt); void BossCamera(V3& eye, V3& target, float& fov) const;
+    std::map<std::string, CapeShape> capeShapes; const CapeShape* CapeOf(const std::string& model); void CapeStep(EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt);
+    bool BossBeaten(uint32_t id) const { return evHeld.count(id) > 0; } int BossSwordInReach(V3* at = nullptr) const; void BossSwordTake(uint32_t id); void BossItem(EnemyDef& d);   // beaten for good (rests don't bring him back); his sword in the floor
     void BossBar(ImDrawList* dl); std::string BossCuts(const EnemyDef& d) const; bool BossHealthKey(WPARAM k); std::vector<V3> BodyPoints(const EnemyRt& r, const MeshModel& m, size_t want, uint32_t seed) const; bool EnemyAway(uint32_t id) const { auto it = enemyRt.find(id); return it != enemyRt.end() && it->second.run.hidden; }
     void LumenStep(double dt); void LumenPay(LumenLight& l); void LumenSettle(bool drop); int LumenOwed() const; bool LumenTurns(uint32_t id, const EnemyDef& d) const { return !d.boss && id != kShifterId; }
     // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture

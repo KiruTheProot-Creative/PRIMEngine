@@ -51,6 +51,7 @@ void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 fr
     }
 void App::EnemyDied(const WorldObject& o, const EnemyDef& d, bool now) {   // for good (until he rests): his Lumen, the events
         evSlain.insert(o.id); if (heroLockId == o.id) heroLockId = 0; if (!now && BossFalls(o, d)) return;   // (a boss: his last scene first)
+        if (d.boss) evHeld.insert(o.id);   // (a boss stays beaten, also after a rest)
         { LumenLight l; l.lumen = d.lumen; if (LumenTurns(o.id, d) && enemyRt.count(o.id)) lumenLights[o.id] = l; else LumenPay(l); }   // (his light brings them; a boss, the Shifter: at once)
         Signal(When::Defeated, o.name, d.name);
         for (const WorldObject& z : objects) {   // (a zone whose last enemy this was)
@@ -142,7 +143,7 @@ void App::EnemiesStep(double dt) {
             auto mi = meshModels.find(d->model); if (mi == meshModels.end() || !world->loaded(ifloor(o.pos.x), ifloor(o.pos.y), ifloor(o.pos.z))) continue; const MeshModel& m = mi->second;
             seen.insert(o.id); EnemyRt& r = enemyRt[o.id]; const double k = HeroBodyScale() * d->size, px = pxb * d->size;
             if (!r.run.set) {
-                enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0, o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180; r.gone = r.run.dead && LumenTurns(o.id, *d);   // (beaten before he left: nothing lies there any more)
+                enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0 || (d->boss && BossBeaten(o.id)), o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180; r.gone = r.run.dead && LumenTurns(o.id, *d);   // (beaten before he left: nothing lies there any more)
                 auto e = enemyEyesOf.find(d->model); if (e == enemyEyesOf.end()) enemyEyesOf[d->model] = mc::enemyEyes(m);
             }
             if (r.gone) { enemyEyesFx.erase(o.id); continue; }
@@ -202,7 +203,8 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         if (wm != meshModels.end() && placeWeapon(m, pose, r.at, wd->hand, wm->second, wd->grip, r.swordAt)) { r.sword = true; if (length(wd->bladeTip - wd->bladeBase) > 1e-6) { r.blade1[0] = weaponPoint(wm->second, r.swordAt, wd->bladeBase); r.blade1[1] = weaponPoint(wm->second, r.swordAt, wd->bladeTip); r.bladeOn = true; } }
         if (!r.bladeOn && grip >= 0) { const V3 j = m.jointRest(grip); const std::vector<V3> q = m.partCarry(pose, grip, { j, j + V3{ 0, 0, -21.3 } * (1 / (16 * m.unitScale)) }); r.blade1[0] = W(q[0]); r.blade1[1] = W(q[1]); r.bladeOn = true; }
         if (NpcSeen(r.pos) || !r.posed || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose), o.id == kShifterId ? shiftHair : -1); r.gpu.mesh = true; r.gpu.tex = o.id == kShifterId ? shiftSkin : GpuModel(d.model).tex; r.posed = true; }
-        if (length(r.pos - player.feet) < 8) r.body = bodyBoxes(m, pose, nullptr, nullptr, r.at); else r.body.clear();   // his bones, for blades
+        if (length(r.pos - player.feet) < 8 || !d.cape.empty()) r.body = bodyBoxes(m, pose, nullptr, nullptr, r.at); else r.body.clear();   // his bones, for blades
+        CapeStep(r, d, m, dt);
         // the eyes: a small steady glow in front of each
         const EnemyEyes& e = enemyEyesOf[d.model]; if (!d.eyes || r.run.eyes <= 0.01f || e.at.empty()) { enemyEyesFx.erase(o.id); return; }
         std::vector<V3> pts; for (const V3& q : e.at) pts.push_back(q + e.out * (0.35 / (16 * m.unitScale))); const std::vector<V3> now = m.partCarry(pose, e.part, pts);
@@ -214,7 +216,8 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
 void App::DrawEnemies(int pass, V3 cam) {
         if (!playMode) return;
         for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (!r.posed || r.gone) continue; auto lu = lumenLights.find(kv.first); drawLumen = lu == lumenLights.end() ? 0.f : lu->second.body(); if (r.run.hidden) { drawLumen = 0; continue; } bool burns = false; if (r.run.dead) for (const WorldObject& o : objects) if (o.id == kv.first) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) if (const float f = BossFire(r, *d); f < 0) { drawLumen = f; burns = true; }
-            if (drawLumen > -2) DrawObject(r.at, pass, cam, &r.gpu); if (burns) drawLumen = 0;   // (a boss burns; his sword doesn't)
+            if (drawLumen > -2) { DrawObject(r.at, pass, cam, &r.gpu); if (r.capeOn) DrawObject(r.capeAt, pass, cam, &r.capeGpu); } if (burns) drawLumen = 0; if (r.run.dead && inv.has(kv.first)) { drawLumen = 0; continue; }   // (pulled out: his)
+              // (a boss burns; his sword doesn't)
             if (r.sword && (kv.first != kShifterId || shiftSwordShows)) DrawObject(r.swordAt, pass, cam, kv.first == kShifterId && shiftDark && shiftSwordOf == r.swordAt.model ? &shiftSword : nullptr); drawLumen = 0; }
     }
 
@@ -272,6 +275,8 @@ void App::EnemiesWindow() {
             Prop("Name"); ImGui::InputText("##enn", &d.name); done();
             Prop("Model"); if (ImGui::BeginCombo("##enm", d.model.empty() ? "(none)" : d.model.c_str())) { for (const auto& kv : meshModels) if (!kv.second.clips.empty() && ImGui::Selectable(kv.first.c_str(), kv.first == d.model)) { d.model = kv.first; looksLikeEnemy(kv.second, &d.prefix); if (d.attacks.empty()) d.attacks = enemyFromModel(kv.second, d.name).attacks; for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy && o.enemy.type == d.id) o.model = d.model; save = true; } ImGui::EndCombo(); }
             Prop("Sword"); if (ImGui::BeginCombo("##enw", d.weapon.empty() ? "(none: he still cuts)" : d.weapon.c_str())) { if (ImGui::Selectable("(none)", d.weapon.empty())) { d.weapon.clear(); save = true; } for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && ImGui::Selectable(w.name.c_str(), w.name == d.weapon)) { d.weapon = w.name; save = true; } ImGui::SeparatorText("Any model, as his own sword"); for (const auto& kv : meshModels) if (kv.second.clips.empty() && kv.second.sy > 0.8 && kv.second.sx < kv.second.sy && ImGui::Selectable((kv.first + "##m").c_str(), "model:" + kv.first == d.weapon)) { d.weapon = "model:" + kv.first; save = true; } ImGui::EndCombo(); }
+            Prop("Cape"); if (ImGui::BeginCombo("##encp", d.cape.empty() ? "(none)" : d.cape.c_str())) { if (ImGui::Selectable("(none)", d.cape.empty())) { d.cape.clear(); save = true; } for (const auto& kv : meshModels) if (CapeOf(kv.first) && ImGui::Selectable(kv.first.c_str(), kv.first == d.cape)) { d.cape = kv.first; save = true; } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("A cape model: a grid hanging down, its outside in the left half of its picture, its inside in the right half.\nIt moves by itself (Options > World > Cape physics).");
+            if (d.boss) { const ItemDef* it = items.find(d.leaves); Prop("Leaves behind"); if (ImGui::BeginCombo("##enlv", it ? it->name.c_str() : d.leaves.empty() ? "(nothing)" : d.leaves.c_str())) { if (ImGui::Selectable("(nothing)", d.leaves.empty())) { d.leaves.clear(); save = true; } for (const ItemDef& q : items.defs) if (q.kind == ItemKind::Weapon) { ImGui::PushID(q.id.c_str()); if (ImGui::Selectable(q.name.c_str(), q.id == d.leaves)) { d.leaves = q.id; save = true; } ImGui::PopID(); } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("After his end his sword stands in the floor; the hero pulls it out and gets this item."); if (!it && !d.weapon.empty() && ImGui::Button("Make his sword an item")) { BossItem(d); save = true; } }
             if (d.weapon.empty()) Hint("Pick your Basic Sword here so it shows in his hand (the swords come from the Item maker).");
             auto sl = [&](const char* label, const char* id, float* v, float a, float b, const char* fmt) { Prop(label); ImGui::SliderFloat(id, v, a, b, fmt); done(); };
             ImGui::SeparatorText("Body"); Prop("Health"); ImGui::SliderFloat("##enhp", &d.health, 5, d.boss ? 5000.f : 1000.f, "%.0f", d.boss ? ImGuiSliderFlags_Logarithmic : 0); done(); if (d.boss) { ImGui::TextDisabled("%s", BossCuts(d).c_str()); Hint("To try it out: play, stand near him and press Page up / Page down (with Shift: 250 at a time). It is kept."); } sl("Poise", "##enpo", &d.poise, 10, 500, "%.0f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("This much stagger brings him to his knee. A light cut gives about 20, a heavy one 45, the bash 60.");

@@ -95,6 +95,7 @@ bool EnemyBook::save(const std::string& path) const {
         f << "enemy " << tok(e.id) << "\n name " << tok(e.name) << "\n model " << tok(e.model) << "\n prefix " << tok(e.prefix) << "\n weapon " << tok(e.weapon) << "\n body " << e.size << " " << e.health << " " << e.poise << " " << e.openDamage << " " << e.lumen << " " << e.rises
           << "\n mind " << e.sight << " " << e.hearing << " " << e.lose << " " << e.speed << " " << e.pause0 << " " << e.pause1 << "\n knee " << e.kneel << "\n blood " << (e.blood ? 1 : 0) << (e.boss ? "\n boss 1" : "") << "\n group " << e.atOnce << " " << e.call << "\n eyes " << (e.eyes ? 1 : 0) << " " << e.eyeColor << "\n";
         for (const EnemyAttack& a : e.attacks) f << " attack " << tok(a.clip) << " " << a.damage << " " << a.nearPx << " " << a.farPx << " " << a.from << " " << a.to << " " << a.from2 << " " << a.to2 << " " << a.weight << " " << (a.heavy ? 1 : 0) << "\n" << (a.later > 0 || !a.body.empty() ? " attackmore " + std::to_string(a.later) + " " + tok(a.body) + "\n" : std::string());
+        if (!e.cape.empty()) f << " cape " << tok(e.cape) << "\n"; if (!e.leaves.empty()) f << " leaves " << tok(e.leaves) << "\n";
         if (!e.music.empty()) f << " music " << escText(soundUseText(e.music)) << "\n";
         for (int k = 0; k < EnemyDef::SOUNDS; k++) for (const SoundUse& u : e.sounds[k].sounds) if (!u.empty()) f << " sound " << k << " " << escText(soundUseText(u)) << "\n";   // (a line each)
         f << "end\n";
@@ -120,6 +121,7 @@ bool EnemyBook::load(const std::string& path) {
         else if (k == "eyes") { int on = 1; l >> on >> e->eyeColor; e->eyes = on != 0; }
         else if (k == "attack") { EnemyAttack t; int hv = 0; if (l >> a >> t.damage >> t.nearPx >> t.farPx >> t.from >> t.to >> t.from2 >> t.to2 >> t.weight >> hv) { t.clip = untok(a); t.heavy = hv != 0; e->attacks.push_back(t); } }
         else if (k == "attackmore") { float v = 0; if (l >> v >> a && !e->attacks.empty()) { e->attacks.back().later = v; e->attacks.back().body = untok(a); } }
+        else if (k == "cape") { l >> a; e->cape = untok(a); } else if (k == "leaves") { l >> a; e->leaves = untok(a); }
         else if (k == "music") { SoundUse u; if (l >> a && soundUseFrom(unescText(a), u)) e->music = u; }
         else if (k == "sound") { int i = -1; if (l >> i >> a && i >= 0 && i < EnemyDef::SOUNDS) { SoundUse u; if (soundUseFrom(unescText(a), u)) e->sounds[i].sounds.push_back(u); } }
     }

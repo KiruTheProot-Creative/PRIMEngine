@@ -19,14 +19,20 @@ int App::UseInReach(const char** label) const {   // the chest, lever or thing o
             if (s < 0 && pick && length(rel) < 0.8) s = 0.4;   // (standing on it)
             if (s > bs) { bs = s; best = (int)o.id; if (label) *label = chest ? "OPEN" : lever ? "PULL" : beacon ? "LIGHT THE BEACON" : "PICK UP"; }
         }
+        if (best < 0) if (const int b = BossSwordInReach(); b >= 0) { best = b; if (label) *label = "PULL IT OUT"; }
         return best;
     }
 
-static const char* useClip(int kind) { return kind == 1 ? "chest_open" : kind == 2 ? "lever_pull" : kind == 3 ? "pick_up" : kind == 5 ? "beacon_light" : "door_push"; }
+static const char* useClip(int kind) { return kind == 6 ? "lever_pull" : kind == 1 ? "chest_open" : kind == 2 ? "lever_pull" : kind == 3 ? "pick_up" : kind == 5 ? "beacon_light" : "door_push"; }
 
 bool App::UseGo(int id) {   // Use on it: off he goes
         for (const WorldObject& o : objects) {
             if ((int)o.id != id) continue; FrameRef f = ModelOf(o); if (!f) return false;
+            if (o.kind == ObjKind::Enemy) {   // a boss's sword, standing in the floor
+                V3 at; if (BossSwordInReach(&at) != id) return false; heroUse = HeroUseRun{}; heroUse.kind = 6; heroUse.id = o.id; auto hm = meshModels.find(game.player.bodyModel); if (hm == meshModels.end() || !heroAnimOn || hm->second.findClip(useClip(6)) < 0) { UseDo(); heroUse = HeroUseRun{}; return true; }
+                const double px = HeroBodyScale() / 16.0; V3 to = at - player.feet; to.y = 0; const double l = length(to); to = l > 0.05 ? to * (1 / l) : V3{ std::sin(heroYaw), 0, std::cos(heroYaw) }; heroUse.to.yaw = std::atan2(to.x, to.z); heroUse.to.feet = at - to * (13 * px); heroUse.to.feet.y = player.feet.y;
+                combatCancel(heroCombat); bowCancel(heroBow); castCancel(heroCast); heroTargetOn = false; heroCrouchOn = false; if (heroDraw.stage != WeaponDraw::Away) heroDraw.putAway(); return true;
+            }
             const int kind = o.kind == ObjKind::Chest ? 1 : o.kind == ObjKind::Lever ? 2 : o.kind == ObjKind::Pickup ? 3 : o.kind == ObjKind::Beacon ? 5 : 4;
             if ((kind <= 2 || kind == 5) && !o.use.key.empty() && !inv.keys.count(o.use.key)) { Toast("Locked: it needs the " + o.use.key); GameSnd(&PlayerSounds::doorLocked, SND_WORLD); return false; }
             heroUse = HeroUseRun{}; heroUse.kind = kind; heroUse.id = o.id;
@@ -58,27 +64,28 @@ void App::UseStep(Controls& c, V3 camFwd, V3 camRight, double dt) {
             double k = std::min(1.0, u.t / 0.22); k = k * k * (3 - 2 * k);
             slide(u.from + (u.to.feet - u.from) * k); heroYaw = u.yawFrom + std::remainder(u.to.yaw - u.yawFrom, 2 * 3.14159265358979) * k; heroYawSet = true;
             if (k < 1 || (heroDraw.stage != WeaponDraw::Away && u.t < 1.2)) return;
-            const float leave = u.kind == 1 ? kChestLeave : u.kind == 2 ? kLeverLeave : u.kind == 3 ? kPickLeave : u.kind == 5 ? kBeaconLeave : kPushLeave;
+            const float leave = u.kind == 1 ? kChestLeave : u.kind == 2 || u.kind == 6 ? kLeverLeave : u.kind == 3 ? kPickLeave : u.kind == 5 ? kBeaconLeave : kPushLeave;
             if (!heroUseClip(mi->second, heroSt, useClip(u.kind), leave)) { if (u.t > 1.6) u = HeroUseRun{}; return; }
             u.stage = 2; u.t = 0; return;
         }
         if (heroSt.shot != HeroShot::Use) { if (u.t > 0.1) u = HeroUseRun{}; return; }   // (the clip is over)
         const float t = heroSt.shotT;
-        if (!u.began && t >= (u.kind == 1 ? kChestLid : u.kind == 2 ? kLeverMoves : u.kind == 3 ? kPickHand : u.kind == 5 ? kBeaconLit : kPushOpens)) {   // it starts to move: its sound
+        if (!u.began && t >= (u.kind == 1 ? kChestLid : u.kind == 2 || u.kind == 6 ? kLeverMoves : u.kind == 3 ? kPickHand : u.kind == 5 ? kBeaconLit : kPushOpens)) {   // it starts to move: its sound
             u.began = true;
             for (const WorldObject& o : objects) if (o.id == u.id && (u.kind == 1 || u.kind == 2)) {
                 V3 at = o.pos + V3{ 0, 0.5, 0 }; const SoundSet& s = u.kind == 1 ? playerSounds.chestOpen : playerSounds.leverPull;
                 if (!o.use.sound.empty()) PlaySoundIn(SND_WORLD, o.use.sound, 1, &at); else PlaySoundIn(SND_WORLD, s.empty() ? playerSounds.doorOpen : s, 1, &at);
             }
         }
-        if (!u.did && t >= (u.kind == 1 ? kChestGive : u.kind == 2 ? kLeverDone : u.kind == 3 ? kPickHand : u.kind == 5 ? kBeaconLit : kPushOpens)) { UseDo(); if (!heroUse.kind) return; u.did = true; }
+        if (!u.did && t >= (u.kind == 1 ? kChestGive : u.kind == 2 || u.kind == 6 ? kLeverDone : u.kind == 3 ? kPickHand : u.kind == 5 ? kBeaconLit : kPushOpens)) { UseDo(); if (!heroUse.kind) return; u.did = true; }
         if (u.kind == 4) { double w = pushTravel(t) * HeroBodyScale() / 16.0, step = w - u.went; u.went = w; if (step > 0) slide(player.feet + V3{ std::sin(u.to.yaw), 0, std::cos(u.to.yaw) } * step); }   // (walking with the door)
     }
 
 void App::UseDo() {   // what it does
         for (size_t i = 0; i < objects.size(); i++) {
             if (objects[i].id != heroUse.id) continue; const WorldObject o = objects[i];   // (a copy: an event may change the objects)
-            if (o.kind == ObjKind::Chest) {
+            if (o.kind == ObjKind::Enemy) BossSwordTake(o.id);
+            else if (o.kind == ObjKind::Chest) {
                 inv.taken[o.id] = -1; std::vector<Found> got = chestGive(o.use, inv, bag, items); FoundShow(got); if (got.empty()) Toast("Empty");
                 if (!bag.owed.empty()) Toast("Not all of it fits: the rest goes into the pack when there is room");
                 Signal(When::ChestOpened, o.name);

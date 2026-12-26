@@ -48,6 +48,7 @@ struct Settings {
     float groundFog = 1.0f;    // 0 = none, 1 = normal (thick in the morning), 2 = a lot
     bool cloudShadows = true;
     float bloom = 0.5f;        // glow around bright things, 0 = off
+    int capePhysics = 2;       // capes: 0 low .. 3 ultra (cape.h)
     bool swaying = true;       // leaves and plants move in the wind
     int reflections = 1;       // 0 off, 1 normal, 2 high
     float renderScale = 1;     // the 3D world drawn at this part of the screen's size (0.5 .. 2: below 1 faster, above 1 supersampled); the HUD and menus stay sharp
