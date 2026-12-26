@@ -88,6 +88,15 @@ int App::RunQuickLook() {
             }
             settings.showFps = keepFps;
         }
+        std::string sunProblem;
+        {   // the sun moving on: its maps drawn a slice a frame, never one whole; and at the end the same picture as with every map drawn at once
+            const float hour0 = settings.timeOfDay; auto one = [&] { RenderWorld(backRTV.Get()); swap->Present(0, 0); retired.clear(); }; noFades = false; for (int f = 0; f < 4; f++) one(); sunWhole = sunSwaps = 0; sunSliceMost = 0; uint64_t most = 0; const auto t0 = std::chrono::steady_clock::now();
+            for (int f = 0; f < 160; f++) { settings.timeOfDay += (float)(24.0 / (60 * 20) / 60); one(); most = std::max(most, triSunShown); }   // (a day of 20 minutes at 60 frames a second)
+            const int wholes = sunWhole, swaps = sunSwaps; const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); int rest = 0; for (; rest < 200 && (rest < 8 || sunBuild.on); rest++) one();
+            std::vector<uint8_t> a, b; char path[256]; RenderWorld(backRTV.Get()); snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "sun_moved"); SaveShot(path, &a); swap->Present(0, 0); retired.clear(); noFades = true; for (bool& o : cascStaticOk) o = false; one(); one(); const uint64_t whole = triSunShown; for (bool& o : cascStaticOk) o = false; one(); const uint64_t allAt = triSunShown;
+            RenderWorld(backRTV.Get()); snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "sun_moved_at_once"); SaveShot(path, &b); swap->Present(0, 0); retired.clear(); double diff = 0; size_t many = 0; for (size_t i = 0; i < std::min(a.size(), b.size()); i++) { const int d = std::abs((int)a[i] - (int)b[i]); diff += d; many += d > 24; } diff /= std::max<size_t>(1, a.size()); const double bad = 100.0 * many / std::max<size_t>(1, a.size());
+            const bool good = wholes == 0 && swaps >= 4 && a.size() == b.size() && diff < 1.5 && bad < 1.0; char s[320]; snprintf(s, sizeof s, "sun moving: %s, %d maps drawn whole, %d in slices, most triangles in a frame %llu (all at once: %llu), settled after %d frames, differs by %.3f, %.2f%% clearly, %.0f ms a frame", good ? "yes" : "FAILED", wholes, swaps, (unsigned long long)most, (unsigned long long)std::max(whole, allAt), rest, diff, bad, sec / 160 * 1000); Log(s); if (!good) sunProblem = "the sun's shadow maps in slices are wrong"; settings.timeOfDay = hour0;
+        }
         take(find("rain"), "rain", LightStyle::Classic, false);
         take(find("night_lamps"), "night_lamps", LightStyle::Classic, true);
         take(find("colored_lamps"), "colored_lamps", LightStyle::Classic, true);
@@ -300,7 +309,7 @@ int App::RunQuickLook() {
             s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); RebuildSolids();
         }
-        std::string titleProblem = blocked;
+        std::string titleProblem = blocked.empty() ? sunProblem : blocked;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
             auto uiFrame = [&](float dt) {
                 titleOld.clear();

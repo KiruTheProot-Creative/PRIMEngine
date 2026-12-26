@@ -1029,6 +1029,13 @@ int main() {
         V3 ax, ay, az; turnAxes(0, 0, -90, ax, ay, az);
         CHECK(!e.ps.empty() && length(v - ay * 3.0) < 0.05 && std::fabs(v.y) < 0.05, "an emitter rolled on its side sprays sideways, along the object's own up (%.2f %.2f %.2f)", v.x, v.y, v.z);
     }
+    {   // the sun's maps in slices: over a slow day each is drawn again before its shadows would jump, none is forgotten, standing still nothing is drawn
+        const double texel[4] = { 0.009, 0.023, 0.05, 0.11 }, reach[4] = { 19, 46, 104, 232 }; const int frames[4] = { 4, 9, 22, 30 }; int drawn[4] = { 0, 0, 0, 0 }; double worst[4] = { 0, 0, 0, 0 }; std::vector<SunMapState> m(4); for (int i = 0; i < 4; i++) m[i] = { true, 0, 0, reach[i], texel[i] };
+        const bool still = sunMapNext(m) < 0; int at = -1, left = 0; double turned = 0; const double step = 2 * 3.14159265 / (120 * 60 * 60);   // (a day of two hours, 60 frames a second)
+        for (int f = 0; f < 60 * 60; f++) { for (auto& q : m) q.off += step; turned += step; if (at >= 0 && --left <= 0) { m[at].off = turned; drawn[at]++; at = -1; } if (at < 0) { at = sunMapNext(m); if (at >= 0) { left = frames[at]; turned = 0; } } for (int i = 0; i < 4; i++) worst[i] = std::max(worst[i], m[i].off * 24); }
+        std::vector<SunMapState> w(4); for (int i = 0; i < 4; i++) w[i] = { true, 0, 5, reach[i], texel[i] }; std::vector<SunMapState> none(4);
+        CHECK(still && drawn[0] > 40 && drawn[1] > 20 && drawn[2] > 10 && drawn[3] > 5 && worst[0] < 0.03 && worst[3] < 0.09 && sunMapNext(w) == 0 && sunMapNext(none) < 0 && sunMapReach(512, 12, 16) == 232 && sunMapReach(160, 16, 16) == 160, "sun maps in slices: drawn %d %d %d %d times a minute, a tall tree's shadow is off by %.3f blocks at most near him, %.3f far away", drawn[0], drawn[1], drawn[2], drawn[3], worst[0], worst[3]);
+    }
     {   // lamp shadows: 60 lamps, the nearest 20 next to moving things (a platform, enemies) - every lamp still gets baked, quickly
         std::vector<LshNeed> n(60); for (int i = 0; i < 20; i++) n[i].moving = true; for (auto& x : n) x.baked = false;
         int frames = 0, done = 0;

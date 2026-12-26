@@ -1,4 +1,5 @@
 #include "shadowplan.h"
+#include <algorithm>
 #include <unordered_map>
 
 namespace mc {
@@ -37,5 +38,9 @@ std::vector<int> assignLampSlots(std::vector<LshSlot>& slots, const std::vector<
 void lampShadowProgress(const std::vector<LshSlot>& slots, int& done, int& all) {
     done = all = 0; for (const LshSlot& s : slots) if (s.live) { all++; if (s.valid && s.staticOk) done++; }
 }
+
+double sunMapNeed(const SunMapState& m) { if (!m.ok) return 0; const double tall = 24; return std::max(m.off * tall / std::max(m.texel * 0.5, 0.01), m.moved / std::max(1.0, m.reach * 0.1)); }
+int sunMapNext(const std::vector<SunMapState>& maps) { int best = -1; double most = 1; for (int i = 0; i < (int)maps.size(); i++) { const double n = sunMapNeed(maps[i]); if (n >= most) { most = n; best = i; } } return best; }
+double sunMapReach(double wanted, int renderDistance, int chunk) { return std::min(wanted, std::max(96.0, (renderDistance + 2.5) * chunk)); }
 
 } // namespace mc

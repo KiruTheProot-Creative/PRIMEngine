@@ -18,4 +18,10 @@ struct LshSlot { uint64_t key = 0; bool valid = false, staticOk = false, hadMove
 std::vector<int> assignLampSlots(std::vector<LshSlot>& slots, const std::vector<uint64_t>& wanted, double now, double hold = 1.5);   // wanted: the lamps' keys, most important first; returns each one's slot (-1 none)
 void lampShadowProgress(const std::vector<LshSlot>& slots, int& done, int& all);   // for the loading screen: the slots in use, and how many are baked
 
+// The sun's maps while the sun (or you) moves: drawn anew a slice a frame into a spare map, then put in place - one map at a time.
+struct SunMapState { bool ok = false; double off = 0, moved = 0, reach = 10, texel = 0.01; };   // off: the sun's turn since it was drawn (radians); moved: how far you went since (blocks)
+double sunMapNeed(const SunMapState& m);             // 1 and more: worth drawing again (a shadow would shift by half a map pixel, or you left its middle)
+int sunMapNext(const std::vector<SunMapState>& maps);   // the one that needs it most (-1: none)
+double sunMapReach(double wanted, int renderDistance, int chunk);   // no farther than there are blocks that could throw a shadow
+
 } // namespace mc

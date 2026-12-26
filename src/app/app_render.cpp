@@ -365,7 +365,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         int wantShadow = settings.shadowQuality <= 0 ? 0 : std::clamp(settings.shadowRes, 512, 8192);
         if (wantShadow != shadowWant) { shadowWant = wantShadow; MakeShadowMap(wantShadow); }   // (shadowSize: what the card had room for)
         bool shadows = shadowSize > 0 && fc.sunDir[3] > 0;
-        XMMATRIX svp = XMMatrixIdentity(); XMMATRIX cvp[CASCADES]; bool cascUpd[CASCADES] = { false, false, false, false }, cascRedo[CASCADES] = { false, false, false, false };   // cascRedo: its kept still part drawn again
+        XMMATRIX svp = XMMatrixIdentity(); XMMATRIX cvp[CASCADES]; bool cascUpd[CASCADES] = { false, false, false, false }, cascRedo[CASCADES] = { false, false, false, false }, cascSwap[CASCADES] = { false, false, false, false };   // cascRedo: its kept still part drawn again
         if (!shadows) { for (bool& v : cascValid) v = false; for (bool& o : cascStaticOk) o = false; }
         if (vrEye != 1) shadowTick++;   // (once a frame - in VR the first eye's: the staggered maps keep their rhythm)
         {   // something hidden or shown by an event, or broken: the kept maps keep still things' shadows - drawn again
@@ -373,7 +373,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             if (h != cascHidSig) { cascHidSig = h; for (bool& o : cascStaticOk) o = false; }
         }
         if (shadows) {   // four cascades around the camera: sharp near you, coarser farther out (blended where they meet)
-            float reach = std::clamp(settings.shadowDistance, 24.f, 512.f);
+            float reach = (float)sunMapReach(std::clamp(settings.shadowDistance, 24.f, 512.f), settings.renderDistance, CS);   // (only blocks throw shadows, no far copies: farther out the maps would be empty, and all of them coarser)
+            const bool slices = cascNext && cascStatic && !noFades && vrEye < 0 && !cookBake.on && info.lightStyle != LightStyle::Hunters; if (!slices && !cookBake.on) sunBuild.on = false; std::vector<SunMapState> sunMaps(CASCADES);
             const float split[CASCADES] = { 0.08f, 0.2f, 0.45f, 1.0f };
             V3 L{ fc.sunDir[0], fc.sunDir[1], fc.sunDir[2] }, up = std::fabs(L.y) > 0.99 ? V3{ 0, 0, 1 } : V3{ 0, 1, 0 };
             V3 zx = L * -1.0, xx = normalize(cross(up, zx)), yx = cross(zx, xx);
@@ -383,7 +384,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 sunCasterMargin = std::clamp(24.f / tanE, 16.f, SUN_CASTER_MARGIN);
             }
             XMMATRIX lv = XMMatrixLookToLH(XMVectorSet((float)L.x * 300, (float)L.y * 300, (float)L.z * 300, 1), XMVectorSet((float)zx.x, (float)zx.y, (float)zx.z, 0), XMVectorSet((float)up.x, (float)up.y, (float)up.z, 0));
-            double px = dot(camPos, xx), py = dot(camPos, yx);
+            const V3 anchor{ std::floor(camPos.x / 64) * 64, std::floor(camPos.y / 64) * 64, std::floor(camPos.z / 64) * 64 }; double px = dot(camPos - anchor, xx), py = dot(camPos - anchor, yx);   // (the maps' pixels held fast near you: as the sun turns they turn about here, not about the world's far middle)
             for (int c = 0; c < CASCADES; c++) {
                 float R = std::max(10.f, reach * split[c]);
                 double texel = 2.0 * R / shadowSize;   // keep each map's pixels fixed to the world: no shimmering
@@ -392,8 +393,13 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 // staggered: the nearest map every frame, the next every 2nd, then every 4th and 8th (never two far ones in one frame). An older
                 // map stays right: it remembers where the camera was when it was drawn. Drawn now anyway: moved far, the sun moved, sizes changed
                 static const int period[CASCADES] = { 1, 2, 4, 8 }, phase[CASCADES] = { 0, 0, 1, 3 };
+                if (sunBuild.on && sunBuild.c == c) {   // the slices are all in: from this frame on it is the map (copied over below)
+                    if (sunBuild.R != R || sunBuild.size != shadowSize || !cascStaticOk[c]) sunBuild.on = false;
+                    else if (sunBuild.ready && slices) { cascVPs[c] = sunBuild.vp; cascCam[c] = sunBuild.cam; cascSun[c] = sunBuild.sun; cascAdd[c] = std::move(sunBuild.add); if (sunBuild.edited) cascEdit[c] = true; else cascEdit[c] = false; cascFullAt[c] = shadowTick; cascSwap[c] = true; sunBuild.on = false; sunSwaps++; }
+                }
                 V3 mvd = camPos - cascCam[c]; double moved = std::sqrt(mvd.x * mvd.x + mvd.y * mvd.y + mvd.z * mvd.z);
-                bool sunMoved = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z < 0.999994;   // (0.2 degrees: small steps, the shadows creep instead of jumping; every ~4 s in a 2-hour day)
+                const double sunCos = cascSun[c].x * L.x + cascSun[c].y * L.y + cascSun[c].z * L.z; bool sunMoved = sunCos < (slices ? 0.99978 : 0.999994);   // (with slices: only when it jumped - the clock was turned)
+                sunMaps[c] = { cascStaticOk[c] && cascValid[c], length(cross(cascSun[c], L)), moved, R, texel };   // (0.2 degrees: small steps, the shadows creep instead of jumping; every ~4 s in a 2-hour day)
                 bool shareEye = vrEye == 1 && cascValid[c] && cascSize == shadowSize && cascR0[c] == R && !sunMoved;   // (VR: the second eye sees the first eye's maps - drawn once)
                 bool mustMove = !cascValid[c] || cascSize != shadowSize || cascR0[c] != R || moved > R * 0.2;   // (the map itself: drawn again where you are now)
                 bool timer = noFades || (int)(shadowTick % (uint64_t)period[c]) == phase[c];   // (pictures: every map on time - a far map's new chunks wait for its beat, up to 8 frames)
@@ -406,11 +412,16 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     auto mid = [](const I3& q) { return V3{ (q.x + 0.5) * CS, (q.y + 0.5) * CS, (q.z + 0.5) * CS }; };
                     for (const I3& q : meshesAdded) if (inMap(mid(q))) cascAdd[c].push_back(q);
                     for (const I3& q : meshesEdited) if (inMap(mid(q))) { cascAdd[c].push_back(q); cascEdit[c] = true; }   // (what it gained shows at once; what it lost, when drawn whole)
+                    if (sunBuild.on && sunBuild.c == c) {   // (what came or changed since its slices began)
+                        auto inNext = [&](const V3& p) { V3 d = p - sunBuild.cam; const double far_ = R + sunBuild.margin + CS; return dot(d, d) < far_ * far_; };
+                        for (const I3& q : meshesAdded) if (inNext(mid(q))) sunBuild.add.push_back(q);
+                        for (const I3& q : meshesEdited) if (inNext(mid(q))) { sunBuild.add.push_back(q); sunBuild.edited = true; }
+                    }
                     static const uint64_t fullGap[CASCADES] = { 0, 24, 48, 96 };   // (blocks taken away out there: their old shadow stays at most ~0.25 / 0.5 / 1 s)
                     bool whole = !cascStaticOk[c] || meshesChanged.size() >= 512 || cascAdd[c].size() > 256;   // (a whole new world around you: all of it)
                     bool soon = (sunMoved || (cascEdit[c] && shadowTick - cascFullAt[c] >= fullGap[c])) && timer;   // (on its own beat: two far maps are never drawn whole in one frame)
                     cascRedo[c] = !shareEye && (mustMove || whole || soon);
-                    cascUpd[c] = !shareEye && (cascRedo[c] || timer);
+                    cascUpd[c] = !shareEye && (cascRedo[c] || timer || cascSwap[c]); if (cascRedo[c]) { cascSwap[c] = false; if (sunBuild.on && sunBuild.c == c) sunBuild.on = false; }
                     if (cascRedo[c]) { cascAdd[c].clear(); cascEdit[c] = false; cascFullAt[c] = shadowTick; }
                 }
                 if (cascRedo[c]) { XMStoreFloat4x4(&cascVPs[c], cvp[c]); cascCam[c] = camPos; cascR0[c] = R; cascSun[c] = L; cascValid[c] = true; }
@@ -421,6 +432,13 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 cvp[c] = now;   // (drawn with the map's own placing: moving things on a kept map land where its blocks are)
             }
             cascSize = shadowSize;
+            if (slices && !sunBuild.on) if (const int c = sunMapNext(sunMaps); c >= 0 && !cascRedo[c] && !cascSwap[c]) {   // the next one to draw: as seen from where you are now
+                const float R = sunMaps[c].reach; const double texel = sunMaps[c].texel; const float mx = (float)(px - std::floor(px / texel) * texel), my = (float)(py - std::floor(py / texel) * texel);
+                sunBuild = SunBuild{}; SunBuild& b = sunBuild; b.on = b.fresh = true; b.c = c; b.cam = camPos; b.sun = L; b.R = R; b.margin = sunCasterMargin; b.size = shadowSize; const XMMATRIX m = lv * XMMatrixTranslation(mx, my, 0) * XMMatrixOrthographicLH(2 * R, 2 * R, 1, 600); XMStoreFloat4x4(&b.vp, m);
+                const double far_ = R + b.margin + CS;
+                for (const auto& kv : gpu) { const GpuChunk& g = kv.second; if (!g.nO && !g.nC) continue; const V3 o{ kv.first.x * (double)CS - camPos.x, kv.first.y * (double)CS - camPos.y, kv.first.z * (double)CS - camPos.z }, mid = o + V3{ 8, 8, 8 }; if (dot(mid, mid) > far_ * far_ || !BoxVisible(m, (float)o.x, (float)o.y, (float)o.z, (float)CS)) continue; if (g.nO) b.list.push_back({ kv.first, 0 }); if (g.nC) b.list.push_back({ kv.first, 1 }); }
+                std::stable_sort(b.list.begin(), b.list.end(), [](const auto& a, const auto& z) { return a.second < z.second; });
+            }
             if (shotDir.size() && !cascLogged) { cascLogged = true; char b[160]; snprintf(b, sizeof b, "shadow cascades: %.0f / %.0f / %.0f / %.0f blocks, near pixel %.3f blocks", fc.cascR[0], fc.cascR[1], fc.cascR[2], fc.cascR[3], fc.cascTexel[0]); Log(b); }
             fc.shadowInfo[0] = 1.f / shadowSize; fc.shadowInfo[1] = fc.cascR[CASCADES - 1]; fc.shadowInfo[2] = fc.cascTexel[0] * 1.5f; fc.shadowInfo[3] = 1.6f;
             fc.shadow2[0] = (float)std::clamp(settings.shadowSoft, 0, 2); fc.shadow2[1] = std::clamp(settings.shadowSoftness, 0.1f, 4.f);
@@ -584,6 +602,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         UploadChunkOrigins();
         bool fadePS = false;   // (the depth pass: the fading pixel shader is on right now)
         static std::vector<std::pair<float, std::remove_reference_t<decltype(*gpu.begin())>*>> viewOrder; bool viewSorted = false;
+        bool objOnly = false; size_t objLo = 0, objHi = (size_t)-1;   // (a slice of one of the sun's maps: only these objects, no blocks)
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
             if (sunMarks) GpuMark(sunBlocksMark);
             UnbindModelMat();   // (the world's blocks: no model's material left over)
@@ -597,7 +616,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 std::sort(viewOrder.begin(), viewOrder.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             }
             auto any = gpu.begin();
-            if (shadowPart != 2) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
+            if (shadowPart != 2 && !objOnly) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
                 auto& kv = cave ? *viewOrder[vi].second : *any; if (!cave) ++any;
                 const GpuChunk& g = kv.second; UINT n = pass == 0 ? g.nO : pass == 1 ? g.nC : g.nW; if (!n) continue;
                 if (cave && caveOn && !CaveIn(kv.first)) { if (counting) caveHidden++; continue; }
@@ -634,7 +653,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             { ID3D11Buffer* nb = nullptr; UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, &nb, &st, &of); }   // (objects next: their own ChunkCB)
             { XMFLOAT4X4 mm; XMStoreFloat4x4(&mm, m); std::memcpy(cullVP, &mm, sizeof cullVP); cullOn = true; cullCount = counting; cullCave = cave && caveOn; }
             if (sunMarks) GpuMark("shadows: sun - models");
-            for (size_t oi = 0; oi < objects.size(); oi++) {   // objects: same shaders, turned and sized; platforms where they are on their path
+            for (size_t oi = objLo; oi < std::min(objects.size(), objHi); oi++) {   // objects: same shaders, turned and sized; platforms where they are on their path
                 if ((int)oi == movingObj) continue;
                 const WorldObject& o = objects[oi];
                 if (isZoneKind(o.kind) || Gone(o)) continue;   // zones: invisible (the editor shows their box)
@@ -696,7 +715,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     shadowPart = 0; cascStaticOk[c] = false; cascDrawn++; continue;
                 }
                 if (cascStatic) {   // the kept still part (drawn again only when needed), copied in, what moves on top
-                    if (cascRedo[c]) {
+                    if (cascSwap[c]) { ctx->OMSetRenderTargets(0, nullptr, nullptr); GpuMark("shadows: sun - next map in place"); ctx->CopySubresourceRegion(cascStatic.Get(), (UINT)c, 0, 0, 0, cascNext.Get(), 0, nullptr); }
+                    if (cascRedo[c]) { sunWhole++;
                         ctx->OMSetRenderTargets(0, nullptr, cascStaticDSV[c].Get()); ctx->ClearDepthStencilView(cascStaticDSV[c].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
                         shadowPart = 1; ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false); ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
                         cascStaticOk[c] = true; cascDrawn++;
@@ -719,6 +739,17 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->PSSetShader(nullptr, nullptr, 0); drawChunks(cvp[c], 0, false);
                 ctx->PSSetShader(cut, nullptr, 0); drawChunks(cvp[c], 1, false);
                 cascDrawn++;
+            }
+            if (sunBuild.on && !sunBuild.ready && cascNext && !cookBake.on) {   // the next map: a slice of it
+                SunBuild& b = sunBuild; GpuMark("shadows: sun - next map, a slice"); const uint64_t tri0 = triSun; const V3 dc = camPos - b.cam; const XMMATRIX m = XMMatrixTranslation((float)dc.x, (float)dc.y, (float)dc.z) * XMLoadFloat4x4(&b.vp);
+                FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, m); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0); ctx->OMSetRenderTargets(0, nullptr, cascNextDSV.Get()); if (b.fresh) { ctx->ClearDepthStencilView(cascNextDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0); b.fresh = false; }
+                ID3D11PixelShader* cut = b.c >= 2 ? nullptr : psShadowCut.Get(); int left = 90; std::vector<I3> part;
+                while (b.at < b.list.size() && left > 0 && triSun - tri0 < 220000) { const int pass = b.list[b.at].second; part.clear(); while (b.at < b.list.size() && b.list[b.at].second == pass && left > 0 && part.size() < 16) { part.push_back(b.list[b.at++].first); left--; } ctx->PSSetShader(pass ? cut : nullptr, nullptr, 0); drawChunkList(m, pass, part); }
+                if (b.at >= b.list.size() && left > 0) {   // then the things that stand still
+                    shadowPart = 1; objOnly = true; objLo = b.obj; objHi = b.obj + 64; ctx->PSSetShader(b.objPass ? cut : nullptr, nullptr, 0); drawChunks(m, b.objPass, false); objOnly = false; objLo = 0; objHi = (size_t)-1; shadowPart = 0;
+                    if ((b.obj += 64) >= objects.size()) { b.obj = 0; if (++b.objPass > 1) b.ready = true; }
+                }
+                sunSliceMost = std::max(sunSliceMost, triSun - tri0);
             }
             ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
             sunMarks = false; drawMaxDist = 0;

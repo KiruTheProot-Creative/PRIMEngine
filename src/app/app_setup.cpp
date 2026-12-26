@@ -433,6 +433,10 @@ void App::MakeShadowMap(int size) {   // four shadow maps in one array: cascade 
             HR(dev->CreateDepthStencilView(shadowTex.Get(), &dv, &cascDSV[i]));
         }
         shadowDSV = cascDSV[0];
+        {   // one more, not shown: the next map is drawn into it bit by bit while the sun moves
+            cascNext.Reset(); cascNextDSV.Reset(); sunBuild = SunBuild{}; D3D11_TEXTURE2D_DESC nd = d; nd.ArraySize = 1; nd.BindFlags = D3D11_BIND_DEPTH_STENCIL; D3D11_DEPTH_STENCIL_VIEW_DESC dv{}; dv.Format = DXGI_FORMAT_D32_FLOAT; dv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+            if (FAILED(dev->CreateTexture2D(&nd, nullptr, &cascNext)) || FAILED(dev->CreateDepthStencilView(cascNext.Get(), &dv, &cascNextDSV))) { cascNext.Reset(); cascNextDSV.Reset(); }   // (no room: whole maps, as before)
+        }
         {   // the kept still part of every map, the near one too (same size: copied over the live map, then what moves drawn on top)
             cascStatic.Reset(); for (auto& v : cascStaticDSV) v.Reset(); for (bool& o : cascStaticOk) o = false;
             D3D11_TEXTURE2D_DESC sd = d; sd.ArraySize = CASCADES; sd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
