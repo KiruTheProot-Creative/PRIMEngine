@@ -1,0 +1,42 @@
+day_classic      brightness   97.8   colour 0.286   black pixels   0.0%
+rain             brightness   85.8   colour 0.189   black pixels   0.0%
+night_lamps      brightness   98.0   colour 0.338   black pixels   0.0%
+colored_lamps    brightness   47.9   colour 0.434   black pixels   0.0%
+reflections      brightness  140.1   colour 0.261   black pixels   0.0%
+day_ue           brightness   97.5   colour 0.274   black pixels   0.0%
+day_prime        brightness  102.7   colour 0.277   black pixels   0.0%
+day_hunters      brightness  106.3   colour 0.316   black pixels   0.0%
+smooth_faceted   brightness  117.9   colour 0.327   black pixels   0.0%
+smooth_rounded   brightness  116.8   colour 0.329   black pixels   0.0%
+smooth_rain_puddles brightness   87.5   colour 0.120   black pixels   0.0%
+rain_rolling_ground brightness   80.8   colour 0.131   black pixels   0.0%
+connected_textures brightness  156.6   colour 0.370   black pixels   0.0%
+connected_textures_smooth brightness  148.1   colour 0.390   black pixels   0.0%
+grass_blades     brightness  122.1   colour 0.352   black pixels   0.0%
+grass_blades_nothing_skipped brightness  121.5   colour 0.353   black pixels   0.0%
+forest_tool      brightness  106.4   colour 0.365   black pixels   0.0%
+forest_far_copies brightness  126.1   colour 0.333   black pixels   0.0%
+forest_far_real  brightness  123.8   colour 0.329   black pixels   0.0%
+ashen_day        brightness   76.4   colour 0.232   black pixels   0.0%
+ashen_dusk       brightness   84.8   colour 0.259   black pixels   0.0%
+dark_zone_edge   brightness   49.9   colour 0.320   black pixels   0.0%
+dark_zone_deep   brightness   40.0   colour 0.322   black pixels   0.0%
+dark_zone_wall   brightness   63.3   colour 0.246   black pixels   0.0%
+dark_zone_lantern brightness   49.7   colour 0.210   black pixels   0.0%
+dark_zone_drawn  brightness   70.8   colour 0.240   black pixels   0.0%
+dark_zone_lifting brightness   79.0   colour 0.247   black pixels   0.0%
+chest_and_lever  brightness  132.2   colour 0.110   black pixels   0.0%
+beacon_lit       brightness   95.7   colour 0.273   black pixels   0.0%
+contraptions     brightness  120.5   colour 0.194   black pixels   0.0%
+loading_zone     brightness   77.0   colour 0.207   black pixels   7.5%
+loading_zone_side brightness   87.8   colour 0.196   black pixels   8.0%
+opening_1        brightness    7.6   colour 0.001   black pixels   0.0%
+opening_2        brightness    7.1   colour 0.003   black pixels   0.0%
+opening_3        brightness    6.8   colour 0.001   black pixels   0.0%
+title_screen     brightness   31.3   colour 0.019   black pixels   0.3%
+new_game_creator brightness   22.6   colour 0.103   black pixels   0.1%
+found_plate      brightness    1.5   colour 0.002   black pixels  91.9%
+day_ue           differs from CLASSIC by 1.87
+day_prime        differs from CLASSIC by 5.68
+day_hunters      differs from CLASSIC by 10.30
+ALL FINE (185 s)

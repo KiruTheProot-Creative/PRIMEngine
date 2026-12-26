@@ -1,0 +1,227 @@
+sound: no sound device
+controllers: ready (SDL 3.4)
+PRIMEngine quick look, drawing with: graphics card, 640x360
+shadow cascades: 13 / 32 / 72 / 160 blocks, near pixel 0.012 blocks
+freezes are reported, questions can always be answered: yes
+  average brightness 97.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/01_day_classic.png
+timing, standing: graphics card 372.989975 ms; sun shadow maps drawn 0.000000 a frame, meshes taken in 0.333333 a frame
+    227.030951 ms  clouds, fog
+    75.357153 ms  blocks and models
+    12.660304 ms  fitting to the screen, HUD
+    10.668774 ms  final picture, anti-aliasing
+    9.453707 ms  mirror view
+    8.248048 ms  bounce light
+    7.985370 ms  ambient occlusion
+    5.699532 ms  bloom
+    4.814574 ms  shadows: sun - copying kept maps
+    4.683894 ms  reflections
+    2.269843 ms  roofs map
+    1.897326 ms  reflections: laid over
+    1.529202 ms  sky
+    0.591824 ms  eye adaptation
+timing, moving: graphics card 350.969860 ms; sun shadow maps drawn 0.066667 a frame, meshes taken in 0.000000 a frame
+    197.847373 ms  clouds, fog
+    81.590601 ms  blocks and models
+    12.989541 ms  fitting to the screen, HUD
+    11.154553 ms  final picture, anti-aliasing
+    7.812838 ms  ambient occlusion
+    7.772589 ms  mirror view
+    7.691746 ms  bounce light
+    5.918930 ms  bloom
+    5.119506 ms  reflections
+    4.798755 ms  shadows: sun - copying kept maps
+    2.569628 ms  roofs map
+    1.938889 ms  reflections: laid over
+    1.591108 ms  sky
+    0.623500 ms  eye adaptation
+  average brightness 84.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/02_rain.png
+  average brightness 92.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/03_night_lamps.png
+  average brightness 45.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/04_colored_lamps.png
+  average brightness 132.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/05_reflections.png
+  average brightness 97.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/06_day_ue.png
+  average brightness 102.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/07_day_prime.png
+  average brightness 106.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/08_day_hunters.png
+  average brightness 108.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/09_smooth_faceted.png
+  average brightness 107.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/10_smooth_rounded.png
+smooth ground: faceted and rounded differ by 1.288409
+  average brightness 85.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/11_smooth_rain_puddles.png
+  average brightness 78.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/12_rain_rolling_ground.png
+  average brightness 135.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/13_connected_textures.png
+  average brightness 127.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/14_connected_textures_smooth.png
+  average brightness 111.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/15_grass_blades.png
+grass blades, as the game draws them: 83.880031 ms, with the blocks 124.007031 ms, on 1055 grass tops, 147828 blades
+  average brightness 111.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/16_grass_blades_nothing_skipped.png
+grass blades, nothing skipped: 187.854306 ms, with the blocks 231.949066 ms, on 3147 grass tops, 436366 blades
+grass blades, off: 0.322344 ms, with the blocks 72.965233 ms, on 0 grass tops, 0 blades
+forest tool: 482 blocks of Mixed woods, 1544 of Tallon jungle
+  average brightness 94.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/17_forest_tool.png
+  average brightness 115.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/18_forest_far_copies.png
+forest seen from afar: 19486 blocks painted; far groups drawn 86, chunks drawn 0
+far copies: level K 3, reach 32 chunks, up/down 6; summaries 44317, queue 44317/44317; L1: 896 built, 128 with triangles, 0 waiting, 84 chosen; L2: 540 built, 120 with triangles, 0 waiting, 59 chosen; L3: 222 built, 77 with triangles, 0 waiting, 49 chosen
+  average brightness 114.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/19_forest_far_real.png
+  average brightness 76.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/20_ashen_day.png
+  average brightness 85.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/21_ashen_dusk.png
+  average brightness 55.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/22_dark_zone_edge.png
+  average brightness 44.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/23_dark_zone_deep.png
+  average brightness 65.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/24_dark_zone_wall.png
+  average brightness 51.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/25_dark_zone_lantern.png
+  average brightness 72.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/26_dark_zone_drawn.png
+  average brightness 79.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/27_dark_zone_lifting.png
+  average brightness 133.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/28_chest_and_lever.png
+  average brightness 96.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/29_beacon_lit.png
+contraptions: a windmill and a drawbridge made
+  average brightness 121.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/30_contraptions.png
+  average brightness 79.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/31_loading_zone.png
+  average brightness 90.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/32_loading_zone_side.png
+map editor: a dark zone drawn, tied to the beacon inside it, heights -25 to 106
+  average brightness 27.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/33_map_editor_dark_zone.png
+  average brightness 29.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/34_echo_tab.png
+  average brightness 27.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/35_animation_sounds.png
+  average brightness 40.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/36_playtest_gear.png
+playtest gear: on him, as picked
+  average brightness 7.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/37_opening_1.png
+  average brightness 7.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/38_opening_2.png
+  average brightness 7.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/39_opening_3.png
+  average brightness 31.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/40_title_screen.png
+  average brightness 23.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/41_new_game_creator.png
+  average brightness 6.9 of 255
+  average brightness 31.8 of 255
+title flow: brightness, character creator, difficulty (asked, no, Hard), an enemy stood there - burning into the game as Rowan, look - 5 6, drawn live
+one life: the journey is over in its save, nothing writes to it any more
+HUD: drawn, the minimap built
+journey: Rowan the Swordsman, saved in slot 1
+game menu: 5 of 5 tabs drawn, 30 items, 5 in the pack, picked up and put back
+  average brightness 1.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/44_found_plate.png
+using things: a chest opened, its key, gold and items his; a lever opened a door and shut it again, by hand it stays shut
+beacon: dark around him, lit (LIGHT THE BEACON), near it free first, then all of it, and it stays gone
+magic wheel: opened, time at 32%, Flame Bolt cast for 15 mana
+skills: 14 skills in skills.txt, blade_training: a point added, taken back, added and confirmed
+  average brightness 162.8 of 255
+  average brightness 160.7 of 255
+  average brightness 158.1 of 255
+lumen light: he dissolves and his Lumen reach the hero: yes, 174 steps
+enemy: he came and cut the hero after 10.500000 s from 1.236667 blocks away, beaten, 10 Lumen, a heap, back after a rest; thoughts 1@0 2@77 3@155 4@215 3@330 4@410 3@525 4@586, 3 cuts, sees 1 straight 1 ground 1
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher on an enemy: of 9 each three times, kneels, The ride, over after 3.516667 s, he lies 0.000000 blocks off his place, the hero ends 0.000000 off, nothing left to bump into or hit, camera 0.000000 off, 50 drops of blood, gold +10
+  average brightness 2.5 of 255
+enemy group: three of them, 22 attacks in 25 s, 3 at once, round him 74% of the time, 15 cuts
+  average brightness 143.6 of 255
+  average brightness 3.1 of 255
+  average brightness 114.1 of 255
+  average brightness 132.6 of 255
+  average brightness 131.2 of 255
+boss: he fights, steps through the shadows, can't be finished and burns up: yes, cuts 2, away 48 pulled 111, cape 1, bar 1, health keys 1, kneels 1, finishable 0, falls 1, safe 1, ended 1 after 7.350000 s, state 8, 13 s of fighting
+  average brightness 25.5 of 255
+  average brightness 1.6 of 255
+  average brightness 48.1 of 255
+  average brightness 57.4 of 255
+  average brightness 74.2 of 255
+  average brightness 0.3 of 255
+boss scene: yes, begins 1, 2 lines, walked 4.4 blocks (room 76%), one way 1, darkest 0.00, red 1.00, flames 171, then he fights 1 9.6 blocks away, again 1 skipped 1, 23 s, pictures 4
+shifter picture: leaning out from its cover, 21.524327 blocks from the camera
+  average brightness 69.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/61_shifter_watching.png
+shifter picture: leaning out from its cover, 11.545170 blocks from the camera
+  average brightness 68.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/62_shifter_close.png
+difficulty: an enemy's health follows the level: yes
+shifter: 4 looks, stood at 4 places (3 behind something, leaning out), its slowest frame 0.285000 ms, 17.702438 then 10.044568 then 9.547875 blocks away, tall 3.825000 to 2.565000, struck: fights (3 cuts in 6 s), finished: attacks by itself (2 cuts), beaten for good
+  average brightness 68.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/63_swing_trail.png
+echo: the effect works, in the open: out in the open, over Rock: rings for 0.2 s, an echo after 0.12 s (20 blocks away); in a stone room: a room, mostly Rock: rings for 1.8 s, an echo after 0.05 s (9 blocks away); five seconds of walking: 17 steps heard, a landing: 1
+contraption: he rode it round, lifted with it (0.000000 1.001000 -1.500000; -0.141414 3.181362)
+loading zone: stages 1230 in 204 frames, now in Zone test, 0.032226 blocks from where he should come out, saved there
+title screen: New Game burned away and started the game
+day_classic      brightness   97.8   colour 0.286   black pixels   0.0%
+rain             brightness   85.8   colour 0.189   black pixels   0.0%
+night_lamps      brightness   98.0   colour 0.338   black pixels   0.0%
+colored_lamps    brightness   47.9   colour 0.434   black pixels   0.0%
+reflections      brightness  140.1   colour 0.261   black pixels   0.0%
+day_ue           brightness   97.5   colour 0.274   black pixels   0.0%
+day_prime        brightness  102.7   colour 0.277   black pixels   0.0%
+day_hunters      brightness  106.3   colour 0.316   black pixels   0.0%
+smooth_faceted   brightness  117.9   colour 0.327   black pixels   0.0%
+smooth_rounded   brightness  116.8   colour 0.329   black pixels   0.0%
+smooth_rain_puddles brightness   87.5   colour 0.120   black pixels   0.0%
+rain_rolling_ground brightness   80.8   colour 0.131   black pixels   0.0%
+connected_textures brightness  156.6   colour 0.370   black pixels   0.0%
+connected_textures_smooth brightness  148.1   colour 0.390   black pixels   0.0%
+grass_blades     brightness  122.1   colour 0.352   black pixels   0.0%
+grass_blades_nothing_skipped brightness  121.5   colour 0.353   black pixels   0.0%
+forest_tool      brightness  106.4   colour 0.365   black pixels   0.0%
+forest_far_copies brightness  126.1   colour 0.333   black pixels   0.0%
+forest_far_real  brightness  123.8   colour 0.329   black pixels   0.0%
+ashen_day        brightness   76.4   colour 0.232   black pixels   0.0%
+ashen_dusk       brightness   84.8   colour 0.259   black pixels   0.0%
+dark_zone_edge   brightness   49.9   colour 0.320   black pixels   0.0%
+dark_zone_deep   brightness   40.0   colour 0.322   black pixels   0.0%
+dark_zone_wall   brightness   63.3   colour 0.246   black pixels   0.0%
+dark_zone_lantern brightness   49.7   colour 0.210   black pixels   0.0%
+dark_zone_drawn  brightness   70.8   colour 0.240   black pixels   0.0%
+dark_zone_lifting brightness   79.0   colour 0.247   black pixels   0.0%
+chest_and_lever  brightness  132.2   colour 0.110   black pixels   0.0%
+beacon_lit       brightness   95.7   colour 0.273   black pixels   0.0%
+contraptions     brightness  120.5   colour 0.194   black pixels   0.0%
+loading_zone     brightness   77.0   colour 0.207   black pixels   7.5%
+loading_zone_side brightness   87.8   colour 0.196   black pixels   8.0%
+opening_1        brightness    7.6   colour 0.001   black pixels   0.0%
+opening_2        brightness    7.1   colour 0.003   black pixels   0.0%
+opening_3        brightness    6.8   colour 0.001   black pixels   0.0%
+title_screen     brightness   31.3   colour 0.019   black pixels   0.3%
+new_game_creator brightness   22.6   colour 0.103   black pixels   0.1%
+found_plate      brightness    1.5   colour 0.002   black pixels  91.9%
+day_ue           differs from CLASSIC by 1.87
+day_prime        differs from CLASSIC by 5.68
+day_hunters      differs from CLASSIC by 10.30
+ALL FINE in 185 s

@@ -1,0 +1,10 @@
+PRIMEngine froze (build 37fe412), 2026-12-26 01:11:30: nothing new for 700 ms
+  ZwDelayExecution  (ntdll.dll)
+  RtlDelayExecution  (ntdll.dll)
+  SleepEx  (KERNELBASE.dll)
+  App::RunQuickLook  (D:\a\PRIMEngine\PRIMEngine\src\app\app_frame.cpp:34)
+  WinMain  (D:\a\PRIMEngine\PRIMEngine\src\app\main.cpp:147)
+  __scrt_common_main_seh  (F:\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl:288)
+  BaseThreadInitThunk  (KERNEL32.DLL)
+  RtlUserThreadStart  (ntdll.dll)
+PRIMEngine note (build 37fe412), 2026-12-26 01:11:31: it went on by itself, after 2 s
