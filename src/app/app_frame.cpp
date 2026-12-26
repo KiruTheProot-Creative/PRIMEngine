@@ -42,6 +42,12 @@ int App::RunQuickLook() {
             {   // minimised: the panels keep their size
                 const float w0 = ImGui::GetMainViewport()->Size.x; asleep = true; for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); } asleep = false; if (std::fabs(ImGui::GetMainViewport()->Size.x - w0) > 1) blocked += " minimising squashes the panels";
             }
+            {   // Alt and F10: pressed and let go, the window goes on at once and no menu of Windows' opens
+                double slow = 0; bool menu = false; for (WPARAM k : { (WPARAM)VK_MENU, (WPARAM)VK_F10, (WPARAM)VK_MENU }) for (int up = 0; up < 2; up++) {
+                    const auto t0 = std::chrono::steady_clock::now(); SendMessageA(hwnd, up ? WM_SYSKEYUP : WM_SYSKEYDOWN, k, up ? 0xC0380001 : 0x20380001); MSG q; while (PeekMessageA(&q, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&q); DispatchMessageA(&q); } slow = std::max(slow, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+                    GUITHREADINFO gi{}; gi.cbSize = sizeof gi; if (GetGUIThreadInfo(GetCurrentThreadId(), &gi)) menu |= (gi.flags & GUI_INMENUMODE) != 0; FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); }
+                Log("Alt and F10: " + std::to_string(slow) + " ms at most, menu " + std::to_string(menu)); if (menu || slow > 150) blocked += " Alt stops the window";
+            }
             captured = cap0; playMode = play0; paused = false; Log(blocked.empty() ? "freezes are reported, questions can always be answered: yes" : "FAILED: " + blocked);
         }
         auto waitLoaded = [&]() {

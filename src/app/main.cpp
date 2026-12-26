@@ -71,16 +71,20 @@ static void BadCall(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, ui
 static void PureCall() { Aborted("a call into something already gone"); }
 
 // ---------------------------------------------------------------- a freeze: the main loop hasn't come round for a while - where it stands goes into hang.txt
-static std::atomic<unsigned long long> g_beat{ 0 }; static std::atomic<int> g_hangMs{ 5000 };
+static std::atomic<unsigned long long> g_beat{ 0 }, g_keen{ 0 };   // g_keen: Alt was pressed or the window lost or got the keys then - for a few seconds after it a short stop counts too
+static std::atomic<int> g_shortStops{ 0 };
+void HangKeen() { g_keen = GetTickCount64(); }
+int HangShortStops() { return g_shortStops; }
+static std::atomic<int> g_hangMs{ 5000 };
 void HangBeat() { g_beat = GetTickCount64(); }
 void HangAfter(int ms) { g_hangMs = ms; }
 void HangNote(const std::string& what) { WriteReport("hang.txt", ReportHead("note") + ": " + what + "\n"); }
 static void HangWatch(HANDLE mainThread) {
     g_stackCopy.resize(512 * 1024); unsigned long long told = 0; int n = 0; bool tellEnd = false;
     for (;;) {
-        Sleep(200); const unsigned long long beat = g_beat, now = GetTickCount64(); if (!beat || g_crashed) continue;
-        if (told && beat != told) { if (tellEnd) HangNote("it went on by itself, after " + std::to_string((beat - told) / 1000) + " s"); told = 0; tellEnd = false; }
-        if (told || n >= 10 || now < beat || now - beat < (unsigned long long)g_hangMs) continue;
+        Sleep(60); const unsigned long long beat = g_beat, now = GetTickCount64(), keenAt = g_keen; const bool keen = keenAt && now >= keenAt && now - keenAt < 4000 && g_hangMs <= 5000; const unsigned long long most = keen ? std::min(300, (int)g_hangMs) : (int)g_hangMs; if (!beat || g_crashed) continue;
+        if (told && beat != told) { if (tellEnd) HangNote("it went on by itself, after " + std::to_string((beat - told) / 1000.0).substr(0, 5) + " s"); told = 0; tellEnd = false; }
+        if (told || n >= 10 || now < beat || now - beat < most) continue;
         CONTEXT c{}; c.ContextFlags = CONTEXT_FULL; bool ok = false; size_t got = 0;
         if (SuspendThread(mainThread) != (DWORD)-1) {   // (nothing that takes memory or a lock until it runs again)
             ok = GetThreadContext(mainThread, &c) != 0;
@@ -89,8 +93,8 @@ static void HangWatch(HANDLE mainThread) {
         }
         told = beat; n++; if (!ok || g_crashed) continue;
         g_stackAt = c.Rsp; g_stackN = got; const std::string s = StackText(c, mainThread); g_stackN = 0;
-        bool asking = false; for (const char* w : { "FileName", "MessageBox", "DoDragDrop", "DefWindowProc", "IFileDialog" }) asking = asking || s.find(w) != std::string::npos; if (asking) { n--; continue; }   // (Windows' own question is open, or he holds the window: not a freeze)
-        WriteReport("hang.txt", ReportHead("froze") + ": nothing new for " + std::to_string((int)g_hangMs) + " ms\n" + s); tellEnd = true;
+        bool asking = false; for (const char* w : { "FileName", "MessageBox", "DoDragDrop", "DefWindowProc", "IFileDialog" }) asking = asking || s.find(w) != std::string::npos; if (asking && !keen) { n--; continue; }   // (Windows' own question is open, or he holds the window: not a freeze)
+        WriteReport("hang.txt", ReportHead("froze") + ": nothing new for " + std::to_string((int)most) + " ms" + (keen ? ", just after Alt or changing windows" : "") + "\n" + s); if (keen) g_shortStops++; tellEnd = true;
     }
 }
 void HangStart() {
@@ -102,6 +106,11 @@ void HangStart() {
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(h, m, w, l)) return 1;
     App* a = g_app; if (m == WM_MOVING || m == WM_SIZING) HangBeat();
+    if (m == WM_KILLFOCUS || m == WM_SETFOCUS || (m == WM_SYSKEYDOWN && w == VK_MENU && !(l & (1 << 30)))) HangKeen();
+    // Alt and F10 belong to the game: Windows gets neither (it would look for a menu bar), only Alt+F4 and Alt+Space. Alt+Tab never comes here
+    if ((m == WM_SYSKEYDOWN || m == WM_SYSKEYUP) && (w == VK_MENU || w == VK_F10)) { if (m == WM_SYSKEYDOWN && a) { a->padLast = false; a->OnKey(w, (l & (1 << 30)) != 0); } return 0; }
+    if (m == WM_KEYUP && w == VK_MENU) return 0;
+    if (m == WM_SYSCHAR && w != ' ') return 0;
     switch (m) {
     case WM_SIZE: if (a && w != SIZE_MINIMIZED) a->resized = true; return 0;
     case WM_INPUT:

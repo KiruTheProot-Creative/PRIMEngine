@@ -355,6 +355,7 @@ void App::Init() {
         static std::string ini = ExeDir() + "imgui.ini"; ImGui::GetIO().IniFilename = gameOnly ? nullptr : ini.c_str();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         ImGui::GetCurrentContext()->ConfigNavWindowingKeyNext = ImGui::GetCurrentContext()->ConfigNavWindowingKeyPrev = 0;   // (no Ctrl+Tab window switcher: Ctrl is sprint and Tab the menu, and it lays a white veil over everything)
+        { ComPtr<IDXGIFactory> fac; if (SUCCEEDED(swap->GetParent(IID_PPV_ARGS(&fac)))) fac->MakeWindowAssociation(hwnd, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER); }   // (DirectX leaves the window alone: no Alt+Enter of its own)
         Style(); { ImVec4* c = ImGui::GetStyle().Colors; c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.02f, 0.02f, 0.03f, 0.55f); c[ImGuiCol_NavWindowingDimBg] = ImVec4(0, 0, 0, 0); }   // (behind a question: dark, not a white veil)
         ImGui_ImplWin32_Init(hwnd); ImGui_ImplDX11_Init(dev.Get(), ctx.Get());
         PadInit();   // (controllers)

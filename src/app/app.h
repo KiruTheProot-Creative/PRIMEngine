@@ -140,7 +140,7 @@ using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 using namespace mc;
 
-void HangStart(); void HangBeat(); void HangAfter(int ms); void HangNote(const std::string& what);   // main.cpp: a freeze writes where it stands into hang.txt
+void HangStart(); void HangBeat(); void HangAfter(int ms); void HangNote(const std::string& what); void HangKeen(); int HangShortStops();   // main.cpp: a freeze writes where it stands into hang.txt
 inline std::string g_shotLog;   // screenshot mode: errors go to this file instead of a message box
 inline void Log(const std::string& line) { if (g_shotLog.empty()) return; std::ofstream f(g_shotLog, std::ios::app); f << line << "\n"; }
 [[noreturn]] inline void Fatal(const std::string& what, HRESULT hr = S_OK) {

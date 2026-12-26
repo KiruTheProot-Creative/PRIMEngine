@@ -219,7 +219,7 @@ void App::DrawF3() {
         ImGui::Text("Facing: %s   %s", dirs[((int)(yd / 90)) % 4], player.flying ? "flying" : "walking");
         ImGui::Text("Chunks: %zu loaded, %zu with meshes, %d drawn, %d hidden behind walls%s", world->loadedCount(), gpu.size(), drawnChunks, caveHiddenShown, caveOn ? "" : " (off)");
         if (grassDrawn) ImGui::Text("Grass blades: %d on %d grass tops in view", grassBlades, grassDrawn);
-        ImGui::Text("Sun shadow maps drawn this frame: %d of 4 (the far ones every 2nd / 4th / 8th frame); lamp shadow sides drawn: %d", cascDrawnShown, lshFacesShown);
+        ImGui::Text("Sun shadow maps drawn whole this frame: %d of 4, in slices so far: %d; lamp shadow sides drawn: %d", cascDrawnShown, sunSwaps, lshFacesShown); if (HangShortStops()) ImGui::Text("Short stops after Alt or changing windows: %d (what it was is in hang.txt)", HangShortStops());
         if (settings.hideHidden) ImGui::Text("Hidden behind things (not drawn): %d chunks and far copies", hizHiddenShown);
         if (settings.targetFps > 0) ImGui::Text("Auto resolution: %.0f%% of the render scale (keeping %d FPS)", dynScale * 100, settings.targetFps);
         if (lodK) { size_t waiting = 0; for (int k = 1; k <= lodK; k++) waiting += lodDirty[k].size();
