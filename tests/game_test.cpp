@@ -37,6 +37,8 @@
 #include "../src/game/lumenlight.h"
 #include "../src/game/cape.h"
 #include "../src/game/cutscene.h"
+#include "../src/core/logfile.h"
+#include <thread>
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2830,6 +2832,14 @@ int main() {
             const bool good = facing > 0.3 && sane && fresh && worst < 1.35 && deep < 0.35 && still > 2 && still < 6 && trail > still + 3 && lowest > 5 && v.size() == idx.size() / 6 * 4 && !v.empty(); ok &= good; char t[160]; snprintf(t, sizeof t, " %s%d: hem %.0f px behind him, running %.0f, stretched %.2f, %.2f px inside;", good ? "" : "FAIL ", q, still, trail, worst, deep); said += t;
         }
         CHECK(ok, "capes:%s", said.c_str());
+    }
+    {   // the running log: on the disk while it runs, several threads, repeats counted, the last one put away with its day, a run that broke off is noticed
+        namespace fs = std::filesystem; const std::string dir = "/tmp/prim_logs_test"; fs::remove_all(dir); auto read = [&](const std::string& p) { std::ifstream f(p); return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()); };
+        const bool open = logOpen(dir, 3); const bool fresh = logLastEnded(); logName("Main"); logLine(LogLevel::Info, "hello"); logLine(LogLevel::Warn, "two\nlines"); for (int k = 0; k < 7; k++) logLine(LogLevel::Info, "same"); logLine(LogLevel::Error, "after"); std::this_thread::sleep_for(std::chrono::milliseconds(250)); const std::string live = read(dir + "/latest.log");
+        std::vector<std::thread> th; for (int t = 0; t < 4; t++) th.emplace_back([t] { logName("Side"); for (int k = 0; k < 500; k++) logLine(LogLevel::Debug, "t" + std::to_string(t) + " " + std::to_string(k)); }); for (auto& t : th) t.join(); logFlush(); const std::string all = read(dir + "/latest.log"); size_t lines = 0; for (size_t p = 0; (p = all.find("[Side/DEBUG]: t", p)) != std::string::npos; p++) lines++;
+        std::vector<LogEntry> tail; const uint64_t n = logTail(tail, 0, 10); const bool tailOk = tail.size() == 10 && tail.back().n == n; logClose();   // (broken off: no last line)
+        logOpen(dir, 3); const bool noticed = !logLastEnded(); logClose("bye"); logOpen(dir, 3); const bool clean = logLastEnded(); logClose("bye"); for (int k = 0; k < 5; k++) { logOpen(dir, 3); logLine(LogLevel::Info, "x"); logClose("bye"); } int files = 0; for (auto& e : fs::directory_iterator(dir)) { (void)e; files++; }
+        CHECK(open && fresh && live.find("[Main/INFO]: hello\n") != std::string::npos && live.find("[Main/WARN]: two\n    lines\n") != std::string::npos && live.find("the same 6 more times") != std::string::npos && live.find("[Main/ERROR]: after") != std::string::npos && lines == 2000 && tailOk && noticed && clean && files == 4, "running log: on the disk at once, %d of 2000 lines from four threads, %d files kept", (int)lines, files);
     }
     {   // a scene before a fight: read from its .json; the clock waits for each line; cuts, the camera's curve, where it plays
         Cutscene c, no; const bool read = c.load("{\"hero\":{\"walks_from_z\":205,\"stops_at_z\":112,\"frames\":93},\"other\":{\"z\":-88,\"turn_him_after\":\"x_reveal\",\"clips\":[{\"frame\":0,\"clip\":\"x_idle\"},{\"frame\":300,\"clip\":\"x_look\"},{\"frame\":340,\"clip\":\"x_look_loop\"},{\"frame\":600,\"clip\":\"x_reveal\"}]},\"text\":[{\"opens\":100,\"text\":\"A light...\\nonce more?\",\"key_words\":[\"light\"]},{\"opens\":330,\"text\":\"No.\",\"key_words\":[]}],\"name_tag\":\"???\",\"title\":{\"frame\":800,\"small\":\"- One -\",\"big\":\"Two\"},\"end\":900,"

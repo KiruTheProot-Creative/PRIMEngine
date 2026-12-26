@@ -32,6 +32,7 @@ int App::RunQuickLook() {
         std::string blocked;   // (a wrong one fails the quick look, below)
         {   // a freeze says where it stands; a question that opens while the game has the mouse can be answered
             HangStart(); HangAfter(700); HangBeat(); Sleep(2600); HangBeat(); Sleep(600); HangAfter(1 << 30); std::ifstream hf(shotDir + "/hang.txt"); std::string ht((std::istreambuf_iterator<char>(hf)), std::istreambuf_iterator<char>()); if (ht.find("RunQuickLook") == std::string::npos || ht.find("went on by itself") == std::string::npos) blocked = "a freeze wasn't reported: " + ht;
+            mc::logFlush(); { std::ifstream lf(shotDir + "/logs/latest.log", std::ios::binary); const std::string t((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>()); const size_t a = t.find("THE MAIN LOOP STANDS STILL"); if (a == std::string::npos || t.find("RunQuickLook", a) == std::string::npos || t.find("it stood still for") == std::string::npos || t.find("Graphics card:") == std::string::npos || t.find("Windows:") == std::string::npos) blocked += " the running log misses the freeze or the start: " + t.substr(0, 3000); }
             for (int f = 0; f < 3; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); }
             const bool cap0 = captured, play0 = playMode; captured = true; ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse; newName = "Test"; wantPopup = "New world"; bool opened = false, freed = false;
             for (int f = 0; f < 4; f++) { FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); opened = opened || ImGui::GetTopMostPopupModal() != nullptr; } freed = !captured && !(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
@@ -1236,7 +1237,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow(); EnemiesWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow(); EnemiesWindow(); LogWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());
@@ -1271,13 +1272,14 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
     }
 
 void App::Frame(double dt) {
-        FrameBody(dt);
+        const auto began = std::chrono::steady_clock::now(); frameMarks.clear(); CpuMark("sound and music");
+        FrameBody(dt); StateWatch();
         CpuMark("waiting for the screen (VSync) or the card");
         const HRESULT shown = swap->Present(settings.vsync ? 1 : 0, (!settings.vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
-        if (FAILED(shown) && !presentBad) { presentBad = true; char t[160]; snprintf(t, sizeof t, "the graphics card stopped answering (0x%08X, reason 0x%08X)", (unsigned)shown, (unsigned)dev->GetDeviceRemovedReason()); HangNote(t); }
-        retired.clear();
+        if (FAILED(shown) && !presentBad) { presentBad = true; char t[160]; snprintf(t, sizeof t, "the graphics card stopped answering (0x%08X, reason 0x%08X)", (unsigned)shown, (unsigned)dev->GetDeviceRemovedReason()); HangNote(t); LogE(t); }
+        CpuMark("letting go of old pictures"); retired.clear();
         CpuMark("frame cap (waiting on purpose)"); FrameCap();
-        CpuEnd(); NoteFrame(); BenchNote();
+        CpuEnd(); NoteFrame(); BenchNote(); frameMarks.push_back({ nullptr, std::chrono::steady_clock::now() }); FrameLog(began); g_where = "window messages";
     }
 
 void App::VrTargets() {   // the two eyes' pictures (at the eye's size)

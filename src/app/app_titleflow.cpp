@@ -35,6 +35,7 @@ void App::FlowReadSlots() {
     }
 std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() : info.name; }
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
+        SlowTimer slow{ this, "saving the journey" }; LogI(std::string("Saving the journey") + (why ? std::string(": ") + why : std::string()));
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
         LumenSettle(false);

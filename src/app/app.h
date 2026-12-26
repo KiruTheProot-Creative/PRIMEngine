@@ -72,6 +72,7 @@
 #endif
 #include "../game/cable.h"
 #include "../game/shadowplan.h"
+#include "../core/logfile.h"
 #include "../core/vfs.h"
 #include "../game/gamebuild.h"
 #include "../game/glowanim.h"
@@ -141,11 +142,14 @@ namespace fs = std::filesystem;
 using namespace mc;
 
 void HangStart(); void HangBeat(); void HangAfter(int ms); void HangNote(const std::string& what); void HangKeen(); int HangShortStops();   // main.cpp: a freeze writes where it stands into hang.txt
+inline void LogD(const std::string& s) { mc::logLine(mc::LogLevel::Debug, s); } inline void LogI(const std::string& s) { mc::logLine(mc::LogLevel::Info, s); } inline void LogW(const std::string& s) { mc::logLine(mc::LogLevel::Warn, s); } inline void LogE(const std::string& s) { mc::logLine(mc::LogLevel::Error, s); }   // the running log (logfile.h)
+inline std::atomic<const char*> g_where{ "starting" }; inline std::atomic<unsigned> g_msgNow{ 0 };   // what the main loop is at (its step's name), the window message it is in: for the one who watches it (main.cpp)
 inline std::string g_shotLog;   // screenshot mode: errors go to this file instead of a message box
-inline void Log(const std::string& line) { if (g_shotLog.empty()) return; std::ofstream f(g_shotLog, std::ios::app); f << line << "\n"; }
+inline void Log(const std::string& line) { LogI(line); if (g_shotLog.empty()) return; std::ofstream f(g_shotLog, std::ios::app); f << line << "\n"; }
 [[noreturn]] inline void Fatal(const std::string& what, HRESULT hr = S_OK) {
     char b[160]; snprintf(b, sizeof b, "\n(HRESULT 0x%08X)", (unsigned)hr);
-    if (!g_shotLog.empty()) { Log("FATAL: " + what + (hr ? b : "")); ExitProcess(3); }
+    LogE("FATAL: " + what + (hr ? b : "")); mc::logFlush();
+    if (!g_shotLog.empty()) { Log("FATAL: " + what + (hr ? b : "")); mc::logFlush(); ExitProcess(3); }
     MessageBoxA(nullptr, (what + (hr ? b : "")).c_str(), "PRIMEngine", MB_ICONERROR | MB_OK); ExitProcess(1);
 }
 #define HR(x) do { HRESULT _hr = (x); if (FAILED(_hr)) Fatal("Direct3D call failed: " #x, _hr); } while (0)
@@ -692,7 +696,10 @@ struct App {
     // ================================================================== worlds
     std::string WorldsDir() { std::string d = projectDir + "/worlds"; std::error_code ec; if (!gameOnly) fs::create_directories(fs::u8path(d), ec); return d; }
     void RefreshWorlds();
-    void Toast(const std::string& s) { toast = s; toastT = 3.5; }
+    void Toast(const std::string& s) { toast = s; toastT = 3.5; LogI("On screen: " + s); }
+    // the running log (app_log.cpp)
+    std::vector<std::pair<const char*, std::chrono::steady_clock::time_point>> frameMarks; std::chrono::steady_clock::time_point logFrameEnd{}, logTenAt{}; double logWorst = 0, logSum = 0, logSlowAt = -9; int logFrames = 0, logSlowMore = 0, logSunWhole = 0, logSunSwaps = 0; bool logWin = false, logAll = false; std::string logFind; uint64_t logSeen = 0; std::deque<mc::LogEntry> logLines;
+    void LogStart(); void LogSettings(); void StateWatch(); void FrameLog(std::chrono::steady_clock::time_point began); std::string FrameSteps(size_t most) const; void LogWindow();
     void CreateWorld(std::string name, int type);
     void OpenWorld(const std::string& folder);
     void SaveWorld();
@@ -1889,7 +1896,7 @@ struct App {
                    double cascSum = 0, upSum = 0, triViewSum = 0, triSunSum = 0; int noteN = 0;
                    bool replay = false; std::string replayPath, replayName; double chunkSum = 0, lodSum = 0, partSum = 0; double costWait = 0;
                    std::map<std::string, std::pair<int, double>> slow; } bench;   // slow: single things that took long (a hitch's name): how often, the longest
-    void SlowNote(const std::string& what, double ms) { if (ms < 8 || !bench.on) return; auto& s = bench.slow[what]; s.first++; s.second = std::max(s.second, ms); }
+    void SlowNote(const std::string& what, double ms) { if (ms >= 60) LogW(what + ": " + std::to_string((int)ms) + " ms"); if (ms < 8 || !bench.on) return; auto& s = bench.slow[what]; s.first++; s.second = std::max(s.second, ms); }
     struct SlowTimer { App* a; std::string what; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();   // (times its scope: a hitch gets a name in the benchmark's report)
         ~SlowTimer() { a->SlowNote(what, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } };   // replay: a recorded play session played back instead of the flight
     // ---- replays (like Source's demo files): your own play, recorded, played back as a benchmark - the same route and actions every run

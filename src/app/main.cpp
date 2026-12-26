@@ -1,5 +1,7 @@
 #include "app.h"
 #include <dbghelp.h>
+#include <tlhelp32.h>
+#include <set>
 #pragma comment(lib, "dbghelp.lib")
 
 // a crash: what and where (function, file and line) into crash.txt next to the program - and the quick look's folder - so a crash on
@@ -54,12 +56,12 @@ static LONG WINAPI CrashReport(EXCEPTION_POINTERS* ep) {
     if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
         snprintf(b, sizeof b, "  (%s address %p)\n", er->ExceptionInformation[0] == 0 ? "reading" : er->ExceptionInformation[0] == 1 ? "writing" : "running", (void*)er->ExceptionInformation[1]); r += b;
     }
-    g_stackN = 0; WriteReport("crash.txt", r + StackText(*ep->ContextRecord, GetCurrentThread()));
+    g_stackN = 0; r += StackText(*ep->ContextRecord, GetCurrentThread()); WriteReport("crash.txt", r); LogE(r + "while at: " + g_where.load()); mc::logFlush();
     return EXCEPTION_EXECUTE_HANDLER;
 }
 // the ways a program ends that never reach CrashReport: an error nobody caught, a wrong call into the C library
 static void Aborted(const char* why) {
-    if (!InterlockedExchange(&g_crashed, 1)) { CONTEXT c; RtlCaptureContext(&c); g_stackN = 0; WriteReport("crash.txt", ReportHead("crashed") + ": " + why + "\n" + StackText(c, GetCurrentThread())); }
+    if (!InterlockedExchange(&g_crashed, 1)) { CONTEXT c; RtlCaptureContext(&c); g_stackN = 0; const std::string r = ReportHead("crashed") + ": " + why + "\n" + StackText(c, GetCurrentThread()); WriteReport("crash.txt", r); LogE(r); mc::logFlush(); }
     TerminateProcess(GetCurrentProcess(), 3);
 }
 static void OnTerminate() {
@@ -79,10 +81,44 @@ static std::atomic<int> g_hangMs{ 5000 };
 void HangBeat() { g_beat = GetTickCount64(); }
 void HangAfter(int ms) { g_hangMs = ms; }
 void HangNote(const std::string& what) { WriteReport("hang.txt", ReportHead("note") + ": " + what + "\n"); }
+static DWORD g_mainId = 0;
+static const char* MsgName(unsigned m) {
+    switch (m) { case WM_SIZE: return "(size)"; case WM_PAINT: return "(paint)"; case WM_SETFOCUS: return "(gets the keys)"; case WM_KILLFOCUS: return "(loses the keys)"; case WM_ACTIVATE: return "(activated)"; case WM_ACTIVATEAPP: return "(program activated)"; case WM_SYSCOMMAND: return "(system command)"; case WM_KEYDOWN: return "(key)"; case WM_SYSKEYDOWN: return "(Alt key)"; case WM_SYSKEYUP: return "(Alt key up)"; case WM_INPUT: return "(mouse)"; case WM_DROPFILES: return "(files dropped)"; case WM_CLOSE: return "(close)"; case WM_NCLBUTTONDOWN: return "(title bar)"; case WM_DEVICECHANGE: return "(devices)"; case WM_DISPLAYCHANGE: return "(screen)"; case WM_INPUTLANGCHANGE: return "(keyboard language)"; } return ""; }
+static std::string MainStack(HANDLE th) {   // where the main thread stands now
+    CONTEXT c{}; c.ContextFlags = CONTEXT_FULL; bool ok = false; size_t got = 0; if (g_stackCopy.empty()) g_stackCopy.resize(512 * 1024);
+    if (SuspendThread(th) != (DWORD)-1) { ok = GetThreadContext(th, &c) != 0; if (ok) { MEMORY_BASIC_INFORMATION m{}; if (VirtualQuery((LPCVOID)c.Rsp, &m, sizeof m)) { got = std::min<size_t>(g_stackCopy.size(), (size_t)((DWORD64)m.BaseAddress + m.RegionSize - c.Rsp)); memcpy(g_stackCopy.data(), (const void*)c.Rsp, got); } } ResumeThread(th); }
+    if (!ok) return ""; g_stackAt = c.Rsp; g_stackN = got; const std::string s = StackText(c, th); g_stackN = 0; return s;
+}
+// ---------------------------------------------------------------- for the running log, by the watching thread: who uses the processor, which programs have hooked themselves in
+static void WhoRuns() {
+    static std::unordered_map<DWORD, uint64_t> was; static uint64_t allWas = 0; static auto at = std::chrono::steady_clock::now(); const auto now = std::chrono::steady_clock::now(); const double sec = std::max(0.1, std::chrono::duration<double>(now - at).count()); at = now;
+    typedef LONG(WINAPI * QueryT)(HANDLE, LONG, PVOID, ULONG, PULONG); static QueryT query = (QueryT)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread");
+    auto t64 = [](const FILETIME& k, const FILETIME& u) { return (((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime); }; FILETIME a, b, k, u; GetProcessTimes(GetCurrentProcess(), &a, &b, &k, &u); const uint64_t all = t64(k, u); const double cores = std::max(1u, std::thread::hardware_concurrency()), pct = allWas ? (all - allWas) * 1e-7 / sec * 100 / cores : 0; const bool first = !allWas; allWas = all;
+    FILETIME i, sk, su; static uint64_t idleWas = 0, sysWas = 0; double whole = 0; if (GetSystemTimes(&i, &sk, &su)) { const uint64_t idle = ((uint64_t)i.dwHighDateTime << 32) | i.dwLowDateTime, sys = t64(sk, su); if (sysWas && sys > sysWas) whole = 100.0 * (1 - (double)(idle - idleWas) / (sys - sysWas)); idleWas = idle; sysWas = sys; }
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); if (snap == INVALID_HANDLE_VALUE) return; THREADENTRY32 te{}; te.dwSize = sizeof te; std::unordered_map<DWORD, uint64_t> is; std::map<std::string, std::pair<int, double>> by; const DWORD pid = GetCurrentProcessId();
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != pid) continue; HANDLE h = OpenThread(THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID); if (!h) continue;
+        if (GetThreadTimes(h, &a, &b, &k, &u)) { const uint64_t used = t64(k, u); is[te.th32ThreadID] = used; auto w = was.find(te.th32ThreadID); const double p = (used - (w == was.end() ? 0 : w->second)) * 1e-7 / sec * 100;
+            if (p >= 3) { std::string who = te.th32ThreadID == g_mainId ? "main loop" : "?"; void* start = nullptr; HMODULE mod = nullptr; char path[MAX_PATH] = {}; if (te.th32ThreadID != g_mainId && query && query(h, 9, &start, sizeof start, nullptr) >= 0 && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)start, &mod) && GetModuleFileNameA(mod, path, MAX_PATH)) { const char* s = strrchr(path, '\\'); who = s ? s + 1 : path; } by[who].first++; by[who].second += p; } }
+        CloseHandle(h);
+    }
+    CloseHandle(snap); was = std::move(is); if (first) return; std::vector<std::pair<double, std::string>> top; for (auto& q : by) top.push_back({ q.second.second, q.first }); std::sort(top.rbegin(), top.rend());
+    char s[200]; snprintf(s, sizeof s, "Processor: %.0f %% by the engine, %.0f %% by everything", pct, whole); std::string r = s; for (size_t q = 0; q < top.size() && q < 6; q++) { snprintf(s, sizeof s, "%s %s %.0f %% of a core (%d)", q ? "," : ";", top[q].second.c_str(), top[q].first, by[top[q].second].first); r += s; } LogD(r);
+}
+static void WhoHooked() {   // files loaded into this program that are neither Windows' nor its own: overlays, recorders, virus scanners
+    static std::set<std::string> known; HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId()); if (snap == INVALID_HANDLE_VALUE) return; MODULEENTRY32W me{}; me.dwSize = sizeof me; char wd[MAX_PATH] = {}; GetWindowsDirectoryA(wd, MAX_PATH); const std::string win = App::Lower(std::string(wd) + "\\"), own = App::Lower(ExeDir());
+    for (BOOL ok = Module32FirstW(snap, &me); ok; ok = Module32NextW(snap, &me)) { const std::string p = fs::path(me.szExePath).u8string(), l = App::Lower(p); if (l.rfind(own, 0) == 0 || !known.insert(l).second) continue; const bool card = l.find("nvwgf") != std::string::npos || l.find("driverstore") != std::string::npos; if (l.rfind(win, 0) == 0 && l.find("nvspcap") == std::string::npos) continue; LogI((card ? "The graphics driver's file: " : "Another program is loaded into this one: ") + p); }
+    CloseHandle(snap);
+}
 static void HangWatch(HANDLE mainThread) {
+    logName("Watch"); int looks = 0, stopsTold = 0; unsigned long long stopAt = 0, lookAt = GetTickCount64(); size_t stopStep = 0;
     g_stackCopy.resize(512 * 1024); unsigned long long told = 0; int n = 0; bool tellEnd = false;
     for (;;) {
         Sleep(60); const unsigned long long beat = g_beat, now = GetTickCount64(), keenAt = g_keen; const bool keen = keenAt && now >= keenAt && now - keenAt < 4000 && g_hangMs <= 5000; const unsigned long long most = keen ? std::min(300, (int)g_hangMs) : (int)g_hangMs; if (!beat || g_crashed) continue;
+        if (now - lookAt > 10000) { lookAt = now; WhoRuns(); if (looks++ % 3 == 0) WhoHooked(); }
+        // the running log: every stop of the main loop from a third of a second on, and where it stands - looked at again after 2 and 10 seconds
+        if (stopAt && beat != stopAt) { char b[160]; snprintf(b, sizeof b, "The main loop goes on, it stood still for %.2f s", (beat - stopAt) / 1000.0); LogW(b); stopAt = 0; }
+        if (g_hangMs <= 5000 && now > beat) { static const unsigned long long after[3] = { 330, 2000, 10000 }; if (!stopAt) stopStep = 0; if (stopStep < 3 && now - beat >= after[stopStep]) { stopStep++; stopAt = beat; const unsigned msg = g_msgNow; char b[256]; snprintf(b, sizeof b, "THE MAIN LOOP STANDS STILL, %.2f s so far, at: %s", (now - beat) / 1000.0, g_where.load()); std::string s = b; if (msg) { snprintf(b, sizeof b, " (in the window message 0x%04X %s)", msg, MsgName(msg)); s += b; } if (stopsTold < 120) { stopsTold++; s += "\n" + MainStack(mainThread); } LogW(s); } }
         if (told && beat != told) { if (tellEnd) HangNote("it went on by itself, after " + std::to_string((beat - told) / 1000.0).substr(0, 5) + " s"); told = 0; tellEnd = false; }
         if (told || n >= 10 || now < beat || now - beat < most) continue;
         CONTEXT c{}; c.ContextFlags = CONTEXT_FULL; bool ok = false; size_t got = 0;
@@ -99,11 +135,22 @@ static void HangWatch(HANDLE mainThread) {
 }
 void HangStart() {
     static bool on = false; if (on) return; on = true; HangBeat();
-    HANDLE h = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS); if (h) std::thread(HangWatch, h).detach();
+    g_mainId = GetCurrentThreadId(); HANDLE h = nullptr; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS); if (h) std::thread(HangWatch, h).detach();
 }
 
 
-static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+static LRESULT Handle(HWND h, UINT m, WPARAM w, LPARAM l);
+static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {   // what the window is told goes into the log (not the mouse, not every key), and what took long
+    switch (m) {
+    case WM_SETFOCUS: LogD("Window: it gets the keys"); break; case WM_KILLFOCUS: LogD("Window: it loses the keys"); break; case WM_ACTIVATEAPP: LogD(w ? "Window: the program becomes active" : "Window: another program becomes active"); break;
+    case WM_ENTERSIZEMOVE: LogD("Window: being moved or sized"); break; case WM_EXITSIZEMOVE: LogD("Window: let go"); break; case WM_DISPLAYCHANGE: LogI("Window: the screen's size changed"); break; case WM_DEVICECHANGE: LogD("Window: a device came or went"); break; case WM_CLOSE: LogI("Window: asked to close"); break;
+    case WM_POWERBROADCAST: LogI(w == PBT_APMSUSPEND ? "The PC goes to sleep" : w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND ? "The PC woke up" : "The PC's power changed"); HangBeat(); break; case WM_SYSCOMMAND: { char b[64]; snprintf(b, sizeof b, "Window: system command 0x%04X", (unsigned)(w & 0xFFF0)); LogD(b); break; }
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: if (!(l & (1 << 30)) && ((w >= VK_F1 && w <= VK_F12) || w == VK_MENU || w == VK_ESCAPE || w == VK_LWIN || w == VK_RWIN || w == VK_SNAPSHOT || (m == WM_SYSKEYDOWN && w == VK_TAB))) LogD("Key: " + std::string(w == VK_MENU ? "Alt" : w == VK_ESCAPE ? "Esc" : w == VK_TAB ? "Alt+Tab" : w == VK_SNAPSHOT ? "Print" : w >= VK_F1 && w <= VK_F12 ? "F" + std::to_string(w - VK_F1 + 1) : "Windows")); break;
+    }
+    const unsigned outer = g_msgNow.exchange(m); const auto t0 = std::chrono::steady_clock::now(); const LRESULT r = Handle(h, m, w, l); g_msgNow = outer;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); if (ms > 60) { char b[160]; snprintf(b, sizeof b, "The window message 0x%04X %s took %.0f ms", m, MsgName(m), ms); LogW(b); } return r;
+}
+static LRESULT Handle(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(h, m, w, l)) return 1;
     App* a = g_app; if (m == WM_MOVING || m == WM_SIZING) HangBeat();
     if (m == WM_KILLFOCUS || m == WM_SETFOCUS || (m == WM_SYSKEYDOWN && w == VK_MENU && !(l & (1 << 30)))) HangKeen();
@@ -147,15 +194,16 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
         std::error_code ec; fs::create_directories(dir, ec); app.shotDir = fs::absolute(dir).string(); g_shotLog = app.shotDir + "/log.txt";
         std::ofstream(g_shotLog, std::ios::trunc).close();
     }
+    logName("Main"); { const std::string at = app.shotDir.empty() ? ExeDir() + "logs" : app.shotDir + "/logs"; if (!mc::logOpen(at)) { char t[MAX_PATH] = {}; GetTempPathA(MAX_PATH, t); mc::logOpen(std::string(t) + "PRIMEngine logs"); } LogI(ReportHead("starts") + (args.empty() ? std::string() : ", with: " + args)); if (!mc::logLastEnded()) LogW("The last run did not end properly: it crashed, or was ended from outside"); }
     if (app.shotDir.empty()) app.DetectBuiltGame();   // a .pak next to it (or in it): this is a built game - straight into it, no editor
     WNDCLASSA wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = hi; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.lpszClassName = "PRIMEngineWnd"; RegisterClassA(&wc);
     RECT rc{ 0, 0, app.shotDir.empty() ? 1600 : app.quickLook ? 640 : 1280, app.shotDir.empty() ? 900 : app.quickLook ? 360 : 720 }; if (app.perfCheck && !getenv("GITHUB_ACTIONS")) { rc.right = 1920; rc.bottom = 1080; }   // (a real PC: full size)
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
     app.hwnd = CreateWindowA(wc.lpszClassName, App::kEngineName, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top, nullptr, nullptr, hi, nullptr);
     RECT cr; GetClientRect(app.hwnd, &cr); app.cw = std::max<int>(2, cr.right); app.ch = std::max<int>(2, cr.bottom);
-    app.Init();
+    app.Init(); app.LogStart();
     g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
-    if (!app.shotDir.empty()) { int code = 0; if (app.perfCheck) code = app.RunPerfCheck(); else if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); return code; }
+    if (!app.shotDir.empty()) { int code = 0; if (app.perfCheck) code = app.RunPerfCheck(); else if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); mc::logClose("Done"); return code; }
     HangStart();
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
@@ -168,11 +216,11 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
             const double want = app.asleep ? 1 / 15.0 : 1 / 30.0, used = std::chrono::duration<double>(std::chrono::steady_clock::now() - now).count(); if (used < want) Sleep((DWORD)((want - used) * 1000));
         }
     }
-    HangAfter(60000);   // (closing: saving a big world may take a moment)
+    LogI("Closing"); HangAfter(60000);   // (closing: saving a big world may take a moment)
     app.PadShutdown();
     if (app.world) app.SaveWorld();
     app.ShutdownAudio();   // (the sounds stopped before they are freed: closing used to crash in XAudio now and then)
     app.workers.reset();
-    app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext();
+    app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); mc::logClose("Closed");
     return 0;
 }

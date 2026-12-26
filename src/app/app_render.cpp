@@ -97,6 +97,7 @@ void App::DrawBolt() {
     }
 
 void App::CpuMark(const char* step) {   // from here on, the processor's time goes to `step`
+        g_where = step ? step : "the end of a frame"; if (frameMarks.size() < 600) frameMarks.push_back({ step, std::chrono::steady_clock::now() });
         if (!cpuT.rec) return;
         auto now = std::chrono::steady_clock::now();
         if (cpuT.cur) cpuT.acc[cpuT.cur] += std::chrono::duration<double, std::milli>(now - cpuT.t).count();

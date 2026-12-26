@@ -350,6 +350,7 @@ void App::LoadProjectData() {   // every file the project keeps its settings in 
     }
 
 void App::OpenProject(const std::string& dir, int firstWorldType) {
+        LogI("Opening the project " + dir); SlowTimer slow{ this, "opening the project" };
         if (world) CloseWorld();
         projectDir = dir;
         library = Library{}; library.dir = dir; library.load(reg); UploadTextures(); ghostKey = 0xFFFFFFFFu;   // this game's blocks and textures
@@ -446,6 +447,7 @@ void App::ProjectManager() {
     }
 
 void App::StartPlay(bool grabMouse) {
+        SlowTimer slow{ this, "starting to play" };
         {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
@@ -472,6 +474,7 @@ void App::StartPlay(bool grabMouse) {
     }
 
 void App::StopPlay(bool quitBuilt) {
+        SlowTimer slow{ this, "stopping play" };
         if (!playMode) return;
         menuOn = false; menuHeld = MenuHeld{}; talk = TalkState{};
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
@@ -1108,6 +1111,7 @@ void App::Toolbar() {
             ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
             ImGui::SameLine(); if (ImGui::Button("NPCs")) npcWin = !npcWin;
             ImGui::SameLine(); if (ImGui::Button("Enemies")) enemyWin = !enemyWin;
+            ImGui::SameLine(); if (ImGui::Button("Log")) logWin = !logWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The NPCs: their look, home and bed, their day and what they say");
             ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");

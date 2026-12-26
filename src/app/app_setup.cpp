@@ -468,6 +468,7 @@ void App::ApplyFullscreen() {
     }
 
 void App::OnResize() {
+        SlowTimer slow{ this, "the window's new size" };
         resized = false; ctx->OMSetRenderTargets(0, nullptr, nullptr); backRTV.Reset();
         HR(swap->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
         RECT r; GetClientRect(hwnd, &r); cw = std::max<int>(2, r.right); ch = std::max<int>(2, r.bottom);
@@ -909,6 +910,7 @@ void App::CreateWorld(std::string name, int type) {
     }
 
 void App::OpenWorld(const std::string& folder) {
+        LogI("Opening the world " + folder); SlowTimer slow{ this, "opening the world " + folder };
         if (world) CloseWorld();
         worldDir = WorldsDir() + "/" + folder;
         game.lastWorld = folder; game.save(gamePath); RefreshWorlds();
@@ -932,6 +934,7 @@ void App::OpenWorld(const std::string& folder) {
     }
 
 void App::SaveWorld() {
+        g_where = "saving the world"; SlowTimer slow{ this, "saving the world" }; struct Said { std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now(); ~Said() { char b[64]; snprintf(b, sizeof b, "World saved in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count()); LogD(b); } } said;
         if (!world || gameOnly) return;   // (a built game: its worlds are read-only - progress goes into its saves)
         info.player = playMode ? editCam : player; info.hotSel = hotSel; info.weather = weather.type().key; info.autoWeather = weather.autoChange; for (int i = 0; i < 9; i++) info.hotbar[i] = !reg.has(hotbar[i]) ? "" : reg.get(hotbar[i]).name + (shapeOf(hotbar[i]) ? "@" + Shapes::get().info(shapeOf(hotbar[i])).key : "");
         info.save(worldDir);
