@@ -38,6 +38,7 @@ struct EnemyDef {
     int atOnce = 3; float call = 9;                  // in a group: this many attack together (1 a duel, 2 now and then two, 3 brutal); wakes friends this near (blocks)
     bool boss = false;                               // a boss: no finisher on him, hits don't stop his attacks, a big health bar; he does not turn into light when he falls (lumenlight.h)
     SoundUse music;                                  // plays while he fights
+    SoundUse talkMusic;                              // a boss with a scene before the fight (cutscene.h): plays while he talks
     std::string cape;                                // a cape model on his back (cape.h)
     std::string leaves;                              // a boss: the item he leaves behind; his sword stays in the floor, the hero pulls it out
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)

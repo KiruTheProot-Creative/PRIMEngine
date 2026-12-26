@@ -25,6 +25,7 @@
 #include "../game/npcmove.h"
 #include "../game/swallowed.h"
 #include "../game/talk.h"
+#include "../game/cutscene.h"
 #include "../game/heropicture.h"
 #include "../game/interact.h"
 #include "../game/loadzone.h"
@@ -489,7 +490,7 @@ struct App {
     void NpcsStep(double dt); void DrawNpcs(int pass, V3 cam); int NpcMinuteNow() const;
     // talking to an NPC (app_talk.cpp; talk.h): TALK, the designer's dialogue box, answers that start or tick a quest
     struct TalkState { bool on = false; int npc = -1, line = -1; bool reply = false; std::vector<TalkPage> pages; int page = 0; float typed = 0; int sounded = -9;
-                       bool choosing = false; std::vector<int> answers; int choice = 0; float fade = 0, pulse = 0; } talk;   // fade: 0..1 (the box in, the HUD out)
+                       bool scene = false; std::string who; bool choosing = false; std::vector<int> answers; int choice = 0; float fade = 0, pulse = 0; } talk;   // fade: 0..1 (the box in, the HUD out)
     std::set<std::string> npcMet; std::map<std::string, int> npcLastSaid; bool talkClickHold = false;   // (an answer clicked: Attack waits until the button is let go)   // (met: saved with the game; which line was said last: not)
     int NpcTalkInReach() const; void TalkStart(int npc); void TalkSay(const std::string& text); void TalkUse(); bool TalkKey(WPARAM k, bool repeat);
     void TalkStep(double dt); void TalkEnd(); void TalkPick(int shown); float TalkTextWidth(const std::string& s, bool key) const;
@@ -645,7 +646,7 @@ struct App {
     // ---- glow animations (src/game/glowanim.h): the clock (the block shader gets the same), objects, the arm cannon, lamp blocks
     double GlowTime() const { return std::fmod(animTime, 3600.0); }
     GlowAnimSettings ObjGlowAnim(const WorldObject& o) const { return o.ownGlow ? o.glowAnim : materials.of(ModelMatKey(o.model)).anim; }
-    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id); }
+    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id) * SceneTorch(o.pos); }
     double weapShotAt = -99;   // (animTime) the last shot: the cannon's glow flashes
     GlowAnimSettings BlockGlowAnim(const BlockDef& d) const;
     bool GlowAnimUI(const char* id, GlowAnimSettings& a);
@@ -905,11 +906,18 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; };   // gone: he has turned into light; leftAt: where he vanished
+        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false, introduced = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)
     std::map<std::string, EnemyMoves> enemyMoves; void LoadEnemyMoves(); const EnemyMoves* MovesOf(const EnemyDef& d) const; bool EnemyWeapon(const EnemyDef& d, const MeshModel& m, WeaponDef& w) const;
     struct BossEnd { bool on = false; uint32_t id = 0; double t = 0, yaw = 0, spark = 0; int side = 1; V3 at{ 0, 0, 0 }; } bossEnd;   // the scene of his defeat
+    // the scene before a boss's fight (app_cutscene.cpp; cutscene.h)
+    struct Scene { bool on = false, maySkip = false; uint32_t id = 0; const Cutscene* c = nullptr; CutsceneRun run; CutsceneStage st; double pre = 0, startY = 0, held = 0, blend = 0, fromFov = 40; V3 fromEye, fromAt; } scene;   // pre: the short black before it; blend: the camera glides on after a line read early
+    struct SceneLit { bool on = false; uint32_t id = 0; V3 at{ 0, 0, 0 }, dir{ 0, 0, 1 }; double span = 10, f = -1e6, outNear = 0, outFar = 0, relight = 0; float k = 1; } sceneLit;   // the lights round him: going out from the hero's side, back again red; f: frames since the reveal began
+    std::map<std::string, Cutscene> cutscenes; std::set<std::string> scenesSeen; float sceneBlack = 0, bladeLit = 0; ParticleEmitter bladeFire; V3 bladeAt{ 0, 0, 0 }; double bladeOwes = 0; uint32_t bladeSeed = 7;
+    bool SceneOn() const { return bossEnd.on || scene.on; } const Cutscene* SceneOf(const EnemyDef& d) const; bool SceneWaits(uint32_t id) const; float SceneTorch(V3 p, float* red = nullptr) const; bool SceneStageFind(const EnemyRt& r, const Cutscene& c, CutsceneStage& st, double& startY) const;
+    void SceneSay(const std::string& who, const std::string& text); void SceneControls(Controls& c, V3& keys, V3 camFwd, V3 camRight); void ScenePlaceHero(double z, bool still); void SceneBegin(uint32_t id, const Cutscene& c, EnemyRt& r); void SceneMusic(const EnemyDef& d); void SceneEnd(const EnemyDef& d, EnemyRt& r, bool skipped); void SceneStep(double dt);
+    void ScenePose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const Cutscene& c, const MeshModel& m, double dt); void SceneBladeFire(double dt); void SceneCamera(V3& eye, V3& target, float& fov) const; void SceneDraw(ImDrawList* dl);
     uint32_t bossId = 0; float bossLag = 1, bossIn = 0, bossTellT = 0; bool bossMusic = false; double capeWind = 0; SoundUse bossMusicWas; Move heroCutSeen = Move::None; float heroCutT = 0;
     void BossSmoke(V3 feet, double tall, bool back); void BossLeaps(EnemyRt& r, const EnemyDef& d, double px); float BossFire(const EnemyRt& r, const EnemyDef& d) const; bool BossFalls(const WorldObject& o, const EnemyDef& d); void BossStep(double dt); void BossCamera(V3& eye, V3& target, float& fov) const;
     std::map<std::string, CapeShape> capeShapes; const CapeShape* CapeOf(const std::string& model); void CapeStep(EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt);
@@ -1448,7 +1456,7 @@ struct App {
     void SoundsInBackground(const std::vector<std::string>& files, bool first);   // (first: ahead of the rest)
     bool SoundReady(const std::string& file);   // in memory now (else asked for in the background)
     void StopSoundBackground();
-    SoundUse musicPending; float musicPendingFade = 0; bool musicWaiting = false;   // music asked for, still being read
+    SoundUse musicPending; float musicPendingFade = 0, musicPendingFrom = 0; bool musicWaiting = false;   // music asked for, still being read
     struct Voice { IXAudio2SourceVoice* v = nullptr; std::shared_ptr<WavData> keep; int tag = 0; std::shared_ptr<WavData> keep2; };   // keep2: a music loop's baked copy
     std::vector<Voice> voices; uint32_t soundSeed = 12345;
     PlayerSounds playerSounds; float stepDist = 0;
@@ -1556,7 +1564,7 @@ struct App {
     IXAudio2SourceVoice* musicV = nullptr; SoundUse musicUse; float musicLevel = 0, musicFadeS = 1;
     struct MusicOut { IXAudio2SourceVoice* v; float level, fade, vol; }; std::vector<MusicOut> musicOut;
     void StopVoice(IXAudio2SourceVoice* v);
-    void PlayMusic(const SoundUse& m, float fade);
+    void PlayMusic(const SoundUse& m, float fade, float from = 0);   // from: seconds into it (a track with a loop)
     void StopMusic(float fade);
     void UpdateMusic(double dt);
     // ---- interface sounds: 0 picking something, 1 using it, 2 going back

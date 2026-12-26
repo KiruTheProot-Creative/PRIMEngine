@@ -78,6 +78,10 @@ void Cape::small_(double h, const CapeCloth& c, V3 back, const std::vector<BodyB
     }
 }
 
+V3 Cape::backOf(const std::vector<V3>& hang, V3 otherwise) const {
+    if (cols < 2 || rows < 2 || hang.size() != rest.size()) return otherwise; const size_t a = (size_t)cols - 1, b = (size_t)(rows - 1) * cols; const double turn = cross(rest[a] - rest[0], rest[b] - rest[0]).z >= 0 ? 1 : -1;
+    V3 n = cross(hang[a] - hang[0], hang[b] - hang[0]) * turn; const double l = length(n); n.y = 0; const double f = length(n); return l > 1e-9 && f > 0.4 * l ? n * (1 / f) : otherwise;
+}
 void Cape::step(double dt, const CapeCloth& c, const std::vector<V3>& hang, V3 back, const std::vector<BodyBox>& body, double floor, V3 wind, double px) {
     if (cols < 2 || hang.size() != rest.size()) return; back.y = 0; { const double l = length(back); back = l > 1e-6 ? back * (1 / l) : V3{ 0, 0, 1 }; }
     double jump = 0; if (hung) for (int i = 0; i < cols; i++) jump = std::max(jump, length(hang[i] - top[i]));
@@ -101,7 +105,7 @@ void Cape::mesh(const std::vector<BodyBox>& body, V3 back, double px, V3 origin,
     const size_t want = (size_t)((C - 1) * (R - 1) * 12); const bool fresh = idx.size() != want; if (fresh) idx.clear();
     for (int in = 0; in < 2; in++) for (int r = 0; r + 1 < R; r++) for (int c = 0; c + 1 < C; c++) {
         const uint32_t a = (uint32_t)v.size(); const V3 n = quadN(c, r); for (int k = 0; k < 4; k++) { const int cc = c + (k & 1), rr = r + (k >> 1); put(cc, rr, round ? nr[rr * C + cc] : n, in != 0); }
-        if (fresh) { const bool flip = (turn > 0) == (in != 0); const uint32_t A[6] = { 0, 1, 2, 1, 3, 2 }, B[6] = { 0, 2, 1, 1, 2, 3 }; for (int k = 0; k < 6; k++) idx.push_back(a + (flip ? A[k] : B[k])); }
+        if (fresh) { const bool flip = (turn > 0) == (in != 0); const uint32_t A[6] = { 0, 1, 2, 1, 3, 2 }, B[6] = { 0, 2, 1, 1, 2, 3 }; for (int k = 0; k < 6; k++) idx.push_back(a + (flip ? B[k] : A[k])); }
     }
 }
 

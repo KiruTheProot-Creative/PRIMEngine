@@ -3,12 +3,12 @@
 #include "app.h"
 
 void App::LoadEnemyMoves() {   // every .json with "forward_px" in the project's folder (or models and the like inside it): found by its clips' prefix
-        enemyMoves.clear(); if (projectDir.empty()) return;
+        enemyMoves.clear(); cutscenes.clear(); if (projectDir.empty()) return;
         std::function<void(const std::string&, int)> look = [&](const std::string& dir, int deep) {
             for (const VfsEntry& ve : vfsList(dir)) {
                 const std::string n = fs::u8path(ve.name).filename().u8string(), l = Lower(n); if (n.empty() || n == "." || n == "..") continue;
                 if (ve.dir) { if (deep < 2 && l != "worlds" && l != "saves" && l != "textures" && l != "sounds" && l[0] != '_') look(dir + "/" + n, deep + 1); continue; }
-                if (l.size() < 6 || l.substr(l.size() - 5) != ".json") continue; std::string text; EnemyMoves m; if (vfsRead(dir + "/" + n, text) && m.load(text)) enemyMoves[m.prefix] = m;
+                if (l.size() < 6 || l.substr(l.size() - 5) != ".json") continue; std::string text; EnemyMoves m; Cutscene q; if (!vfsRead(dir + "/" + n, text)) continue; if (m.load(text)) enemyMoves[m.prefix] = m; else if (q.load(text)) cutscenes[q.prefix] = q;   // (or the scene before his fight)
             }
         };
         look(projectDir, 0);
@@ -36,7 +36,7 @@ void App::CapeStep(EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt)
         if (r.capeOf != d.cape || r.capeQ != settings.capePhysics) { r.cape.make(*s, settings.capePhysics); r.capeOf = d.cape; r.capeQ = settings.capePhysics; r.capeMesh = MeshModel{}; r.capeGpu = ModelGpu{}; }
         if (r.run.hidden) { r.cape.hung = false; return; }
         std::vector<V3> hang = m.partCarry(r.lastPose, torso, r.cape.rest); for (V3& q : hang) q = objectPoint(r.at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale });
-        const double h = (r.at.yaw) * 3.14159265358979 / 180, px = m.unitScale * r.scale; const V3 back{ std::sin(h), 0, std::cos(h) }; const double away = length(r.pos - player.feet);
+        const double h = (r.at.yaw) * 3.14159265358979 / 180, px = m.unitScale * r.scale; const V3 back = r.cape.backOf(hang, V3{ std::sin(h), 0, std::cos(h) }); const double away = length(r.pos - player.feet);
         capeWind += dt; const bool still = heroDarkIn > 0.5f; const V3 wind = still ? V3{ 0, 0, 0 } : V3{ std::sin(capeWind * 0.7) * 5 + std::sin(capeWind * 1.9) * 3, 0, std::cos(capeWind * 0.53) * 4 } * px;   // (a light wind; none in the dark zones)
         if (away > 40) { r.cape.p = r.cape.was = hang; r.cape.hung = false; } else r.cape.step(dt, CapeCloth{}, hang, back, r.body, r.pos.y, wind, px);
         const MeshModel& cm = meshModels[d.cape]; r.capeAt = WorldObject{}; r.capeAt.model = d.cape; r.capeAt.kind = ObjKind::Prop; r.capeAt.pos = r.pos - V3{ 8, 8, 8 }; r.capeAt.scale = 1; r.capeMesh.unitScale = 1;
@@ -90,12 +90,13 @@ bool App::BossFalls(const WorldObject& o, const EnemyDef& d) {   // the last blo
         bossEnd.side = room[1] > room[0] ? -1 : 1; player.vel = { 0, 0, 0 }; return true;
     }
 void App::BossStep(double dt) {
+        SceneStep(dt);
         // who fights: his music, his bar
         uint32_t who = 0; const EnemyDef* wd = nullptr;
         if (playMode) for (const WorldObject& o : objects) { if (o.kind != ObjKind::Enemy) continue; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it != enemyRt.end() && d && d->boss && it->second.run.set && it->second.run.awake() && !evSlain.count(o.id)) { who = o.id; wd = d; } }
         if (who != bossId) { if (who) { bossLag = 1; bossIn = 0; } bossId = who; }
         bossIn = std::clamp(bossIn + (float)dt * (who ? 1.6f : -2.f), 0.f, 1.f);
-        const bool plays = wd && !wd->music.empty(); if (plays && !bossMusic) { bossMusic = true; bossMusicWas = musicUse; PlayMusic(wd->music, 0.4f); } else if (!plays && bossMusic) { bossMusic = false; if (playMode && !bossMusicWas.empty()) PlayMusic(bossMusicWas, 2.5f); else StopMusic(bossEnd.on ? 2.5f : 1.2f); bossMusicWas = SoundUse{}; }
+        const bool fights = wd && !wd->music.empty(), plays = fights || scene.on; if (fights && !bossMusic) { bossMusic = true; bossMusicWas = musicUse; PlayMusic(wd->music, 0.4f); } else if (!plays && bossMusic) { bossMusic = false; if (playMode && !bossMusicWas.empty()) PlayMusic(bossMusicWas, 2.5f); else StopMusic(bossEnd.on ? 2.5f : 1.2f); bossMusicWas = SoundUse{}; }
         if (!bossEnd.on) return;
         // the end
         auto it = enemyRt.find(bossEnd.id); const WorldObject* o = nullptr; for (const WorldObject& x : objects) if (x.id == bossEnd.id) o = &x; const EnemyDef* d = o ? enemyBook.find(o->enemy.type) : nullptr;
@@ -118,7 +119,7 @@ void App::BossCamera(V3& eye, V3& target, float& fov) const {   // beside them a
 
 // ---------------------------------------------------------------- the bar, and trying out his health
 void App::BossBar(ImDrawList* dl) {
-        if (bossIn <= 0 || bossEnd.on || menuOn) return; const WorldObject* o = nullptr; for (const WorldObject& x : objects) if (x.id == bossId) o = &x; auto it = enemyRt.find(bossId); const EnemyDef* d = o ? enemyBook.find(o->enemy.type) : nullptr; if (!d || it == enemyRt.end()) return;
+        if (bossIn <= 0 || SceneOn() || menuOn) return; const WorldObject* o = nullptr; for (const WorldObject& x : objects) if (x.id == bossId) o = &x; auto it = enemyRt.find(bossId); const EnemyDef* d = o ? enemyBook.find(o->enemy.type) : nullptr; if (!d || it == enemyRt.end()) return;
         const EnemyRun& r = it->second.run; const float s = rh / 1080.f, w = 820 * s, h = 13 * s, x0 = std::round(vx + ((float)rw - w) * 0.5f), y = std::round(vy + 968 * s), a = bossIn, hp = std::clamp(r.hp / enemyHealth(*d, r), 0.f, 1.f);
         bossLag = std::max(hp, bossLag - (float)std::min(0.1, frameDt) * (r.sinceHit > 0.7 ? 0.45f : 0.f)); auto col = [&](int R, int G, int B, float al) { return IM_COL32(R, G, B, (int)(255 * std::clamp(al * a, 0.f, 1.f))); };
         SpacedText(dl, 25 * s, ImVec2(vx + (float)rw * 0.5f + 1.5f * s, y - 36 * s + 1.5f * s), col(0, 0, 0, 0.8f), d->name.c_str(), 0.16f); SpacedText(dl, 25 * s, ImVec2(vx + (float)rw * 0.5f, y - 36 * s), col(236, 230, 218, 1), d->name.c_str(), 0.16f);

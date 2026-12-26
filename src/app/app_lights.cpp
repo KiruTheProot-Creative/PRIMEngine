@@ -579,6 +579,8 @@ void App::CollectLights() {
                 }   // (dark for a moment: it stays in the list, unlit - so it keeps its baked shadow and never bakes it again when it comes back on)
                 bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, LampBlocks() >= 2, dd, true, lp.nearZ, lp.eye, box }); }
         }
+        if (playMode && bladeLit > 0.01f) simple(bladeAt, 9, V3{ 1.0, 0.40, 0.10 } * (3.2 * bladeLit * flickerAt(Flicker::Candle, animTime * 1.6, 3)));   // (the fire along a boss's blade)
+        if (sceneLit.on) for (L& l : all) if (l.owner || l.lamp || l.objOnly) { float red = 0; const double k = SceneTorch(l.p, &red), m = std::max({ l.col.x, l.col.y, l.col.z }); l.col = (l.col + (V3{ m, m * 0.055, m * 0.03 } - l.col) * (double)red) * k; }   // (a boss's scene: the room's lights out, then red)
         std::sort(all.begin(), all.end(), [](const L& a, const L& b) { return a.dist - a.range < b.dist - b.range; });
         frameLights.clear(); casters.clear();
         EnsureLightShadowMaps(); int wantShadows = lshCount;
@@ -737,10 +739,10 @@ void App::PrepareLights(const FrameCB& fc) {
 
 void App::DrawParticles() {
         static std::vector<PVtx> add, soft, sorted; static std::vector<std::pair<double, size_t>> order; add.clear(); soft.clear(); order.clear();   // (kept: thousands of corners a frame)
-        auto push = [&](const ParticleEmitter& e) {
+        auto push = [&](const ParticleEmitter& e, float dim = 1, float red = 0) {
             const ParticleSettings& s = e.s;
             for (const Particle& p : e.ps) {
-                ParticleLook l = lookOf(e, p); if (l.a <= 0.003f || l.size <= 0.001f) continue;
+                ParticleLook l = lookOf(e, p); l.a *= dim; if (red > 0) { const float mx = std::max({ l.r, l.g, l.b }); l.r += (mx - l.r) * red; l.g += (mx * 0.07f - l.g) * red; l.b += (mx * 0.035f - l.b) * red; } if (l.a <= 0.003f || l.size <= 0.001f) continue;
                 V3 r = l.pos - camPos; if (dot(r, camFwdNow) < -(double)l.size * 2) continue;   // (behind the camera)
                 float k = s.additive ? s.glow * l.a : 1;
                 float col[4] = { l.r * k, l.g * k, l.b * k, s.additive ? 1.f : l.a };
@@ -751,7 +753,7 @@ void App::DrawParticles() {
                 for (auto& cc : c) out.push_back({ { (float)r.x, (float)r.y, (float)r.z }, { cc[0], cc[1] }, { col[0], col[1], col[2], col[3] }, { l.size, l.rot, (float)s.shape, streak }, { (float)l.vel.x, (float)l.vel.y, (float)l.vel.z } });
             }
         };
-        for (auto& kv : emitters) push(kv.second);
+        for (auto& kv : emitters) { float red = 0; const float k = SceneTorch(kv.second.lastOrigin, &red); push(kv.second, k, red); }
         for (auto& e : fx) push(e);
         for (auto& kv : npcFlames) push(kv.second);
         if (playMode) {
@@ -763,6 +765,7 @@ void App::DrawParticles() {
             }
         }
         if (playMode) for (auto& kv : enemyEyesFx) push(kv.second);
+        if (playMode) push(bladeFire);
         for (auto& kv : emitters) {   // electric arcs: jagged bolts from the emitter to where it points, new ones many times a second (a bright core in a glow)
             const ParticleEmitter& e = kv.second; const ParticleSettings& S = e.s; if (!S.arc || !e.emittingNow) continue;
             double cy = std::cos(e.lastYaw * 3.14159265 / 180), sy = std::sin(e.lastYaw * 3.14159265 / 180);

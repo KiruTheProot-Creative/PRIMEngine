@@ -31,7 +31,7 @@ float App::TalkTextWidth(const std::string& s, bool key) const {   // (1080p pix
     }
 
 int App::NpcTalkInReach() const {   // the NPC in front of him (2 blocks, within 60 degrees of where he faces) with something to say now
-        if (!playMode || zoneRun.stage || bossEnd.on || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
+        if (!playMode || zoneRun.stage || SceneOn() || talk.on || menuOn || paused || heroResting || heroLedge || heroSwim || !player.onGround || play.dead()) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bd = 1e9; int minute = NpcMinuteNow();
         for (size_t i = 0; i < npcRt.size() && i < npcs.npcs.size(); i++) {
             const NpcRt& r = npcRt[i]; if (!r.placed || r.at.lying || r.dark.on) continue;   // (asleep in bed: not now)
@@ -69,16 +69,20 @@ void App::TalkStep(double dt) {
         talk.fade = std::clamp(talk.fade + (float)dt / 0.25f * (talk.on ? 1.f : -1.f), 0.f, 1.f);
         talk.pulse = std::fmod(talk.pulse + (float)dt, 1.2f);
         if (!talk.on) return;
-        if (!playMode || talk.npc < 0 || talk.npc >= (int)npcRt.size() || talk.npc >= (int)npcs.npcs.size() || !npcRt[talk.npc].placed || talk.pages.empty()) { TalkEnd(); return; }
+        if (talk.scene) {   // (a scene's line: nobody to stand by)
+            if (!playMode || !scene.on || talk.pages.empty()) { talk.on = false; return; }
+        } else if (!playMode || talk.npc < 0 || talk.npc >= (int)npcRt.size() || talk.npc >= (int)npcs.npcs.size() || !npcRt[talk.npc].placed || talk.pages.empty()) { TalkEnd(); return; }
+        if (!talk.scene) {
         const NpcDef& n = npcs.npcs[talk.npc];
         if (talk.line < 0 || talk.line >= (int)n.lines.size()) { TalkEnd(); return; }
-        { V3 d = npcRt[talk.npc].pos - player.feet; if (play.dead() || d.x * d.x + d.z * d.z > 16) { TalkEnd(); return; } }   // (dead, or taken away by a teleporter or an event: it ends)
+        V3 d = npcRt[talk.npc].pos - player.feet; if (play.dead() || d.x * d.x + d.z * d.z > 16) { TalkEnd(); return; } }   // (dead, or taken away by a teleporter or an event: it ends)
         talk.page = std::clamp(talk.page, 0, (int)talk.pages.size() - 1);
         int total = talkLetters(talk.pages[talk.page]);
         if (talk.typed < total) {   // typing: a sound for the letters that make one, at most every second letter
             int before = (int)talk.typed; talk.typed = std::min((float)total, talk.typed + 45.f * (float)dt);
             for (int k = before; k < (int)talk.typed; k++) if (talkLetterSounds(talkLetterAt(talk.pages[talk.page], k)) && k - talk.sounded >= 2) { GameSnd(&PlayerSounds::talkLetter); talk.sounded = k; }
         }
+        if (talk.scene) return; const NpcDef& n = npcs.npcs[talk.npc];
         bool last = talk.page + 1 >= (int)talk.pages.size();
         if (talk.typed >= total && last && !talk.reply && !talk.choosing) {   // the line said: its answers (those that can still happen)
             const NpcLine& l = n.lines[talk.line]; talk.answers.clear();
@@ -115,7 +119,7 @@ void App::TalkPick(int shown) {
 
 bool App::TalkKey(WPARAM k, bool repeat) {   // (true: the key was the box's - every key but stopping play and the replay key)
         if (!talk.on) return false;
-        if (k == VK_F5 || k == VK_F8) return false;
+        if (k == VK_F5 || k == VK_F8 || (k == VK_ESCAPE && talk.scene)) return false;
         if (k == VK_ESCAPE && !repeat) { TalkEnd(); return true; }
         if (talk.choosing && !talk.answers.empty()) {
             int c = talk.choice;
@@ -137,7 +141,7 @@ void App::HudFade(ImDrawList* dl, int fromVtx, float alpha) {
 // the designer's box (1920 x 1080, scaled with the height): a dark rounded box with an inner line and side diamonds, the name on an iron
 // plate on its top edge, the typed text (key words bright and bold), NEXT with a pulsing diamond, or the answers stacked on the right
 void App::TalkDraw(ImDrawList* dl) {
-        if (talk.npc < 0 || talk.npc >= (int)npcs.npcs.size() || talk.pages.empty()) return;
+        if ((!talk.scene && (talk.npc < 0 || talk.npc >= (int)npcs.npcs.size())) || talk.pages.empty()) return;
         const float s = rh / 1080.f, W = (float)rw, H = (float)rh;
         int from = dl->VtxBuffer.Size;   // (all of it fades with talk.fade)
         ImFont* f = fontGame ? fontGame : ImGui::GetFont();
@@ -150,7 +154,7 @@ void App::TalkDraw(ImDrawList* dl) {
         UiDiamond(dl, ImVec2(a.x + in, (a.y + b.y) * 0.5f), 6 * s, C(0x6E6E6E, 1), C(0xACACAC, 0.8f), 1 * s);
         UiDiamond(dl, ImVec2(b.x - in, (a.y + b.y) * 0.5f), 6 * s, C(0x6E6E6E, 1), C(0xACACAC, 0.8f), 1 * s);
         {   // the name tag: an iron plate with pointed ends, half above the box, 50 px from its left end
-            std::string name = npcs.npcs[talk.npc].name; for (char& ch : name) ch = (char)std::toupper((unsigned char)ch);
+            std::string name = talk.scene ? talk.who : npcs.npcs[talk.npc].name; for (char& ch : name) ch = (char)std::toupper((unsigned char)ch);
             float th = 44 * s, nw = SpacedWidth(22 * s, name.c_str(), 0.16f), L = a.x + 50 * s, R = L + nw + 2 * 40 * s, cy = a.y, p = th * 0.5f;
             ImVec2 pts[6] = { ImVec2(L, cy), ImVec2(L + p, cy - p), ImVec2(R - p, cy - p), ImVec2(R, cy), ImVec2(R - p, cy + p), ImVec2(L + p, cy + p) };
             dl->AddConvexPolyFilled(pts, 6, C(0x222224, 1));

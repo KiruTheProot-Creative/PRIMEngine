@@ -987,6 +987,7 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
         if (!paused) {
             if (talk.on) { if (pressed(Act::Use)) TalkUse(); }   // talking: Use goes on (or finishes the typing, or picks the answer)
+            else if (SceneOn()) {}   // (a scene: his hands are not his)
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
             else if (pressed(Act::Use) && !menuOn && heroUse.kind) {}   // (his hands are on something)
             else if (pressed(Act::Use) && !menuOn && UseInReach() >= 0) UseGo(UseInReach());   // a chest, a lever, something on the ground

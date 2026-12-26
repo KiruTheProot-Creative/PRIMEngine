@@ -36,6 +36,7 @@
 #include "../src/game/difficulty.h"
 #include "../src/game/lumenlight.h"
 #include "../src/game/cape.h"
+#include "../src/game/cutscene.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2818,9 +2819,20 @@ int main() {
                 for (const V3& p : c.p) { sane &= std::isfinite(p.x + p.y + p.z); lowest = std::min(lowest, p.y); } worst = std::max(worst, c.stretch(px)); for (const MeshVert& w : v) { const V3 p = at + V3{ w.p[0], w.p[1], w.p[2] }; deep = std::max(deep, length(capeOut(p, body, 0, { 0, 0, 1 }) - p) / px); }
                 if (f == 170) still = (hem.z - at.z) / px; if (f == 400) trail = (hem.z - at.z) / px; if (f == 501) fresh = std::fabs(hem.x - at.x) < 4 * px;
             }
-            const bool good = sane && fresh && worst < 1.35 && deep < 0.35 && still > 2 && still < 6 && trail > still + 3 && lowest > 5 && v.size() == idx.size() / 6 * 4 && !v.empty(); ok &= good; char t[160]; snprintf(t, sizeof t, " %s%d: hem %.0f px behind him, running %.0f, stretched %.2f, %.2f px inside;", good ? "" : "FAIL ", q, still, trail, worst, deep); said += t;
+            double facing = 1; for (size_t t = 0; t + 2 < idx.size(); t += 3) { auto P = [&](int k) { const MeshVert& w = v[idx[t + k]]; return V3{ w.p[0], w.p[1], w.p[2] }; }; const MeshVert& w = v[idx[t]]; V3 n = cross(P(1) - P(0), P(2) - P(0)); facing = std::min(facing, dot(n * (1 / std::max(1e-12, length(n))), V3{ w.n[0], w.n[1], w.n[2] })); if (t < idx.size() / 2) facing = std::min(facing, w.uv[0] < 0.5f && w.n[2] > -0.2f ? 1.0 : -1.0); }
+            const bool good = facing > 0.3 && sane && fresh && worst < 1.35 && deep < 0.35 && still > 2 && still < 6 && trail > still + 3 && lowest > 5 && v.size() == idx.size() / 6 * 4 && !v.empty(); ok &= good; char t[160]; snprintf(t, sizeof t, " %s%d: hem %.0f px behind him, running %.0f, stretched %.2f, %.2f px inside;", good ? "" : "FAIL ", q, still, trail, worst, deep); said += t;
         }
         CHECK(ok, "capes:%s", said.c_str());
+    }
+    {   // a scene before a fight: read from its .json; the clock waits for each line; cuts, the camera's curve, where it plays
+        Cutscene c, no; const bool read = c.load("{\"hero\":{\"walks_from_z\":205,\"stops_at_z\":112,\"frames\":93},\"other\":{\"z\":-88,\"turn_him_after\":\"x_reveal\",\"clips\":[{\"frame\":0,\"clip\":\"x_idle\"},{\"frame\":300,\"clip\":\"x_look\"},{\"frame\":340,\"clip\":\"x_look_loop\"},{\"frame\":600,\"clip\":\"x_reveal\"}]},\"text\":[{\"opens\":100,\"text\":\"A light...\\nonce more?\",\"key_words\":[\"light\"]},{\"opens\":330,\"text\":\"No.\",\"key_words\":[]}],\"name_tag\":\"???\",\"title\":{\"frame\":800,\"small\":\"- One -\",\"big\":\"Two\"},\"end\":900,"
+            "\"reveal\":{\"starts\":600,\"slam\":201,\"torches_go_out\":{\"a\":8,\"b\":44},\"fire_along_the_blade_px\":{\"frames\":[77,126],\"reached\":[0,28],\"starts_at\":6},\"torches_come_back_red\":203},\"camera\":[{\"cut_at\":0,\"keys\":[{\"frame\":0,\"eye\":[90,20,200],\"looks_at\":[0,17,190],\"fov\":36},{\"frame\":100,\"eye\":[10,3,0],\"looks_at\":[0,9,-88],\"fov\":42},{\"frame\":200,\"eye\":[7,29,-56],\"looks_at\":[0,29,-88],\"fov\":30}]},{\"cut_at\":500,\"keys\":[{\"frame\":500,\"eye\":[-20,23,44],\"looks_at\":[0,22,112],\"fov\":38}]}]}");
+        CHECK(read && !no.load("{\"camera\":1}") && !no.load("{\"forward_px\":{}}") && c.prefix == "x_" && c.lines.size() == 2 && c.lines[0].text == "A *light*... once more?" && c.lines[0].holds == 299 && c.lines[1].holds == 499 && c.turnAfter == "x_reveal" && c.big == "Two" && c.outNear == 8 && c.outFar == 44 && std::fabs(c.fireTo(600 + 101.5) - 14) < 1e-3, "scene: read from its .json; a line waits for what comes after it");
+        CutsceneRun r; r.on = true; int opened = 0; double at1 = 0, at2 = 0; for (int k = 0; k < 60 * 30; k++) { const int d = r.step(c, 1 / 60.0); if (d & CutsceneRun::Opens) opened++; } at1 = r.t; const int j1 = r.read(c); int over = 0; for (int k = 0; k < 90; k++) r.step(c, 1 / 60.0); at2 = r.t; const bool second = r.open && r.line == 1 && opened == 1; const int j2 = r.read(c); const double after = r.t; for (int k = 0; k < 60 * 30; k++) over += (r.step(c, 1 / 60.0) & CutsceneRun::Over) != 0;
+        CHECK(opened == 1 && at1 == 299 && !j1 && second && at2 > 330 && at2 < 340 && (j2 & CutsceneRun::Jumped) && after == 499 && over == 1 && r.over && r.t == 900, "scene: it waits at %.0f until read, a line read early jumps on to %.0f, over once", at1, after);
+        double jump = 0, v0 = 0; V3 e0, a0, e, a; double fov; c.camera(0, e0, a0, v0); for (double f = 0.5; f < 499; f += 0.5) { c.camera(f, e, a, fov); jump = std::max(jump, length(e - e0)); e0 = e; } c.camera(100, e, a, fov); const bool through = length(e - V3{ 10, 3, 0 }) < 1e-6 && std::fabs(fov - 42) < 1e-6; c.camera(499.5, e0, a0, v0); c.camera(500, e, a, fov);
+        CutsceneStage s; s.at = { 5, 2, 5 }; s.dir = { 0, 0, 1 }; s.px = 0.05; const V3 him = s.world({ 0, 0, -88 }), hero = s.world({ 0, 0, 112 }), right = s.world({ 10, 0, -88 }); s.k = 0.5; const V3 near_ = s.world({ 0, 0, 112 }), behind = s.world({ 0, 0, -142 });
+        CHECK(jump < 2.5 && through && length(e - V3{ -20, 23, 44 }) < 1e-9 && e0.x > 0 && length(him - s.at) < 1e-9 && std::fabs(hero.z - 15) < 1e-9 && right.x < 5 && std::fabs(near_.z - 10) < 1e-9 && std::fabs(behind.z - 2.3) < 1e-9, "scene: the camera glides (%.1f px a half frame at most) and cuts; a short room squeezes the hero's way", jump);
     }
     {   // a boss: its clips' numbers from a .json; its strikes carry it forward; no finisher, not even parried; hits don't stop it; it dodges now and then; the shadow step; saved
         MeshModel m; m.name = "lord"; auto clip = [&](const std::string& n, float frames) { AnimClip c; c.name = "lord_" + n; c.length = frames / 24; m.clips.push_back(c); };

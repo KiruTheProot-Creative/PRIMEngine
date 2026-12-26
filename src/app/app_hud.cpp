@@ -108,7 +108,7 @@ void App::GameHud(ImDrawList* dl) {
         HudVitals(dl); HudMinimap(dl); HudQuest(dl); HudCombat(dl);
         BowCrosshair(dl);   // (aiming the bow)
         MagicWheel(dl);   // (held: over the rest, the vitals still showing)
-        if (talk.fade > 0) HudFade(dl, from, 1 - talk.fade);
+        if (scene.on) HudFade(dl, from, 0); else if (talk.fade > 0) HudFade(dl, from, 1 - talk.fade);
     }
 #define HUD_FRAME const float s = rh / 1080.f, W = (float)rw; (void)W; \
         auto X = [&](float x) { return vx + x * s; }; auto Y = [&](float y) { return vy + y * s; }; auto XR = [&](float fromRight) { return vx + W - fromRight * s; }; (void)X; (void)Y; (void)XR;

@@ -761,14 +761,14 @@ void App::UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumpe
 
 void App::StopVoice(IXAudio2SourceVoice* v) { for (Voice& x : voices) if (x.v == v) { x.v->Stop(); x.v->DestroyVoice(); x.v = nullptr; } voices.erase(std::remove_if(voices.begin(), voices.end(), [](const Voice& q) { return !q.v; }), voices.end()); }
 
-void App::PlayMusic(const SoundUse& m, float fade) {
+void App::PlayMusic(const SoundUse& m, float fade, float from) {
         if (m.empty()) return;
         if (musicV && m.file == musicUse.file) { musicUse = m; musicWaiting = false; return; }   // already playing: it goes on
-        if (!SoundReady(m.file)) { StopMusic(fade); musicPending = m; musicPendingFade = fade; musicWaiting = true; return; }   // (StopMusic first: it forgets what waits)   // (still being read in the background: it starts once it is in - no hitch)
+        if (!SoundReady(m.file)) { StopMusic(fade); musicPending = m; musicPendingFade = fade; musicPendingFrom = from; musicWaiting = true; return; }   // (StopMusic first: it forgets what waits)   // (still being read in the background: it starts once it is in - no hitch)
         musicWaiting = false;
         StopMusic(fade);
         musicUse = m; musicFadeS = std::max(0.f, fade); musicLevel = musicFadeS > 0.01f ? 0.f : 1.f;
-        musicV = PlaySoundIn(SND_MUSIC, m, 1, nullptr, TAG_MUSIC, true);
+        if (from > 0) if (auto w = LoadSound(m.file)) musicFrom = (UINT32)((double)from * w->rate); musicV = PlaySoundIn(SND_MUSIC, m, 1, nullptr, TAG_MUSIC, true); if (from > 0) musicFrom = 0;
         if (musicV) musicV->SetVolume(musicLevel * m.volume * CatVolume(SND_MUSIC));
     }
 
@@ -779,7 +779,7 @@ void App::StopMusic(float fade) {
     }
 
 void App::UpdateMusic(double dt) {
-        if (musicWaiting && SoundReady(musicPending.file)) { SoundUse m = musicPending; musicWaiting = false; PlayMusic(m, musicPendingFade); }   // (read now: it starts)
+        if (musicWaiting && SoundReady(musicPending.file)) { SoundUse m = musicPending; musicWaiting = false; PlayMusic(m, musicPendingFade, musicPendingFrom); }   // (read now: it starts)
         float base = CatVolume(SND_MUSIC);
         if (musicV) { musicLevel = std::min(1.f, musicLevel + (float)dt / std::max(0.01f, musicFadeS)); musicV->SetVolume(musicLevel * musicUse.volume * base); }
         for (MusicOut& o : musicOut) {

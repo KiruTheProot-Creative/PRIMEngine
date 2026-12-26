@@ -504,6 +504,7 @@ void App::PlayHud(ImDrawList* dl) {
         }
         GameHud(dl);   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
         if (playMode && talk.fade > 0) TalkDraw(dl);   // (talking: the dialogue box; app_talk.cpp)
+        SceneDraw(dl);   // (a boss's scene: his name, skipping it; app_cutscene.cpp)
         if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle
             float a = std::min(1.f, bigMsgT / 0.6f);
             ImGui::PushFont(nullptr, ImGui::GetFontSize() * 1.8f); ImVec2 ts = ImGui::CalcTextSize(bigMsg.c_str()); ImVec2 p(vx + (W - ts.x) * 0.5f, vy + H * 0.25f);

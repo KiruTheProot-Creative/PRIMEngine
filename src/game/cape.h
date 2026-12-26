@@ -21,6 +21,7 @@ struct Cape {
     bool hung = false;                               // it has its place in the world (else it starts hanging still)
     void make(const CapeShape& s, int quality);      // its own grid, finer or coarser than the model's
     // hang: every point of it at rest, where the wearer's back has them now. back: away from his back. floor: the ground's height. px: blocks a model pixel
+    V3 backOf(const std::vector<V3>& hang, V3 otherwise) const;   // the way his back looks now (he may turn inside a clip); lying down: as given
     void step(double dt, const CapeCloth& c, const std::vector<V3>& hang, V3 back, const std::vector<BodyBox>& body, double floor, V3 wind, double px);
     void mesh(const std::vector<BodyBox>& body, V3 back, double px, V3 origin, std::vector<MeshVert>& v, std::vector<uint32_t>& idx) const;   // both sides, 0.5 pixels apart, seen from origin
     double stretch(double px) const;                 // the worst of its lengths against rest (1: as at rest)

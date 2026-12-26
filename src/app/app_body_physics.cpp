@@ -31,7 +31,7 @@ float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised 
     }
 void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
         if (!playMode || play.dead() || playerInvuln > 0 || dmg <= 0) return;
-        if (bossEnd.on) return;
+        if (SceneOn()) return;
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; ClipEvent("hero_is_cut", player.feet + V3{ 0, 1.1, 0 }); if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
@@ -407,6 +407,8 @@ void App::FinisherCamera(V3& eye, V3& fwd, float& fov) {   // during a finisher:
             finCamW = std::min(1.f, finCamW + (float)dt / 0.15f);
         } else if (bossEnd.on) {   // a boss's defeat
             V3 ce, tg; float fv = 46; BossCamera(ce, tg, fv); V3 e = ce - tg; const double L = length(e); if (L > 1e-3) { Hit h; const V3 ed = e * (1 / L); if (world->raycast(tg, ed, L, h)) ce = tg + ed * std::max(0.4, h.t - 0.25); } finCamEye = ce; finCamFwd = normalize(tg - ce); finCamFov = fv; finCamW = std::min(1.f, finCamW + (float)dt / 0.4f);
+        } else if (scene.on && scene.run.on && scene.c) {   // the scene before a boss's fight
+            V3 ce, tg; float fv = 40; SceneCamera(ce, tg, fv); V3 e = ce - tg; const double L = length(e); if (L > 1e-3) { Hit h; const V3 ed = e * (1 / L); if (world->raycast(tg, ed, L, h)) ce = tg + ed * std::max(0.4, h.t - 0.25); } finCamEye = ce; finCamFwd = normalize(tg - ce); finCamFov = fv; finCamW = 1;
         } else finCamW = std::max(0.f, finCamW - (float)dt / 0.35f);
         if (finCamW <= 0) return;
         double k = finCamW * finCamW * (3 - 2 * finCamW);

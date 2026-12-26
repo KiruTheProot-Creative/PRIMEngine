@@ -17,7 +17,7 @@ static std::vector<std::string> spellWrap(App* a, const std::string& text, float
 
 // ---------------------------------------------------------------- the wheel, casting
 void App::UpdateWheel(double dt) {   // (real time: the wheel itself is not slowed)
-        bool can = playMode && Playing() && !paused && !menuOn && !talk.on && !zoneRun.stage && !bossEnd.on && !Frozen() && !play.dead() && heroFin.which < 0 && GetForegroundWindow() == hwnd;
+        bool can = playMode && Playing() && !paused && !menuOn && !talk.on && !zoneRun.stage && !SceneOn() && !Frozen() && !play.dead() && heroFin.which < 0 && GetForegroundWindow() == hwnd;
         bool want = (can && ActDown(Act::Wheel)) || wheelForce;   // (wheelForce: the quick look holds it open)
         if (want && !wheelOn) {
             wheelOn = true; wheelAim = ImVec2(0, 0); wheelSel = -1;
