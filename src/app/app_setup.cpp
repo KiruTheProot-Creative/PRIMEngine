@@ -869,7 +869,7 @@ void App::OnDrop(HDROP d) {
         DragFinish(d); SetForegroundWindow(hwnd);
         if (importFiles.empty()) return;
         wantPopup = "Import images"; editorOpen = false;
-        if (screen == Screen::Game) { paused = false; inventory = true; Capture(false); } else libraryOpen = true;
+        if (screen == Screen::Game) { paused = false; Capture(false); } else libraryOpen = true;   // (it also said the old item list was open: nobody draws that any more, and until Esc no key and no click did anything)
         SetForegroundWindow(hwnd);
     }
 
@@ -991,7 +991,7 @@ void App::InputWatch() {   // (after the window's news is in, before the panels 
 
 void App::Capture(bool on) {
         if (captured == on) return; if (on && shotDir.empty() && !bench.replay && GetForegroundWindow() != hwnd) return;   // (another program is in front: never take the mouse from there)
-        captured = on; ShowCursor(on ? FALSE : TRUE);
+        captured = on; ShowCursor(on ? FALSE : TRUE); if (on) inventory = shapeMenu = brushMenu = false;   // (a click into the picture beside an open Q menu: it is over. It stayed open behind the picture, and the engine waited for it: everything moved, nothing answered)
         ImGuiIO& io = ImGui::GetIO();
         if (on) {
             io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
@@ -1084,13 +1084,13 @@ void App::OnKey(WPARAM k, bool repeat) {
         if (Down(VK_CONTROL) && k == 'C' && toolMode && toolSel == 1) { SelCopy(); return; }
         if (Down(VK_CONTROL) && k == 'V' && toolMode && toolSel == 1) { SelPaste(); return; }
         if (Down(VK_CONTROL) && k == 'D' && sel == Sel::Object) { DuplicateObject(selIndex); return; }
-        if (k == 'E' && !paused) { if (EditorView()) { Capture(false); focusAssets = true; } else { inventory = !inventory; editorOpen = false; shapeMenu = false; Capture(!inventory); } return; }
+        if (k == 'E' && !paused && !repeat) { if (EditorView()) { Capture(false); focusAssets = true; } else { inventory = !inventory; editorOpen = false; shapeMenu = false; Capture(!inventory); } return; }
         if (k == 'T' && !repeat && !paused && !inventory) {   // block hotbar <-> tool hotbar
             toolMode = !toolMode; shapeMenu = brushMenu = false; EndStroke(); bmode = BuildMode::Normal; bStage = 0;   // (build modes: back to Normal)
             if (toolMode && EditorView()) sel = Sel::Tool; else if (sel == Sel::Tool) sel = Sel::World;
             Toast(toolMode ? "Tools (T: back to blocks, Q: brush options)" : "Blocks"); return;
         }
-        if (k == 'Q' && !paused && !inventory) {
+        if (k == 'Q' && !paused && !repeat && !inventory) {
             if (toolMode) { brushMenu = !brushMenu; shapeMenu = false; Capture(!brushMenu); }
             else { shapeMenu = !shapeMenu; shapeSearch.clear(); Capture(!shapeMenu); }
             return;

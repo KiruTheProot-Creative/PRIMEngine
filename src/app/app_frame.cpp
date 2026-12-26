@@ -49,6 +49,10 @@ int App::RunQuickLook() {
                     GUITHREADINFO gi{}; gi.cbSize = sizeof gi; if (GetGUIThreadInfo(GetCurrentThreadId(), &gi)) menu |= (gi.flags & GUI_INMENUMODE) != 0; FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); }
                 Log("Alt and F10: " + std::to_string(slow) + " ms at most, menu " + std::to_string(menu)); if (menu || slow > 150) blocked += " Alt stops the window";
             }
+            {   // a click into the picture beside an open Q menu: the menu is over, the keys and the mouse work again
+                const Screen s0 = screen; playMode = false; paused = false; captured = false; shapeMenu = true; screen = Screen::Game; Capture(true); const bool plays = Playing(); Capture(false); shapeMenu = false; screen = s0;
+                heard.keys = 0; SendMessageA(hwnd, WM_KEYDOWN, VK_F13, 1); SendMessageA(hwnd, WM_KEYUP, VK_F13, 0xC0000001); Log("Input: plays after a click beside a menu " + std::to_string(plays) + ", keys heard " + std::to_string(heard.keys)); if (!plays || heard.keys != 1) blocked += " a click beside an open menu leaves him deaf, or the keys aren't counted";
+            }
             captured = cap0; playMode = play0; paused = false; Log(blocked.empty() ? "freezes are reported, questions can always be answered: yes" : "FAILED: " + blocked);
         }
         auto waitLoaded = [&]() {
@@ -1276,6 +1280,7 @@ void App::Frame(double dt) {
         FrameBody(dt); StateWatch();
         CpuMark("waiting for the screen (VSync) or the card");
         const HRESULT shown = swap->Present(settings.vsync ? 1 : 0, (!settings.vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        PresentWatch(shown); CoverWatch(); HearWatch();
         if (FAILED(shown) && !presentBad) { presentBad = true; char t[160]; snprintf(t, sizeof t, "the graphics card stopped answering (0x%08X, reason 0x%08X)", (unsigned)shown, (unsigned)dev->GetDeviceRemovedReason()); HangNote(t); LogE(t); }
         CpuMark("letting go of old pictures"); retired.clear();
         CpuMark("frame cap (waiting on purpose)"); FrameCap();

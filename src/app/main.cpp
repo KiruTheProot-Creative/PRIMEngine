@@ -141,10 +141,12 @@ void HangStart() {
 
 static LRESULT Handle(HWND h, UINT m, WPARAM w, LPARAM l);
 static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {   // what the window is told goes into the log (not the mouse, not every key), and what took long
+    if (g_app && g_app->hwnd == h) g_app->Hear(m, w, l);
     switch (m) {
     case WM_SETFOCUS: LogD("Window: it gets the keys"); break; case WM_KILLFOCUS: LogD("Window: it loses the keys"); break; case WM_ACTIVATEAPP: LogD(w ? "Window: the program becomes active" : "Window: another program becomes active"); break;
     case WM_ENTERSIZEMOVE: LogD("Window: being moved or sized"); break; case WM_EXITSIZEMOVE: LogD("Window: let go"); break; case WM_DISPLAYCHANGE: LogI("Window: the screen's size changed"); break; case WM_DEVICECHANGE: LogD("Window: a device came or went"); break; case WM_CLOSE: LogI("Window: asked to close"); break;
     case WM_POWERBROADCAST: LogI(w == PBT_APMSUSPEND ? "The PC goes to sleep" : w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND ? "The PC woke up" : "The PC's power changed"); HangBeat(); break; case WM_SYSCOMMAND: { char b[64]; snprintf(b, sizeof b, "Window: system command 0x%04X", (unsigned)(w & 0xFFF0)); LogD(b); break; }
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: { char b[200]; const ImGuiContext* g = ImGui::GetCurrentContext(); snprintf(b, sizeof b, "Window: %s click at %d,%d, the mouse %s, over %s", m == WM_LBUTTONDOWN ? "left" : "right", (int)(short)LOWORD(l), (int)(short)HIWORD(l), g_app && g_app->captured ? "is caught" : "is free", g && g->HoveredWindow ? g->HoveredWindow->Name : "nothing"); LogD(b); break; }
     case WM_KEYDOWN: case WM_SYSKEYDOWN: if (!(l & (1 << 30)) && ((w >= VK_F1 && w <= VK_F12) || w == VK_MENU || w == VK_ESCAPE || w == VK_LWIN || w == VK_RWIN || w == VK_SNAPSHOT || (m == WM_SYSKEYDOWN && w == VK_TAB))) LogD("Key: " + std::string(w == VK_MENU ? "Alt" : w == VK_ESCAPE ? "Esc" : w == VK_TAB ? "Alt+Tab" : w == VK_SNAPSHOT ? "Print" : w >= VK_F1 && w <= VK_F12 ? "F" + std::to_string(w - VK_F1 + 1) : "Windows")); break;
     }
     const unsigned outer = g_msgNow.exchange(m); const auto t0 = std::chrono::steady_clock::now(); const LRESULT r = Handle(h, m, w, l); g_msgNow = outer;

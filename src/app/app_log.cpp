@@ -40,7 +40,7 @@ void App::FrameLog(std::chrono::steady_clock::time_point began) {   // at the en
         if (ms > most) { if (uiClock - logSlowAt > 0.7 || ms > 400) { const std::string more = logSlowMore ? " (and " + std::to_string(logSlowMore) + " more slow ones since the last line)" : ""; snprintf(b, sizeof b, "Slow frame: %.0f ms: ", ms); const std::string s = b + FrameSteps(6) + more; if (ms > 250) LogW(s); else LogD(s); logSlowAt = uiClock; logSlowMore = 0; } else logSlowMore++; }
         if (logTenAt.time_since_epoch().count() == 0) logTenAt = now; const double sec = std::chrono::duration<double>(now - logTenAt).count(); if (sec < 10) return;
         PROCESS_MEMORY_COUNTERS pm{}; pm.cb = sizeof pm; K32GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm); unsigned long long card = 0; { ComPtr<IDXGIDevice> dx; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIAdapter3> a3; DXGI_QUERY_VIDEO_MEMORY_INFO vi{}; if (SUCCEEDED(dev.As(&dx)) && SUCCEEDED(dx->GetAdapter(&ad)) && SUCCEEDED(ad.As(&a3)) && SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vi))) card = vi.CurrentUsage; }
-        const V3 p = playMode ? player.feet : camPos; snprintf(b, sizeof b, "%.0f fps, slowest %.0f ms; memory %.0f MB, card %.0f MB; %zu chunks, %zu objects, %zu sounds; sun maps %d whole, %d in slices; at %.0f %.0f %.0f%s", logFrames / sec, logWorst, pm.WorkingSetSize / 1048576.0, card / 1048576.0, gpu.size(), objects.size(), voices.size(), sunWhole - logSunWhole, sunSwaps - logSunSwaps, p.x, p.y, p.z, front ? "" : " (in the background)");
+        const V3 p = playMode ? player.feet : camPos; snprintf(b, sizeof b, "%.0f fps, slowest %.0f ms; memory %.0f MB, card %.0f MB; %zu chunks, %zu objects, %zu sounds; sun maps %d whole, %d in slices; heard %u keys, %u clicks, %u mouse moves, the slowest %u ms late; at %.0f %.0f %.0f%s", logFrames / sec, logWorst, pm.WorkingSetSize / 1048576.0, card / 1048576.0, gpu.size(), objects.size(), voices.size(), sunWhole - logSunWhole, sunSwaps - logSunSwaps, heard.keys, heard.clicks, heard.raw + heard.moves, heard.late, p.x, p.y, p.z, front ? "" : " (in the background)"); heard.keys = heard.clicks = heard.raw = heard.moves = heard.late = heard.rawWas = 0;
         LogD(b); logSunWhole = sunWhole; logSunSwaps = sunSwaps; logTenAt = now; logFrames = 0; logWorst = 0; logSum = 0;
     }
 
@@ -51,4 +51,49 @@ void App::LogWindow() {
         ImGui::BeginChild("##ll", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar); const std::string find = Lower(logFind);
         for (const LogEntry& e : logLines) { if (e.level == LogLevel::Debug && !logAll) continue; if (!find.empty() && Lower(e.text).find(find) == std::string::npos) continue; ImGui::PushStyleColor(ImGuiCol_Text, e.level == LogLevel::Error ? ImVec4(1, 0.4f, 0.35f, 1) : e.level == LogLevel::Warn ? ImVec4(1, 0.8f, 0.35f, 1) : e.level == LogLevel::Debug ? ImVec4(0.6f, 0.6f, 0.62f, 1) : ImVec4(0.88f, 0.88f, 0.88f, 1)); ImGui::TextUnformatted(e.text.c_str()); ImGui::PopStyleColor(); }
         if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4) ImGui::SetScrollHereY(1); ImGui::EndChild(); ImGui::End();
+    }
+
+// what the window's picture path says: a frozen screen while the game goes on shows nowhere else
+void App::PresentWatch(HRESULT got) {
+        if (got != presentWas) { char b[200]; snprintf(b, sizeof b, "Showing the picture: 0x%08X%s", (unsigned)got, got == S_OK ? " (fine)" : got == DXGI_STATUS_OCCLUDED ? " (Windows says nobody can see the window)" : got == DXGI_STATUS_MODE_CHANGED ? " (the screen's mode changed)" : ""); presentWas = got; if (FAILED(got)) LogE(b); else LogI(b); }
+    }
+
+// ---------------------------------------------------------------- who has the screen: another window in front, or lying over ours and taking the clicks
+std::string App::WhoseWindow(HWND w) const {
+        if (!w) return "nobody"; DWORD pid = 0; GetWindowThreadProcessId(w, &pid); std::string exe = "?"; if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) { wchar_t path[MAX_PATH] = {}; DWORD n = MAX_PATH; if (QueryFullProcessImageNameW(p, 0, path, &n)) exe = fs::path(path).filename().u8string(); CloseHandle(p); }
+        char cls[128] = {}; GetClassNameA(w, cls, sizeof cls); RECT r{}; GetWindowRect(w, &r); const LONG_PTR ex = GetWindowLongPtrA(w, GWL_EXSTYLE); char b[420]; snprintf(b, sizeof b, "%s, window class \"%s\", at %ld,%ld %ldx%ld%s%s%s", exe.c_str(), cls, r.left, r.top, r.right - r.left, r.bottom - r.top, ex & WS_EX_TOPMOST ? ", always on top" : "", ex & WS_EX_LAYERED ? ", can be see-through" : "", ex & WS_EX_TRANSPARENT ? ", lets clicks through" : ""); return b;   // (not its title: that is nobody's business)
+    }
+void App::CoverWatch() {
+        if (!shotDir.empty()) return; const HWND front = GetForegroundWindow(); if (front != frontWas) { frontWas = front; LogI(front == hwnd ? "In front now: this window" : "In front now: " + WhoseWindow(front)); }
+        if (uiClock - coverAt < 0.25 && uiClock >= coverAt) return; coverAt = uiClock; const bool hung = IsHungAppWindow(hwnd) != 0; if (hung != hungWas) { hungWas = hung; if (hung) LogE("Windows thinks this window doesn't answer any more (though it does)"); else LogI("Windows sees that the window answers again"); }
+        POINT p{}; HWND over = nullptr; RECT c{}; if (!asleep && GetCursorPos(&p) && GetClientRect(hwnd, &c)) { POINT q = p; ScreenToClient(hwnd, &q); if (PtInRect(&c, q)) over = GetAncestor(WindowFromPoint(p), GA_ROOT); }
+        if (over == hwnd) over = nullptr; if (over == coverWas) return; coverWas = over; if (over) LogW("ANOTHER WINDOW LIES OVER THIS ONE where the mouse is, it gets the clicks: " + WhoseWindow(over)); else LogI("Nothing lies over the window where the mouse is");
+    }
+
+// ---------------------------------------------------------------- the keys and the mouse: what is really pressed, what the window hears of it, what the engine makes of it.
+// When it doesn't react although the picture goes on, one of the three is where it stops - each has its own line
+void App::Hear(UINT m, WPARAM w, LPARAM l) {   // (every message the window gets)
+        int vk = 0; switch (m) { case WM_KEYDOWN: case WM_SYSKEYDOWN: vk = (int)(w & 255); if (l & (1 << 30)) { if (!(GetAsyncKeyState(vk) & 0x8000) && uiClock - heard.saidAt[0] > 5) { heard.saidAt[0] = uiClock; LogW("INPUT: the window hears a held key (" + KeyLabel(vk) + "), but asked directly Windows says nothing is pressed: walking and building ask directly"); } return; } heard.keys++; break;
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: vk = VK_LBUTTON; heard.clicks++; break; case WM_RBUTTONDOWN: case WM_RBUTTONDBLCLK: vk = VK_RBUTTON; heard.clicks++; break; case WM_INPUT: heard.raw++; break; case WM_MOUSEMOVE: heard.moves++; break; default: return; }
+        if (vk) heard.told[vk] = true; const DWORD age = GetTickCount() - (DWORD)GetMessageTime(); if (age < 600000) { heard.late = std::max(heard.late, (unsigned)age); if (age > 250 && uiClock - heard.saidAt[1] > 2) { heard.saidAt[1] = uiClock; LogW("INPUT: a key or mouse message came " + std::to_string(age) + " ms late"); } }
+    }
+void App::HearWatch() {   // (once a frame)
+        if (!shotDir.empty() || bench.on) return; Heard& h = heard; const bool front = GetForegroundWindow() == hwnd && !asleep, swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0; auto say = [&](int which, double every, const std::string& s, bool state) { if (uiClock - h.saidAt[which] < every && h.saidAt[which] > 0) return; h.saidAt[which] = uiClock; LogE("INPUT: " + s + (state ? "\n" + InputState() + "  more: item list " + std::to_string(inventory) + ", shapes " + std::to_string(shapeMenu) + ", brush " + std::to_string(brushMenu) + ", waiting " + std::to_string(Frozen()) + ", handle dragged " + std::to_string(gizDrag) + ", tools " + std::to_string(toolMode) : std::string())); };
+        if (!front) { for (int i = 0; i < 256; i++) { h.wait[i] = 0; h.was[i] = true; } h.deafT = h.stillT = h.rawT = 0; h.inVain = 0; return; }
+        POINT p{}; GetCursorPos(&p); RECT c{}; GetClientRect(hwnd, &c); POINT q = p; ScreenToClient(hwnd, &q); const bool over = PtInRect(&c, q) && GetAncestor(WindowFromPoint(p), GA_ROOT) == hwnd;
+        const int look[] = { VK_LBUTTON, VK_RBUTTON, 'W', 'A', 'S', 'D', 'E', 'Q', VK_SPACE, VK_ESCAPE }; bool walk = false;
+        for (int vk : look) {   // 1. pressed, but the window is never told
+            const bool mouse = vk <= VK_RBUTTON, now = (GetAsyncKeyState(vk) & 0x8000) != 0; if (vk >= 'A' && vk <= 'Z' && vk != 'E' && vk != 'Q' && now) walk = true;
+            if (now && !h.was[vk] && !(mouse && (swapped || !over))) { if (!h.told[vk]) h.wait[vk] = 0.001f; if (vk == VK_LBUTTON && !captured) h.clickAt = uiClock; } h.was[vk] = now;
+            if (h.told[vk]) { h.told[vk] = false; h.wait[vk] = 0; } else if (h.wait[vk] > 0 && (h.wait[vk] += (float)frameDt) > 0.3f) { h.wait[vk] = 0; const HWND f = GetFocus(); say(2, 1, std::string(mouse ? "a mouse button" : "the key " + KeyLabel(vk)) + " was pressed, but this window was never told. The keys go to " + (f == hwnd ? "this window" : f ? WhoseWindow(f) : "no window of this program"), false); }
+        }
+        const bool text = ImGui::GetIO().WantTextInput;   // 2. told, but the engine makes nothing of it
+        if (walk && !text && !Playing() && !paused && !menuOn && !talk.on) { if ((h.deafT += frameDt) > 0.8) { say(3, 8, "walking keys are held, but the engine isn't playing right now", true); h.deafT = 0; } } else h.deafT = 0;
+        const V3 at = player.feet; if (walk && Playing() && !text && !SceneOn() && !zoneRun.stage && !play.dead() && length(at - h.at) < 1e-6) { if ((h.stillT += frameDt) > 1.2) { say(4, 8, "walking keys are held and the engine is playing, but he doesn't move (a wall, or something holds him)", true); h.stillT = 0; } } else h.stillT = 0; h.at = at;
+        if (h.clickAt > 0 && uiClock - h.clickAt > 0.35) { h.clickAt = -9; if (captured || ImGui::GetCurrentContext()->ActiveId) h.inVain = 0; else if (const ImGuiWindow* w = ImGui::GetCurrentContext()->HoveredWindow; !w || !strncmp(w->Name, "Viewport", 8)) { if (++h.inVain >= 2) { say(5, 3, "clicks into the picture catch nothing", true); h.inVain = 0; } } }
+        if (captured) {   // 3. the mouse moves, but the looking around hears nothing
+            if (h.raw == h.rawWas && (std::abs(p.x - h.cur.x) + std::abs(p.y - h.cur.y)) > 0) { if ((h.rawT += frameDt) > 0.25) { h.rawT = 0; UINT n = 0; GetRegisteredRawInputDevices(nullptr, &n, sizeof(RAWINPUTDEVICE)); std::vector<RAWINPUTDEVICE> v(n ? n : 1); std::string who = "nobody"; if (n && GetRegisteredRawInputDevices(v.data(), &n, sizeof(RAWINPUTDEVICE)) != (UINT)-1) for (UINT i = 0; i < n; i++) if (v[i].usUsagePage == 1 && v[i].usUsage == 2) who = v[i].hwndTarget == hwnd ? "this window" : v[i].hwndTarget ? WhoseWindow(v[i].hwndTarget) : "whoever has the keys"; RAWINPUTDEVICE rid{ 0x01, 0x02, 0, hwnd }; RegisterRawInputDevices(&rid, 1, sizeof rid); say(6, 1, "the mouse moves, but the looking around hears nothing. Its news went to: " + who + ". Asked for again", false); } }
+            else if (h.raw != h.rawWas) h.rawT = 0;
+        } else h.rawT = 0;
+        h.cur = p; h.rawWas = h.raw;
     }
