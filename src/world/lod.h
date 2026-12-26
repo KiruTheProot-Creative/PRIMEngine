@@ -66,7 +66,7 @@ struct LodJob {
     I3 c0{}; int span = 0;           // type 1: the chunks it reads - span^3 from c0 - and their summaries (shared, never changed)
     std::vector<std::shared_ptr<const LodSummary>> sums;
 };
-struct LodResult { int type = 0; uint64_t epoch = 0; I3 c{}; int k = 0; LodSummary sum; MeshData mesh; };
+struct LodResult { int type = 0; uint64_t epoch = 0; I3 c{}; int k = 0; LodSummary sum; MeshData mesh; FaceSort sort; };
 class LodWorkers {
 public:
     explicit LodWorkers(const BlockRegistry& r) : reg(r) {}

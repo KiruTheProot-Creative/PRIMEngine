@@ -486,6 +486,7 @@ void MeshWorkers::run() {
             job = std::move(jobs.front()); jobs.pop_front(); busy++;
         }
         ChunkMesh cm; buildMesh(reg, job, cm);
+        if (faceSorting()) { sortByFacing(cm.opaque, cm.sortO); sortByFacing(cm.cutout, cm.sortC); }
         std::lock_guard<std::mutex> l(m); done.push_back(std::move(cm)); busy--;
     }
 }

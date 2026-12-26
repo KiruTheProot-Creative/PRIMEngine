@@ -128,7 +128,7 @@ int main() {
         MeshWorkers mw(reg); mw.start(4);
         size_t direct = 0; int jobs = 0;
         auto t0 = std::chrono::steady_clock::now();
-        for (auto& kv : t.chunks) { MeshInput in; gatherInput(t, kv.first, in); MeshInput copy = in; ChunkMesh d; buildMesh(reg, copy, d); direct += d.opaque.i.size() + d.cutout.i.size(); mw.submit(std::move(in)); jobs++; }
+        for (auto& kv : t.chunks) { MeshInput in; gatherInput(t, kv.first, in); MeshInput copy = in; ChunkMesh d; buildMesh(reg, copy, d); { FaceSort fs; sortByFacing(d.opaque, fs); sortByFacing(d.cutout, fs); } direct += d.opaque.i.size() + d.cutout.i.size(); mw.submit(std::move(in)); jobs++; }
         double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         std::vector<ChunkMesh> got; while (got.size() < (size_t)jobs) { mw.collect(got); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         size_t threaded = 0; for (auto& g : got) threaded += g.opaque.i.size() + g.cutout.i.size();
@@ -244,7 +244,7 @@ int main() {
             for (int t = 0; t < 4000 && (int)got.size() < groups; t++) { lw.collect(got); std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
             for (auto& r : got) {
                 auto dget = [&](I3 c) -> const LodSummary* { auto it = direct.find(c); return it == direct.end() ? nullptr : it->second.get(); };
-                std::vector<uint16_t> cells, fl; lodGroupCells(reg, r.k, r.c, dget, cells, &fl); MeshData md; lodMesh(reg, r.k, cells, md, &fl);
+                std::vector<uint16_t> cells, fl; lodGroupCells(reg, r.k, r.c, dget, cells, &fl); MeshData md; lodMesh(reg, r.k, cells, md, &fl); { FaceSort fs; sortByFacing(md, fs); }   // (the workers sort by side: facing.h)
                 bool same = md.v.size() == r.mesh.v.size() && md.i == r.mesh.i;
                 for (size_t i = 0; same && i < md.v.size(); i++) same = std::memcmp(&md.v[i], &r.mesh.v[i], sizeof(Vtx)) == 0;
                 meshesSame += same && !md.i.empty();
