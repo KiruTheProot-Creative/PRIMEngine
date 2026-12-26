@@ -9,7 +9,7 @@ int App::UseInReach(const char** label) const {   // the chest, lever or thing o
         if (!playMode || zoneRun.stage || SceneOn() || heroUse.kind || heroLedge || heroSwim || heroResting || talk.on || !player.onGround || player.flying || play.dead() || heroSt.locked || heroCombat.busy || heroFin.which >= 0 || heroRollOn) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bs = -1;
         for (const WorldObject& o : objects) {
-            const bool chest = o.kind == ObjKind::Chest, lever = o.kind == ObjKind::Lever, pick = o.kind == ObjKind::Pickup && o.pickup.byHand, beacon = o.kind == ObjKind::Beacon; if (!chest && !lever && !pick && !beacon) continue;
+            const bool chest = o.kind == ObjKind::Chest, lever = o.kind == ObjKind::Lever, pick = o.kind == ObjKind::Pickup && o.pickup.byHand, beacon = o.kind == ObjKind::Beacon, button = o.kind == ObjKind::Button; if (!chest && !lever && !pick && !beacon && !button) continue; if (button && pressT.count(o.id)) continue;
             const double away = std::max({ std::fabs(o.pos.x - player.feet.x), std::fabs(o.pos.y - player.feet.y), std::fabs(o.pos.z - player.feet.z) }); if (away > (beacon ? 24 : 6) || Gone(o)) continue;
             if (inv.has(o.id) && (!lever || o.use.stays)) continue;   // (empty, taken, pulled for good)
             FrameRef f = ModelOf(o); if (!f) continue; Box3 b = objectBounds(o, *f);
@@ -17,7 +17,7 @@ int App::UseInReach(const char** label) const {   // the chest, lever or thing o
             V3 c = useMiddle(o, *f); if (!pick && !beacon && !useInFront(o, *f, player.feet)) continue;
             V3 rel = player.feet - c; rel.y = 0; const double reach = pick ? 1.7 : 1.3 + (beacon ? 0.5 + useHalf(o, *f, rel * (1 / std::max(0.05, length(rel)))) : useHalf(o, *f, useFront(o))); double s = doorReachScore(rel, fwd, reach);
             if (s < 0 && pick && length(rel) < 0.8) s = 0.4;   // (standing on it)
-            if (s > bs) { bs = s; best = (int)o.id; if (label) *label = chest ? "OPEN" : lever ? "PULL" : beacon ? "LIGHT THE BEACON" : "PICK UP"; }
+            if (s > bs) { bs = s; best = (int)o.id; if (label) *label = chest ? "OPEN" : lever ? "PULL" : beacon ? "LIGHT THE BEACON" : button ? "PRESS" : "PICK UP"; }
         }
         if (best < 0) if (const int b = BossSwordInReach(); b >= 0) { best = b; if (label) *label = "PULL IT OUT"; }
         return best;
@@ -32,6 +32,10 @@ bool App::UseGo(int id) {   // Use on it: off he goes
                 V3 at; if (BossSwordInReach(&at) != id) return false; heroUse = HeroUseRun{}; heroUse.kind = 6; heroUse.id = o.id; auto hm = meshModels.find(game.player.bodyModel); if (hm == meshModels.end() || !heroAnimOn || hm->second.findClip(useClip(6)) < 0) { UseDo(); heroUse = HeroUseRun{}; return true; }
                 const double px = HeroBodyScale() / 16.0; V3 to = at - player.feet; to.y = 0; const double l = length(to); to = l > 0.05 ? to * (1 / l) : V3{ std::sin(heroYaw), 0, std::cos(heroYaw) }; heroUse.to.yaw = std::atan2(to.x, to.z); heroUse.to.feet = at - to * (13 * px); heroUse.to.feet.y = player.feet.y;
                 combatCancel(heroCombat); bowCancel(heroBow); castCancel(heroCast); heroTargetOn = false; heroCrouchOn = false; if (heroDraw.stage != WeaponDraw::Away) heroDraw.putAway(); return true;
+            }
+            if (o.kind == ObjKind::Button) {   // a button: a press, at once
+                if (!o.use.key.empty() && !inv.keys.count(o.use.key)) { Toast("Locked: it needs the " + o.use.key); GameSnd(&PlayerSounds::doorLocked, SND_WORLD); return false; }
+                heroUse = HeroUseRun{}; heroUse.id = o.id; UseDo(); heroUse = HeroUseRun{}; return true;
             }
             const int kind = o.kind == ObjKind::Chest ? 1 : o.kind == ObjKind::Lever ? 2 : o.kind == ObjKind::Pickup ? 3 : o.kind == ObjKind::Beacon ? 5 : 4;
             if ((kind <= 2 || kind == 5) && !o.use.key.empty() && !inv.keys.count(o.use.key)) { Toast("Locked: it needs the " + o.use.key); GameSnd(&PlayerSounds::doorLocked, SND_WORLD); return false; }
@@ -91,14 +95,11 @@ void App::UseDo() {   // what it does
                 Signal(When::ChestOpened, o.name);
             } else if (o.kind == ObjKind::Lever) {
                 const bool on = !inv.has(o.id); if (on) inv.taken[o.id] = -1; else inv.taken.erase(o.id);
-                if (!o.use.opens.empty()) for (size_t q = 0; q < objects.size(); q++) {
-                    if (objects[q].name != o.use.opens || objects[q].id == o.id) continue; const ObjKind k = objects[q].kind; const uint32_t qid = objects[q].id;
-                    if (k == ObjKind::Door) { if (on) { evHeld.insert(qid); doorRt[qid].open(); } else { evHeld.erase(qid); DoorRuntime& r = doorRt[qid]; if (r.state == DoorRuntime::Open || r.state == DoorRuntime::Opening) { r.state = DoorRuntime::Closing; r.t = 0; } } }
-                    else if (k == ObjKind::Contraption) { if (on) evHeld.insert(qid); else evHeld.erase(qid); }
-                    else if (k == ObjKind::Platform) evKick.insert(qid);
-                    else { if (evOff.count(qid)) evOff.erase(qid); else evOff.insert(qid); }   // (a light, a fire: on and off)
-                }
+                WorkThings(o, on ? 1 : 0);
                 Signal(on ? When::LeverPulled : When::LeverBack, o.name);
+            } else if (o.kind == ObjKind::Button) {
+                pressT[o.id] = 0.45f; if (o.use.stays) inv.taken[o.id] = -1; const V3 at = o.pos; if (!o.use.sound.empty()) PlaySoundIn(SND_WORLD, o.use.sound, 1, &at); else if (!playerSounds.leverPull.empty()) PlaySoundIn(SND_WORLD, playerSounds.leverPull, 1, &at);
+                WorkThings(o, 2); Signal(When::Pressed, o.name);
             } else if (o.kind == ObjKind::Beacon) {   // lit, for good: its fire, and the dark zones tied to it lift (BeaconsStep)
                 if (inv.has(o.id)) return; inv.taken[o.id] = -1; beaconLit[o.id] = 0; const V3 at = LightAt(o); flashes.push_back({ at, 0, V3{ 1.0, 0.9, 0.7 } * 9.0, 26 });
                 SoundSet& s = playerSounds.leverPull; if (!o.use.sound.empty()) PlaySoundIn(SND_WORLD, o.use.sound, 1, &at); else if (!s.empty()) PlaySoundIn(SND_WORLD, s, 1, &at);
@@ -125,9 +126,10 @@ void App::DoorOpens(const WorldObject& o) {   // by his hand: which side he open
 
 void App::UpdateUsables(double dt) {   // chests and levers where their "open" clip has them now
         foundT = std::max(0.f, foundT - (float)dt); if (foundT <= 0) found.clear();
+        PlatesStep(dt);
         for (const WorldObject& o : objects) {
-            if (o.kind != ObjKind::Chest && o.kind != ObjKind::Lever && o.kind != ObjKind::Beacon) continue;
-            bool on = inv.has(o.id); if (heroUse.kind && heroUse.id == o.id && heroUse.began && !heroUse.did) on = !on;   // (his hands are on it)
+            if (o.kind != ObjKind::Chest && o.kind != ObjKind::Lever && o.kind != ObjKind::Beacon && o.kind != ObjKind::Button && o.kind != ObjKind::Plate) continue;
+            bool on = inv.has(o.id) || pressT.count(o.id) || plateDown.count(o.id); if (heroUse.kind && heroUse.id == o.id && heroUse.began && !heroUse.did) on = !on;   // (his hands are on it)
             const float want = on ? 1.f : 0.f; auto it = useAnim.find(o.id); bool fresh = it == useAnim.end(); if (fresh) it = useAnim.emplace(o.id, want).first;
             const float was = it->second, len = std::max(0.05f, ClipLen(o.model, 0)); it->second = want > was ? std::min(want, was + (float)dt / len) : std::max(want, was - (float)dt / len);
             if (!fresh && it->second == was) continue;
@@ -164,6 +166,25 @@ void App::HudFound(ImDrawList* dl) {   // what he got: a dark plate a thing, abo
     }
 
 // ---------------------------------------------------------------- the Inspector
+std::string App::PlaceLabel(const WorldObject& o, int p) const {
+        const bool three = o.turn.how == 3; if (p == 0) return three ? "the next place" : "the other way"; if (p < 0) return "the place before";
+        if (three) { char b[64]; snprintf(b, sizeof b, "place %d%s", p, p > (int)o.turn.stops.size() ? " (it has none)" : (" (" + std::to_string((int)std::lround(o.turn.stops[p - 1])) + " deg)").c_str()); return b; }
+        return o.turn.how == 0 || o.turn.how == 2 ? (p == 1 ? "standing still" : "moving") : p == 1 ? "as built" : o.turn.how == 4 ? "the other end" : "turned";
+    }
+void App::WorksUI(WorldObject& o) {   // what a lever, a button or a plate works: a line each, and where it sends it
+        UseSettings& u = o.use; int gone = -2; const float bw = ImGui::GetFrameHeight();
+        for (int i = -1; i < (int)u.also.size(); i++) {
+            std::string& nm = i < 0 ? u.opens : u.also[i].name; int& pl = i < 0 ? u.opensPlace : u.also[i].place; ImGui::PushID(900 + i); Prop(i < 0 ? "Works" : "and");
+            const WorldObject* t = nullptr; for (const WorldObject& q : objects) if (!nm.empty() && q.name == nm && q.kind == ObjKind::Contraption) { t = &q; break; }
+            const float all = ImGui::GetContentRegionAvail().x - (i < 0 && u.also.empty() ? 0 : bw + 4); ImGui::SetNextItemWidth(t ? all * 0.5f - 2 : all); if (ObjectPick("##works", nm, "", true)) pl = 0;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("By its name: a door opens, a platform sets off, a contraption turns or slides, a light or a fire goes on or off.\nMore than that: an event card, \"a button or plate is pressed\".");
+            if (t) { ImGui::SameLine(0, 4); ImGui::SetNextItemWidth(all * 0.5f - 2); if (ImGui::BeginCombo("##where", PlaceLabel(*t, pl).c_str())) { for (int p = 0; p <= turnPlaces(t->turn); p++) if (ImGui::Selectable(PlaceLabel(*t, p).c_str(), p == pl)) pl = p; if (t->turn.how == 3 && ImGui::Selectable(PlaceLabel(*t, -1).c_str(), pl < 0)) pl = -1; ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where it sends it"); }
+            if (i >= 0 || !u.also.empty()) { ImGui::SameLine(0, 4); if (ImGui::Button("x", ImVec2(bw, 0))) gone = i; }
+            ImGui::PopID();
+        }
+        if (gone >= 0) u.also.erase(u.also.begin() + gone); else if (gone == -1) { u.opens = u.also[0].name; u.opensPlace = u.also[0].place; u.also.erase(u.also.begin()); }
+        if (u.also.size() < 16 && ImGui::SmallButton("+ something else too")) u.also.push_back({});
+    }
 void App::UseInspector(WorldObject& o) {
         const bool chest = o.kind == ObjKind::Chest; UseSettings& u = o.use;
         if (o.kind == ObjKind::Beacon) {
@@ -171,6 +192,16 @@ void App::UseInspector(WorldObject& o) {
             int n = 0; for (EnvZone& z : info.zones) if (z.dark) { bool on = z.beacon == o.id; ImGui::PushID(n++); if (ImGui::Checkbox(z.name.empty() ? "(a dark zone)" : z.name.c_str(), &on)) { z.beacon = on ? o.id : 0; ZonesSave(); } ImGui::PopID(); }
             if (!n) ImGui::TextDisabled("No dark zone in this world yet"); if (ImGui::Button("Draw one in the Map editor")) { mapEdWin = true; mapEdTool = 4; mapEdDraft.clear(); }
             Prop("Needs key"); NamePick("##usekey", u.key, 'k', "no key needed"); Prop("Its sound"); SoundEdit("usesnd", u.sound, true); return;
+        }
+        if (o.kind == ObjKind::Button || o.kind == ObjKind::Plate) {
+            const bool plate = o.kind == ObjKind::Plate; ImGui::SeparatorText(plate ? "Floor plate" : "Button");
+            Hint(plate ? "He steps on it, or something loose is pushed onto it (Physics: dynamic)." : "Use (E) in front of it: he presses it. Every press counts.");
+            WorksUI(o);
+            if (plate) { Prop("Works"); int h = u.hold ? 0 : 1; const char* hs[] = { "While something stands on it", "Each step onto it" }; if (ImGui::Combo("##plhold", &h, hs, 2)) u.hold = h == 0; }
+            if (!plate || !u.hold) { Prop("Only once"); ImGui::Checkbox("##usestays", &u.stays); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pressed once, it stays in"); } else u.stays = false;
+            Prop("Needs key"); NamePick("##usekey", u.key, 'k', "no key needed");
+            if (!plate) { Prop("Its front"); ImGui::SliderFloat("##useface", &u.faceYaw, -180, 180, "%.0f deg"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("The stick figure in the world: where the hero stands, looking at it."); }
+            Prop("Its sound"); SoundEdit("usesnd", u.sound, true); Hint("Your own model works too: with a clip called \"open\" it moves when pressed."); return;
         }
         ImGui::SeparatorText(chest ? "Chest" : "Lever");
         Hint(chest ? "Use (E) in front of it: he opens it with both hands. What is inside is his, and it stays open." : "Use (E) in front of it: he pulls it. Again: he puts it back.");
@@ -191,8 +222,7 @@ void App::UseInspector(WorldObject& o) {
             if (u.items.empty()) ImGui::TextDisabled("Nothing inside yet");
             if (ImGui::Button("Put something in") && u.items.size() < 32) { ChestItem c; if (!items.defs.empty()) c.name = items.defs[0].id; else c.what = 2; u.items.push_back(c); }
         } else {
-            Prop("Works"); ObjectPick("##useopens", u.opens, "", true);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("By its name: a door opens (put back: it shuts), a platform sets off, a contraption turns (a windmill stops), a light or a fire goes on or off.\nMore than that: an event card, \"a lever is pulled\".");
+            WorksUI(o);
             Hint("A door only this lever can open: the door > Opened by hand > Not at all.");
             Prop("Stays pulled"); ImGui::Checkbox("##usestays", &u.stays);
         }
@@ -205,6 +235,10 @@ void App::UseInspector(WorldObject& o) {
     }
 void App::UseGuide(ImDrawList* dl, const WorldObject& o) {   // (the editor, picked) where he stands for it
         FrameRef f = ModelOf(o); if (!f) return; const double px = HeroBodyScale() / 16.0; const ImU32 cl = IM_COL32(120, 255, 170, 230);
-        if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever) { UseSpot s = o.kind == ObjKind::Chest ? chestSpot(o, *f, px) : leverSpot(o, *f, px); s.feet.y = o.pos.y; DrawFigure(dl, s.feet, s.yaw * 180 / 3.14159265358979, false, cl); }
+        if (o.kind == ObjKind::Lever || o.kind == ObjKind::Button || o.kind == ObjKind::Plate) {   // a line to each thing it works
+            const Box3 b = objectBounds(o, *f); const V3 from = (b.lo + b.hi) * 0.5; std::vector<UseLink> ls = o.use.also; ls.push_back({ o.use.opens, o.use.opensPlace });
+            for (const UseLink& k : ls) if (!k.name.empty()) for (const WorldObject& q : objects) if (q.name == k.name && q.id != o.id) if (FrameRef g = ModelOf(q)) { const Box3 c = objectBounds(q, *g); const V3 to = (c.lo + c.hi) * 0.5; Line3D(dl, from, to, cl); ImVec2 sp; if (Project(from + (to - from) * 0.75, sp)) { const std::string t = q.name + (q.kind == ObjKind::Contraption ? ": " + PlaceLabel(q, k.place) : ""); dl->AddText(ImVec2(sp.x + 6, sp.y), cl, t.c_str()); } }
+        }
+        if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Button) { UseSpot s = o.kind == ObjKind::Chest ? chestSpot(o, *f, px) : leverSpot(o, *f, px); s.feet.y = o.pos.y; DrawFigure(dl, s.feet, s.yaw * 180 / 3.14159265358979, false, cl); }
         else if (o.kind == ObjKind::Door && (o.door.hand == 1 || o.door.hand == 2)) { V3 n = doorNormal(o) * (o.door.hand == 1 ? 1.0 : -1.0); UseSpot s = pushSpot(o, *f, useMiddle(o, *f) + n, px); s.feet.y = o.pos.y; DrawFigure(dl, s.feet, s.yaw * 180 / 3.14159265358979, false, cl); }
     }

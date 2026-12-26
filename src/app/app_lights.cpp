@@ -622,7 +622,7 @@ void App::CollectLights() {
             for (const WorldObject& o : objects) {
                 if (o.kind == ObjKind::Platform) { V3 at = o.pos + PlatformOffsets(o)[0]; auto it = platShadowAt.find(o.id); bool moved = it == platShadowAt.end() || length(it->second - at) > 1e-4; platShadowAt[o.id] = at; if (moved) lshMovers.push_back({ at, 4.0 }); }   // (only while it actually moves - a resting elevator used to redraw its lamps every frame)
                 else if (o.kind == ObjKind::Contraption) { auto it = turnRun.find(o.id); FrameRef f = ModelOf(o); if (it != turnRun.end() && f) { auto w = turnShadowAt.emplace(o.id, 0.0).first; if (std::fabs(w->second - it->second.a) > 1e-3) lshMovers.push_back({ turnPivot(o, *f), std::sqrt(f->sx * f->sx + f->sy * f->sy + f->sz * f->sz) * o.scale }); w->second = it->second.a; } }
-                else if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever) { auto it = useAnim.find(o.id); if (it != useAnim.end()) { float& l = useShadowAt[o.id]; if (l != it->second) lshMovers.push_back({ o.pos, 1.8 }); l = it->second; } }   // (a lid, a handle on its way)
+                else if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Button || o.kind == ObjKind::Plate) { auto it = useAnim.find(o.id); if (it != useAnim.end()) { float& l = useShadowAt[o.id]; if (l != it->second) lshMovers.push_back({ o.pos, 1.8 }); l = it->second; } }   // (a lid, a handle on its way)
                 else if (o.kind == ObjKind::Door) { auto it = doorRt.find(o.id); if (it != doorRt.end() && it->second.state != DoorRuntime::Open && it->second.state != DoorRuntime::Closed) lshMovers.push_back({ o.pos, 4.0 }); }
             }
         }

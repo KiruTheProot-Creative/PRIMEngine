@@ -91,7 +91,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -336,15 +336,17 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
         if (o.lit) f << " lit " << o.litAt.x << " " << o.litAt.y << " " << o.litAt.z;   // it gives light (its settings: the light's above)
         if (o.ownGlow) f << " glow " << glowAnimText(o.glowAnim);   // its own glow animation (else its model's)
         if (o.kind == ObjKind::Bed) f << " bed " << o.bed.lie.x << " " << o.bed.lie.y << " " << o.bed.lie.z << " " << o.bed.lieYaw;
-        if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Beacon) { const UseSettings& U = o.use;
+        if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Beacon || o.kind == ObjKind::Button || o.kind == ObjKind::Plate) { const UseSettings& U = o.use;
             f << " use " << U.faceYaw << " " << escText(U.key) << " " << escText(U.opens) << " " << (U.stays ? 1 : 0) << " " << escText(soundUseText(U.sound)) << " " << U.items.size();
-            for (const ChestItem& c : U.items) f << " " << c.what << " " << escText(c.name) << " " << c.amount; }
+            for (const ChestItem& c : U.items) f << " " << c.what << " " << escText(c.name) << " " << c.amount;
+            if (U.opensPlace || !U.hold || !U.also.empty()) { f << " works " << U.opensPlace << " " << (U.hold ? 1 : 0) << " " << U.also.size(); for (const UseLink& k : U.also) f << " " << escText(k.name) << " " << k.place; } }
         if (o.door.hand || o.door.heavy || o.door.keep) f << " hand " << o.door.hand << " " << (o.door.heavy ? 1 : 0) << " " << (o.door.keep ? 1 : 0);
         if (o.pickup.byHand) f << " byhand";
         if (o.kind == ObjKind::LoadZone) f << " spill " << o.spill;
         if (o.kind == ObjKind::Enemy) f << " enemy " << esc(o.enemy.type) << " " << (o.enemy.heap ? 1 : 0);
         if (o.kind == ObjKind::Contraption) { const TurnSettings& T = o.turn;
-            f << " turn " << T.how << " " << T.axis << " " << T.pivot.x << " " << T.pivot.y << " " << T.pivot.z << " " << T.speed << " " << T.angle << " " << T.ease << " " << (T.on ? 1 : 0) << " " << escText(soundUseText(T.moveSound)) << " " << escText(soundUseText(T.stopSound)); }
+            f << " turn " << T.how << " " << T.axis << " " << T.pivot.x << " " << T.pivot.y << " " << T.pivot.z << " " << T.speed << " " << T.angle << " " << T.ease << " " << (T.on ? 1 : 0) << " " << escText(soundUseText(T.moveSound)) << " " << escText(soundUseText(T.stopSound));
+            f << " places " << T.back << " " << T.startAt << " " << T.way << " " << T.slide.x << " " << T.slide.y << " " << T.slide.z << " " << T.slideSpeed << " " << T.stops.size(); for (float s : T.stops) f << " " << s; }
         if (o.kind == ObjKind::Spot) f << " spot " << o.spot.act << " " << o.spot.faceYaw;
         f << "\n";
     }
@@ -394,7 +396,13 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
             if (t == "shipturn" || t == "coords") { std::string a; l >> a; continue; }   // (no longer used)
             if (t == "enemy") { int h = 0; std::string n; if (l >> n >> h) { o.enemy.type = unesc(n); o.enemy.heap = h != 0; } continue; }
             if (t == "turn") { TurnSettings& T = o.turn; int on = 0; std::string s1, s2;
-                if (l >> T.how >> T.axis >> T.pivot.x >> T.pivot.y >> T.pivot.z >> T.speed >> T.angle >> T.ease >> on >> s1 >> s2) { T.how = std::clamp(T.how, 0, 2); T.axis = std::clamp(T.axis, 0, 2); T.on = on != 0; soundUseFrom(unescText(s1), T.moveSound); soundUseFrom(unescText(s2), T.stopSound); }
+                if (l >> T.how >> T.axis >> T.pivot.x >> T.pivot.y >> T.pivot.z >> T.speed >> T.angle >> T.ease >> on >> s1 >> s2) { T.how = std::clamp(T.how, 0, 4); T.axis = std::clamp(T.axis, 0, 2); T.on = on != 0; soundUseFrom(unescText(s1), T.moveSound); soundUseFrom(unescText(s2), T.stopSound); }
+                continue; }
+            if (t == "places") { TurnSettings& T = o.turn; size_t n = 0;
+                if (l >> T.back >> T.startAt >> T.way >> T.slide.x >> T.slide.y >> T.slide.z >> T.slideSpeed >> n) { T.stops.clear(); for (size_t i = 0; i < n && i < 64; i++) { float s; if (l >> s) T.stops.push_back(s); } if (T.stops.empty()) T.stops = { 0 }; T.startAt = std::clamp(T.startAt, 0, (int)T.stops.size() - 1); T.way = std::clamp(T.way, 0, 2); }
+                continue; }
+            if (t == "works") { UseSettings& U = o.use; int h = 1; size_t n = 0;
+                if (l >> U.opensPlace >> h >> n) { U.hold = h != 0; U.also.clear(); for (size_t i = 0; i < n && i < 64; i++) { std::string a; UseLink k; if (l >> a >> k.place) { k.name = unescText(a); U.also.push_back(k); } } }
                 continue; }
             if (t == "spill") { float v; if (l >> v) o.spill = std::clamp(v, 0.f, 8.f); continue; }
             if (t == "byhand") { o.pickup.byHand = true; continue; }

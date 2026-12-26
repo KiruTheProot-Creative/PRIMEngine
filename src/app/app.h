@@ -897,6 +897,7 @@ struct App {
         bool hasKey(const std::string& n) override { return a.inv.keys.count(n) > 0; }
         int count(const std::string& n) override { auto it = a.inv.counts.find(n); return it == a.inv.counts.end() ? 0 : it->second; }
         float health() override { return a.play.health; }
+        int place(const std::string& n) override { for (const WorldObject& o : a.objects) if (o.name == n) return a.ThingPlace(o); return 0; }
         void run(const EventDo& d) override { a.RunAction(d); }
     };
     void NoteFired() { for (int i = 0; i < (int)events.size(); i++) { int n = evRun.firedCount(i); if (n != evSeen[i]) { evSeen[i] = n; evFlash[i] = animTime; } } }
@@ -953,9 +954,11 @@ struct App {
     // contraptions (app_contraption.cpp): blocks turning around a pivot
     std::map<uint32_t, TurnRun> turnRun; std::map<uint32_t, double> turnShadowAt; struct TurnSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; }; std::map<uint32_t, TurnSound> turnSounds;
     bool ContraptionOn(const WorldObject& o) const; double TurnedNow(const WorldObject& o) const; WorldObject PlacedNow(const WorldObject& o); std::vector<Box3> ContraptionBoxes(const WorldObject& o);
+    std::map<uint32_t, int> turnPlace; std::map<uint32_t, double> turnWait; std::map<uint32_t, float> pressT, plateDown; bool platesFresh = true;   // which place each is sent to; how long it has been away from its start; buttons going in and out; plates held down (runs out a moment after nothing stands there)
+    int ThingPlace(const WorldObject& o) const; int PlaceWanted(const WorldObject& o) const; void SendTo(const WorldObject& o, int to); void SendHome(const WorldObject& o); void WorkThings(const WorldObject& by, int how, bool quiet = false); void PlatesStep(double dt); void WorksUI(WorldObject& o); std::string PlaceLabel(const WorldObject& o, int place) const;
     void ContraptionSounds(const WorldObject& o, const TurnRun& r); void ContraptionsStop(); void UpdateContraptions(double dt);
     BlockSet turnPick; std::array<int, 3> turnPivotAt{ { 0, 0, 0 } }, turnLast{ { 0, 0, 0 } }; bool turnPivotOn = false, turnLastOn = false, turnOwn = false; TurnSettings turnTool; std::string turnName;   // the tool: what is picked (turnOwn: its settings changed by hand - no more guessing)
-    void TurnToolClick(bool L, bool R, bool pressedL); void TurnToolPivot(); void MakeContraption(); bool ContraptionBack(int i); void ContraptionGuides(ImDrawList* dl); bool TurnUI(TurnSettings& t); void TurnToolInspector(); void ContraptionInspector(WorldObject& o);
+    void TurnToolClick(bool L, bool R, bool pressedL); void TurnToolPivot(); void MakeContraption(); bool ContraptionBack(int i); void ContraptionGuides(ImDrawList* dl); bool TurnUI(TurnSettings& t, V3 size = { 3, 3, 3 }); void TurnToolInspector(); void ContraptionInspector(WorldObject& o);
     // loading zones (app_loadzone.cpp): a doorway of black to another map
     ZoneRun zoneRun; uint32_t zoneTold = 0; V3 zoneEye{ 0, 0, 0 }; float zoneNear = 1; std::vector<WorldObject> zonePeek; std::string zonePeekWorld; double zonePeekAt = -1e9;
     bool ZoneLeads(const WorldObject& o) const; void ZoneStep(double dt); bool ZoneArriveNow(const std::string& worldName, const std::string& target, V3& to, double& yaw);
@@ -1685,9 +1688,9 @@ struct App {
     bool ObjectPick(const char* id, std::string& v, const char* kind, bool allowAny);
     bool NamePick(const char* id, std::string& v, char what, const char* hint);
     static char NameKind(When w) { return w == When::Pickup ? 'p' : 'c'; }
-    static char NameKind(If c) { return c == If::HasKey || c == If::NoKey ? 'k' : c == If::CountAtLeast ? 'c' : 'f'; }
+    static char NameKind(If c) { return c == If::HasKey || c == If::NoKey ? 'k' : c == If::CountAtLeast ? 'c' : c == If::IsAt ? 'm' : 'f'; }
     static char NameKind(Do d);
-    static const char* NameHint(char k) { return k == 'k' ? "Red key" : k == 'c' ? "Gem" : k == 'p' ? "Gem (empty: anything)" : k == 'h' ? "Energy" : "door-done"; }
+    static const char* NameHint(char k) { return k == 'k' ? "Red key" : k == 'c' ? "Gem" : k == 'p' ? "Gem (empty: anything)" : k == 'h' ? "Energy" : k == 'm' ? "Stairs" : "door-done"; }
     template <class E> bool KindCombo(const char* id, E& k) {
         int v = (int)k; bool ch = false;
         if (ImGui::BeginCombo(id, needOf(k).label)) {

@@ -13,16 +13,23 @@ static V3 spin(V3 v, V3 k, double deg) {
     return v * c + crossV(k, v) * s + k * (dot(k, v) * (1 - c));
 }
 
-double turnTime(const TurnSettings& t) { return std::fabs(t.angle) / std::max(1.0, std::fabs((double)t.speed)) + std::max(0.05f, t.ease); }
-void turnStep(const TurnSettings& t, TurnRun& r, bool active, double dt) {
-    const double sp = std::max(0.1, std::fabs((double)t.speed)), acc = sp / std::max(0.05, (double)t.ease); r.arrived = false;
+int turnPlaces(const TurnSettings& t) { return t.how == 3 ? std::max(1, (int)t.stops.size()) : 2; }
+int turnOther(const TurnSettings& t, int place, int to) { const int n = turnPlaces(t); return to > 0 ? std::min(to, n) - 1 : ((place + (to < 0 ? -1 : 1)) % n + n) % n; }
+V3 turnSlide(const WorldObject& o) { V3 a[3]; turnAxes(o.yaw, o.pitch, o.roll, a[0], a[1], a[2]); return a[0] * o.turn.slide.x + a[1] * o.turn.slide.y + a[2] * o.turn.slide.z; }
+double turnTime(const TurnSettings& t) {
+    if (t.how == 4) return length(t.slide) / std::max(0.05, std::fabs((double)t.slideSpeed)) + std::max(0.05f, t.ease);
+    if (t.how == 3) return 90 / std::max(1.0, std::fabs((double)t.speed)) + std::max(0.05f, t.ease);
+    return std::fabs(t.angle) / std::max(1.0, std::fabs((double)t.speed)) + std::max(0.05f, t.ease); }
+void turnStep(const TurnSettings& t, TurnRun& r, bool active, double dt, int place) {
+    const double sp = t.how == 4 ? std::max(0.05, std::fabs((double)t.slideSpeed)) : std::max(0.1, std::fabs((double)t.speed)), acc = sp / std::max(0.05, (double)t.ease); r.arrived = false;
     auto toward = [](double v, double to, double by) { return v < to ? std::min(to, v + by) : std::max(to, v - by); };
-    if (t.how == 1) {
-        const double goal = active ? t.angle : 0;
+    if (t.how == 1 || t.how == 3 || t.how == 4) {
+        const double goal = t.how == 3 ? (t.stops.empty() ? 0.0 : (double)t.stops[std::clamp(place, 0, (int)t.stops.size() - 1)]) : !active ? 0 : t.how == 4 ? length(t.slide) : t.angle, near_ = t.how == 4 ? 0.002 : 0.03;
         if (!r.set) { r = TurnRun{}; r.set = true; r.a = goal; return; }
-        const double d = goal - r.a, sg = d < 0 ? -1 : 1; if (std::fabs(d) < 1e-9 && r.v == 0) { r.moving = false; return; }
+        double d = goal - r.a; if (t.how == 3) { d = std::remainder(d, 360.0); if (std::fabs(d) > 1e-6 && ((t.way == 1 && d < 0) || (t.way == 2 && d > 0))) d += t.way == 1 ? 360 : -360; }   // (its places: the way round it is set to)
+        const double sg = d < 0 ? -1 : 1; if (std::fabs(d) < 1e-9 && r.v == 0) { r.a = goal; r.moving = false; return; }
         r.v = toward(r.v, sg * std::min(sp, std::sqrt(2 * acc * std::fabs(d))), acc * 1.5 * dt); r.a += r.v * dt; r.moving = true;
-        if ((goal - r.a) * sg <= 0.03 && r.v * sg >= 0) { r.a = goal; r.v = 0; r.moving = false; r.arrived = true; }
+        if ((d - r.v * dt) * sg <= near_ && r.v * sg >= 0) { r.a = goal; r.v = 0; r.moving = false; r.arrived = true; }
         return;
     }
     if (t.how == 2) {   // (v: how much of its swing it has, 0 .. 1)
@@ -39,6 +46,7 @@ V3 turnPivot(const WorldObject& o, const ModelFrame& m) { return objectPoint(o, 
 V3 turnAxis(const WorldObject& o) { V3 a[3]; turnAxes(o.yaw, o.pitch, o.roll, a[0], a[1], a[2]); return a[std::clamp(o.turn.axis, 0, 2)]; }
 WorldObject turnedObject(const WorldObject& o, const ModelFrame& m, double deg) {
     WorldObject r = o; if (deg == 0) return r;
+    if (o.turn.how == 4) { const V3 s = turnSlide(o); const double l = length(s); if (l > 1e-9) r.pos = o.pos + s * (deg / l); return r; }
     const V3 k = turnAxis(o), p = turnPivot(o, m); V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az);
     ax = spin(ax, k, deg); ay = spin(ay, k, deg); az = spin(az, k, deg); r.pos = p + spin(o.pos - p, k, deg);
     const double cp = std::sqrt(az.x * az.x + az.z * az.z); r.pitch = std::atan2(az.y, cp) / D2R;   // (back into yaw, pitch, roll: turnAxes the other way round)
@@ -46,7 +54,7 @@ WorldObject turnedObject(const WorldObject& o, const ModelFrame& m, double deg) 
     else { r.roll = 0; r.yaw = std::atan2(-ax.z, ax.x) / D2R; }
     return r;
 }
-V3 turnCarry(const WorldObject& o, const ModelFrame& m, double from, double to, V3 p) { V3 c = turnPivot(o, m); return c + spin(p - c, turnAxis(o), to - from); }
+V3 turnCarry(const WorldObject& o, const ModelFrame& m, double from, double to, V3 p) { if (o.turn.how == 4) { const V3 s = turnSlide(o); const double l = length(s); return l > 1e-9 ? p + s * ((to - from) / l) : p; } V3 c = turnPivot(o, m); return c + spin(p - c, turnAxis(o), to - from); }
 std::vector<Box3> turnBoxes(const WorldObject& o, const ModelFrame& m, const std::vector<Box3>& mb, double deg, V3 at, double reach) {
     std::vector<Box3> out; if (o.collide == Collide::None) return out;
     const WorldObject t = turnedObject(o, m, deg); V3 a[3]; turnAxes(t.yaw, t.pitch, t.roll, a[0], a[1], a[2]);

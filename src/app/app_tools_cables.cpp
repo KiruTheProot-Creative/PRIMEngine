@@ -817,6 +817,8 @@ bool App::KindFits(const WorldObject& o, const std::string& k) {
         if (k == "breakable") return o.brk.on;
         if (k == "chest") return o.kind == ObjKind::Chest;
         if (k == "lever") return o.kind == ObjKind::Lever;
+        if (k == "button") return o.kind == ObjKind::Button || o.kind == ObjKind::Plate;
+        if (k == "contraption") return o.kind == ObjKind::Contraption;
         if (k == "beacon") return o.kind == ObjKind::Beacon;
         if (k == "enemy") return o.kind == ObjKind::Enemy;
         return true;
@@ -831,7 +833,8 @@ std::vector<std::string> App::NamesOf(const std::string& kind) const {
 std::vector<std::string> App::KnownNames(char what) const {
         std::vector<std::string> v; auto add = [&](const std::string& n) { if (!n.empty() && std::find(v.begin(), v.end(), n) == v.end()) v.push_back(n); };
         for (const WorldObject& o : objects) {
-            if (what == 'k') { if (o.kind == ObjKind::Pickup && o.pickup.type == PickupType::Key) add(o.pickup.name); if (o.kind == ObjKind::Door) add(o.door.key); if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever) { add(o.use.key); for (const ChestItem& c : o.use.items) if (c.what == 1) add(c.name); } }
+            if (what == 'k') { if (o.kind == ObjKind::Pickup && o.pickup.type == PickupType::Key) add(o.pickup.name); if (o.kind == ObjKind::Door) add(o.door.key); if (o.kind == ObjKind::Chest || o.kind == ObjKind::Lever || o.kind == ObjKind::Button || o.kind == ObjKind::Plate) { add(o.use.key); for (const ChestItem& c : o.use.items) if (c.what == 1) add(c.name); } }
+            if (what == 'm' && (o.kind == ObjKind::Contraption || o.kind == ObjKind::Plate || o.kind == ObjKind::Button || o.kind == ObjKind::Lever || o.kind == ObjKind::Door)) add(o.name);
             if (what == 'c' && o.kind == ObjKind::Pickup && o.pickup.type != PickupType::Health) add(o.pickup.name);
             if (what == 'p' && o.kind == ObjKind::Pickup) add(o.pickup.type == PickupType::Health ? "Health" : o.pickup.name);
         }
@@ -908,7 +911,8 @@ bool App::InlineFields(const Need& n, std::string& obj, std::string& name, std::
             else if (inlineChoices) { const auto& cs = *inlineChoices; if (ImGui::BeginCombo("##ch", text.empty() ? cs[0].c_str() : text.c_str())) { for (auto& cn : cs) if (ImGui::Selectable(cn.c_str(), text == cn)) { text = cn; ch = true; } ImGui::EndCombo(); } }
             else ch |= ImGui::InputTextWithHint("##txt", inlineTextHint ? inlineTextHint : "what it says", &text);
         }
-        if (n.number) { next(); std::string f = std::string("%.1f ") + (std::string(n.numberLabel) == "seconds" ? "s" : n.numberLabel); ch |= ImGui::DragFloat("##num", &num, 0.1f, 0, 10000, f.c_str()); }
+        if (n.number && std::string(n.numberLabel) == "place") { next(); int pl = (int)std::lround(num); if (ImGui::DragInt("##num", &pl, 0.05f, 0, 32, pl ? "place %d" : isWhen ? "any place" : "the next place")) { num = (float)pl; ch = true; } }
+        else if (n.number) { next(); std::string f = std::string("%.1f ") + (std::string(n.numberLabel) == "seconds" ? "s" : n.numberLabel); ch |= ImGui::DragFloat("##num", &num, 0.1f, 0, 10000, f.c_str()); }
         return ch;
     }
 

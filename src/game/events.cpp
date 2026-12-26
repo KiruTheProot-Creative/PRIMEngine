@@ -33,6 +33,9 @@ const Need& needOf(When w) {
         { "a lever is pulled:", true, false, false, false, "lever" },
         { "a lever is put back:", true, false, false, false, "lever" },
         { "a beacon is lit:", true, false, false, false, "beacon" },
+        { "a button or plate is pressed:", true, false, false, false, "button" },
+        { "a plate is let go:", true, false, false, false, "button" },
+        { "a contraption gets to its place:", true, false, false, true, "contraption", "place" },
     };
     return n[std::clamp((int)w, 0, (int)When::COUNT - 1)];
 }
@@ -42,6 +45,7 @@ const Need& needOf(If c) {
         { "a counter is at least", false, true, false, true, "", "how many" },
         { "a flag is on", false, true }, { "a flag is off", false, true },
         { "health is below", false, false, false, true, "", "health" },
+        { "it stands at its place:", false, true, false, true, "", "place" },
     };
     return n[std::clamp((int)c, 0, (int)If::COUNT - 1)];
 }
@@ -74,6 +78,7 @@ const Need& needOf(Do d) {
         { "unlock the landing site", false, true }, { "lock the landing site", false, true },
         { "set the quest", false, false, true }, { "point the quest marker at", true, false, false, false, "any" }, { "finish the quest", false, true },
         { "move the quest on (its objective done)", false, true }, { "give the item", false, true, false, true, "", "how many" }, { "give gold", false, false, false, true, "", "how much" },
+        { "send the contraption to its place", true, false, false, true, "contraption", "place" },
     };
     return n[std::clamp((int)d, 0, (int)Do::COUNT - 1)];
 }
@@ -106,6 +111,9 @@ std::string describe(const EventCard& c) {
     case When::ChestOpened: s = "When " + orAny(w.target, "a chest") + " is opened"; break;
     case When::LeverPulled: s = "When " + orAny(w.target, "a lever") + " is pulled"; break;
     case When::LeverBack: s = "When " + orAny(w.target, "a lever") + " is put back"; break;
+    case When::Pressed: s = "When " + orAny(w.target, "a button") + " is pressed"; break;
+    case When::Released: s = "When " + orAny(w.target, "a floor plate") + " is let go"; break;
+    case When::GetsTo: s = "When " + orAny(w.target, "a contraption") + (w.number > 0 ? " gets to place " + num(w.number) : " gets to a place"); break;
     case When::BeaconLit: s = "When " + orAny(w.target, "a beacon") + " is lit"; break;
     default: break;
     }
@@ -117,6 +125,7 @@ std::string describe(const EventCard& c) {
         case If::CountAtLeast: s += i.name + " is at least " + num(i.number); break;
         case If::FlagOn: s += i.name + " is on"; break;
         case If::FlagOff: s += i.name + " is off"; break;
+        case If::IsAt: s += i.name + " stands at place " + num(i.number); break;
         case If::HealthBelow: s += "health is below " + num(i.number); break;
         default: break;
         }
@@ -167,6 +176,7 @@ std::string describe(const EventCard& c) {
         case Do::QuestDone: a = "finish the quest" + (t.empty() ? std::string() : " " + t); break;
         case Do::QuestNext: a = "move the quest " + orAny(t, "?") + " on"; break;
         case Do::GiveItem: a = "give " + std::to_string((int)std::max(1.f, d.number)) + " " + orAny(t, "?"); break;
+        case Do::TurnTo: a = "send " + orAny(t, "?") + (d.number > 0 ? " to place " + num(d.number) : " to its next place"); break;
         case Do::GiveGold: a = "give " + std::to_string((int)d.number) + " gold"; break;
         default: break;
         }
@@ -219,6 +229,7 @@ bool EventRunner::conditions(const EventCard& c, EventHost& h) {
         case If::CountAtLeast: ok = h.count(i.name) >= (int)i.number; break;
         case If::FlagOn: ok = flags.count(i.name) > 0; break;
         case If::FlagOff: ok = flags.count(i.name) == 0; break;
+        case If::IsAt: ok = h.place(i.name) == (int)std::lround(i.number); break;
         case If::HealthBelow: ok = h.health() < i.number; break;
         default: break;
         }
@@ -257,7 +268,7 @@ void EventRunner::signal(const std::vector<EventCard>& cards, const EventSignal&
         if (w.kind != s.kind) continue;
         bool any = w.target.empty();   // no object named: any one
         if (!any && w.target != s.subject && w.target != s.also) continue;
-        if (w.kind == When::BossPhase && w.number > 0 && std::lround(w.number) != std::lround(s.number)) continue;   // that phase only
+        if ((w.kind == When::BossPhase || w.kind == When::GetsTo) && w.number > 0 && std::lround(w.number) != std::lround(s.number)) continue;   // that phase only
         fire(cards, i, h);
     }
 }

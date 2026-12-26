@@ -489,7 +489,7 @@ void App::StopPlay(bool quitBuilt) {
         camShake = 0; countdownT = -1;
         playMode = false; paused = false; player = editCam; Capture(false); captureNext = false; platRun.clear();
         if (editClock >= 0) { settings.timeOfDay = editClock; editClock = -1; }   // (the editor's clock as it was)
-        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evFlash.clear(); RebuildSolids(); worldMem.clear();
+        evHidden.clear(); evOff.clear(); evLocked.clear(); evHeld.clear(); evKick.clear(); evFlash.clear(); turnPlace.clear(); turnWait.clear(); pressT.clear(); plateDown.clear(); RebuildSolids(); worldMem.clear();
         if (!gameOnly) Toast("Back in the editor");
     }
 
@@ -1447,7 +1447,7 @@ void App::Inspector() {
             }
             else if (toolSel == 2) {
                 ImGui::SeparatorText("Add");
-                const std::pair<const char*, const char*> add[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Health", "@health" }, { "Key", "@key" }, { "Gem", "@gem" }, { "Chest", "@chest" }, { "Lever", "@lever" }, { "Beacon", "@beacon" }, { "Checkpoint", "@checkpoint" }, { "Loading zone", "@loadzone" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Map Station", "@map-station" }, { "Enemy", "@enemy-walker" }, { "Save Station", "@save-station" }, { "Ambient light", "@ambient" }, { "Grapple point", "@grapple-point" }, { "Training dummy", "@dummy" } };
+                const std::pair<const char*, const char*> add[] = { { "Light", "@light" }, { "Particles", "@emitter" }, { "Health", "@health" }, { "Key", "@key" }, { "Gem", "@gem" }, { "Chest", "@chest" }, { "Lever", "@lever" }, { "Button", "@button" }, { "Button (wall)", "@button-wall" }, { "Floor plate", "@plate" }, { "Beacon", "@beacon" }, { "Checkpoint", "@checkpoint" }, { "Loading zone", "@loadzone" }, { "Teleporter", "@teleporter" }, { "Trigger zone", "@zone" }, { "Map Station", "@map-station" }, { "Enemy", "@enemy-walker" }, { "Save Station", "@save-station" }, { "Ambient light", "@ambient" }, { "Grapple point", "@grapple-point" }, { "Training dummy", "@dummy" } };
                 for (int a = 0; a < (int)(sizeof add / sizeof add[0]); a++) { if (a) Flow(ButtonW(add[a].first)); if (ImGui::Button(add[a].first)) StartPlacing(add[a].second); }
                 Hint("Click an object in the viewport to pick it. To place a model (props, doors: a model with an \"open\" animation), drag it from the Assets into the viewport, or right-click it there > Place it. A placed object's Kind (Inspector) makes it a door, a platform, a pickup ..."); if (!placing.empty()) Hint("Placing: %s. R turns it, Alt puts it off the grid, right click stops.", placing.c_str()); }
             else Hint("More tools are coming to this slot.");

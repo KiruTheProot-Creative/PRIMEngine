@@ -11,8 +11,12 @@ namespace mc {
 using BlockSet = std::set<std::array<int, 3>>;
 
 // how far it has turned. active: running (round and round, sways), or turned to its end (opens and shuts)
+// (slides: a is blocks along its way)
 struct TurnRun { double a = 0, v = 0, phase = 0; bool set = false, moving = false, arrived = false; };   // degrees, degrees a second; arrived: this step, at an end
-void turnStep(const TurnSettings& t, TurnRun& r, bool active, double dt);   // (the first step: at once where it belongs)
+void turnStep(const TurnSettings& t, TurnRun& r, bool active, double dt, int place = 0);   // (the first step: at once where it belongs; place: which of its places, turns to places)
+int turnPlaces(const TurnSettings& t);                                      // how many places it has (two for all that open, slide, run)
+int turnOther(const TurnSettings& t, int place, int to);                   // from a place (0 ...) where to: 0 the next, -1 the one before, 1 ... that one
+V3 turnSlide(const WorldObject& o);                                        // slides: how far, in the world
 double turnTime(const TurnSettings& t);                                    // opens and shuts: about how long it takes (s)
 
 WorldObject turnedObject(const WorldObject& o, const ModelFrame& m, double deg);   // the same object, turned that far around its pivot

@@ -39,9 +39,9 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, Beacon = 23, COUNT = 24 };
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, Beacon = 23, Button = 24, Plate = 25, COUNT = 26 };
 inline bool isZoneKind(ObjKind k) { return k == ObjKind::Trigger || k == ObjKind::LoadZone; }   // a box, not a model: its own size, nothing to bump into
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 23); }
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 25); }
 // a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
 // do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
 struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
@@ -49,12 +49,15 @@ struct SpotSettings { int act = 2; float faceYaw = 0; };
 // a beacon (Use: he lights it, for good): its flame (its particles), its light and the dark zones tied to it (EnvZone::beacon) follow
 // a chest (Use: he opens it, what is inside is his, it stays open) and a lever (Use: he pulls it, again: back) - see interact.h
 struct ChestItem { int what = 0; std::string name; int amount = 1; };   // what: 0 an item (name: its id), 1 a key, 2 gold, 3 something counted
+struct UseLink { std::string name; int place = 0; };   // one more thing it works, and where to (0: the next place, or the other way; -1: the place before; 1 ...: that place)
 struct UseSettings {
     float faceYaw = 0;                                // where its front is, added to its turn (degrees): he stands there
     std::vector<ChestItem> items;                     // a chest: what is inside
     std::string key;                                  // needs this key ("": none)
     std::string opens;                                // a lever: what it works, by name - a door opens (and shuts again), a platform goes, a light goes on
-    bool stays = false;                               // a lever: pulled once and for all
+    bool stays = false;                               // a lever, a button: once and for all
+    int opensPlace = 0; std::vector<UseLink> also;    // where to (as UseLink's), and what else it works
+    bool hold = true;                                 // a floor plate: only while something stands on it (else: each step onto it is a press)
     SoundUse sound;                                   // its own sound (none: the game's)
 };
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
@@ -148,7 +151,11 @@ struct PhysSettings {
 
 // a contraption: blocks that turn around a pivot together (contraption.h)
 struct TurnSettings {
-    int how = 0;                                      // 0 round and round, 1 opens and shuts (a drawbridge), 2 sways back and forth
+    int how = 0;                                      // 0 round and round, 1 opens and shuts (a drawbridge), 2 sways back and forth, 3 turns to places (stairs), 4 slides
+    std::vector<float> stops{ 0, 90, 180, 270 };      // 3: its places (degrees from how it was built); the one it starts at; round the short way (0), always forwards (1), always back (2)
+    int startAt = 0, way = 0;
+    V3 slide{ 0, 3, 0 }; float slideSpeed = 2;        // 4: how far (blocks: right, up, front - it turns with it), blocks a second
+    float back = 0;                                   // goes back to how it starts by itself after this many seconds there (0: never)
     int axis = 2;                                     // its axle: its own x, y or z
     V3 pivot{ 0.5, 0.5, 0.5 };                        // where the axle goes through, from its lowest corner (blocks; the middle of the pivot block)
     float speed = 45, angle = 90;                     // degrees a second (round and round: minus is the other way); how far it opens, or sways to each side
