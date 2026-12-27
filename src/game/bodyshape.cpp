@@ -57,4 +57,13 @@ V3 bodyRoom(const World& w, V3 mid, const std::vector<V3>& ends, double half) {
     return r;
 }
 
+bool bodySlip(const World& w, V3 mid, const std::vector<V3>& ends, double half, V3 dir, double most, double& dy) {
+    dy = 0; if (dot(bodyRoom(w, mid, ends, half), dir) > -0.02) return false;
+    for (double s = 0.04; s <= most + 1e-9; s += 0.04) for (double g : { -1.0, 1.0 }) {
+        const V3 up{ 0, g * s, 0 }, m = mid + up; V3 v = up; bool ground = false; if (std::fabs(w.moveBox(mid - V3{ 0, half, 0 }, v, half, half * 2, 1, ground, 0, 0).y + half - m.y) > 1e-3) continue;   // (the way there is blocked)
+        std::vector<V3> e = ends; for (V3& q : e) q = q + up; const V3 r = bodyRoom(w, m, e, half); if (dot(r, dir) > -0.01 && std::fabs(r.y) < 0.02) { dy = g * std::min(most, s + 0.02); return true; }
+    }
+    return false;
+}
+
 } // namespace mc

@@ -91,10 +91,13 @@ void App::HeroRoom(const MeshModel& m, double dt) {   // swimming or lying: his 
         V3 head{ 0, 0, 0 }, foot{ 0, 0, 0 }; int nh = 0, nf = 0;
         for (const BodyBox& b : heroBoxes) { const std::string& n = m.parts[b.part].name; if (n == "head") { head = b.c; nh = 1; } else if (n == "l_foot" || n == "r_foot") { foot = foot + b.c; nf++; } }
         std::vector<V3> ends; if (nh) ends.push_back(head); if (nf) ends.push_back(foot * (1.0 / nf)); if (ends.empty()) return;
-        const double half = std::min(0.17, player.halfW * 0.6); V3 mid = player.feet + V3{ 0, heroSwim ? 0.45 : 0.25, 0 }, d = bodyRoom(*world, mid, ends, half);
+        const double half = heroSwim ? 0.17 : std::min(0.17, player.halfW * 0.6); V3 mid = player.feet + V3{ 0, 0.25, 0 }, d = bodyRoom(*world, mid, ends, half);
+        if (heroSwim == 2 && heroMoveHeld) {   // under water, his head at the rim of a gap he fits through: he slips up or down into it instead of stopping there
+            V3 to{ player.vel.x, 0, player.vel.z }; if (length(to) < 0.1) to = V3{ std::sin(heroYaw), 0, std::cos(heroYaw) }; to = to * (1 / length(to)); double dy = 0; if (bodySlip(*world, mid, ends, 0.25, to, 0.5, dy)) d = V3{ 0, dy, 0 };
+        }
         if (heroSwim != 2) d.y = 0;   // (on the surface the water holds him, on the ground the ground)
         double l = length(d); if (l < 1e-4) return;
-        double most = 8 * dt; if (l > most) d = d * (most / l);
+        double most = (d.x == 0 && d.z == 0 && heroSwim == 2 ? 3 : 8) * dt; if (l > most) d = d * (most / l);
         V3 v = d; bool ground = player.onGround; player.feet = world->moveBox(player.feet, v, player.halfW, player.height, 1, ground, 0, 0);
         if (d.x * player.vel.x < 0) player.vel.x = 0; if (d.z * player.vel.z < 0) player.vel.z = 0; if (d.y * player.vel.y < 0) player.vel.y = 0;
     }

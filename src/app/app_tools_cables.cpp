@@ -266,17 +266,17 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         // under it he swims where the camera looks, Jump goes up and Crouch down, and near the surface he comes up. A bank in front: Jump or swimming into it climbs out
         const bool canSwim = m && heroCanSwim(*m, heroClipsNow) && !player.flying && !game.player.freeInLiquid && !heroLedge;
         const double spx = (m ? (game.player.bodyScale > 0 ? game.player.bodyScale : std::max(0.3f, game.player.height) / std::max(0.05, m->sy)) : 0.9) / 16.0;   // (one model pixel, in blocks)
-        auto swimBox = [&](bool on) {   // swimming: a small box around his hips (the standing one would reach 30 px below him)
+        auto swimBox = [&](bool on) {   // swimming: a slim box around his hips, as thick as he lies in the water (the standing one would reach 30 px below him); HeroRoom sees to his head and feet
             player.crouched = false; player.applySize(game.player);
-            if (on) { player.height = 0.9; player.halfW = std::min(player.halfW, 0.3); player.eyeH = 0.75; player.stepH = 0.05; }
+            if (on) { player.height = 0.5; player.halfW = std::min(player.halfW, 0.25); player.eyeH = 0.55; player.stepH = 0.05; }
         };
         if (canSwim && !heroSwim) {   // into deep water: walking in, falling in (water_land) or diving in (dive_enter)
             double top;
             if (waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top) && top - player.feet.y >= 29.5 * spx * 0.92) {
                 int how = heroSt.diving ? 0 : (!player.onGround && player.vel.y < -3.0) ? 1 : -1;
-                double lift = 29.6 * spx - 0.45;
+                double lift = 29.6 * spx - 0.25;
                 V3 to = player.feet + V3{ 0, lift - (how == 0 ? 10.6 * spx : 0), 0 };   // (head-first: 10.6 px further down, where dive_enter starts)
-                if (world->boxFree(to, std::min(player.halfW, 0.3), 0.9)) {
+                if (world->boxFree(to, std::min(player.halfW, 0.25), 0.5)) {
                     heroSwim = how == 0 ? 2 : 1; heroSwimLift = lift; swimBox(true); player.feet = to;
                     player.vel.y = std::max(player.vel.y, how == 0 ? -6.0 : -4.0);   // (the water takes the fall)
                     if (how >= 0) heroIntoWater(*m, heroClipsNow, heroSt, how); else heroSt.diving = false;
@@ -285,7 +285,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             }
         }
         if (heroSwim) {
-            double top = 0; V3 hips = player.feet + V3{ 0, 0.45, 0 };
+            double top = 0; V3 hips = player.feet + V3{ 0, 0.25, 0 };
             bool wet = waterTop(*world, hips, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
             double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;   // (where the model's origin is; where it floats on the surface)
             Hit h; double floorY = -1e9;
@@ -302,7 +302,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             }
         }
         if (heroSwim == 1) {   // on the surface
-            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.45, 0 }, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
+            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.25, 0 }, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
             double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;
             bool fast = c.sprint && heroMoveHeld;
             c.swim = 1; c.floatFeetY = floatO + heroSwimLift;
@@ -321,7 +321,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 }
             }
         } else if (heroSwim == 2) {   // under the surface
-            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.45, 0 }, top);
+            double top = 0; waterTop(*world, player.feet + V3{ 0, 0.25, 0 }, top) || waterTop(*world, player.feet + V3{ 0, 0.05, 0 }, top);
             double originY = player.feet.y - heroSwimLift, floatO = top - 29.5 * spx;
             bool fast = c.sprint && (heroMoveHeld || jumpDown || crouchKey);
             double cp = std::clamp(player.pitch, -1.3, 1.3);

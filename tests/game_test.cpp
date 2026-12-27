@@ -1705,6 +1705,14 @@ int main() {
         V3 mid{ 5.5, gy + 2, 4.4 }, d = bodyRoom(lw, mid, { mid + V3{ 0, 0, 0.8 }, mid + V3{ 0, 0, -0.8 } }, 0.17);
         CHECK(std::fabs(d.x) < 1e-9 && d.z < -0.3 && std::fabs(mid.z + d.z + 0.8 + 0.17 - 5) < 0.26, "... swimming at a wall: he stops with his head before it, not in it (moved back %.2f)", d.z);
         CHECK(length(bodyRoom(lw, mid, { mid + V3{ 0.8, 0, 0 }, mid + V3{ -0.8, 0, 0 } }, 0.17)) < 1e-9, "... along the wall there is room");
+        {   // under something, one block of room: his head at its rim, he slips down into the gap, all the way through; at a plain wall he doesn't
+            const BlockId st = lw.reg.find("stone"); const int y0 = gy + 6; for (int x = 1; x < 11; x++) for (int z = 5; z < 9; z++) for (int y = 0; y < 5; y++) if (y != 1) lw.set(x, y0 + y, z, st); double none = 0; bool hit = false;
+            auto ends = [](V3 m) { return std::vector<V3>{ m + V3{ 0, 0, 0.95 }, m + V3{ 0, 0, -0.95 } }; }; bool all = true; int slips = 0;
+            for (double off : { 1.95, 2.2, 0.95, 1.5 }) { V3 at{ 5.5, y0 + off, 2.6 }; for (int k = 0; k < 900 && at.z < 11; k++) { bool g = false; V3 v{ 0, 0, 1.8 }; at = lw.moveBox(at - V3{ 0, 0.25, 0 }, v, 0.25, 0.5, 1 / 60.0, g, 0, 0) + V3{ 0, 0.25, 0 }; double dy = 0; V3 d = bodyRoom(lw, at, ends(at), 0.17); if (bodySlip(lw, at, ends(at), 0.25, { 0, 0, 1 }, 0.5, dy)) { d = V3{ 0, dy, 0 }; slips++; } const double l = length(d), most = (d.x == 0 && d.z == 0 ? 3 : 8) / 60.0; if (l > most) d = d * (most / l); if (l > 1e-4) at = lw.moveBox(at - V3{ 0, 0.25, 0 }, d, 0.25, 0.5, 1, g, 0, 0) + V3{ 0, 0.25, 0 }; } all = all && at.z >= 11; }
+            hit = bodySlip(lw, { 5.5, y0 + 3.5, 3.95 }, ends({ 5.5, y0 + 3.5, 3.95 }), 0.25, { 0, 0, 1 }, 0.5, none);
+            CHECK(all && slips > 0 && !hit && none == 0, "swimming under something: he slips into a gap of one block and through it (%d), and stops at a wall (%d)", all, hit);
+            for (int x = 1; x < 11; x++) for (int z = 5; z < 9; z++) for (int y = 0; y < 5; y++) lw.set(x, y0 + y, z, AIR);
+        }
     }
     {   // pulling himself up over an edge: his place follows the clip's own hips
         MeshModel m; MeshPart pt{}; pt.name = "root"; for (int k = 0; k < 3; k++) pt.s[k] = 1; m.parts.push_back(pt); AnimClip c; c.name = "up"; c.length = 1; 

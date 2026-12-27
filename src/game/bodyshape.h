@@ -16,5 +16,7 @@ bool bladeHitsBody(const std::vector<BodyBox>& body, V3 a0, V3 a1, V3 b0, V3 b1,
 Box3 bodyBoxBounds(const BodyBox& b);                     // the upright box round it
 // lying stretched out: how far he has to move so that his ends (head, feet) fit too, reached from his middle (half: the ends' half size)
 V3 bodyRoom(const World& w, V3 mid, const std::vector<V3>& ends, double half);
+// swimming into the rim of a gap (dir: flat, where he wants to go): how far up or down (at most `most`) he fits through (half: of his thickest part). false: he isn't held up, or there is no way
+bool bodySlip(const World& w, V3 mid, const std::vector<V3>& ends, double half, V3 dir, double most, double& dy);
 
 } // namespace mc
