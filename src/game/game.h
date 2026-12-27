@@ -170,6 +170,13 @@ struct PlayerRules {
     float jumpSpeed() const { return std::sqrt(2 * gravity * std::max(0.1f, jumpHeight)); }
 };
 
+// the lantern at his hip (hiplantern.h swings it)
+struct HipLantern {
+    std::string model; float size = 0.62f;           // "": none; size against the hero's pixels
+    float at[3] = { 6.25f, 17.8f, 0.3f };            // where it hangs: the hero's model at rest (pixels; + his right, up, behind him), carried by his hips
+    float light = 1; uint32_t color = 0xFFB852;      // the light it gives (0: none)
+};
+
 // the game being made: its name, where it starts, the player's rules (game/game.txt)
 struct GameSettings {
     std::string name = "My Game";
@@ -178,6 +185,7 @@ struct GameSettings {
     PlayerRules player;
     std::vector<WeaponDef> weapons;                   // ZS-Engine: swords, shields, bows - where each sits on the hero (weapons.h)
     PlayGear playGear;                               // (play tests from the editor)
+    HipLantern lantern;                              // hangs from his hip (hiplantern.h)
     std::string equipSword, equipShield;              // what he carries (weapon names; empty: nothing)
     float sheatheAfter = 6;                           // with nothing to fight, he puts his weapons away after this long (seconds; 0: never)
     bool titleScreen = true;                          // the built game starts with the title screen (titlescreen.h)

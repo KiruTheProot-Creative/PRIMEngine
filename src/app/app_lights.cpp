@@ -567,7 +567,7 @@ void App::CollectLights() {
         if (playMode && bossEnd.on) { auto e = enemyRt.find(bossEnd.id); for (const WorldObject& o : objects) if (o.id == bossEnd.id && e != enemyRt.end()) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) { const float f = -BossFire(e->second, *d), b = f > 1 ? std::max(0.f, 2 - f) : f; if (b > 0.02f) simple(e->second.pos + V3{ 0, 1.1, 0 }, 11, V3{ 1.0, 0.42, 0.12 } * (5.0 * b)); }   // (a boss burning up)
         }
         if (playMode) for (const auto& kv : lumenLights) if (const float b = kv.second.bright(); b > 0.01f) { auto e = enemyRt.find(kv.first); if (e != enemyRt.end()) simple(kv.second.middle(e->second.pos + V3{ 0, 0.5, 0 }) + V3{ 0, 0.25, 0 }, 7, V3{ 1.0, 0.80, 0.46 } * (3.0 * std::sqrt(b))); }   // (a fallen enemy turning into light: it wanders to the hero with the motes)
-        { V3 la; if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
+        { V3 la; if (playMode && heroLanternOn && game.lantern.light > 0.01f) { const V3 c = ColorOf(game.lantern.color); const double k = game.lantern.light * (1.1 + 1.6 * heroDarkIn) * flickerAt(Flicker::Candle, animTime * 0.7, 5); simple(heroLanternMid, 5.5, V3{ std::pow(c.x, 2.2), std::pow(c.y, 2.2), std::pow(c.z, 2.2) } * k); } else if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
         {   // real lamp blocks, fading out toward their distance (no popping as you walk away)
             double D = std::clamp((double)settings.lampDistance, 16.0, 256.0);

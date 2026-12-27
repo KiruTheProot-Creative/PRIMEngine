@@ -39,6 +39,7 @@
 #include "../src/game/cutscene.h"
 #include "../src/core/logfile.h"
 #include <thread>
+#include "../src/game/hiplantern.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -2840,6 +2841,16 @@ int main() {
         std::vector<LogEntry> tail; const uint64_t n = logTail(tail, 0, 10); const bool tailOk = tail.size() == 10 && tail.back().n == n; logClose();   // (broken off: no last line)
         logOpen(dir, 3); const bool noticed = !logLastEnded(); logClose("bye"); logOpen(dir, 3); const bool clean = logLastEnded(); logClose("bye"); for (int k = 0; k < 5; k++) { logOpen(dir, 3); logLine(LogLevel::Info, "x"); logClose("bye"); } int files = 0; for (auto& e : fs::directory_iterator(dir)) { (void)e; files++; }
         CHECK(open && fresh && live.find("[Main/INFO]: hello\n") != std::string::npos && live.find("[Main/WARN]: two\n    lines\n") != std::string::npos && live.find("the same 6 more times") != std::string::npos && live.find("[Main/ERROR]: after") != std::string::npos && lines == 2000 && tailOk && noticed && clean && files == 4, "running log: on the disk at once, %d of 2000 lines from four threads, %d files kept", (int)lines, files);
+    }
+    {   // the lantern at his hip: it hangs still, swings with his steps without flying up, follows a turn, stays out of his leg, and its handle stays on the hip
+        const double px = 0.05, len = 4.3 * px; auto leg = [&](V3 hip) { BodyBox b{}; b.c = hip + V3{ -3.9 * px, -5 * px, 0 }; b.x = { 2 * px, 0, 0 }; b.y = { 0, 5 * px, 0 }; b.z = { 0, 0, 2 * px }; return std::vector<BodyBox>{ b }; };
+        LanternSwing s; V3 hip{ 0, 1, 0 }; for (int k = 0; k < 120; k++) s.step(1 / 60.0, hip, len, px, { 1, 0, 0 }, {}, 0); const double still = length(s.up(hip) - V3{ 0, 1, 0 }); double most = 0, late = 0, in = 0, off = 0;
+        for (int k = 0; k < 600; k++) { const double t = k / 60.0; hip = { 0.05 * std::sin(t * 8), 1 + 0.04 * std::sin(t * 16), std::min(t, 6.0) * 3.0 }; s.step(1 / 60.0, hip, len, px, { 1, 0, 0 }, leg(hip), 1.5 * px); const double a = std::acos(std::clamp(s.up(hip).y, -1.0, 1.0)) * 57.3; most = std::max(most, a); if (k > 540) late = std::max(late, a); off = std::max(off, std::fabs(length(s.p - hip) - len)); const V3 q = capeOut(s.p, leg(hip), 1.4 * px, { 1, 0, 0 }); in = std::max(in, length(q - s.p)); }
+        LanternSwing j = s; j.step(1 / 60.0, hip + V3{ 40, 0, 0 }, len, px, { 1, 0, 0 }, {}, 0); const bool taken = length(j.up(hip + V3{ 40, 0, 0 }) - V3{ 0, 1, 0 }) < 1e-9;
+        MeshModel m; m.name = "lamp"; m.unitScale = 1 / 16.f; m.lo = { -3, 0, -3 }; m.sx = 6 / 16.0; m.sy = 13 / 16.0; m.sz = 6 / 16.0; WorldObject o; const V3 up = normalize(V3{ 0.3, 1, -0.2 }); const bool put = placeLantern(m, { 5, 6, 7 }, up, 70, 0.5, o); const V3 q = lanternPivot(m), at = objectPoint(o, m.frame(), { (q.x - m.lo.x) / 16, (q.y - m.lo.y) / 16, (q.z - m.lo.z) / 16 }), low = objectPoint(o, m.frame(), { (q.x - m.lo.x) / 16, 0, (q.z - m.lo.z) / 16 });
+        LanternSwing fl; V3 fh{ 0, 0.1, 0 }; for (int k = 0; k < 90; k++) fl.step(1 / 60.0, fh, len, px, { 1, 0, 0 }, {}, 0, 0.02); CHECK(fl.p.y >= 0.02 - 1e-9 && std::fabs(length(fl.p - fh) - len) < 1e-6, "hip lantern: he rolls, and it lies on the floor, not in it (%g)", fl.p.y);
+        GameSettings g, g2; g.lantern.model = "a lamp"; g.lantern.size = 0.7f; g.lantern.at[1] = 18; const std::string gp = "/tmp/prim_lantern_game.txt"; g.save(gp); g2.load(gp);
+        CHECK(still < 1e-6 && most > 4 && most < 50 && late < 25 && in < 0.4 * px && off < 1e-6 && taken && put && length(at - V3{ 5, 6, 7 }) < 1e-6 && length(normalize(at - low) - up) < 1e-6 && g2.lantern.model == "a lamp" && g2.lantern.size == 0.7f && g2.lantern.at[1] == 18, "hip lantern: swings %.0f degrees at most on a run, %.0f standing still again, %.2f px into his leg", most, late, in / px);
     }
     {   // a scene before a fight: read from its .json; the clock waits for each line; cuts, the camera's curve, where it plays
         Cutscene c, no; const bool read = c.load("{\"hero\":{\"walks_from_z\":205,\"stops_at_z\":112,\"frames\":93},\"other\":{\"z\":-88,\"turn_him_after\":\"x_reveal\",\"clips\":[{\"frame\":0,\"clip\":\"x_idle\"},{\"frame\":300,\"clip\":\"x_look\"},{\"frame\":340,\"clip\":\"x_look_loop\"},{\"frame\":600,\"clip\":\"x_reveal\"}]},\"text\":[{\"opens\":100,\"text\":\"A light...\\nonce more?\",\"key_words\":[\"light\"]},{\"opens\":330,\"text\":\"No.\",\"key_words\":[]}],\"name_tag\":\"???\",\"title\":{\"frame\":800,\"small\":\"- One -\",\"big\":\"Two\"},\"end\":900,"

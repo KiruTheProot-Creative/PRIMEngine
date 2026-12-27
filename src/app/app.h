@@ -26,6 +26,7 @@
 #include "../game/swallowed.h"
 #include "../game/talk.h"
 #include "../game/cutscene.h"
+#include "../game/hiplantern.h"
 #include "../game/heropicture.h"
 #include "../game/interact.h"
 #include "../game/loadzone.h"
@@ -590,6 +591,7 @@ struct App {
     double heroStepVel = 0; bool heroStepOn = false, heroCarried = false; float heroWalkedT = 9; bool heroWinded = false; bool heroKeyLower = false;   // (v34) a greatsword; an attack carrying him ahead (blocks/s); out of breath; the bow let down
     double HeroStepLimit(double want) const;   // how far an attack may carry him: up to a target, never off an edge
     bool HeroArmed(WeaponKind k) const;   // he carries that kind and it is drawn (in his hand)   // drawing his weapons and putting them away (weapons.h); how long since he last fought
+    LanternSwing heroSwing; WorldObject heroLantern; bool heroLanternOn = false; V3 heroLanternMid{ 0, 0, 0 }; void LanternStep(const MeshModel& m, const std::vector<double>& pose, const WorldObject& at, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach, double dt); void LanternUI(bool& ch); void MakeShrine(WorldObject& o); void LanternGlows(const std::string& model);   // the lantern at his hip (app_lantern.cpp)
     std::vector<WorldObject> heroWeapons;   // in play: the weapons he carries, where they are this frame (drawn with his body)
     bool ViewerWeapon(const std::vector<double>& pose, WorldObject& wo, const MeshModel*& wm, const WeaponDef*& wd);   // the weapon being placed, on the hero in the viewer
     void WeaponsTab();

@@ -14,7 +14,7 @@ void App::ApplyPreset(WorldObject& o) {
             o.kind = ObjKind::Pickup; o.collide = Collide::None; o.folder = "Pickups";
             o.pickup.type = m == "@health" ? PickupType::Health : m == "@key" ? PickupType::Key : PickupType::Collectible;
             o.pickup.name = m == "@key" ? "Red key" : "Gem";
-        } else if (m == "@checkpoint") { o.kind = ObjKind::Checkpoint; o.folder = "Checkpoints"; }
+        } else if (m == "@checkpoint") MakeShrine(o);
         else if (m == "@chest" || ChestModel(m)) { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (auto it = meshModels.find(m); it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
         else if (m == "@lever") { o.kind = ObjKind::Lever; o.folder = "Levers"; o.use = UseSettings{}; }
         else if (m == "@button" || m == "@button-wall") { o.kind = ObjKind::Button; o.folder = "Buttons"; o.use = UseSettings{}; }
@@ -36,7 +36,7 @@ void App::ApplyPreset(WorldObject& o) {
 std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
-        case ObjKind::Checkpoint: return "Checkpoint"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
+        case ObjKind::Checkpoint: return "Shrine"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
         case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon";
         default: return o.model;
         }
@@ -159,6 +159,7 @@ void App::UpdateHelpers(double dt) {
                 else { Toast(said); GameSnd(&PlayerSounds::pickHealth, SND_WORLD); }
                 { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
             case ObjKind::Checkpoint:
+                if (auto hm = meshModels.find(game.player.bodyModel); hm != meshModels.end() && hm->second.findClip(heroClips.restLoop) >= 0) break;   // (he can kneel: only a rest counts)
                 if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); }
                 break;
             case ObjKind::Teleporter:
@@ -248,7 +249,7 @@ void App::HelperGuides(ImDrawList* dl) {   // editor: zones are boxes, helpers s
             case ObjKind::LoadZone: ZoneGuide(dl, o, sel == Sel::Object && selIndex == i); label = ZoneLeads(o) ? "To " + (o.teleport.world.empty() ? o.teleport.target : o.teleport.world) : std::string("Loading zone: leads nowhere yet"); break;
             case ObjKind::Teleporter: col = IM_COL32(200, 140, 255, 230); label = "To " + (o.teleport.world.empty() ? std::string("here") : o.teleport.world) + (o.teleport.target.empty() ? "" : ": " + o.teleport.target); break;
             case ObjKind::Beacon: { col = IM_COL32(255, 220, 140, 230); std::string zs; for (const EnvZone& z : info.zones) if (z.beacon == o.id) zs += (zs.empty() ? "" : ", ") + z.name; label = "Beacon: " + (zs.empty() ? std::string("no dark zone yet") : zs); break; }
-            case ObjKind::Checkpoint: col = IM_COL32(110, 240, 255, 230); label = "Checkpoint"; break;
+            case ObjKind::Checkpoint: col = IM_COL32(110, 240, 255, 230); label = "Shrine"; break;
             case ObjKind::Pickup: col = IM_COL32(255, 230, 120, 230); label = o.pickup.type == PickupType::Health ? "+" + std::to_string((int)o.pickup.amount) + " health" : o.pickup.name; break;
             case ObjKind::Door: if (!o.door.key.empty()) { col = IM_COL32(255, 210, 80, 230); label = "Needs: " + o.door.key; } break;
             case ObjKind::Light: {
@@ -308,7 +309,7 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Enemy: EnemyInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
-        case ObjKind::Checkpoint: ImGui::SeparatorText("Checkpoint"); Hint("Touch it in Play mode: after dying you come back here instead of the spawn point."); break;
+        case ObjKind::Checkpoint: ImGui::SeparatorText("Shrine"); Hint("E near it: he kneels and rests. Health, stamina and mana are full again, the journey is saved, and he comes back here when he falls. Every enemy stands again, only beaten bosses don't.\nAny model can be one. Touching it alone does nothing."); if (!o.lit && ImGui::Button("Let it shine")) { const Collide c = o.collide; MakeShrine(o); o.collide = c; } break;
         case ObjKind::Bed: {
             ImGui::SeparatorText("Bed");
             Hint("Where its sleeper lies: the stick figure in the world. A house (Map editor) holds as many NPCs as it has beds.");
@@ -978,10 +979,10 @@ void App::ObjectInspector() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
           static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon, ObjKind::Button, ObjKind::Plate };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Checkpoint", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)" };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Shrine (E: rest there, save)", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)" };
           int k = 0; for (int i = 0; i < 21; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 21)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 21)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else if (nk == ObjKind::Checkpoint) MakeShrine(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

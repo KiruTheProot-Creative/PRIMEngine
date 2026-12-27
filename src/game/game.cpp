@@ -281,6 +281,7 @@ bool GameSettings::save(const std::string& path) const {
     f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\nhair_style " << (p.hairStyle.empty() ? "-" : p.hairStyle) << "\n";
     for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
     f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
+    f << "hip_lantern " << escText(lantern.model.empty() ? "-" : lantern.model) << " " << lantern.size << " " << lantern.at[0] << " " << lantern.at[1] << " " << lantern.at[2] << " " << lantern.light << " " << lantern.color << "\n";
     f << "play_gear " << playGear.text() << "\n";
     f << "sheathe_after " << sheatheAfter << "\n";
     f << "speeds_version 3\n";
@@ -316,6 +317,7 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "speeds_version") f >> speedsVer;
         else if (k == "play_gear") { std::string rest; std::getline(f, rest); playGear.parse(rest); }
         else if (k == "sheathe_after") { f >> sheatheAfter; sheatheAfter = std::clamp(sheatheAfter, 0.f, 600.f); }
+        else if (k == "hip_lantern") { std::string a; f >> a >> lantern.size >> lantern.at[0] >> lantern.at[1] >> lantern.at[2] >> lantern.light >> lantern.color; lantern.model = a == "-" ? "" : unescText(a); lantern.size = std::clamp(lantern.size, 0.1f, 3.f); }
         else if (k == "equip") { std::string a, b; f >> a >> b; equipSword = unescText(a); equipShield = unescText(b); if (equipSword == "-") equipSword.clear(); if (equipShield == "-") equipShield.clear(); }
         else if (k == "body_model") { f >> std::ws; std::getline(f, p.bodyModel); if (!p.bodyModel.empty() && p.bodyModel.back() == '\r') p.bodyModel.pop_back(); if (p.bodyModel == "-") p.bodyModel.clear(); }
         else if (k == "hair_style") { f >> p.hairStyle; if (p.hairStyle == "-") p.hairStyle.clear(); }

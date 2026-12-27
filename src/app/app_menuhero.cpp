@@ -55,6 +55,7 @@ void App::RenderMenuHero(float dt) {   // his picture (before the interface is p
         UploadMeshVerts(menuHeroGpu, m, m.posedFrom(pose, &ikOn), HeroLook(m)); menuHeroGpu.mesh = true; menuHeroGpu.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         std::vector<WorldObject> things;
         for (const Held& c : held) { WorldObject o; GpuModel(c.w->model); if (placeWeapon(m, pose, at, c.w->hand, *c.m, c.w->grip, o, &ikOn)) things.push_back(o); }
+        if (auto lm = meshModels.find(game.lantern.model); lm != meshModels.end()) if (const int rp = heroRootPart(m); rp >= 0) { const std::vector<V3> h = m.partCarry(pose, rp, { V3{ game.lantern.at[0], game.lantern.at[1], game.lantern.at[2] } }, &ikOn); WorldObject o; const V3 hip = objectPoint(at, m.frame(), { (h[0].x - m.lo.x) * m.unitScale, (h[0].y - m.lo.y) * m.unitScale, (h[0].z - m.lo.z) * m.unitScale }); GpuModel(game.lantern.model); if (placeLantern(lm->second, hip, { 0, 1, 0 }, at.yaw, k * game.lantern.size, o)) things.push_back(o); }   // (the lantern at his hip)
         std::vector<std::pair<WorldObject, const ModelGpu*>> what{ { at, &menuHeroGpu } }; for (const WorldObject& o : things) what.push_back({ o, nullptr });
         const float none4[4] = { 0, 0, 0, 0 }; ctx->ClearRenderTargetView(menuHeroRTV.Get(), none4); ctx->ClearDepthStencilView(menuHeroDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
         DrawHeroPicture(menuHeroRTV.Get(), menuHeroDSV.Get(), 0, (float)w, (float)h, menuHeroFree ? menuHeroCam : heroPictureCamera(k * m.sy, kHeroFill), what);

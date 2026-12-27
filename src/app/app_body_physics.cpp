@@ -55,7 +55,7 @@ void App::HeroHitReact(float dmg, V3 from, bool hasFrom) {   // a hit he felt: a
         if (heroHit(mi->second, heroClipsNow, heroSt, kind) && kind >= 4) { combatCancel(heroCombat); bowCancel(heroBow); heroResting = false; player.vel.x *= 0.15; player.vel.z *= 0.15; player.vel.y = std::min(player.vel.y, 1.5); }   // (the clip carries him back, not the knock)
     }
 bool App::HeroNearCheckpoint(V3* at) const {   // a checkpoint (shrine) within reach (2 blocks, about his height)
-        for (const WorldObject& o : objects) if (o.kind == ObjKind::Checkpoint) { V3 d = o.pos - player.feet; if (d.x * d.x + d.z * d.z < 4 && std::fabs(d.y) < 2.5) { if (at) *at = o.pos; return true; } }
+        for (const WorldObject& o : objects) if (o.kind == ObjKind::Checkpoint && !Gone(o)) { V3 d = o.pos - player.feet; if (d.x * d.x + d.z * d.z < 4 && std::fabs(d.y) < 2.5) { if (at) *at = o.pos; return true; } }
         return false;
     }
 void App::HeroStartRest() {   // kneeling at the shrine: rest_enter, rest_loop (healed, saved), any key: rest_exit
@@ -111,7 +111,7 @@ void App::DrawHitbox(ImDrawList* dl) {   // F4: his hitbox (each part of him), a
     }
 
 void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero animator (heroanim.h), whole (third person)
-        bodyReady = false; heroAnimOn = false;
+        bodyReady = false; heroAnimOn = false; heroLanternOn = false;
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead()) return;
         GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
         {   // he faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
@@ -294,6 +294,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
         UploadMeshVerts(bodyFull, m, v, HeroLook(m)); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true;
+        LanternStep(m, pose, at, &ikOn, &reach, dt);
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
         bool swordOut = false, shieldOut = false, bowOut = false;
         for (const Carried& c : carried) {
@@ -603,6 +604,7 @@ void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the ca
         (void)cameraView; if (!bodyReady || !playMode) return;
         DrawObject(bodyAt, pass, cam, &bodyFull);
         for (const WorldObject& w : heroWeapons) DrawObject(w, pass, cam);
+        if (heroLanternOn) DrawObject(heroLantern, pass, cam);
         if (!blood.empty() && meshModels.count("@part:blood")) for (const BloodDrop& b : blood) {   // (blood drops: tiny dark red cubes, shrinking as they fade)
             WorldObject d; d.model = "@part:blood"; d.pos = b.pos; d.scale = b.size * std::min(1.f, b.life / 1.5f) * 16; d.yaw = (double)((size_t)&b % 90);
             if (d.scale > 1e-4) DrawObject(d, pass, cam);

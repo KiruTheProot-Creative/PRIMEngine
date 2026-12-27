@@ -128,6 +128,7 @@ void App::BodyTab() {
             if (ImGui::Button("Import a newer version...")) ReimportModel(r.bodyModel);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's next file (a new .bbmodel or .fbx) for this same body: it keeps its name, so the\nweapons, training dummies and settings stay as they are.");
         }
+        if (!r.bodyModel.empty()) LanternUI(ch);
         if (!r.bodyModel.empty()) {
             GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel);
             sl("Size", &r.bodyScale, 0, 3, r.bodyScale <= 0 ? "as tall as the hero" : "%.2f");
