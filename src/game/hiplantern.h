@@ -8,7 +8,7 @@
 namespace mc {
 
 struct LanternSwing {
-    bool hung = false; V3 p{ 0, 0, 0 }, v{ 0, 0, 0 }, was{ 0, 0, 0 };   // the weight's place and speed, the hip's place a frame ago (blocks)
+    bool hung = false; V3 p{ 0, 0, 0 }, v{ 0, 0, 0 }, was{ 0, 0, 0 }, hipV{ 0, 0, 0 };   // the weight's place and speed, the hip's place and speed a frame ago (blocks)
     void step(double dt, V3 hip, double len, double px, V3 side, const std::vector<BodyBox>& legs, double wide, double low = -1e18);   // low: no deeper than this (the floor, when he rolls); len: hip to weight; px: blocks a pixel; side: away from his leg; wide: half the lantern
     V3 up(V3 hip) const;                             // from the weight to the handle
 };
