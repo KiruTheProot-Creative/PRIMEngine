@@ -2731,6 +2731,9 @@ int main() {
         auto a = [&](int bx, int bz) { return P.rgba[((size_t)((bz - P.z0) * 2 + 1) * P.w + (size_t)((bx - P.x0) * 2 + 1)) * 4 + 3]; };
         auto r = [&](int bx, int bz) { return P.rgba[((size_t)((bz - P.z0) * 2 + 1) * P.w + (size_t)((bx - P.x0) * 2 + 1)) * 4]; };
         bool drawn = P.w == 96 && P.h == 96 && a(8, 3) == 255 && a(-10, 10) == 0 && r(16, 2) > r(16, 13);   // (land paler than water)
+        WorldMapData F; for (int i = 0; i < 256; i++) { c[i].kind = MapKind::Trees; c[i].h = 64; } for (int x = 0; x < 6; x++) for (int z = 0; z < 6; z++) F.put(x, z, c);
+        Parchment Q; drawParchment(F, 0, 0, 96, 96, 4, Q); int dark = 0; for (int y = 120; y < 264; y++) for (int x = 120; x < 264; x++) dark += Q.rgba[((size_t)y * Q.w + x) * 4] < 110;
+        CHECK(dark == 0, "world map: a forest is a soft wash, no little trees (%d inked pixels)", dark);
         CHECK(kinds && b && at && rt && drawn, "world map: blocks sorted into kinds, chunks recorded and saved, parchment (paper over land, darker water, see-through where unexplored)");
     }
     {   // the hero in the Inventory tab: whole in the picture, facing out of it; the clips for what he holds; an old save's crafting line is passed over

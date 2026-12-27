@@ -78,21 +78,18 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
     const int W = std::max(1, x1 - x0), H = std::max(1, z1 - z0); ppb = std::max(1, ppb);
     out.w = W * ppb; out.h = H * ppb; out.x0 = x0; out.z0 = z0; out.ppb = ppb; out.rgba.assign((size_t)out.w * out.h * 4, 0);
     // the fields, a value a block
-    std::vector<float> known(W * H), water(W * H), trees(W * H), hill(W * H), road(W * H), sand(W * H), height(W * H);
+    std::vector<float> known(W * H), water(W * H), trees(W * H), road(W * H), sand(W * H), height(W * H);
     for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) {
         MapColumn c = map.at(x0 + x, z0 + z); size_t i = (size_t)z * W + x; bool k = c.kind != MapKind::Unknown;
         known[i] = k; water[i] = c.kind == MapKind::Water; trees[i] = c.kind == MapKind::Trees; road[i] = c.kind == MapKind::Road; sand[i] = c.kind == MapKind::Sand;
-        hill[i] = c.kind == MapKind::Rock || c.kind == MapKind::Snow; height[i] = c.h;
+        height[i] = c.h;
     }
-    std::vector<float> hk(W * H), kk = known; for (size_t i = 0; i < hk.size(); i++) hk[i] = height[i] * known[i];
-    boxBlur(hk, W, H, 7); boxBlur(kk, W, H, 7);   // (the height around, of explored ground only: unexplored isn't low ground)
-    for (size_t i = 0; i < hill.size(); i++) if (known[i] && water[i] == 0 && kk[i] > 0.2f && height[i] - hk[i] / kk[i] > 3.5f) hill[i] = 1;
-    std::vector<float> knownS = known, waterS = water, treesS = trees, hillS = hill, sandS = sand; boxBlur(knownS, W, H, 5); boxBlur(knownS, W, H, 4); { std::vector<float> kw = known; for (size_t i = 0; i < waterS.size(); i++) waterS[i] *= known[i]; boxBlur(waterS, W, H, 1); boxBlur(kw, W, H, 1);
+    std::vector<float> knownS = known, waterS = water, treesS = trees, sandS = sand; boxBlur(knownS, W, H, 5); boxBlur(knownS, W, H, 4); { std::vector<float> kw = known; for (size_t i = 0; i < waterS.size(); i++) waterS[i] *= known[i]; boxBlur(waterS, W, H, 1); boxBlur(kw, W, H, 1);
       for (size_t i = 0; i < waterS.size(); i++) waterS[i] = kw[i] > 0.05f ? waterS[i] / kw[i] : 0; }   // (of explored ground only: no coast along the unexplored edge)
     { std::vector<float> wsp = waterS; for (int pass = 0; pass < 4; pass++) for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) { size_t i = (size_t)z * W + x; if (known[i]) continue; float sum = 0; int n = 0;
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) { int a2 = x + dx, b2 = z + dz; if (a2 < 0 || b2 < 0 || a2 >= W || b2 >= H) continue; size_t j = (size_t)b2 * W + a2; if (known[j] || wsp[j] >= 0) { sum += wsp[j]; n++; } }
         if (n) wsp[i] = sum / n; } waterS = wsp; }   // (and spread a little into the unexplored edge, where the paper is burnt away)
-    boxBlur(treesS, W, H, 2); boxBlur(hillS, W, H, 2); boxBlur(sandS, W, H, 1);
+    boxBlur(treesS, W, H, 2); boxBlur(sandS, W, H, 1);
     std::vector<float> shore(W * H, 99.f);   // water: blocks to the nearest land (for the hatching), a few steps out
     for (int pass = 0; pass < 6; pass++) for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) {
         size_t i = (size_t)z * W + x; if (!water[i] && known[i]) { shore[i] = 0; continue; }   // (unexplored isn't shore)
@@ -121,6 +118,7 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
             for (int k = 0; k < 3; k++) c[k] = v[k] * (Lq / std::max(1.f, L)) * 0.6f + paper[k] * m * 0.4f * shade;
         }
         float sd = bilin(sandS, W, H, bx, bz); if (sd > 0.3f && !col.rgb) for (int k = 0; k < 3; k++) c[k] = c[k] * (1 - 0.08f * sd) + 236 * 0.08f * sd;
+        { float t = std::clamp((bilin(treesS, W, H, bx, bz) - 0.15f) / 0.6f, 0.f, 1.f); t = t * t * (3 - 2 * t) * 0.2f; c[0] *= 1 - t; c[1] *= 1 - t * 0.7f; c[2] *= 1 - t; }   // (forests: a soft green-brown wash)
         float w = bilin(waterS, W, H, bx, bz);
         if (w > 0.5f) {
             float deep = 1 - 0.3f * std::clamp(bilin(shore, W, H, bx, bz) / 6.f, 0.f, 1.f);   // (farther from the shore: darker, as if deeper)
@@ -139,21 +137,9 @@ void drawParchment(const WorldMapData& map, int x0, int z0, int x1, int z1, int 
         for (int k = 0; k < 3; k++) o[k] = (uint8_t)std::clamp(c[k], 0.f, 255.f);
         o[3] = (uint8_t)(255 * std::clamp((e - 0.42f) / 0.04f, 0.f, 1.f));
     }
-    // the marks: trees and peaks on a loose grid, dots along roads (in pixels: a mark is about as big at any scale)
+    // the marks: dots along roads (in pixels: about as big at any scale). No little trees and peaks: a forest was nothing but them; the paper's own shade shows forests, the relief the hills
     const float sz = std::max(1.f, ppb / 4.f);
     auto disc = [&](float cx, float cy, float r, float a) { for (int y = (int)(cy - r - 1); y <= (int)(cy + r + 1); y++) for (int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++) { float d = std::hypot(x + 0.5f - cx, y + 0.5f - cy); put(x, y, ink, a * std::clamp(r + 0.5f - d, 0.f, 1.f)); } };
-    auto ring = [&](float cx, float cy, float r, float th, float a) { for (int y = (int)(cy - r - 2); y <= (int)(cy + r + 2); y++) for (int x = (int)(cx - r - 2); x <= (int)(cx + r + 2); x++) { float d = std::fabs(std::hypot(x + 0.5f - cx, y + 0.5f - cy) - r); put(x, y, ink, a * std::clamp(th * 0.5f + 0.5f - d, 0.f, 1.f)); } };
-    auto line = [&](float ax, float ay, float bx2, float by2, float th, float a) { float L = std::hypot(bx2 - ax, by2 - ay); int n = std::max(2, (int)(L * 2)); for (int i = 0; i <= n; i++) { float t = (float)i / n; disc(ax + (bx2 - ax) * t, ay + (by2 - ay) * t, th * 0.5f, a); } };
-    const int G = 6;   // blocks between marks
-    for (int gz = 0; gz < H; gz += G) for (int gx = 0; gx < W; gx += G) {
-        float jx = gx + G * (0.2f + 0.6f * hash2(gx, gz, seed + 21)), jz = gz + G * (0.2f + 0.6f * hash2(gx, gz, seed + 22));
-        if (jx >= W || jz >= H) continue;
-        size_t i = (size_t)(int)jz * W + (int)jx; if (!known[i] || water[i] > 0) continue;
-        if (bilin(knownS, W, H, jx, jz) < 0.75f) continue;   // (not on the burnt edge)
-        float px = jx * ppb, py = jz * ppb;
-        if (bilin(hillS, W, H, jx, jz) > 0.55f && hash2(gx, gz, seed + 23) < 0.55f) { line(px - 6 * sz, py + 4 * sz, px, py - 5 * sz, 1.6f * sz, 0.9f); line(px, py - 5 * sz, px + 6 * sz, py + 4 * sz, 1.6f * sz, 0.9f); }
-        else if (bilin(treesS, W, H, jx, jz) > 0.4f) { ring(px, py - 3 * sz, 2.6f * sz, 1.1f * sz, 0.85f); line(px, py, px, py + 4 * sz, 1.1f * sz, 0.85f); }
-    }
     for (int z = 0; z < H; z++) for (int x = 0; x < W; x++) if (road[(size_t)z * W + x] > 0 && ((x + z) & 1) == 0) disc((x + 0.5f) * ppb, (z + 0.5f) * ppb, 0.9f * sz, 0.75f);
 }
 

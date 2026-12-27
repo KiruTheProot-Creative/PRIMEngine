@@ -11,7 +11,7 @@ void App::SaveShot(const std::string& path, std::vector<uint8_t>* keep) {
         ctx->Unmap(st.Get(), 0);
         double sum = 0; for (size_t i = 0; i < px.size(); i += 4) sum += px[i] + px[i + 1] + px[i + 2];
         char b[96]; snprintf(b, sizeof b, "  average brightness %.1f of 255", sum / (px.size() / 4 * 3.0)); Log(b);
-        if (!writePng(path, (int)d.Width, (int)d.Height, px)) Log("could not write " + path);
+        if (!path.empty() && !writePng(path, (int)d.Width, (int)d.Height, px)) Log("could not write " + path);
         if (keep) *keep = std::move(px);
     }
 
@@ -88,22 +88,33 @@ int App::RunQuickLook() {
         };
         std::vector<DemoShot> ds = demoShots(); auto find = [&](const char* nm) { for (auto& d : ds) if (d.name == nm) return d; return ds[0]; };
         take(find("house_noon"), "day_classic", LightStyle::Classic, false);
-        {   // the fog must hold still: the same view, nothing moves, rain and fog in it - how much the picture still changes from frame to frame, as it was and now
-            DemoShot wet = find("house_noon"); wet.weather = "rain"; const HillFog keepH = info.hillFog; info.hillFog = HillFog{}; info.hillFog.amount = 0.8f; info.hillFog.low = -4; info.hillFog.high = 10; info.hillFog.cover = 0.9f; double jump[3] = {};
-            const float hill = info.hillFog.amount; take(wet, "rain_fog", LightStyle::Classic, false); noDrops = true;   // (the falling drops change every frame anyway: not drawn while this is measured)
-            for (int k = 0; k < 3; k++) {   // 0 as it was, 1 now, 2 without that fog (what moves for other reasons)
-                fogSteady = k == 0 ? 0.f : 1.f; info.hillFog.amount = k == 2 ? 0 : hill; fogHistOk = false; std::vector<uint8_t> was; double sum = 0; int got = 0;
-                for (int f = 0; f < 34; f++) {
-                    frameNo++; RenderWorld(backRTV.Get()); if (f < 25) { swap->Present(0, 0); retired.clear(); continue; }
-                    std::vector<uint8_t> px; SaveShot(shotDir + "/fog_tmp.png", &px); swap->Present(0, 0); retired.clear();
-                    if (was.size() == px.size() && !px.empty()) { double s = 0; for (size_t q = 0; q < px.size(); q++) s += std::abs((int)px[q] - (int)was[q]); sum += s / px.size(); got++; }
-                    was = px;
+        {   // the fog and the god rays must hold still: how much each frame jumps away from the way the picture was going (the middle one of three against its neighbours:
+            // a smooth change is none), without falling drops and film grain. The sun's shafts through the tree, standing and walking; then rain with hill fog
+            const HillFog keepH = info.hillFog; const bool keepFilm = settings.filmFx; const float keepG = settings.godrays; const double keepDt = frameDt, keepCl = cloudTime; frameDt = 1.0 / 60;
+            HillFog wetFog; wetFog.amount = 1; wetFog.low = -6; wetFog.high = 6; wetFog.cover = 1;
+            for (int sc = 0; sc < 3; sc++) {
+                DemoShot sh = find(sc < 2 ? "foggy_morning_light_shafts" : "foggy"); if (sc == 2) sh.weather = "rain"; info.hillFog = sc == 2 ? wetFog : HillFog{};
+                if (sc != 1) take(sh, sc ? "rain_fog" : "god_rays", LightStyle::Classic, false); noDrops = true; settings.filmFx = false; const V3 at = player.feet; double jump[3] = {};
+                const V3 way{ std::sin(player.yaw) * 0.08, 0, std::cos(player.yaw) * 0.08 };
+                for (int k = 0; k < 3; k++) {   // 0 as it was, 1 now, 2 without them (what moves for other reasons)
+                    fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) { if (sc == 2) info.hillFog.amount = 0; else settings.godrays = 0; } fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0;
+                    for (int f = 0; f < 22; f++) {
+                        player.feet = at; if (sc == 1) { player.feet = at + way * (f - 11.0); cloudTime = keepCl + f / 60.0; }
+                        frameNo++; RenderWorld(backRTV.Get()); if (f < 14) { swap->Present(0, 0); retired.clear(); continue; }
+                        std::vector<uint8_t> px; SaveShot("", &px); swap->Present(0, 0); retired.clear();
+                        if (p2.size() == px.size() && !px.empty()) {
+                            if (heat.empty()) heat.assign(px.size(), 0); double s = 0;
+                            for (size_t q = 0; q < px.size(); q++) { if ((q & 3) == 3) { heat[q] = 255; continue; } const double d = std::abs(p1[q] - (p2[q] + px[q]) * 0.5); s += d; heat[q] = (uint8_t)std::min(255.0, heat[q] + d * 6); }
+                            sum += s / (px.size() * 0.75); got++;
+                        }
+                        p2 = std::move(p1); p1 = std::move(px);
+                    }
+                    jump[k] = got ? sum / got : -1; settings.godrays = keepG; if (k < 2 && !heat.empty()) writePng(shotDir + "/flicker_" + std::to_string(sc) + (k ? "_now.png" : "_was.png"), cw, ch, heat);
                 }
-                jump[k] = got ? sum / got : -1;
+                player.feet = at; cloudTime = keepCl; noDrops = false; settings.filmFx = keepFilm;
+                char t[200]; snprintf(t, sizeof t, "flicker, %s: %.3f as it was, %.3f now, %.3f without them", sc == 0 ? "god rays, standing" : sc == 1 ? "god rays, walking" : "rain and hill fog", jump[0], jump[1], jump[2]); Log(t);
             }
-            noDrops = false;
-            fogSteady = 1; info.hillFog = keepH; fogHistOk = false; std::error_code ec; fs::remove(fs::u8path(shotDir + "/fog_tmp.png"), ec);
-            Log("fog holds still: the picture changed by " + std::to_string(jump[0]) + " a frame before, " + std::to_string(jump[1]) + " now, " + std::to_string(jump[2]) + " without hill fog");
+            frameDt = keepDt; fogSteady = 1; info.hillFog = keepH; fogHistOk = false;
         }
         {   // timing: the graphics card's time per step, standing still and then moving (the log: a step suddenly costing far more shows here)
             bool keepFps = settings.showFps; settings.showFps = true;

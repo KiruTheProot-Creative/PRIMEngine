@@ -1,6 +1,6 @@
 // worldmap.h : the world map (Lorey's Map tab, 2026-12-15): what he has seen of the world (recorded as he walks, a chunk at a time:
 // each column's kind and height), drawn as a hand-inked parchment: the paper mottled, water darker and hatched along the shore, an
-// inked coastline, small trees for forests and peaks for hills, dotted roads; unexplored ground burnt away at the edges.
+// inked coastline, forests a little darker, hills in relief, dotted roads; unexplored ground burnt away at the edges.
 #pragma once
 #include <array>
 #include <thread>
