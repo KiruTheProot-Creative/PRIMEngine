@@ -54,7 +54,7 @@ int menuDifferences(const Settings& a, const Settings& b) {
 }
 
 void OptionsMenu::open(const Settings& live) {
-    pending = live; applied = live; tab = 0; row = 0; keySlot = 0; rebinding = -1; rebindingPad = -1; lostAct = -1; ask = Ask::None; askSel = 0;
+    pending = live; applied = live; tab = 0; row = 0; keySlot = 0; rebinding = -1; rebindingPad = -1; lostAct = -1; ask = Ask::None; askSel = 0; scroll = 0;
     refresh(); move(0);
 }
 void OptionsMenu::refresh() {
@@ -68,7 +68,7 @@ const OptionDef* OptionsMenu::picked() const {
     return &optionDefs()[rows[row].def];
 }
 void OptionsMenu::move(int dir) {
-    int n = (int)rows.size(); if (n == 0) { row = 0; return; }
+    int n = (int)rows.size(); follow = true; if (n == 0) { row = 0; return; }
     if (dir == 0) { for (int i = std::clamp(row, 0, n - 1); i < n; i++) if (rows[i].kind == OptRow::Option) { row = i; return; } return; }
     for (int k = 1; k <= n; k++) {   // (wraps round)
         int i = ((row + dir * k) % n + n) % n;
@@ -76,7 +76,16 @@ void OptionsMenu::move(int dir) {
     }
 }
 void OptionsMenu::pickRow(int i) { if (i >= 0 && i < (int)rows.size() && rows[i].kind == OptRow::Option && i != row) { row = i; keySlot = 0; } }
-void OptionsMenu::setTab(int t) { tab = ((t % OPT_TABS) + OPT_TABS) % OPT_TABS; rows = optionRows(pending, tab); row = 0; keySlot = 0; move(0); }
+void OptionsMenu::setTab(int t) { tab = ((t % OPT_TABS) + OPT_TABS) % OPT_TABS; rows = optionRows(pending, tab); row = 0; keySlot = 0; move(0); scroll = 0; follow = true; }
+void OptionsMenu::scrollStep(float wheel, int shown) {
+    if (wheel != 0) { scroll -= wheel * 3; follow = false; }
+    else if (follow) {
+        if (row < (int)scroll + 1) scroll = (float)std::max(0, row - 1);
+        else if (row > (int)scroll + shown - 2) scroll = (float)(row - shown + 2);
+        follow = false;
+    }
+    scroll = std::clamp(scroll, 0.f, (float)std::max(0, (int)rows.size() - shown));
+}
 void OptionsMenu::tabStep(int dir) { setTab(tab + dir); }
 void OptionsMenu::change(int dir) {
     const OptionDef* d = picked(); if (!d || dir == 0) return;

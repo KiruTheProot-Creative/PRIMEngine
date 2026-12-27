@@ -2450,6 +2450,11 @@ int main() {
         m.setTab(TabGraphics); bool allOpts = true; int first = m.row; for (int i = 0; i < 200; i++) { m.move(1); if (!m.picked()) allOpts = false; }
         m.row = first; m.move(-1); bool wrapped = m.row > first;
         CHECK(allOpts && wrapped, "options menu: up / down never stops on a heading, and goes round");
+        {   // the wheel: past the picked row and on, whatever the pointer rests on; the keys bring the picked row back into view
+            const int shown = 12, n = (int)m.rows.size(); m.setTab(TabGraphics); m.scrollStep(0, shown); const int r0 = m.row; bool runs = true; for (int i = 0; i < 40; i++) { m.scrollStep(-1, shown); for (int f = 0; f < 5; f++) m.scrollStep(0, shown); }
+            runs = (int)m.scroll == n - shown && m.row == r0; const int last = n - 2; m.pickRow(m.rows[last].def >= 0 ? last : last + 1); const float s0 = m.scroll; m.scroll -= 3; m.scrollStep(0, shown); const bool still = m.scroll == s0 - 3;
+            m.scroll = 0; m.move(-1); m.scrollStep(0, shown); const bool back = m.row >= (int)m.scroll && m.row < (int)m.scroll + shown && m.scroll > 0; for (int i = 0; i < 90; i++) m.scrollStep(1, shown);
+            CHECK(runs && still && back && m.scroll == 0, "options menu: the wheel scrolls to the end past the picked row (%d rows), pointing never scrolls, the keys bring the picked row back", n); }
         // a change waits for Apply; Esc then asks; Discard forgets; Apply keeps
         m.setTab(TabSound); int vol = findOption("volume"); m.pickRow(0); for (int i = 0; i < (int)m.rows.size(); i++) if (m.rows[i].def == vol) m.pickRow(i);
         float before = live.soundVolume; m.change(-1);

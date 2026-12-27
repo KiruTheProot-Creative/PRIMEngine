@@ -32,7 +32,9 @@ struct OptionsMenu {
     int lostAct = -1;                // the last key set was another action's: that one has none now (shown once)
     enum class Ask { None, Leave } ask = Ask::None; int askSel = 0;   // leaving with changes: Apply / Discard / Keep editing
     std::vector<OptRow> rows;
+    float scroll = 0; bool follow = true;   // the first row shown; follow: the keys moved, the list goes along with the picked row (never after the wheel or the mouse)
 
+    void scrollStep(float wheel, int shown);               // each frame: the wheel, or following the picked row; `shown` rows fit
     void open(const Settings& live);                       // from the game's settings, on its first tab
     void refresh();                                        // the rows again (an option turned on / off shows / hides others)
     bool dirty() const { return menuDifferences(pending, applied) > 0; }

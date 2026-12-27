@@ -82,14 +82,15 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
     }
 
 // ---------------------------------------------------------------- opening, closing, keys
-void App::OpenGameMenu(int tab) {
-        if (zoneRun.stage || SceneOn()) return;   // (on his way through a loading zone)
+void App::OpenGameMenu(int tab, bool always) {   // always: also in a scene or on his way through a loading zone (Esc: the game must always be able to stop)
+        if (!always && (zoneRun.stage || SceneOn())) return;
         if (!playMode || menuOn) return;
-        menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
-        paused = true; Capture(false); GameSnd(&PlayerSounds::menuOpen);
+        menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; if (menuTab == 4) menuSys = 0; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
+        paused = true; Capture(false); if (GetForegroundWindow() == hwnd || gameOnly) GameSnd(&PlayerSounds::menuOpen);
     }
 void App::CloseGameMenu() {
         if (!menuOn) return;
+        if (optOn) CloseOptions();
         MenuReturnHeld(); MenuSkillsLeave();
         menuOn = false; paused = false; Capture(true); GameSnd(&PlayerSounds::menuClose);
     }
@@ -109,6 +110,7 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
             if (k >= '1' && k <= '4') { UseQuickItem((int)(k - '1')); return true; }
             return false;
         }
+        if (k == VK_F5 || k == VK_F8) { if (!gameOnly) CloseGameMenu(); return false; }   // (back to the editor, a replay's end: also from here)
         auto tabSnd = [&]() { UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); };
         if (k == VK_ESCAPE || (!repeat && settings.keys.uses(Act::Menu, (int)k))) { if (menuHeld.on) { MenuReturnHeld(); return true; } CloseGameMenu(); return true; }
         if ((k == 'Q' || k == VK_PRIOR || k == 'E' || k == VK_NEXT) && menuTab == 1) MenuSkillsLeave();   // (leaving the Skills tab: points not confirmed go back)
@@ -238,7 +240,7 @@ void App::GameMenu(float dt) {
         if (!menuOn) { menuFade = 0; return; }
         if (!playMode) { menuOn = false; return; }
         menuFade = std::min(1.f, menuFade + dt * 8);
-        ImGuiIO& io = ImGui::GetIO(); ImDrawList* dl = ImGui::GetForegroundDrawList();
+        ImGuiIO& io = ImGui::GetIO(); ImDrawList* dl = ImGui::GetTopMostPopupModal() ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();   // (a question stays on top)
         MenuSpace m = menuSpace(rw, rh, vx, vy); const float s = m.s; ImVec2 mouse = m.Inv(io.MousePos);
         if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) menuMouse = true;
         bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !optOn, rclick = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !optOn;
@@ -248,7 +250,8 @@ void App::GameMenu(float dt) {
         dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + rw, m.P(0, 124).y), col(0x060606, 0.85f * fa), col(0x060606, 0.85f * fa), col(0x060606, 0.35f * fa), col(0x060606, 0.35f * fa));
         dl->AddLine(ImVec2(vx, m.P(0, 124).y), ImVec2(vx + rw, m.P(0, 124).y), col(pal::line, 0.25f * fa), 1);
         const float tabsW = kTabCount * 96 + (kTabCount - 1) * 22.f, x0 = (1920 - (30 + 28 + tabsW + 28 + 30)) * 0.5f;
-        UiKeyCap(dl, m.P(x0, 62), "Q", s); UiKeyCap(dl, m.P(x0 + 30 + 28 + tabsW + 28, 62), "E", s);
+        if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = 0; i < kTabCount; i++) if (inRect(mouse, x0 + 58 + i * 118, 14, 96, 100) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
+        if (!optOn) UiKeyCap(dl, m.P(x0, 62), "Q", s); if (!optOn) UiKeyCap(dl, m.P(x0 + 30 + 28 + tabsW + 28, 62), "E", s);
         for (int i = 0; i < kTabCount; i++) {
             float cx = x0 + 58 + i * 118 + 48; bool open = i == menuTab;
             UiMedallion(dl, m.P(cx, 50), open, i, s);
@@ -270,11 +273,11 @@ void App::GameMenu(float dt) {
         // ---- the tab
         if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
         menuTabWas = menuTab;
-        std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" }, { "Q / E", "Switch tab" } };
+        std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" } }; if (!optOn) keys.push_back({ "Q / E", "Switch tab" });
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); keys.push_back({ "DRAG", "Turn the hero" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
         else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); keys.push_back({ "1 - 6", "Switch tree" }); }
-        else if (menuTab == 4) { MenuSystem(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); }
+        else if (menuTab == 4) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); } if (!menuOn) return; }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
         float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }

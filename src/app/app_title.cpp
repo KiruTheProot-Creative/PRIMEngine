@@ -330,15 +330,12 @@ void App::ScreenSoundsWatch() {   // each frame: the HUD's prompts and low healt
         hudPromptNow = false;
     }
 
-// ---------------------------------------------------------------- the pause menu
+// ---------------------------------------------------------------- paused
 bool App::PauseArtReady() {
         int W = std::max(16, cw), H = std::max(16, ch);
         if (!pauseTex.empty() && pauseArt.screenW == W && pauseArt.screenH == H) return true;
         if (!TitleFontReady()) return false;
-        TitleTexts tx; tx.title = "PAUSED"; tx.franchise = game.titleFranchise; tx.buttons.clear(); pauseButtons.clear();
-        tx.buttons.push_back("RESUME"); pauseButtons.push_back(PauseBtn::Resume);
-        tx.buttons.push_back("OPTIONS"); pauseButtons.push_back(PauseBtn::Options);
-        tx.buttons.push_back(gameOnly ? (game.titleScreen ? "QUIT TO TITLE" : "QUIT") : "BACK TO THE EDITOR"); pauseButtons.push_back(PauseBtn::Quit);
+        TitleTexts tx; tx.title = "PAUSED"; tx.franchise = game.titleFranchise; tx.buttons.clear();
         if (!makeTitleArt(titleFont, tx, W, H, pauseArt)) return false;
         for (auto& v : pauseTex) titleOld.push_back(v);   // (this frame may still draw with the old ones)
         pauseTex.clear();
@@ -352,53 +349,8 @@ bool App::PauseArtReady() {
         return true;
     }
 
-void App::PauseMenu(float dt) {   // paused in play: the game dimmed, PAUSED, the buttons (Options opens over it)
-        if (!playMode || !paused || menuOn) { pauseFade = 0; return; }
-        if (!PauseArtReady()) { PausedNote(ImGui::GetForegroundDrawList()); return; }
-        if (pauseFade == 0) pauseSel = 0;
-        pauseFade = std::min(1.f, pauseFade + dt * 7);
-        int n = (int)pauseButtons.size(); pauseSel = std::clamp(pauseSel, 0, std::max(0, n - 1));
-        for (int i = 0; i < 8; i++) pauseHover[i] += ((i == pauseSel ? 1.f : 0.f) - pauseHover[i]) * std::min(1.f, dt * 12);
-        ImGuiIO& io = ImGui::GetIO(); const float s = pauseArt.scale, cx = pauseArt.screenW * 0.5f;
-        if (!optOn && !io.WantCaptureMouse) for (int i = 0; i < n; i++) {
-            const Rgba& p = pauseArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = pauseButtonY(pauseArt, i), hw = p.w * 0.5f + 20 * s;
-            bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
-            if (over && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && pauseSel != i) { pauseSel = i; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
-            if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { PauseChoose(i); if (!playMode || !paused) return; }
-        }
-        ImDrawList* dl = ImGui::GetBackgroundDrawList(); bool add = false;
-        for (const TitleQuad& q : pauseFrame(pauseArt, pauseHover, pauseFade)) {
-            if (q.pic < 0 || q.pic >= (int)pauseTex.size()) continue;
-            if (optOn && q.pic != TitleArt::Dot && q.pic != TitleArt::Vignette) break;   // (Options open: only the game dimmed behind it)
-            if (q.add != add) { if (q.add) dl->AddCallback(TitleAddCb, nullptr); else dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); add = q.add; }
-            dl->AddImageQuad((ImTextureID)(intptr_t)pauseTex[q.pic].Get(), ImVec2(q.x[0], q.y[0]), ImVec2(q.x[1], q.y[1]), ImVec2(q.x[2], q.y[2]), ImVec2(q.x[3], q.y[3]),
-                ImVec2(q.u[0], q.v[0]), ImVec2(q.u[1], q.v[1]), ImVec2(q.u[2], q.v[2]), ImVec2(q.u[3], q.v[3]), (ImU32)q.col);
-        }
-        if (add) dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-    }
-
-bool App::PauseKey(WPARAM k, bool repeat) {   // the pause menu's keys (Esc stays the game's: back into it)
-        if (!playMode || !paused || optOn || menuOn || pauseButtons.empty()) return false;
-        int n = (int)pauseButtons.size();
-        if (k == VK_UP || k == 'W') { pauseSel = (pauseSel + n - 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }
-        if (k == VK_DOWN || k == 'S') { pauseSel = (pauseSel + 1) % n; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); return true; }
-        if ((k == VK_RETURN || k == VK_SPACE || k == 'E') && !repeat) { PauseChoose(pauseSel); return true; }
-        return false;
-    }
-
-void App::PauseChoose(int i) {
-        if (i < 0 || i >= (int)pauseButtons.size()) return;
-        UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick);
-        switch (pauseButtons[i]) {
-        case PauseBtn::Resume: paused = false; Capture(true); GameSnd(&PlayerSounds::menuClose); break;
-        case PauseBtn::Options: OpenOptions(); break;
-        case PauseBtn::Quit:
-            SaveJourney(nullptr);
-            if (!gameOnly) StopPlay();
-            else if (game.titleScreen) OpenTitle(false);
-            else PostMessageA(hwnd, WM_CLOSE, 0, 0);
-            break;
-        }
+void App::PauseMenu() {   // paused, and no menu yet: the window was left, or a question was answered - the game menu's System tab
+        if (playMode && paused && !menuOn && !optOn && !ImGui::GetTopMostPopupModal()) OpenGameMenu(4, true);
     }
 
 // ---------------------------------------------------------------- the Screens window
@@ -420,8 +372,8 @@ void App::ScreensEditor() {   // each screen's sounds (more of each screen comes
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.85f, 1, 1)); ImGui::SeparatorText(screenPageName(screensPage)); ImGui::PopStyleColor();
         switch (screensPage) {
         case ScreenTitle: if (ImGui::Button("Show the title screen")) OpenTitle(true); ImGui::SameLine(); ImGui::TextDisabled("(its texts, font and music: Game settings)"); break;
-        case ScreenPause: Hint("Play (F5) and press Esc. Its buttons: arrow keys or W / S, Enter, or the mouse."); break;
-        case ScreenOptions: Hint("The Options menu, from the title screen or the pause menu."); break;
+        case ScreenPause: Hint("Play (F5) and press Esc: the game menu on its System tab (Tab opens it where you left it). These sounds are the whole game menu's."); break;
+        case ScreenOptions: Hint("The Options menu, from the title screen, or in the game menu's System tab."); break;
         case ScreenHud: Hint("While playing: health, stamina and mana, the minimap and quest, lock-on and the finisher prompt (stamina and mana: Player > Body and movement; the quest: the event actions \"set the quest\", \"point the quest marker at\", \"finish the quest\")."); break;
         case ScreenEveryMenu: Hint("Used by every screen that has none of its own for moving, choosing and going back."); break;
         case ScreenDialogue: Hint("Talking to an NPC (Use in front of them, in play): a sound for every letter as it appears (spaces and punctuation have none; at most every second letter), pressing on to the next box, picking an answer. Moving between answers uses Every menu's."); break;

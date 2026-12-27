@@ -445,6 +445,14 @@ int App::RunQuickLook() {
                     Log("game menu: " + std::to_string(drawn) + " of 5 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
                     if (drawn < 5 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
                 }
+                if (playMode) {   // Esc: the menu on its System tab; Options inside it, the wheel past the picked row; Esc back to the tab, Esc back into the game
+                    auto step = [&](int k) { for (int f = 0; f < k; f++) { uiFrame(1 / 30.f); swap->Present(0, 0); retired.clear(); } };
+                    paused = false; OnKey(VK_ESCAPE, false); step(8); const bool sys = menuOn && menuTab == 4 && paused; uiFrame(1 / 30.f); SaveShot(shotDir + "/menu_system.png"); swap->Present(0, 0); retired.clear();
+                    menuSys = 2; OnKey(VK_RETURN, false); optMenu.setTab(TabGraphics); step(8); const bool in = optOn && menuOn; const int row = optMenu.row; optMenu.scrollStep(-4, 12); step(3); const bool wheel = (int)optMenu.scroll >= 12 && (optMenu.row == row || optMenu.row >= (int)optMenu.scroll);
+                    uiFrame(1 / 30.f); SaveShot(shotDir + "/menu_options.png"); swap->Present(0, 0); retired.clear();
+                    OnKey(VK_ESCAPE, false); const bool out = !optOn && menuOn; OnKey(VK_ESCAPE, false); const bool shut = !menuOn && !paused; const bool ok = sys && in && wheel && out && shut;
+                    Log(std::string("Esc opens the System tab, Options in it, the wheel, Esc back out: ") + (ok ? "yes" : "FAILED " + std::to_string(sys) + std::to_string(in) + std::to_string(wheel) + std::to_string(out) + std::to_string(shut))); if (!ok) titleProblem = "the System tab's options didn't work";
+                }
                 if (playMode) {   // a chest in front of him: found, opened, what was in it shown; a lever works a door
                     const size_t n0 = objects.size(); const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                     auto add = [&](const char* model, const char* name, V3 at, double yaw) { WorldObject o; o.id = nextObjId++; o.model = model; ApplyPreset(o); o.name = name; o.pos = at; o.yaw = yaw; objects.push_back(o); return o.id; };
@@ -1319,10 +1327,10 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         } else {
             DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
-            PauseMenu((float)dt);   // (paused in play: the pause menu; Options opens over it)
-            GameMenu((float)dt);    // (Tab in play: the game menu)
+            PauseMenu();            // (paused another way than by its keys: the game menu opens)
+            GameMenu((float)dt);    // (Tab or Esc in play: the game menu)
         }
-        OptionsFrame((float)dt);   // (the game's Options menu: over the title screen or the pause menu)
+        if (!menuOn) OptionsFrame((float)dt);   // (the game's Options menu over the title screen; in play it is part of the game menu)
         if (showSettings) SettingsWindow();
         Popups(); PopupsWatch();
         ScreenSoundsWatch();

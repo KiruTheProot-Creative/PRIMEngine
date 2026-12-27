@@ -1,6 +1,7 @@
 // app_options.cpp : part of App (app.h) - the game's Options menu, in the title's look (optionsmenu.h has what it does):
 // OPTIONS, the tabs, a centred list with each value between arrows, the tip, and the keys at the bottom. Changes wait for Apply.
 #include "app.h"
+#include "uikit.h"
 
 // ---------------------------------------------------------------- the game's font in ImGui (the project's fonts folder), letter-spaced text
 void App::GameFontStep() {   // (between frames: ImGui takes new fonts then)
@@ -30,10 +31,10 @@ static ImU32 grey(int v, float a) { return IM_COL32(v, v, std::min(255, v + 4), 
 
 // ---------------------------------------------------------------- opening, closing
 void App::OpenOptions() {
-        optMenu.open(settings); optOn = true; optFade = 0; optScroll = 0; optTip.clear();
+        optMenu.open(settings); optOn = true; optFade = 0; optTip.clear();
         UiSnd(&PlayerSounds::optionsOpen);
     }
-void App::CloseOptions() { optOn = false; optMenu.rebinding = -1; UiSnd(&PlayerSounds::optionsClose); }
+void App::CloseOptions() { optOn = false; optMenu.rebinding = optMenu.rebindingPad = -1; UiSnd(&PlayerSounds::optionsClose); }
 void App::OptionsApply() {
         int n = menuDifferences(optMenu.pending, settings);
         Settings before = settings; optMenu.apply(settings);
@@ -56,12 +57,14 @@ void App::OptionsKey(WPARAM k, bool repeat) {
             return;
         }
         const OptionDef* d = m.picked();
+        if (menuOn && !repeat && k != 'Q' && k != 'E' && settings.keys.uses(Act::Menu, (int)k)) { if (m.back()) { CloseOptions(); CloseGameMenu(); } return; }   // (in the game menu: its key closes it all)
+        m.follow = true;
         if (k == VK_UP || k == 'W') { m.move(-1); optTip.clear(); moveSnd(); }
         else if (k == VK_DOWN || k == 'S') { m.move(1); optTip.clear(); moveSnd(); }
         else if (k == VK_LEFT || k == 'A') { m.change(-1); d && d->type == OptType::Key ? moveSnd() : okSnd(); }
         else if (k == VK_RIGHT || k == 'D') { m.change(1); d && d->type == OptType::Key ? moveSnd() : okSnd(); }
-        else if (k == 'Q' || k == VK_PRIOR) { m.tabStep(-1); optScroll = 0; optTip.clear(); moveSnd(); }
-        else if (k == 'E' || k == VK_NEXT || k == VK_TAB) { m.tabStep(1); optScroll = 0; optTip.clear(); moveSnd(); }
+        else if (k == 'Q' || k == VK_PRIOR) { m.tabStep(-1); optTip.clear(); moveSnd(); }
+        else if (k == 'E' || k == VK_NEXT || k == VK_TAB) { m.tabStep(1); optTip.clear(); moveSnd(); }
         else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) {
             if (d && d->type == OptType::Key) { m.startRebind(); for (int vk = 1; vk < 256; vk++) capSnap[vk] = Down(vk); okSnd(); }
             else if (d && d->type == OptType::Pad) { m.startPadRebind(); okSnd(); }
@@ -94,43 +97,42 @@ void App::OptionsRebindPoll() {   // a key being set: the next key or mouse butt
     }
 
 // ---------------------------------------------------------------- drawing (and the mouse)
-void App::OptionsFrame(float dt) {
+void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {   // inMenu: on the game menu's System tab, in its right panel (else the whole screen's)
         if (!optOn) return;
         OptionsRebindPoll();
-        OptionsMenu& m = optMenu; ImGuiIO& io = ImGui::GetIO(); ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        OptionsMenu& m = optMenu; ImGuiIO& io = ImGui::GetIO(); ImDrawList* dl = inMenu ? inMenu : ImGui::GetBackgroundDrawList();
         optFade = std::min(1.f, optFade + dt * 6); const float A = optFade;
-        const float W = io.DisplaySize.x, H = io.DisplaySize.y, s = H / 1080.f, cx = W * 0.5f;
-        auto X = [&](float dx) { return cx + dx * s; }; auto Y = [&](float dy) { return dy * s; };
+        const float W = io.DisplaySize.x, H = io.DisplaySize.y, s = inMenu ? ms->s : H / 1080.f, cx = inMenu ? ms->P(1256, 0).x : W * 0.5f, oy = inMenu ? ms->P(0, 0).y : 0;
+        const float tabY = inMenu ? 236.f : 202.f, ruleY = inMenu ? 268.f : 242.f, tipY = inMenu ? 850.f : 880.f, keysY = inMenu ? 968.f : 1020.f;
+        auto X = [&](float dx) { return cx + dx * s; }; auto Y = [&](float dy) { return oy + dy * s; };
         if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) padLast = false;   // (the mouse used: the keys are shown again)
         bool mouseOk = !io.WantCaptureMouse && m.rebinding < 0 && m.rebindingPad < 0, clicked = mouseOk && ImGui::IsMouseClicked(ImGuiMouseButton_Left), moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0;
         auto over = [&](float x0, float y0, float x1, float y1) { return mouseOk && io.MousePos.x >= x0 && io.MousePos.x < x1 && io.MousePos.y >= y0 && io.MousePos.y < y1; };
         auto moveSnd = [&] { UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover); };
         auto okSnd = [&] { UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); };
-        dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(3, 3, 5, (int)(150 * A)));   // (what is behind it, darker)
+        if (!inMenu) dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(3, 3, 5, (int)(150 * A)));   // (what is behind it, darker)
         // OPTIONS and the tabs
-        SpacedText(dl, 46 * s, ImVec2(cx, Y(112)), grey(238, A), "OPTIONS", 0.38f);
+        if (!inMenu) SpacedText(dl, 46 * s, ImVec2(cx, Y(112)), grey(238, A), "OPTIONS", 0.38f);
         {
             float gap = 74 * s, total = 0, ws[OPT_TABS];
             for (int t = 0; t < OPT_TABS; t++) { ws[t] = SpacedWidth(24 * s, optTabName(t), 0.3f); total += ws[t] + (t ? gap : 0); }
             float x = cx - total * 0.5f;
             for (int t = 0; t < OPT_TABS; t++) {
-                bool on = t == m.tab, hov = over(x - 14 * s, Y(182), x + ws[t] + 14 * s, Y(222)) && m.ask == OptionsMenu::Ask::None;
-                SpacedText(dl, 24 * s, ImVec2(x, Y(202)), grey(on ? 240 : hov ? 190 : 120, A), optTabName(t), 0.3f, 0);
-                if (on) { diamond(dl, ImVec2(x - 16 * s, Y(202)), 4.5f * s, grey(225, A)); diamond(dl, ImVec2(x + ws[t] + 16 * s, Y(202)), 4.5f * s, grey(225, A)); }
-                if (hov && clicked && !on) { m.setTab(t); optScroll = 0; optTip.clear(); moveSnd(); }
+                bool on = t == m.tab, hov = over(x - 14 * s, Y(tabY - 20), x + ws[t] + 14 * s, Y(tabY + 20)) && m.ask == OptionsMenu::Ask::None;
+                SpacedText(dl, 24 * s, ImVec2(x, Y(tabY)), grey(on ? 240 : hov ? 190 : 120, A), optTabName(t), 0.3f, 0);
+                if (on) { diamond(dl, ImVec2(x - 16 * s, Y(tabY)), 4.5f * s, grey(225, A)); diamond(dl, ImVec2(x + ws[t] + 16 * s, Y(tabY)), 4.5f * s, grey(225, A)); }
+                if (hov && clicked && !on) { m.setTab(t); optTip.clear(); moveSnd(); }
                 x += ws[t] + gap;
             }
-            dl->AddLine(ImVec2(X(-560), Y(242)), ImVec2(X(-14), Y(242)), grey(105, 0.8f * A), 1); dl->AddLine(ImVec2(X(14), Y(242)), ImVec2(X(560), Y(242)), grey(105, 0.8f * A), 1);
-            diamond(dl, ImVec2(cx, Y(242)), 5 * s, grey(195, A));
+            dl->AddLine(ImVec2(X(-560), Y(ruleY)), ImVec2(X(-14), Y(ruleY)), grey(105, 0.8f * A), 1); dl->AddLine(ImVec2(X(14), Y(ruleY)), ImVec2(X(560), Y(ruleY)), grey(105, 0.8f * A), 1);
+            diamond(dl, ImVec2(cx, Y(ruleY)), 5 * s, grey(195, A));
         }
-        // the list: a window of rows that follows the picked one (the wheel scrolls it)
-        const float top = 300, rowH = 44; const int shown = 12;
+        // the list: a window of rows; the wheel scrolls it freely, the keys take it along
+        const float top = inMenu ? 290.f : 300.f, rowH = 44; const int shown = 12;
         int n = (int)m.rows.size();
-        if (mouseOk && io.MouseWheel != 0 && m.ask == OptionsMenu::Ask::None) optScroll -= io.MouseWheel * 3;
-        else if (m.row < (int)optScroll + 1) optScroll = (float)std::max(0, m.row - 1);
-        else if (m.row > (int)optScroll + shown - 2) optScroll = (float)(m.row - shown + 2);
-        optScroll = std::clamp(optScroll, 0.f, (float)std::max(0, n - shown));
-        int first = (int)optScroll;
+        const float wheel = mouseOk && m.ask == OptionsMenu::Ask::None ? io.MouseWheel : 0; const int firstWas = (int)m.scroll;
+        m.scrollStep(wheel, shown);
+        int first = (int)m.scroll; if (wheel != 0 && first != firstWas) moved = true;   // (scrolled under the resting pointer: what is under it now is picked)
         const OptionDef* pickedDef = m.picked();
         for (int r = first; r < std::min(n, first + shown); r++) {
             const OptRow& row = m.rows[r]; float y = Y(top + (r - first) * rowH + rowH * 0.5f);
@@ -203,7 +205,7 @@ void App::OptionsFrame(float dt) {
             if (pickedDef && pickedDef->type == OptType::Key && tip.empty()) tip = "Enter or click: set a key (then press it). Backspace or right click: no key.";
             if (pickedDef && pickedDef->type == OptType::Pad && optTip.empty()) tip = std::string(pad.connected ? pad.name + ": " : "No controller connected. ") + "Yes or click: set a button (then press it). Backspace or right click: none. Moving is the left stick, the camera the right one, Start pauses.";
             if (!tip.empty()) { ImFont* f = fontGame ? fontGame : ImGui::GetFont(); float fs = 19 * s; ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 1000 * s, tip.c_str());
-                dl->AddText(f, fs, ImVec2(std::round(cx - std::min(ts.x, 1000 * s) * 0.5f), Y(880)), grey(150, A), tip.c_str(), nullptr, 1000 * s); }
+                dl->AddText(f, fs, ImVec2(std::round(cx - std::min(ts.x, 1000 * s) * 0.5f), Y(tipY)), grey(150, A), tip.c_str(), nullptr, 1000 * s); }
         }
         // the keys at the bottom (each can be clicked)
         {
@@ -220,12 +222,12 @@ void App::OptionsFrame(float dt) {
             for (auto& f : fs) { float w = SpacedWidth(17 * s, f.key, 0.15f) + 12 * s + SpacedWidth(19 * s, f.what.c_str(), 0.25f); ws.push_back(w); total += w; }
             total += gap * (fs.size() - 1); float x = cx - total * 0.5f;
             for (size_t i = 0; i < fs.size(); i++) {
-                float kw = SpacedWidth(17 * s, fs[i].key, 0.15f); bool hov = over(x - 8 * s, Y(1000), x + ws[i] + 8 * s, Y(1040)) && m.ask == OptionsMenu::Ask::None;
-                dl->AddRect(ImVec2(x - 6 * s, Y(1008)), ImVec2(x + kw + 6 * s, Y(1032)), grey(90, A), 3 * s);
-                SpacedText(dl, 17 * s, ImVec2(x, Y(1020)), grey(150, A), fs[i].key, 0.15f, 0);
-                SpacedText(dl, 19 * s, ImVec2(x + kw + 14 * s, Y(1020)), fs[i].lit ? IM_COL32(236, 206, 150, (int)(255 * A)) : grey(hov ? 220 : 140, A), fs[i].what.c_str(), 0.25f, 0);
+                float kw = SpacedWidth(17 * s, fs[i].key, 0.15f); bool hov = over(x - 8 * s, Y(keysY - 20), x + ws[i] + 8 * s, Y(keysY + 20)) && m.ask == OptionsMenu::Ask::None;
+                dl->AddRect(ImVec2(x - 6 * s, Y(keysY - 12)), ImVec2(x + kw + 6 * s, Y(keysY + 12)), grey(90, A), 3 * s);
+                SpacedText(dl, 17 * s, ImVec2(x, Y(keysY)), grey(150, A), fs[i].key, 0.15f, 0);
+                SpacedText(dl, 19 * s, ImVec2(x + kw + 14 * s, Y(keysY)), fs[i].lit ? IM_COL32(236, 206, 150, (int)(255 * A)) : grey(hov ? 220 : 140, A), fs[i].what.c_str(), 0.25f, 0);
                 if (hov && clicked) {
-                    if (fs[i].id == 0) { m.tabStep(1); optScroll = 0; moveSnd(); }
+                    if (fs[i].id == 0) { m.tabStep(1); moveSnd(); }
                     else if (fs[i].id == 1 && diffs) OptionsApply();
                     else if (fs[i].id == 2) { m.resetTab(); okSnd(); }
                     else if (fs[i].id == 3) { UiSnd(&PlayerSounds::optionsBack, &PlayerSounds::uiBack); if (m.back()) { CloseOptions(); return; } }

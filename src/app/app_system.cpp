@@ -1,5 +1,5 @@
 // app_system.cpp : part of App (app.h) - the menu's SYSTEM tab (Lorey hasn't drawn it yet: built in the other tabs' look, an engine
-// proposal): the journey on the left (who, where, how long, when saved); on the right SAVE THE JOURNEY, OPTIONS, QUIT TO THE TITLE (or BACK
+// proposal): the journey on the left (who, where, how long, when saved); on the right RESUME, SAVE THE JOURNEY, OPTIONS, QUIT TO THE TITLE (or BACK
 // TO THE EDITOR) and, in a built game, QUIT THE GAME. Quitting asks once more and saves first.
 #include "app.h"
 #include "uikit.h"
@@ -7,7 +7,7 @@
 using namespace uik;
 
 std::vector<App::SysBtn> App::MenuSystemButtons() const {
-        std::vector<SysBtn> v = { SysBtn::Save, SysBtn::Options, SysBtn::Difficulty, SysBtn::Title };
+        std::vector<SysBtn> v = { SysBtn::Resume, SysBtn::Save, SysBtn::Options, SysBtn::Difficulty, SysBtn::Title };
         if (gameOnly) v.push_back(SysBtn::Quit);
         return v;
     }
@@ -25,6 +25,7 @@ void App::MenuSystemChoose(int i) {
         std::vector<SysBtn> b = MenuSystemButtons(); if (i < 0 || i >= (int)b.size()) return;
         menuSys = i;
         switch (b[i]) {
+        case SysBtn::Resume: UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); CloseGameMenu(); break;
         case SysBtn::Save:
             if (journeySlot < 0) { Toast("A play test from the editor isn't saved: start a journey from the title screen"); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); return; }
             SaveJourney(nullptr); Toast("Saved in slot " + std::to_string(journeySlot + 1)); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); break;
@@ -71,22 +72,23 @@ void App::MenuSystem(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         row("Skill points", std::to_string(skillProg.available(skillTrees)));
         // ---- the buttons
         UiPanel(dl, m.P(664, 148), m.P(1848, 1008), s);
+        if (optOn) { UiPlate(dl, m.P(1256, 186), "OPTIONS", s, 0.5f); OptionsFrame(ImGui::GetIO().DeltaTime, dl, &m); return; }   // (the options, in place of the buttons)
         UiPlate(dl, m.P(1256, 186), "SYSTEM", s, 0.5f);
-        UiCrest(dl, m.P(1256, 330), 110 * s, col(pal::crest, 0.22f));
+        UiCrest(dl, m.P(1256, 304), 110 * s, col(pal::crest, 0.22f));
         static const char* kWhy[] = { "Writes the journey into its slot (it also saves at every checkpoint)", "Sound, display, graphics and controls", "", "Closes the game" };
         for (int i = 0; i < (int)b.size(); i++) {
-            float by = 440 + i * 104.f; const float w = 560, h = 64, bx = 1256 - w * 0.5f; bool sel = i == menuSys, over = inRectM(mouse, bx, by, w, h) && menuMouse;
+            float by = 400 + i * 94.f; const float w = 560, h = 64, bx = 1256 - w * 0.5f; bool sel = i == menuSys, over = inRectM(mouse, bx, by, w, h) && menuMouse;
             if (over && i != menuSys) { menuSys = i; menuSysAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
-            if (over && click) { click = false; MenuSystemChoose(i); }
+            if (over && click) { click = false; MenuSystemChoose(i); if (!menuOn || optOn) return; }
             dl->AddRectFilled(m.P(bx, by), m.P(bx + w, by + h), col(sel ? 0x262626 : 0x0E0E0E, sel ? 0.8f : 0.55f));
             if (sel) { UiFrame(dl, m.P(bx, by), m.P(bx + w, by + h), s, true); UiGlow(dl, m.P(1256, by + h * 0.5f), 220 * s, pal::glow, 0.05f); }
             else dl->AddRect(m.P(bx, by), m.P(bx + w, by + h), col(0xA9A9A9, 0.22f), 0.f, 0, 1.f * s);
             std::string hard = std::string("DIFFICULTY:  ") + difficulty(journeyHard).name; for (char& c : hard) c = (char)std::toupper((unsigned char)c);
-            const char* label = b[i] == SysBtn::Difficulty ? hard.c_str() : b[i] == SysBtn::Save ? "SAVE THE JOURNEY" : b[i] == SysBtn::Options ? "OPTIONS" : b[i] == SysBtn::Quit ? "QUIT THE GAME" : !gameOnly ? "BACK TO THE EDITOR" : game.titleScreen ? "QUIT TO THE TITLE" : "QUIT";
+            const char* label = b[i] == SysBtn::Resume ? "RESUME" : b[i] == SysBtn::Difficulty ? hard.c_str() : b[i] == SysBtn::Save ? "SAVE THE JOURNEY" : b[i] == SysBtn::Options ? "OPTIONS" : b[i] == SysBtn::Quit ? "QUIT THE GAME" : !gameOnly ? "BACK TO THE EDITOR" : game.titleScreen ? "QUIT TO THE TITLE" : "QUIT";
             SpacedText(dl, 24 * s, m.P(1256, by + h * 0.5f), col(sel ? pal::pale : 0xBFBFBF), label, 0.14f);
             if (sel) { float tw = SpacedWidth(24 * s, label, 0.14f) / s; UiDiamond(dl, m.P(1256 - tw * 0.5f - 26, by + h * 0.5f), 5 * s, col(pal::pale)); UiDiamond(dl, m.P(1256 + tw * 0.5f + 26, by + h * 0.5f), 5 * s, col(pal::pale)); }
             std::string why = menuSysAsk == i ? std::string(b[i] == SysBtn::Quit ? "Press again to quit: the journey is saved first" : "Press again to leave: the journey is saved first")
-                            : b[i] == SysBtn::Title ? std::string(!gameOnly ? "Ends the play test" : "Saves, then back to the title screen") : b[i] == SysBtn::Difficulty ? (journeyHard == kOneLife ? std::string("One life. It cannot be changed.") : [&] { const Difficulty& D = difficulty(journeyHard); char t[160]; snprintf(t, sizeof t, "Damage you take %.0f %%.  Enemies: speed %.0f %%, health %.0f %%, poise %.0f %%", D.damage * 100, D.speed * 100, D.health * 100, D.poise * 100); return std::string(t); }()) : kWhy[(int)b[i]];
+                            : b[i] == SysBtn::Resume ? std::string("Back into the game") : b[i] == SysBtn::Title ? std::string(!gameOnly ? "Ends the play test" : "Saves, then back to the title screen") : b[i] == SysBtn::Difficulty ? (journeyHard == kOneLife ? std::string("One life. It cannot be changed.") : [&] { const Difficulty& D = difficulty(journeyHard); char t[160]; snprintf(t, sizeof t, "Damage you take %.0f %%.  Enemies: speed %.0f %%, health %.0f %%, poise %.0f %%", D.damage * 100, D.speed * 100, D.health * 100, D.poise * 100); return std::string(t); }()) : kWhy[(int)b[i]];
             if (b[i] == SysBtn::Save && journeySlot < 0) why = "A play test from the editor isn't saved";
             if (sel || menuSysAsk == i) SpacedText(dl, 18 * s, m.P(1256, by + h + 18), col(menuSysAsk == i ? pal::textBright : pal::textMuted), why.c_str(), 0.01f);
         }

@@ -1574,12 +1574,3 @@ bool App::FaceGlowUI(FaceGlow& g, const char* label) {   // a block face's own g
         return ch;
     }
 
-void App::PausedNote(ImDrawList* dl) {   // paused in play: a plain note in the middle (until the new pause menu)
-        const char* t = "Paused";
-        const char* h = "Esc: back to the game     F5: back to the editor";
-        float W = (float)rw, H = (float)rh;
-        dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(0, 0, 0, 90));
-        ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.2f); ImVec2 ts = ImGui::CalcTextSize(t);
-        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(vx + (W - ts.x) * 0.5f, vy + H * 0.4f), IM_COL32(255, 255, 255, 240), t); ImGui::PopFont();
-        ImVec2 hs = ImGui::CalcTextSize(h); dl->AddText(ImVec2(vx + (W - hs.x) * 0.5f, vy + H * 0.4f + ts.y + 12), IM_COL32(220, 225, 235, 220), h);
-    }

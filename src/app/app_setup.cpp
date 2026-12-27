@@ -1047,17 +1047,16 @@ std::string App::KeyLabel(int vk) const {   // a key's name, the way this keyboa
 
 void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
-        if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the pause menu)
+        if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the title or in the game menu)
         if (screen == Screen::Game && playMode && talk.on && !paused && !menuOn && TalkKey(k, repeat)) return;   // (talking: the box has the keys, but for stopping play)
         if (screen == Screen::Game && GameMenuKey(k, repeat)) return;   // (the game menu: Tab; the quick items 1 to 4)
-        if (screen == Screen::Game && PauseKey(k, repeat)) return;   // (paused: the pause menu's buttons)
         if (screen != Screen::Game) {
             if (k == VK_ESCAPE) { if (bindCapture >= 0) bindCapture = -1; else if (editorOpen) editorOpen = false; else if (showSettings) showSettings = false; else libraryOpen = false; }
             return;
         }
         bool typing = ImGui::GetIO().WantTextInput;
         if (k == VK_F8 && recOn && !repeat) { StopRecording(true); return; }   // F8: the replay being recorded ends (and is kept)
-        if (recOn && playMode && !replayHeld) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 0, (int32_t)k, (uint8_t)(repeat ? 1 : 0) });   // (recording: the press, before the next frame)
+        if (recOn && playMode && !replayHeld && k != VK_ESCAPE) recRep.events.push_back({ (uint32_t)recRep.frames.size(), 0, (int32_t)k, (uint8_t)(repeat ? 1 : 0) });   // (recording: the press, before the next frame)
         if (gameOnly && (k == VK_F5 || k == VK_F6)) return;   // (a built game: no editor to go back to)
         if (k == VK_F5 && !repeat) { if (playMode) StopPlay(); else StartPlay(); return; }
         if (Frozen()) return;   // (loading, booting up: wait)
@@ -1068,7 +1067,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             else if (brushMenu) { brushMenu = false; Capture(true); }
             else if (inventory) { inventory = false; Capture(true); }
             else if (showSettings) showSettings = false;
-            else if (playMode) { paused = !paused; Capture(!paused); if (!paused) UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); GameSnd(paused ? &PlayerSounds::menuOpen : &PlayerSounds::menuClose); }
+            else if (playMode) { if (!ImGui::GetTopMostPopupModal()) OpenGameMenu(4, true); }   // (the game menu, on its System tab; Esc there: back)
             else if (captured) Capture(false);            // editor: the mouse goes back to the panels
             else if (editorOpen && !EditorView()) editorOpen = false;
             return;

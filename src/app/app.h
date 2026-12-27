@@ -418,16 +418,15 @@ struct App {
     ComPtr<ID3D11VertexShader> vsTitleFog; ComPtr<ID3D11PixelShader> psTitleFog; ComPtr<ID3D11Buffer> cbTitle; bool titleFogTried = false; float titleFogNow[3] = {};   // the moving fog (shaders/title.hlsl)
     std::vector<ComPtr<ID3D11DeviceChild>> titleOld;   // the title's textures after it closed: kept one frame more (that frame's drawing still uses them)
     void TitleFogDraw(); bool TitleFogReady();
-    // the pause menu (app_title.cpp), in the title's look
-    TitleArt pauseArt; std::vector<ComPtr<ID3D11ShaderResourceView>> pauseTex; int pauseSel = 0; float pauseHover[8] = {}, pauseFade = 0; bool pauseArtFor = false;
-    enum class PauseBtn { Resume, Options, Quit }; std::vector<PauseBtn> pauseButtons;
-    void PauseMenu(float dt); bool PauseKey(WPARAM k, bool repeat); void PauseChoose(int i); bool PauseArtReady(); bool TitleFontReady();
+    // paused without the game menu open (a click into another window, a question answered): the menu opens, on its System tab (app_title.cpp)
+    TitleArt pauseArt; std::vector<ComPtr<ID3D11ShaderResourceView>> pauseTex;   // (its drifting noise: also the new game screens' dissolve)
+    void PauseMenu(); bool PauseArtReady(); bool TitleFontReady();
     // the screens' sounds: the Screens window, and watching for what plays them
     bool screensOpen = false, focusScreens = false; int screensPage = 0;
     bool optionsWas = false, optionsActiveWas = false; ImGuiID optionsHoverWas = 0; float healthFracWas = 1; bool hudPromptNow = false, hudPromptWas = false;
     void UiSnd(SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every = nullptr); void ScreensEditor(); void ScreenSoundsWatch();
     // the game's Options menu (app_options.cpp; optionsmenu.h)
-    OptionsMenu optMenu; bool optOn = false; float optFade = 0, optScroll = 0; std::string optTip;
+    OptionsMenu optMenu; bool optOn = false; float optFade = 0; std::string optTip;
     ImFont* fontGame = nullptr; bool gameFontTried = false;   // the game's font (the project's fonts folder) for the menus' changing text
     void GameFontStep(); float SpacedWidth(float size, const char* s, float track); void SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align = 0.5f);
     // the game's dark fantasy look (app_uikit.cpp): pictures from the project's ui folder, drawn plainly without them
@@ -452,7 +451,7 @@ struct App {
     bool menuOn = false, menuMouse = true; int menuTab = 0, menuCurX = 0, menuCurY = 0, menuDropAsk = -1; float menuFade = 0;
     struct MenuHeld { bool on = false; PackItem it; int fromSlot = -1; } menuHeld;
     const ItemDef* menuTip = nullptr; int menuTipSlot = -1; ImVec2 menuTipAt;
-    void OpenGameMenu(int tab); void CloseGameMenu(); void GameMenu(float dt); bool GameMenuKey(WPARAM k, bool repeat); void MenuReturnHeld();
+    void OpenGameMenu(int tab, bool always = false); void CloseGameMenu(); void GameMenu(float dt); bool GameMenuKey(WPARAM k, bool repeat); void MenuReturnHeld();
     int MenuHoverIndex(); void MenuUseOrWear(int i); bool UseItem(const std::string& id); void UseQuickItem(int q);
     void MenuGridClick(int cx, int cy); void MenuSlotClick(EquipSlot sl); void MenuHeldPlace(int w, int h, int& x, int& y); float menuCurFX = 0, menuCurFY = 0;
     void MenuInventory(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick); void MenuSoon(ImDrawList* dl, const uik::MenuSpace& m, const char* tab);
@@ -555,11 +554,11 @@ struct App {
     std::string SkillTreeHit(ImVec2 local, int tree) const; void SkillsStep(); float SkillFx(const char* name) const; void SkillUse(const std::string& kind, float times = 1);
     std::vector<const SkillDef*> MenuTreeSkills() const; void MenuSkillAdd(); void MenuSkillsLeave(); void MenuSkills(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuSkillsKey(WPARAM k, bool repeat); void SkillTreesWindow();
     // the menu's System tab (app_system.cpp)
-    enum class SysBtn { Save, Options, Title, Quit, Difficulty }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
+    enum class SysBtn { Save, Options, Title, Quit, Difficulty, Resume }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
     std::vector<SysBtn> MenuSystemButtons() const; void MenuSystemChoose(int i); bool MenuSystemKey(WPARAM k, bool repeat); void MenuSystem(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
     void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
-    void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt);
+    void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt, ImDrawList* inMenu = nullptr, const uik::MenuSpace* ms = nullptr);
     int openStep = -1; float openT = 0, openOut = -1, savingT = 0; bool openSeen = false, openingShown = false;   // the notes before the title (0 - 2, -1: over), since when, going since; the saving symbol's time left
     bool OpeningSeen(); void OpeningKey(); void OpeningFrame(float dt); void SavingSign(float dt);
     void OpenTitle(bool fromEditor); void CloseTitle(); void TitleFrame(float dt); void TitleKey(WPARAM k, bool repeat); void TitleChoose(int i);
@@ -1183,7 +1182,6 @@ struct App {
     void StartPlay(bool grabMouse = true);
     void StopPlay(bool quitBuilt = true);   // (quitBuilt false: a built game goes back to its title instead of closing)
     void PlayHud(ImDrawList* dl);
-    void PausedNote(ImDrawList* dl);   // paused in play: a plain note (until the new pause menu)
     // ---- blocks & textures window (E in game, "Blocks & textures" on the title screen)
     float GridChildWidth(float s, int cols) { ImGuiStyle& st = ImGui::GetStyle(); return cols * (s + st.ItemSpacing.x) + st.ScrollbarSize + st.WindowPadding.x * 2; }
     bool Tile(const char* id, ImVec2& p, float s, bool selected = false);
