@@ -235,6 +235,15 @@ private:
 enum class LightStyle { Classic, UE, Prime, Hunters, COUNT };
 const char* lightStyleName(LightStyle s);
 const char* lightStyleHint(LightStyle s);
+// fog hanging in the hills: banks and scraps of cloud in a band of heights - the valley below stays clear, the ridges look out above
+struct HillFog {
+    float amount = 0;                               // how thick (0: none, 1: nothing to be seen through a bank)
+    float low = 16, high = 44;                      // from which height to which (world Y)
+    float cover = 0.55f, patch = 90;                // how much of the band is fog (0 a few scraps .. 1 closed), how large a bank is (blocks)
+    float drift = 1; bool comes = false;            // how fast it creeps along; only in the morning, the evening and wet weather
+    float now(float hour, float rain, float wet, float weatherFog) const;   // how thick at this hour, in this weather
+    float period() const;                           // the size of its pattern: goes into 14400 blocks a whole number of times (the picture's world repeats there)
+};
 struct WorldInfo {
     std::string name = "New World";
     int genKind = Generator::Flat;
@@ -254,6 +263,7 @@ struct WorldInfo {
     float startHour = 10; bool keepClock = false;   // the clock when the world opens (and play starts): this hour, or (keepClock) where it was left
     bool hasSpawn = false; V3 spawn{ 0.5, 0, 0.5 }; double spawnYaw = 0;   // where the player starts when playing
     std::vector<EnvZone> zones;
+    HillFog hillFog;
     bool load(const std::string& dir);
     bool save(const std::string& dir) const;
     void applyGenerator(Generator& g, const BlockRegistry& r) const;

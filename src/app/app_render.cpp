@@ -462,6 +462,11 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         fc.volume[0] = settings.cloudCover <= 0 ? 0.f : std::min(1.f, W.cover * settings.cloudCover / 0.5f);
         fc.volume[1] = settings.groundFog * ((0.002f + 0.009f * morning + 0.003f * evening) * W.fog + 0.004f * (W.rain + W.snow)) * E.atmosphere;
+        {   // the fog in the hills
+            const HillFog& H = info.hillFog; const float k = settings.groundFog <= 0 || world->liquidAt(camPos) ? 0.f : H.now(hr, std::max(W.rain, W.snow), weather.wetness, W.fog) * E.atmosphere;
+            fc.hill[0] = 0.05f * k * k + 0.012f * k; fc.hill[1] = H.low; fc.hill[2] = std::max(H.high, H.low + 2); fc.hill[3] = std::clamp(H.cover, 0.f, 1.f);
+            const double P = H.period(), way = cloudTime * 0.9 * H.drift / P; fc.hill2[0] = (float)(1 / P); fc.hill2[1] = (float)std::fmod(way, 1.0); fc.hill2[2] = (float)std::fmod(way * 0.4, 1.0); fc.hill2[3] = 0;
+        }
         fc.env[0] = E.atmosphere; fc.env[1] = E.shimmer; fc.env[2] = 0; fc.env[3] = E.haze * std::max(0.f, settings.groundFog);
         fc.envPart[0] = E.particleKind; fc.envPart[1] = E.particleAmount; fc.envPart[2] = (float)world->liquidAt(camPos);   // under water / in lava
         for (int i = 0; i < 3; i++) fc.envPartColor[i] = E.particleColor[i];
@@ -1180,6 +1185,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         { ID3D11ShaderResourceView* v4[4] = { reflSRV.Get(), shadows ? shadowSRV.Get() : nullptr, depthSRV.Get(), noiseSRV.Get() }; ctx->PSSetShaderResources(0, 4, v4); }
         if (fogGridNow) { FrameCB f2 = fc; f2.lookFog[3] = 0; ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &f2, 0, 0); }   // (the grid has the lights' glow already)
         ctx->Draw(3, 0);
+        if (fc.hill[0] > 0 && psHillFog) { ctx->OMSetBlendState(bsAir.Get(), nullptr, 0xFFFFFFFF); ctx->PSSetShader(psHillFog.Get(), nullptr, 0); ctx->Draw(3, 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); }   // the fog in the hills, in front of the clouds
         if (fogGridNow) ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
         ctx->RSSetViewports(1, &v);
         ctx->OMSetRenderTargets(1, volRTV.GetAddressOf(), nullptr); ctx->PSSetShader(psVolume.Get(), nullptr, 0);   // the picture through it, full size

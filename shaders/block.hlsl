@@ -62,6 +62,8 @@ cbuffer Frame : register(b0)
     float4 gVisFx;                  // the visor: x fogged up (steam), y frost, z a splat (0..1), w static (electric)
     float4 gVisFx2;                 // x how far up you look (-1..1), y how fast the view turns sideways (signed), z the face in the glass (0..1), w the splat's clock (s)
     float4 gVisSplat;               // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
+    float4 gHill;                   // fog in the hills: x how thick (a block), y from, z to which height (world Y), w how much of it is closed (0..1)
+    float4 gHill2;                  // x 1 / the size of its pattern, yz how far it has crept (in patterns)
     float4 gBlocks;                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z the fading clock (s, see fadeOf), w glow animations' clock (s)
 };
 // pixelated shadows (gAA.w: 16 or 32 a block): the spot a shadow is looked up at snapped to a grid on the surface, like the textures' pixels
@@ -2325,6 +2327,46 @@ float4 PS_VolumeLow(SkyOut i) : SV_Target   // a smaller picture: what the air a
         sAll += S * gSunColor.rgb * float3(0.35, 0.85, 0.95) * phaseHG(dot(dir, L), 0.55) * 12.566 * 0.045 * gOcc.z * cloudShadow(float3(0, 0, 0));
     }
     return float4(sAll, tAll);
+}
+
+// ---- fog in the hills: scraps and banks of cloud in a band of heights. The land stands in it and pokes out by itself; its own pass, in front of the clouds
+float hillFogAt(float3 p, float eat)   // p: world position; how thick (per block). eat: how much the fine wisps tear out of it (far away: less to see, less to do)
+{
+    float h = (p.y - gHill.y) / (gHill.z - gHill.y);
+    if (h <= 0 || h >= 1) return 0;
+    float3 q = (p + float3(p.y * 0.7, p.y * 1.6, 0)) * gHill2.x + float3(gHill2.y, 0, gHill2.z);   // (leaning and pressed flat: long shreds along the slope)
+    float2 n = gNoise.SampleLevel(gLinear, q, 0);
+    float base = n.x * 0.6 + n.y * 0.4, c = gHill.w;
+    float shape = smoothstep(0, 0.3, h) * smoothstep(1, 0.45, h);   // thin at the bottom, torn at the top
+    float d = saturate((base - (1 - c) - (1 - shape) * 0.22) / max(c, 0.05) * 2.2) * saturate(shape * 1.5);
+    if (d > 0 && eat > 0) { float e = gNoise.SampleLevel(gLinear, q * 6 + float3(gHill2.y * 3, 0, 0), 0).y; d = saturate(d - (1 - e) * 0.75 * eat * (1 - d)); }
+    return d * gHill.x;
+}
+float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through (a)
+{
+    int2 px = min(int2((i.ndc * float2(0.5, -0.5) + 0.5) * gDepth.zw), int2(gDepth.zw) - 1);
+    float3 dir = normalize(gCamF.xyz + gCamR.xyz * (i.ndc.x * gProj.x * gProj.y) + gCamU.xyz * (i.ndc.y * gProj.x));
+    float zb = gSceneDepth.Load(int3(px, 0));
+    float dist = zb >= 1 ? 1e9 : gDepth.x * gDepth.y / (gDepth.y - zb * (gDepth.y - gDepth.x)) / max(dot(dir, gCamF.xyz), 1e-3);
+    float3 cam = gCamPos.xyz; float reach = max(gFogRange.y, 200) * 1.1;   // (no farther than there is land)
+    float t0 = 0, t1 = min(dist, reach);
+    if (abs(dir.y) < 1e-4) { if (cam.y <= gHill.y || cam.y >= gHill.z) return float4(0, 0, 0, 1); }
+    else { float a = (gHill.y - cam.y) / dir.y, b = (gHill.z - cam.y) / dir.y; t0 = max(min(a, b), 0); t1 = min(t1, max(a, b)); }
+    if (t1 <= t0) return float4(0, 0, 0, 1);
+    const int N = 40; float jitter = ign(i.pos.xy), len = t1 - t0, T = 1; float3 S = 0;
+    float mu = dot(dir, gSunDir.xyz), phase = lerp(phaseHG(mu, -0.2), phaseHG(mu, 0.6), 0.6) * 12.566;
+    float3 amb = lerp(gSkyHorizon.rgb, gSkyTop.rgb, 0.5) * 0.45 + gAmbient.rgb * 0.45, sky = skyColor(dir);
+    [loop] for (int k = 0; k < N && T > 0.02; k++)
+    {
+        float u = (k + jitter) / N, t = t0 + len * u * lerp(u, 1, 0.35), dt = len * (0.35 + 1.3 * u) / N;   // (finer near you)
+        float3 rel = dir * t; float d = hillFogAt(cam + rel, saturate(1.3 - t / reach)); if (d <= 0) continue;
+        d *= saturate((reach - t) / (reach * 0.25)) * (gOcc.x > 0.5 && t < 60 ? skyAt(rel) : 1);   // (none in caves and houses)
+        float od = (hillFogAt(cam + rel + gSunDir.xyz * 9, 0) + 1.5 * hillFogAt(cam + rel + gSunDir.xyz * 26, 0)) * 14;
+        float3 light = (gSunColor.rgb * (exp(-od) + 0.3 * exp(-od * 0.25)) * phase * 0.32 + amb) * (1 - gWeather.z * 0.6) + gWeather2.y * float3(0.8, 0.9, 1.2);
+        light = lerp(light, sky, saturate((t - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)) * 0.8);   // far away it takes the haze's colour, as the land does
+        float a = exp(-d * dt); S += T * light * (1 - a); T *= a;
+    }
+    return float4(hdrSafe(S), T);
 }
 
 Texture2D gVolLow : register(t41);

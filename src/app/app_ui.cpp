@@ -746,6 +746,17 @@ void App::WeatherBody() {
         ImGui::Separator();
         ImGui::Checkbox("Weather changes by itself", &weather.autoChange);
         if (weather.autoChange) Hint("Next change in about %d minutes.", (int)(weather.secondsToChange() / 60) + 1);
+        ImGui::SeparatorText("Fog in the hills"); HillFog& H = info.hillFog; ImGui::PushID("hillfog");
+        Hint("Banks of cloud hanging on the slopes: the valley below stays clear, the ridges look out above.");
+        Prop("How thick"); if (ImGui::SliderFloat("##amt", &H.amount, 0, 1, H.amount <= 0 ? "none" : "%.2f") && H.amount > 0 && settings.groundFog <= 0) Toast("Ground fog is off in the options: no fog shows at all");
+        ImGui::BeginDisabled(H.amount <= 0);
+        Prop("From height"); if (ImGui::DragFloat("##lo", &H.low, 0.5f, -200, 400, "%.0f")) H.high = std::max(H.high, H.low + 2);
+        Prop("To height"); if (ImGui::DragFloat("##hi", &H.high, 0.5f, -198, 500, "%.0f")) H.low = std::min(H.low, H.high - 2);
+        const float y = (float)std::floor(player.eye().y); if (ImGui::SmallButton("From where I am")) { const float t = H.high - H.low; H.low = y; H.high = y + std::max(8.f, t); } ImGui::SameLine(0, 4); if (ImGui::SmallButton("Up to where I am")) { H.high = y; H.low = std::min(H.low, y - 8); } ImGui::SameLine(); ImGui::TextDisabled("(you: %.0f)", y);
+        Prop("Closed"); ImGui::SliderFloat("##cov", &H.cover, 0.1f, 1, "%.2f"); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Left: a few torn scraps. Right: one long bank all around.");
+        Prop("Banks"); ImGui::SliderFloat("##pat", &H.patch, 20, 400, "%.0f blocks wide"); Prop("Creeps"); ImGui::SliderFloat("##dri", &H.drift, 0, 5, "%.1f");
+        Prop("Comes and goes"); ImGui::Checkbox("##com", &H.comes); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Only in the morning, a little in the evening, and in or after rain");
+        ImGui::EndDisabled(); ImGui::PopID();
     }
 
 void App::ShapeMenu() {

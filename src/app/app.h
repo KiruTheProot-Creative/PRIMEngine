@@ -250,6 +250,8 @@ struct alignas(16) FrameCB {
     float visFx[4];         // the visor: x fogged up (steam), y frost, z a splat, w static
     float visFx2[4];        // x how far up you look, y how fast the view turns sideways, z the face in the glass, w the splat's clock
     float visSplat[4];      // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
+    float hill[4];          // fog in the hills: x how thick (a block), y from, z to which height, w how much of it is closed
+    float hill2[4];         // x 1 / the size of its pattern, yz how far it has crept (in patterns)
     float blocks[4];        // x connected textures on, y grass blades: how far (blocks, 0 off), z grass sway
 };
 struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4] = { 0, 1, 0, 0 }, az[4] = { 0, 0, 1, 0 }; };   // axes: objects are turned and sized
@@ -323,7 +325,7 @@ struct App {
     // a quarter above (their cost stays about the same whatever the resolution), then brought back up carefully
     int lowW = 1, lowH = 1;
     ComPtr<ID3D11Texture2D> volLowTex, aoTex2; ComPtr<ID3D11RenderTargetView> volLowRTV, aoRTV2; ComPtr<ID3D11ShaderResourceView> volLowSRV, aoSRV2;
-    ComPtr<ID3D11PixelShader> psVolumeLow, psAOBlur;
+    ComPtr<ID3D11PixelShader> psVolumeLow, psHillFog, psAOBlur; ComPtr<ID3D11BlendState> bsAir;
     // PrimeScaler: the picture rebuilt at the screen's size from several frames (the camera moves a fraction of a pixel each frame)
     ComPtr<ID3D11PixelShader> psPrimeScale, psPrimeSharpen, psMotionBlur; double frameDt = 1.0 / 60; V3 blurPrevCam{ 0, 0, 0 }, blurPrevFwd{ 0, 0, 1 }; float jitX = 0, jitY = 0; XMMATRIX jitM = XMMatrixIdentity(); float sampBias = 0;
     static float Halton(uint32_t i, uint32_t b) { float f = 1, r = 0; while (i > 0) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }

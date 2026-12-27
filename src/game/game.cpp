@@ -379,12 +379,19 @@ bool WorldInfo::save(const std::string& dir) const {
     if (lightStyle != LightStyle::Classic) f << "light_style " << (int)lightStyle << "\n";
     if (!smoothFaceted) f << "smooth_look rounded\n";
     f << "dark_outline " << darkOutline << "\n";
+    f << "hill_fog " << hillFog.amount << " " << hillFog.low << " " << hillFog.high << " " << hillFog.cover << " " << hillFog.patch << " " << hillFog.drift << " " << (hillFog.comes ? 1 : 0) << "\n";
     f << "min_light " << minLight << " " << minLightColor << "\nstart_hour " << startHour << " " << (keepClock ? 1 : 0) << "\n";
     if (hasSpawn) f << "spawn " << spawn.x << " " << spawn.y << " " << spawn.z << " " << spawnYaw << "\n";
     f << "look " << escLook(look) << "\n";
     for (auto& z : zones) { f << "zone " << z.env << " " << z.lo.x << " " << z.lo.y << " " << z.lo.z << " " << z.hi.x << " " << z.hi.y << " " << z.hi.z << " " << z.name << "\n"; if (!z.look.empty()) f << "zonelook " << escLook(z.look) << "\n"; if (z.dark) f << "zonedark " << z.deep << "\n"; if (z.drawn()) { f << "zonepts " << z.pts.size(); for (const MapPt& p : z.pts) f << " " << p.x << " " << p.z; f << "\n"; } if (z.beacon) f << "zonebeacon " << z.beacon << "\n"; if (z.shifter) f << "zoneshifter 1\n"; }
     return f.done();
 }
+float HillFog::now(float hour, float rain, float wet, float weatherFog) const {
+    if (!comes) return std::clamp(amount, 0.f, 1.f);
+    const float m = std::exp(-std::pow((hour - 7) / 2.f, 2.f)), e = std::exp(-std::pow((hour - 20.5f) / 1.5f, 2.f));
+    return std::clamp(amount, 0.f, 1.f) * std::clamp(std::max({ m, e * 0.7f, rain * 0.9f, wet * 0.8f, (weatherFog - 1) / 3 }), 0.f, 1.f);
+}
+float HillFog::period() const { return 14400.f / std::max(1.f, std::round(14400.f / (std::clamp(patch, 20.f, 400.f) * 7))); }
 bool WorldInfo::load(const std::string& dir) {
     VIn f(dir + "/world.txt"); if (!f) return false;
     zones.clear();
@@ -402,6 +409,7 @@ bool WorldInfo::load(const std::string& dir) {
         else if (k == "smooth_look") { std::string v; f >> v; smoothFaceted = v != "rounded"; }
         else if (k == "light_style") { int v = 0; f >> v; lightStyle = v > 0 && v < (int)LightStyle::COUNT ? (LightStyle)v : LightStyle::Classic; }
         else if (k == "night_dark") { f >> nightDark; nightDark = std::clamp(nightDark, 0.f, 1.f); }
+        else if (k == "hill_fog") { HillFog h; int c = 0; if (f >> h.amount >> h.low >> h.high >> h.cover >> h.patch >> h.drift >> c) { h.comes = c != 0; h.amount = std::clamp(h.amount, 0.f, 1.f); h.cover = std::clamp(h.cover, 0.f, 1.f); h.patch = std::clamp(h.patch, 20.f, 400.f); h.high = std::max(h.high, h.low + 2); hillFog = h; } }
         else if (k == "dark_outline") { f >> darkOutline; darkOutline = std::clamp(darkOutline, 0, 1); }
         else if (k == "min_light") { f >> minLight >> minLightColor; minLight = std::clamp(minLight, 0.f, 1.f); }
         else if (k == "start_hour") { int kc = 0; f >> startHour >> kc; keepClock = kc != 0; startHour = std::clamp(startHour, 0.f, 23.99f); }
