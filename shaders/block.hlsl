@@ -2330,41 +2330,37 @@ float4 PS_VolumeLow(SkyOut i) : SV_Target   // a smaller picture: what the air a
 }
 
 // ---- fog in the hills: scraps and banks of cloud in a band of heights. The land stands in it and pokes out by itself; its own pass, in front of the clouds
-float hillFogAt(float3 p, float eat)   // p: world position; how thick (per block). eat: how much the fine wisps tear out of it (far away: less to see, less to do)
+float hillFogAt(float3 p, float eat)   // p: world position; how thick (per block). eat: how much the fine wisps tear out of it
 {
-    float h = (p.y - gHill.y) / (gHill.z - gHill.y);
-    if (h <= 0 || h >= 1) return 0;
+    float h = saturate((p.y - gHill.y) / (gHill.z - gHill.y)), c = gHill.w;
     float3 q = (p + float3(p.y * 0.7, p.y * 1.6, 0)) * gHill2.x + float3(gHill2.y, 0, gHill2.z);   // (leaning and pressed flat: long shreds along the slope)
-    float2 n = gNoise.SampleLevel(gLinear, q, 0);
-    float base = n.x * 0.6 + n.y * 0.4, c = gHill.w;
-    float shape = smoothstep(0, 0.3, h) * smoothstep(1, 0.45, h);   // thin at the bottom, torn at the top
-    float d = saturate((base - (1 - c) - (1 - shape) * 0.22) / max(c, 0.05) * 2.2) * saturate(shape * 1.5);
-    if (d > 0 && eat > 0) { float e = gNoise.SampleLevel(gLinear, q * 6 + float3(gHill2.y * 3, 0, 0), 0).y; d = saturate(d - (1 - e) * 0.75 * eat * (1 - d)); }
-    return d * gHill.x;
+    float2 n = gNoise.SampleLevel(gLinear, q, 0).rg;
+    float shape = saturate(h * 3.4) * saturate((1 - h) * 1.8);   // thin at the bottom, torn at the top
+    float d = saturate((n.x * 0.6 + n.y * 0.4 - (1 - c) - (1 - shape) * 0.22) / max(c, 0.05) * 2.2) * saturate(shape * 1.5);
+    float e = gNoise.SampleLevel(gLinear, q * 6 + float3(gHill2.y * 3, 0, 0), 0).g;
+    return saturate(d - (1 - e) * 0.75 * eat * (1 - d)) * gHill.x;
 }
-float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through (a)
+float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through (a). (one plain loop, no way out in the middle, one look at the sun: more took the shader compiler a minute)
 {
     int2 px = min(int2((i.ndc * float2(0.5, -0.5) + 0.5) * gDepth.zw), int2(gDepth.zw) - 1);
     float3 dir = normalize(gCamF.xyz + gCamR.xyz * (i.ndc.x * gProj.x * gProj.y) + gCamU.xyz * (i.ndc.y * gProj.x));
-    float zb = gSceneDepth.Load(int3(px, 0));
+    float zb = gSceneDepth.Load(int3(px, 0)).r;
     float dist = zb >= 1 ? 1e9 : gDepth.x * gDepth.y / (gDepth.y - zb * (gDepth.y - gDepth.x)) / max(dot(dir, gCamF.xyz), 1e-3);
-    float3 cam = gCamPos.xyz; float reach = max(gFogRange.y, 200) * 1.1;   // (no farther than there is land)
-    float t0 = 0, t1 = min(dist, reach);
-    if (abs(dir.y) < 1e-4) { if (cam.y <= gHill.y || cam.y >= gHill.z) return float4(0, 0, 0, 1); }
-    else { float a = (gHill.y - cam.y) / dir.y, b = (gHill.z - cam.y) / dir.y; t0 = max(min(a, b), 0); t1 = min(t1, max(a, b)); }
-    if (t1 <= t0) return float4(0, 0, 0, 1);
-    const int N = 40; float jitter = ign(i.pos.xy), len = t1 - t0, T = 1; float3 S = 0;
-    float mu = dot(dir, gSunDir.xyz), phase = lerp(phaseHG(mu, -0.2), phaseHG(mu, 0.6), 0.6) * 12.566;
-    float3 amb = lerp(gSkyHorizon.rgb, gSkyTop.rgb, 0.5) * 0.45 + gAmbient.rgb * 0.45, sky = skyColor(dir);
-    [loop] for (int k = 0; k < N && T > 0.02; k++)
+    float reach = max(gFogRange.y, 200) * 1.1, dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y;   // (no farther than there is land)
+    float ta = (gHill.y - gCamPos.y) / dy, tb = (gHill.z - gCamPos.y) / dy;
+    float t0 = max(min(ta, tb), 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0);
+    float jitter = ign(i.pos.xy), mu = dot(dir, gSunDir.xyz), phase = lerp(phaseHG(mu, -0.2), phaseHG(mu, 0.6), 0.6) * 12.566, dark = 1 - gWeather.z * 0.6;
+    float3 amb = (lerp(gSkyHorizon.rgb, gSkyTop.rgb, 0.5) * 0.45 + gAmbient.rgb * 0.45) * dark + gWeather2.y * float3(0.8, 0.9, 1.2);
+    float3 sun = gSunColor.rgb * phase * 0.32 * dark, sky = lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), S = 0;
+    float T = 1, closed = gOcc.x > 0.5 ? gOcc.y : 1, k = 0;
+    [fastopt] [loop] while (k < 40 && T * len > 0.02)
     {
-        float u = (k + jitter) / N, t = t0 + len * u * lerp(u, 1, 0.35), dt = len * (0.35 + 1.3 * u) / N;   // (finer near you)
-        float3 rel = dir * t; float d = hillFogAt(cam + rel, saturate(1.3 - t / reach)); if (d <= 0) continue;
-        d *= saturate((reach - t) / (reach * 0.25)) * (gOcc.x > 0.5 && t < 60 ? skyAt(rel) : 1);   // (none in caves and houses)
-        float od = (hillFogAt(cam + rel + gSunDir.xyz * 9, 0) + 1.5 * hillFogAt(cam + rel + gSunDir.xyz * 26, 0)) * 14;
-        float3 light = (gSunColor.rgb * (exp(-od) + 0.3 * exp(-od * 0.25)) * phase * 0.32 + amb) * (1 - gWeather.z * 0.6) + gWeather2.y * float3(0.8, 0.9, 1.2);
-        light = lerp(light, sky, saturate((t - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)) * 0.8);   // far away it takes the haze's colour, as the land does
-        float a = exp(-d * dt); S += T * light * (1 - a); T *= a;
+        float u = (k + jitter) / 40, t = t0 + len * u * lerp(u, 1, 0.35), dt = len * (0.35 + 1.3 * u) / 40;   // (finer near you)
+        float3 p = gCamPos.xyz + dir * t;
+        float d = hillFogAt(p, saturate(1.3 - t / reach)) * saturate((reach - t) / (reach * 0.25)) * lerp(closed, 1, saturate(t / 60));   // (thin around him under a roof: none in caves and houses)
+        float od = hillFogAt(p + gSunDir.xyz * 16, 0) * 32;
+        float3 light = lerp(sun * (exp(-od) + 0.3 * exp(-od * 0.25)) + amb, sky, saturate((t - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)) * 0.8);   // far away it takes the haze's colour, as the land does
+        float a = exp(-d * dt); S += T * light * (1 - a); T *= a; k += 1;
     }
     return float4(hdrSafe(S), T);
 }
