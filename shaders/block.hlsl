@@ -2332,13 +2332,13 @@ float4 PS_VolumeLow(SkyOut i) : SV_Target   // a smaller picture: what the air a
 // ---- fog in the hills: scraps and banks of cloud in a band of heights. The land stands in it and pokes out by itself; its own pass, in front of the clouds
 float hillFogAt(float3 p, float eat)   // p: world position; how thick (per block). eat: how much the fine wisps tear out of it
 {
-    float h = saturate((p.y - gHill.y) / (gHill.z - gHill.y)), c = gHill.w;
-    float3 q = (p + float3(p.y * 0.7, p.y * 1.6, 0)) * gHill2.x + float3(gHill2.y, 0, gHill2.z);   // (leaning and pressed flat: long shreds along the slope)
-    float2 n = gNoise.SampleLevel(gLinear, q, 0).rg;
-    float shape = saturate(h * 3.4) * saturate((1 - h) * 1.8);   // thin at the bottom, torn at the top
-    float d = saturate((n.x * 0.6 + n.y * 0.4 - (1 - c) - (1 - shape) * 0.22) / max(c, 0.05) * 2.2) * saturate(shape * 1.5);
-    float e = gNoise.SampleLevel(gLinear, q * 6 + float3(gHill2.y * 3, 0, 0), 0).g;
-    return saturate(d - (1 - e) * 0.75 * eat * (1 - d)) * gHill.x;
+    float h = (p.y - gHill.y) / (gHill.z - gHill.y);
+    float3 q = float3(p.x + p.y * 0.7, p.y * 1.7, p.z - p.y * 0.4) * gHill2.x + float3(gHill2.y, 0, gHill2.z);   // (leaning and pressed flat: long shreds along the slope)
+    float2 n = gNoise.SampleLevel(gLinear, q, 0).rg, f = gNoise.SampleLevel(gLinear, q * 5 + float3(gHill2.y * 3, 0, 0), 0).rg;
+    float w = h + (n.y - 0.45) * 0.7 + (f.x - 0.5) * 0.25;   // (its upper and lower side go up and down: no lid, no floor)
+    float shape = saturate(h * 5) * saturate((1 - h) * 4) * saturate(w * 2.6) * saturate((1.05 - w) * 2.2);
+    float d = saturate((n.x * 0.75 + n.y * 0.25 - (0.66 - 0.5 * gHill.w)) / 0.26) * shape;
+    return saturate(d - (1 - f.y) * 0.95 * eat * (1 - d)) * gHill.x;
 }
 float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through (a). (one plain loop, no way out in the middle, one look at the sun: more took the shader compiler a minute)
 {

@@ -464,7 +464,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.volume[1] = settings.groundFog * ((0.002f + 0.009f * morning + 0.003f * evening) * W.fog + 0.004f * (W.rain + W.snow)) * E.atmosphere;
         {   // the fog in the hills
             const HillFog& H = info.hillFog; const float k = settings.groundFog <= 0 || world->liquidAt(camPos) ? 0.f : H.now(hr, std::max(W.rain, W.snow), weather.wetness, W.fog) * E.atmosphere;
-            fc.hill[0] = 0.05f * k * k + 0.012f * k; fc.hill[1] = H.low; fc.hill[2] = std::max(H.high, H.low + 2); fc.hill[3] = std::clamp(H.cover, 0.f, 1.f);
+            fc.hill[0] = 0.06f * k * k + 0.014f * k; fc.hill[1] = H.low; fc.hill[2] = std::max(H.high, H.low + 2); fc.hill[3] = std::clamp(H.cover, 0.f, 1.f);
             const double P = H.period(), way = cloudTime * 0.9 * H.drift / P; fc.hill2[0] = (float)(1 / P); fc.hill2[1] = (float)std::fmod(way, 1.0); fc.hill2[2] = (float)std::fmod(way * 0.4, 1.0); fc.hill2[3] = 0;
         }
         fc.env[0] = E.atmosphere; fc.env[1] = E.shimmer; fc.env[2] = 0; fc.env[3] = E.haze * std::max(0.f, settings.groundFog);
