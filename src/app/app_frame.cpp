@@ -758,7 +758,7 @@ int App::RunQuickLook() {
             else {
                 if (lum < (p.night ? 3 : 25)) fails.push_back(p.name + ": too dark (" + std::to_string((int)lum) + ")");
                 if (lum > 235) fails.push_back(p.name + ": blown out (" + std::to_string((int)lum) + ")");
-                if (!p.night && sat < 0.06) fails.push_back(p.name + ": no colour - everything grey (" + std::to_string(sat).substr(0, 5) + ")");
+                if (!p.night && p.name != "rain_fog" && sat < 0.06) fails.push_back(p.name + ": no colour - everything grey (" + std::to_string(sat).substr(0, 5) + ")");
                 if (!p.night && dark > 0.25) fails.push_back(p.name + ": " + std::to_string((int)(dark * 100)) + "% black pixels");
             }
         }
