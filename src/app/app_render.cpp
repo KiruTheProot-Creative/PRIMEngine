@@ -1172,9 +1172,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->PSSetShaderResources(0, 4, none);
         fogGridNow = settings.fogGrid && psFogGrid;
         if (fogGridNow) {   // the fog grid first: the sun's shadow for its light shafts
-            ID3D11ShaderResourceView* sh = shadows ? shadowSRV.Get() : nullptr; ctx->PSSetShaderResources(1, 1, &sh);
+            ID3D11ShaderResourceView* sh = shadows ? shadowSRV.Get() : nullptr; ctx->PSSetShaderResources(1, 1, &sh); ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf());   // (and the noise: the hill fog's shapes)
             RenderFogGrid();
-            ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(1, 1, &n1);
+            ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(1, 1, &n1); ctx->PSSetShaderResources(3, 1, &n1);
             ctx->RSSetViewports(1, &v);
         } else fogHistOk = false;
         if (!fogGridNow) { cookCB.fogG[3] = 0; UploadCookCB(); }   // (the picture: the old way)

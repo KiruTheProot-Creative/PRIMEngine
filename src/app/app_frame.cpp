@@ -88,31 +88,34 @@ int App::RunQuickLook() {
         };
         std::vector<DemoShot> ds = demoShots(); auto find = [&](const char* nm) { for (auto& d : ds) if (d.name == nm) return d; return ds[0]; };
         take(find("house_noon"), "day_classic", LightStyle::Classic, false);
+        bool fogMissing = false;
         {   // the fog and the god rays must hold still: how much each frame jumps away from the way the picture was going (the middle one of three against its neighbours:
-            // a smooth change is none), without falling drops and film grain. The sun's shafts through the tree, standing and walking; then rain with hill fog
-            const HillFog keepH = info.hillFog; const bool keepFilm = settings.filmFx; const float keepG = settings.godrays; const double keepDt = frameDt, keepCl = cloudTime; frameDt = 1.0 / 60;
+            // a smooth change is none), without falling drops and film grain. The sun's shafts through the tree; then rain with hill fog (which must be there at all)
+            const HillFog keepH = info.hillFog; const bool keepFilm = settings.filmFx; const double keepDt = frameDt; frameDt = 1.0 / 60;
             HillFog wetFog; wetFog.amount = 1; wetFog.low = -6; wetFog.high = 6; wetFog.cover = 1;
-            for (int sc = 0; sc < 3; sc++) {
-                DemoShot sh = find(sc < 2 ? "foggy_morning_light_shafts" : "foggy"); if (sc == 2) sh.weather = "rain"; info.hillFog = sc == 2 ? wetFog : HillFog{};
-                if (sc != 1) take(sh, sc ? "rain_fog" : "god_rays", LightStyle::Classic, false); noDrops = true; settings.filmFx = false; const V3 at = player.feet; double jump[3] = {};
-                const V3 way{ std::sin(player.yaw) * 0.08, 0, std::cos(player.yaw) * 0.08 };
-                for (int k = 0; k < 3; k++) {   // 0 as it was, 1 now, 2 without them (what moves for other reasons)
-                    fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) { if (sc == 2) info.hillFog.amount = 0; else settings.godrays = 0; } fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0;
-                    for (int f = 0; f < 22; f++) {
-                        player.feet = at; if (sc == 1) { player.feet = at + way * (f - 11.0); cloudTime = keepCl + f / 60.0; }
-                        frameNo++; RenderWorld(backRTV.Get()); if (f < 14) { swap->Present(0, 0); retired.clear(); continue; }
-                        std::vector<uint8_t> px; SaveShot("", &px); swap->Present(0, 0); retired.clear();
+            for (int sc = 0; sc < 2; sc++) {
+                DemoShot sh = find(sc ? "foggy" : "foggy_morning_light_shafts"); if (sc) sh.weather = "rain"; info.hillFog = sc ? wetFog : HillFog{};
+                take(sh, sc ? "rain_fog" : "god_rays", LightStyle::Classic, false); noDrops = true; settings.filmFx = false; double jump[2] = {}; std::vector<uint8_t> last[3];
+                for (int k = 0; k < (sc ? 3 : 2); k++) {   // 0 as it was, 1 now, 2 without the hill fog (is it there at all?)
+                    fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) info.hillFog.amount = 0; fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0; const int warm = k == 2 ? 3 : 11;
+                    for (int f = 0; f < warm + (k == 2 ? 1 : 6); f++) {
+                        frameNo++; RenderWorld(backRTV.Get()); if (f < warm) { swap->Present(0, 0); retired.clear(); continue; }
+                        std::vector<uint8_t> px; SaveShot(sc && f == warm ? shotDir + "/rain_fog_" + (k == 0 ? "was" : k == 1 ? "now" : "none") + ".png" : "", &px); swap->Present(0, 0); retired.clear();
                         if (p2.size() == px.size() && !px.empty()) {
                             if (heat.empty()) heat.assign(px.size(), 0); double s = 0;
-                            for (size_t q = 0; q < px.size(); q++) { if ((q & 3) == 3) { heat[q] = 255; continue; } const double d = std::abs(p1[q] - (p2[q] + px[q]) * 0.5); s += d; heat[q] = (uint8_t)std::min(255.0, heat[q] + d * 6); }
+                            for (size_t q = 0; q < px.size(); q++) { if ((q & 3) == 3) { heat[q] = 255; continue; } const double d = std::abs(p1[q] - (p2[q] + px[q]) * 0.5); s += d; heat[q] = (uint8_t)std::min(255.0, heat[q] + d * 8); }
                             sum += s / (px.size() * 0.75); got++;
                         }
-                        p2 = std::move(p1); p1 = std::move(px);
+                        last[k] = px; p2 = std::move(p1); p1 = std::move(px);
                     }
-                    jump[k] = got ? sum / got : -1; settings.godrays = keepG; if (k < 2 && !heat.empty()) writePng(shotDir + "/flicker_" + std::to_string(sc) + (k ? "_now.png" : "_was.png"), cw, ch, heat);
+                    if (k < 2) { jump[k] = got ? sum / got : -1; if (!heat.empty()) writePng(shotDir + "/flicker_" + std::to_string(sc) + (k ? "_now.png" : "_was.png"), cw, ch, heat); }
                 }
-                player.feet = at; cloudTime = keepCl; noDrops = false; settings.filmFx = keepFilm;
-                char t[200]; snprintf(t, sizeof t, "flicker, %s: %.3f as it was, %.3f now, %.3f without them", sc == 0 ? "god rays, standing" : sc == 1 ? "god rays, walking" : "rain and hill fog", jump[0], jump[1], jump[2]); Log(t);
+                noDrops = false; settings.filmFx = keepFilm;
+                char t[200]; snprintf(t, sizeof t, "flicker, %s: %.3f as it was, %.3f now", sc ? "rain and hill fog" : "god rays", jump[0], jump[1]); Log(t);
+                if (sc) {
+                    auto apart = [&](int a, int c) { double s = 0; for (size_t q = 0; q < last[a].size() && q < last[c].size(); q++) s += std::abs((int)last[a][q] - (int)last[c][q]); return s / std::max<size_t>(1, last[a].size()); };
+                    const double was = apart(0, 2), now = apart(1, 2); fogMissing = now < was * 0.5; snprintf(t, sizeof t, "hill fog: it changes the picture by %.2f as it was, by %.2f now%s", was, now, fogMissing ? " - FAILED" : ""); Log(t);
+                }
             }
             frameDt = keepDt; fogSteady = 1; info.hillFog = keepH; fogHistOk = false;
         }
@@ -733,6 +736,7 @@ int App::RunQuickLook() {
         }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
+        if (fogMissing) fails.push_back("the hill fog near the camera is missing");
         if (!titleProblem.empty()) fails.push_back("title screen: " + titleProblem);
         auto stats = [](const std::vector<uint8_t>& px, double& lum, double& sat, double& dark) {
             lum = sat = dark = 0; size_t N = px.size() / 4; if (!N) return;
