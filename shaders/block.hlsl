@@ -2105,19 +2105,20 @@ float3 hillLit(float mu, float od, float3 sky, float t)   // its light: the sun 
     float3 amb = (lerp(gSkyHorizon.rgb, gSkyTop.rgb, 0.5) * 0.45 + gAmbient.rgb * 0.45) * dark + gWeather2.y * float3(0.8, 0.9, 1.2);
     return lerp(gSunColor.rgb * phase * 0.32 * dark * (exp(-od) + 0.3 * exp(-od * 0.25)) + amb, sky, saturate((t - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)) * 0.8);
 }
-// how much of a spot of the air the sun reaches (the light shafts): eight looks spread through the whole spot, not one - under leaves a single look
-// said sun, shadow, sun, shadow from frame to frame. Past the shadow map's safe reach (it is drawn anew when he has moved a fifth of it) it fades to open sky
-float fogSun(float2 cell0, float t0, float t1, float3 rnd, float open)
+// how much of a spot of the air the sun reaches (the light shafts): four looks spread through the whole spot, not one - under leaves a single look
+// said sun, shadow, sun, shadow from frame to frame. Past the shadow map's safe reach (it is drawn anew when he has moved a fifth of it) it fades to open sky.
+// s0: where the camera is on the map, sd / sx / sy: a block along the column, across it, down it (the map looks straight along the sun: all plain additions)
+float fogSun(float3 s0, float3 sd, float3 sx, float3 sy, float t0, float t1, float3 rnd, float open)
 {
     float reach = gCascR.w * 0.78, near = saturate((reach - t0) / max(reach * 0.2, 1)), s = 0;
-    if (gSunDir.w < 0.5 || near <= 0) return open;
-    [loop] for (int k = 0; k < 8; k++)
+    if (near <= 0) return open;
+    [unroll] for (int k = 0; k < 4; k++)
     {
         float3 r = frac(rnd + k * float3(0.8191725, 0.6710436, 0.5497005));   // (spread evenly in all three directions)
-        float4 sp = mul(float4(fogDir(cell0 + r.xy) * lerp(t0, t1, (k + r.z) / 8), 1), gCascVP[3]); float2 uv = float2(sp.x, -sp.y) * 0.5 + 0.5;
+        float3 sp = s0 + (sd + sx * r.x + sy * r.y) * lerp(t0, t1, (k + r.z) / 4); float2 uv = float2(sp.x, -sp.y) * 0.5 + 0.5;
         s += all(uv > 0) && all(uv < 1) && sp.z < 1 ? gShadow.SampleCmpLevelZero(gShadowSamp, float3(uv, 3), sp.z - 0.001) : open;
     }
-    return lerp(open, s / 8, near);
+    return lerp(open, s / 4, near);
 }
 float4 fogCell(float3 rel, float3 dir, float t, float sunIn)   // sunIn: the sun there (below 0: one look, as it was)   // what one spot of the air gives off (rgb, per block) and how thick it is (a)
 {
@@ -2142,11 +2143,11 @@ float4 fogCell(float3 rel, float3 dir, float t, float sunIn)   // sunIn: the sun
         E += ((gSunColor.rgb * sun * phase * 0.18 * gOcc.z + amb * open) * tint) * d + gLookFogCol.rgb * gLookFogCol.w * dl;
         sigma += d;
     }
-    if (gHill.x > 0 && gFogJ.z > 0 && t < 192)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
+    if (gHill.x > 0 && gFogJ.z > 0 && t < 192 && gCamPos.y + rel.y > gHill.y && gCamPos.y + rel.y < gHill.z)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
     {
         float3 p = gCamPos.xyz + rel; float reach = max(gFogRange.y, 200) * 1.1;
         float d = hillFogAt(p, saturate(1.3 - t / reach)) * saturate((reach - t) / (reach * 0.25)) * lerp(gOcc.x > 0.5 ? gOcc.y : 1, 1, saturate(t / 60));
-        E += hillLit(dot(dir, gSunDir.xyz), hillFogAt(p + gSunDir.xyz * 16, 0) * 32, lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), t) * d; sigma += d;
+        if (d > 1e-5) { E += hillLit(dot(dir, gSunDir.xyz), hillFogAt(p + gSunDir.xyz * 16, 0) * 32, lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), t) * d; sigma += d; }
     }
     if (gWeather.x > 0.02 && t < 192)   // rain in the air: grey sheets sweeping across far away, a spray hanging over the ground where it lands
     {
@@ -2190,12 +2191,15 @@ void PS_FogGrid(SkyOut i)   // one column of the grid per pixel (the grid's size
     float2 cell = float2(xy) + rnd.xy;
     float3 dir = fogDir(cell);
     float3 S = 0; float T = 1;
+    bool shafts = gFogJ.z > 0 && gSunDir.w > 0.5 && (gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0);
+    float3 s0 = mul(float4(0, 0, 0, 1), gCascVP[3]).xyz, d0 = fogDir(float2(xy)), sd = mul(float4(d0, 1), gCascVP[3]).xyz - s0;
+    float3 sx = mul(float4(fogDir(float2(xy) + float2(1, 0)), 1), gCascVP[3]).xyz - s0 - sd, sy = mul(float4(fogDir(float2(xy) + float2(0, 1)), 1), gCascVP[3]).xyz - s0 - sd;
     int D = (int)gFogG.z;
     [loop] for (int z = 0; z < D; z++)
     {
         float t0 = fogT(z), t1 = fogT(z + 1), t = lerp(t0, t1, gFogJ.z > 0 ? frac(rnd.z + z * 0.618034) : gFogR.y);
         float3 rel = dir * t;
-        float sun = -1; if (gFogJ.z > 0) { sun = fogSun(float2(xy), t0, t1, rnd, gOcc.x > 0.5 ? skyAt(rel) : 1); }
+        float sun = -1; if (shafts && t < 192) sun = fogSun(s0, sd, sx, sy, t0, t1, rnd, gOcc.x > 0.5 ? skyAt(rel) : 1);
         float4 c = fogCell(rel, dir, t, sun);
         if (gFogR.z > 0)   // what this spot was the frame before: where it was on that frame's grid
         {

@@ -97,8 +97,8 @@ int App::RunQuickLook() {
                 DemoShot sh = find(sc ? "foggy" : "foggy_morning_light_shafts"); if (sc) sh.weather = "rain"; info.hillFog = sc ? wetFog : HillFog{};
                 take(sh, sc ? "rain_fog" : "god_rays", LightStyle::Classic, false); noDrops = true; settings.filmFx = false; double jump[2] = {}; std::vector<uint8_t> last[3];
                 for (int k = 0; k < (sc ? 3 : 2); k++) {   // 0 as it was, 1 now, 2 without the hill fog (is it there at all?)
-                    fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) info.hillFog.amount = 0; fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0; const int warm = k == 2 ? 3 : 11;
-                    for (int f = 0; f < warm + (k == 2 ? 1 : 6); f++) {
+                    fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) info.hillFog.amount = 0; fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0; const int warm = k == 2 ? 3 : 9;
+                    for (int f = 0; f < warm + (k == 2 ? 1 : 5); f++) {
                         frameNo++; RenderWorld(backRTV.Get()); if (f < warm) { swap->Present(0, 0); retired.clear(); continue; }
                         std::vector<uint8_t> px; SaveShot(sc && f == warm ? shotDir + "/rain_fog_" + (k == 0 ? "was" : k == 1 ? "now" : "none") + ".png" : "", &px); swap->Present(0, 0); retired.clear();
                         if (p2.size() == px.size() && !px.empty()) {
