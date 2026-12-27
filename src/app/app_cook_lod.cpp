@@ -570,7 +570,8 @@ void App::RenderFogGrid() {   // (the frame's constants, the sun's shadow and th
         fogLastFwd = fwNow;
         CookCB& c = cookCB; c.fogG[0] = FOGW; c.fogG[1] = FOGH; c.fogG[2] = FOGD; c.fogG[3] = 1;
         double fr = (double)(frameNo % 4096);
-        c.fogR[0] = 192; c.fogR[1] = (float)std::fmod(fr * 0.6180339887, 1.0); c.fogR[2] = fogHistOk && !jump ? 0.85f * keep : 0.f; c.fogR[3] = 56;
+        c.fogR[0] = 192; c.fogR[1] = (float)std::fmod(fr * 0.6180339887, 1.0); c.fogR[2] = fogHistOk && !jump ? (0.85f + 0.07f * fogSteady) * keep : 0.f; c.fogJ[2] = 0.78f * fogSteady;   // (fogJ z: how much of its memory a spot keeps at least)
+        c.fogR[3] = 56;
         c.fogJ[0] = (float)std::fmod(0.5 + fr * 0.7548776662, 1.0); c.fogJ[1] = (float)std::fmod(0.5 + fr * 0.5698402910, 1.0);
         UploadCookCB();
         int nx = 1 - fogCur;

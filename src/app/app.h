@@ -1332,7 +1332,8 @@ struct App {
     // ---- the fog grid (smooth fog): 160 x 90 x 64 cells following the camera, worked out a little more each frame
     static constexpr int FOGW = 160, FOGH = 90, FOGD = 64;
     ComPtr<ID3D11Texture3D> fogCell[2], fogSum; ComPtr<ID3D11UnorderedAccessView> fogCellUAV[2], fogSumUAV; ComPtr<ID3D11ShaderResourceView> fogCellSRV[2], fogSumSRV;
-    ComPtr<ID3D11PixelShader> psFogGrid; int fogCur = 0; bool fogHistOk = false; bool fogGridNow = false;
+    ComPtr<ID3D11PixelShader> psFogGrid; int fogCur = 0; bool fogHistOk = false; float fogSteady = 1;   // fogSteady: 0 as it flickered before (the quick look compares)
+    bool fogGridNow = false;
     void RenderFogGrid();
     V3 fogLastCam{ 0, 0, 0 }, fogLastFwd{ 0, 0, 1 }, camFwdNow{ 0, 0, 1 };   // (camFwdNow: this frame's view direction)
     // ---- the cooked world in use: portals (rooms you can't see aren't drawn), a reflection picture per room, the lamps' light baked
