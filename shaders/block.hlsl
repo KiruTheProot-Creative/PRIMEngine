@@ -2128,7 +2128,7 @@ float4 fogCell(float3 rel, float3 dir, float t)   // what one spot of the air gi
         E += ((gSunColor.rgb * sun * phase * 0.18 * gOcc.z + amb * open) * tint) * d + gLookFogCol.rgb * gLookFogCol.w * dl;
         sigma += d;
     }
-    if (gHill.x > 0 && t < 192)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
+    if (gHill.x > 0 && gFogJ.z > 0 && t < 192)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
     {
         float3 p = gCamPos.xyz + rel; float reach = max(gFogRange.y, 200) * 1.1;
         float d = hillFogAt(p, saturate(1.3 - t / reach)) * saturate((reach - t) / (reach * 0.25)) * lerp(gOcc.x > 0.5 ? gOcc.y : 1, 1, saturate(t / 60));
@@ -2362,7 +2362,7 @@ float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through
     float dist = zb >= 1 ? 1e9 : gDepth.x * gDepth.y / (gDepth.y - zb * (gDepth.y - gDepth.x)) / max(dot(dir, gCamF.xyz), 1e-3);
     float reach = max(gFogRange.y, 200) * 1.1, dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y;   // (no farther than there is land)
     float ta = (gHill.y - gCamPos.y) / dy, tb = (gHill.z - gCamPos.y) / dy;
-    float t0 = max(min(ta, tb), gFogG.w > 0.5 ? gFogR.x : 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0);
+    float t0 = max(min(ta, tb), gFogG.w > 0.5 && gFogJ.z > 0 ? gFogR.x : 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0);
     float jitter = ign(i.pos.xy), mu = dot(dir, gSunDir.xyz);
     float3 sky = lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), S = 0;
     float T = 1, closed = gOcc.x > 0.5 ? gOcc.y : 1, k = 0;

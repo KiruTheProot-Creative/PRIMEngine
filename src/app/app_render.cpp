@@ -1147,7 +1147,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
 
         GpuMark("rain, snow");
         // ---- rain or snow, then lightning
-        if (W.rain > 0.02f || W.snow > 0.02f) {
+        if ((W.rain > 0.02f || W.snow > 0.02f) && !noDrops) {
             ctx->OMSetBlendState(bsAlpha.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
             ctx->IASetInputLayout(nullptr); ctx->PSSetShader(psRain.Get(), nullptr, 0);
             if (skyMap) ctx->VSSetShaderResources(4, 1, skyMapSRV.GetAddressOf());   // the drops look up where they land
