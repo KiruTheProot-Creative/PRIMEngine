@@ -85,7 +85,7 @@ void App::HearWatch() {   // (once a frame)
         const int look[] = { VK_LBUTTON, VK_RBUTTON, 'W', 'A', 'S', 'D', 'E', 'Q', VK_SPACE, VK_ESCAPE }; bool walk = false;
         for (int vk : look) {   // 1. pressed, but the window is never told
             const bool mouse = vk <= VK_RBUTTON, now = (GetAsyncKeyState(vk) & 0x8000) != 0; if (vk >= 'A' && vk <= 'Z' && vk != 'E' && vk != 'Q' && now) walk = true;
-            if (now && !h.was[vk] && !(mouse && (swapped || !over))) { if (!h.told[vk]) h.wait[vk] = 0.001f; if (vk == VK_LBUTTON && !captured) h.clickAt = uiClock; } h.was[vk] = now;
+            if (now && !h.was[vk] && !(mouse && (swapped || !over))) { if (!h.told[vk]) h.wait[vk] = 0.001f; if (vk == VK_LBUTTON && !captured && !titleOn && !optOn && !menuOn && !talk.on && !(playMode && paused)) h.clickAt = uiClock; } h.was[vk] = now;
             if (h.told[vk]) { h.told[vk] = false; h.wait[vk] = 0; } else if (h.wait[vk] > 0 && (h.wait[vk] += (float)frameDt) > 0.3f) { h.wait[vk] = 0; const HWND f = GetFocus(); say(2, 1, std::string(mouse ? "a mouse button" : "the key " + KeyLabel(vk)) + " was pressed, but this window was never told. The keys go to " + (f == hwnd ? "this window" : f ? WhoseWindow(f) : "no window of this program"), false); }
         }
         const bool text = ImGui::GetIO().WantTextInput;   // 2. told, but the engine makes nothing of it

@@ -418,13 +418,17 @@ int App::RunQuickLook() {
                 for (int f = 0; f < 40 && titleOn; f++) { uiFrame(0.1f); swap->Present(0, 0); retired.clear(); }
                 bool played = playMode;
                 if (played && journeySlot >= 0) {   // one life: dying ends the journey in its save, and nothing writes over it
-                    const int slot = journeySlot; const bool hard = journeyHard == 3 && std::fabs(playRules.damageTaken / std::max(1e-3f, difficulty(3).damage)) < 5; journeyHard = kOneLife; SaveJourney(nullptr); play.cause = "tested it"; JourneyFell(); SaveGame g; const bool read = readSave(saveSlotPath(projectDir, slot), g);
+                    const int slot = journeySlot; const bool hard = journeyHard == 3 && std::fabs(playRules.damageTaken / std::max(1e-3f, difficulty(3).damage)) < 5; journeyHard = kOneLife; SaveJourney(nullptr); play.cause = "tested it"; JourneyFell(); SaveGame g; const bool read = readSave(saveSlotPath(SavesHome(), slot), g);
                     const bool good = hard && read && g.fallen && g.fell == "tested it" && g.difficulty == kOneLife && journeySlot < 0 && journeyFell; Log(std::string("one life: ") + (good ? "the journey is over in its save, nothing writes to it any more" : "FAILED")); if (!good) titleProblem = "one life didn't end the journey"; journeyFell = false; journeyHard = kNormal; journeySlot = slot; SaveJourney(nullptr);   // (the journey back, for what is tested next)
                 }
                 if (playMode) { loadingOn = false; questLog.set(questBook, "Quick look", "Draw the HUD"); QuestSync(); }   // (past the loading screen: the HUD itself)
                 for (int f = 0; f < 12; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }   // (the frames after it closed: where the freed textures crashed; then the HUD, its minimap built)
                 if (playMode) Log(std::string("HUD: drawn, the minimap ") + (hudMapSRV ? "built" : "not built"));
-                if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(projectDir, journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
+                if (playMode && journeySlot >= 0) {   // a built game saves beside the player's own things, not into its pack
+                    const std::string keepS = savedDir, dir = shotDir + "/built game \xC3\xBC"; std::error_code ec; fs::remove_all(fs::u8path(dir), ec); savedDir = dir; gameOnly = true; SaveJourney(nullptr); SaveGame g; const bool there = readSave(saveSlotPath(SavesHome(), journeySlot), g) && g.hero == heroName && TitleHasSave(); gameOnly = false; savedDir = keepS; fs::remove_all(fs::u8path(dir), ec);
+                    Log(std::string("a built game's save: ") + (there ? "written and read" : "FAILED")); if (!there) titleProblem = "a built game couldn't save";
+                }
+                if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(SavesHome(), journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
                 if (playMode) {   // the game menu: open, every tab drawn, an item picked up and put back, closed
                     OpenGameMenu(0); int drawn = 0;
                     for (int t = 0; t < 5; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }
@@ -666,7 +670,7 @@ int App::RunQuickLook() {
                         if (!zoneRun.stage && f > 5) break;
                     }
                     demoDrive = drive; V3 want{ 0, 0, 0 }; for (const WorldObject& q : objects) if (q.name == "Way back") want = zoneOut(q);
-                    SaveGame sg; const bool saved = journeySlot >= 0 && readSave(saveSlotPath(projectDir, journeySlot), sg) && sg.world == other; const double off = length(player.feet - want);
+                    SaveGame sg; const bool saved = journeySlot >= 0 && readSave(saveSlotPath(SavesHome(), journeySlot), sg) && sg.world == other; const double off = length(player.feet - want);
                     const bool ok = seen == "1230" && CurrentWorld() == other && most == 1 && off < 1.5 && saved;
                     Log("loading zone: stages " + seen + " in " + std::to_string(f) + " frames, now in " + CurrentWorld() + ", " + std::to_string(off) + " blocks from where he should come out" + (saved ? ", saved there" : ", NOT saved") + (ok ? "" : " - FAILED"));
                     if (!ok) titleProblem = "the loading zone didn't work"; (void)lz;

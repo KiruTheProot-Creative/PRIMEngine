@@ -1401,6 +1401,7 @@ struct App {
     // a pak next to the program (its own name first, then any) or glued onto the program itself: this is a built game
     bool DetectBuiltGame();
     void StartBuiltGame();
+    std::string SavesHome() const { return gameOnly ? savedDir : projectDir; }   // (its "saves" folder: the journeys. A built game's project sits packed and can't be written)
     std::string SavesRoot() const { return gameOnly ? savedDir + "\\saves" : projectDir + "/saves"; }   // (a built game: Saved Games\<its name>)
 
     bool buildOpen = false; BuildConfig buildCfg; std::string buildCfgFor;

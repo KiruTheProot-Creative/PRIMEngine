@@ -21,7 +21,7 @@ static const std::pair<const char*, std::set<uint32_t> WorldMemory::*> kIdSets[]
     { "w_held", &WorldMemory::held }, { "w_kicked", &WorldMemory::kicked }, { "w_triggered", &WorldMemory::triggered }, { "w_slain", &WorldMemory::slain } };
 
 bool writeSave(const std::string& path, const SaveGame& g) {
-    std::error_code ec; std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    std::error_code ec; std::filesystem::create_directories(std::filesystem::u8path(path).parent_path(), ec);
     std::ostringstream f;
     f << "save 1\nhero " << oneLine(g.hero) << "\ntalent " << oneLine(g.talent) << (g.look.empty() ? "" : "\nlook " + oneLine(g.look)) << "\ndifficulty " << g.difficulty << (g.fallen ? "\nfallen " + oneLine(g.fell) : "") << "\nlevel " << g.level << "\nworld " << oneLine(g.world) << "\nregion " << oneLine(g.region)
       << "\nplayed " << g.played << "\nsaved_at " << g.savedAt << "\npos " << g.pos.x << " " << g.pos.y << " " << g.pos.z << " " << g.yaw
@@ -48,7 +48,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
     f << "quest_log\n" << g.questLog << "end_quest_log\n";
     f << "spells\n" << g.spells << "end_spells\n";
     f << "skills\n" << g.skills << "end_skills\n";
-    SafeOut o(path, std::ios::binary); if (!o) return false; o << f.str(); return o.done();   // (written whole, then put in place: a crash while saving leaves the old save)
+    SafeOut o(std::filesystem::u8path(path), std::ios::binary); if (!o) return false; o << f.str(); return o.done();   // (written whole, then put in place: a crash while saving leaves the old save)
 }
 bool readSave(const std::string& path, SaveGame& g) {
     g = SaveGame{};
@@ -88,7 +88,7 @@ bool readSave(const std::string& path, SaveGame& g) {
     return true;
 }
 bool deleteSave(const std::string& dir, int slot) {
-    std::error_code ec; bool a = std::filesystem::remove(saveSlotPath(dir, slot), ec); std::filesystem::remove(saveSlotPicture(dir, slot), ec); std::filesystem::remove(slotBase(dir, slot) + ".map", ec);
+    std::error_code ec; bool a = std::filesystem::remove(std::filesystem::u8path(saveSlotPath(dir, slot)), ec); std::filesystem::remove(std::filesystem::u8path(saveSlotPicture(dir, slot)), ec); std::filesystem::remove(std::filesystem::u8path(slotBase(dir, slot) + ".map"), ec);
     return a;
 }
 

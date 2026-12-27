@@ -10,7 +10,7 @@ void flowKeys(App* app, ImDrawList* dl, const MenuSpace& m, std::initializer_lis
 // ---------------------------------------------------------------- one life
 void App::JourneyFell() {   // he died: on the last level the journey is over - at once in its save, so nothing brings it back
         if (journeyHard != kOneLife || journeySlot < 0 || projectDir.empty() || journeyFell) return;
-        SaveGame g; const std::string path = saveSlotPath(projectDir, journeySlot); if (!readSave(path, g)) return;
+        SaveGame g; const std::string path = saveSlotPath(SavesHome(), journeySlot); if (!readSave(path, g)) return;
         g.fallen = true; g.fell = play.cause; g.played = playedSecs; g.level = bag.level; writeSave(path, g); journeyFell = true; journeySlot = -1;   // (never written over)
     }
 void App::JourneyOver() {   // (after the death screen) back to the title

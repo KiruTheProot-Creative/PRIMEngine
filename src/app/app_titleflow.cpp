@@ -23,14 +23,14 @@ void App::UiLoadTex(const std::string& path, UiTex& t) {
     }
 bool App::TitleHasSave() {
         if (projectDir.empty()) return false;
-        for (int i = 0; i < kSaveSlots; i++) { std::error_code ec; if (std::filesystem::exists(saveSlotPath(projectDir, i), ec)) return true; }
+        for (int i = 0; i < kSaveSlots; i++) { std::error_code ec; if (std::filesystem::exists(std::filesystem::u8path(saveSlotPath(SavesHome(), i)), ec)) return true; }
         return false;
     }
 void App::FlowReadSlots() {
         for (int i = 0; i < kSaveSlots; i++) {
-            flowSaves[i] = SaveGame{}; if (!projectDir.empty()) readSave(saveSlotPath(projectDir, i), flowSaves[i]);
+            flowSaves[i] = SaveGame{}; if (!projectDir.empty()) readSave(saveSlotPath(SavesHome(), i), flowSaves[i]);
             for (auto& v : { flowSavePics[i].srv }) if (v) titleOld.push_back(v);   // (the frame may still draw with it)
-            flowSavePics[i] = UiTex{}; if (flowSaves[i].used) UiLoadTex(saveSlotPicture(projectDir, i), flowSavePics[i]);
+            flowSavePics[i] = UiTex{}; if (flowSaves[i].used) UiLoadTex(saveSlotPicture(SavesHome(), i), flowSavePics[i]);
         }
     }
 std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() : info.name; }
@@ -43,7 +43,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.frozen = npcFrozen; g.shifter = shifterMem; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
-        if (!writeSave(saveSlotPath(projectDir, journeySlot), g)) { Toast("Couldn't save the game"); return; }
+        if (!writeSave(saveSlotPath(SavesHome(), journeySlot), g)) { Toast("Couldn't save the game"); return; }
         journeySavedAt = g.savedAt; savingT = 2.2f;   // (the saving symbol glows)
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
             const int W = 160, H = 104; std::vector<uint8_t> px(W * H * 4); int N = hudMapShown.size;
@@ -51,16 +51,16 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
                 int bx = (int)std::floor(player.feet.x) - W / 4 + x / 2 - hudMapShown.originX, bz = (int)std::floor(player.feet.z) - H / 4 + y / 2 - hudMapShown.originZ;
                 uint32_t c = bx >= 0 && bz >= 0 && bx < N && bz < N ? hudMapShown.px[bz * N + bx] : 0xFF141B1B; std::memcpy(&px[(y * W + x) * 4], &c, 4); px[(y * W + x) * 4 + 3] = 255;
             }
-            writePng(saveSlotPicture(projectDir, journeySlot), W, H, px);
+            writePng(saveSlotPicture(SavesHome(), journeySlot), W, H, px);
         }
         {   // the map he has drawn so far (each world's), beside it
-            std::string mp = saveSlotPath(projectDir, journeySlot); mp = mp.substr(0, mp.size() - 4) + ".map";
-            std::vector<uint8_t> b = MapSaveBytes(); SafeOut o(mp, std::ios::binary); if (o) o.write((const char*)b.data(), (std::streamsize)b.size());
+            std::string mp = saveSlotPath(SavesHome(), journeySlot); mp = mp.substr(0, mp.size() - 4) + ".map";
+            std::vector<uint8_t> b = MapSaveBytes(); SafeOut o(fs::u8path(mp), std::ios::binary); if (o) o.write((const char*)b.data(), (std::streamsize)b.size());
         }
         if (why && *why) Toast(why);
     }
 bool App::LoadJourney(int slot) {   // (in play: the game has just started) where he was, what he carried, the quest
-        SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(projectDir, slot), g)) { Toast("That save couldn't be read"); EvStart(); return false; }
+        SaveGame g; if (projectDir.empty() || !readSave(saveSlotPath(SavesHome(), slot), g)) { Toast("That save couldn't be read"); EvStart(); return false; }
         journeySavedAt = g.savedAt;
         journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; keeper.parse(g.look); journeyHard = g.difficulty; playedSecs = g.played;
         // the worlds as he left them, before their events start (what ran only once doesn't run again, pickups stay taken, locks stay open)
@@ -73,8 +73,8 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         bag.parse(g.bag); bag.level = std::max(1, g.level); inv.keys = g.keys; inv.counts = g.counts;
         questLog.parse(g.questLog);
         npcMet = g.met; npcFrozen = g.frozen; shifterMem = g.shifter; npcRt.clear(); npcLastMinute = -1; npcLastSaid.clear(); TalkEnd(); talk = TalkState{};   // (who he has met; a conversation in the way ends)
-        {   std::string mp = saveSlotPath(projectDir, slot); mp = mp.substr(0, mp.size() - 4) + ".map";
-            std::ifstream in(mp, std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); MapLoadBytes(b); }
+        {   std::string mp = saveSlotPath(SavesHome(), slot); mp = mp.substr(0, mp.size() - 4) + ".map";
+            std::ifstream in(fs::u8path(mp), std::ios::binary); std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); MapLoadBytes(b); }
         if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)
         QuestSync();
         player.feet = g.pos; player.yaw = g.yaw; player.vel = { 0, 0, 0 }; playSpawn = g.pos; playYaw = g.yaw;
@@ -157,7 +157,7 @@ bool App::FlowKey(WPARAM k, bool repeat) {
             else if (k == VK_DOWN || k == 'S') { flowFile = (flowFile + 1) % kSaveSlots; flowDeleteAsk = -1; move(); }
             else if ((k == VK_RETURN || k == VK_SPACE) && !repeat) { if (flowSaves[flowFile].used && flowSaves[flowFile].fallen) { back(); return true; } ok(); if (flowSaves[flowFile].used) FlowBurn(false, flowFile); else FlowNewGame(flowFile); }
             else if (k == 'X' && !repeat && flowSaves[flowFile].used) {
-                if (flowDeleteAsk == flowFile) { deleteSave(projectDir, flowFile); FlowReadSlots(); flowDeleteAsk = -1; back(); TitleRebuild(); }
+                if (flowDeleteAsk == flowFile) { deleteSave(SavesHome(), flowFile); FlowReadSlots(); flowDeleteAsk = -1; back(); TitleRebuild(); }
                 else { flowDeleteAsk = flowFile; move(); }
             }
             else if (k == VK_ESCAPE && !repeat) { back(); flow = TitleStep::None; }
