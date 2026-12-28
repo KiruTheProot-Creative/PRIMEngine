@@ -19,7 +19,10 @@ constexpr int kActs = (int)Deed::COUNT, kMoments = (int)Moment::COUNT;
 const char* actName(Deed a);
 struct Guess { float p[kActs] = {}; Deed best = Deed::Light; float sure = 0; float roll() const { return p[(int)Deed::RollLeft] + p[(int)Deed::RollRight] + p[(int)Deed::RollBack] + p[(int)Deed::RollIn]; } float of(Deed a) const { return p[(int)a]; } };
 struct Habits {   // counted: what came next at such a moment, after the last one, after the last two. Old things fade, so he follows when the hero changes
-    float n0[kMoments][kActs] = {}, n1[kMoments][kActs + 1][kActs] = {}, n2[kMoments][kActs + 1][kActs + 1][kActs] = {};
+    static constexpr int A1 = kActs + 1; std::vector<float> n0, n1, n2;   // (a big table: never on the stack)
+    Habits() : n0(kMoments * kActs, 0.f), n1(kMoments * A1 * kActs, 0.f), n2(kMoments * A1 * A1 * kActs, 0.f) {}
+    float* r0(int i) { return &n0[i * kActs]; } float* r1(int i, int a) { return &n1[(i * A1 + a) * kActs]; } float* r2(int i, int b, int a) { return &n2[((i * A1 + b) * A1 + a) * kActs]; }   // (a: the last one, b: the one before)
+    const float* r0(int i) const { return &n0[i * kActs]; } const float* r1(int i, int a) const { return &n1[(i * A1 + a) * kActs]; } const float* r2(int i, int b, int a) const { return &n2[((i * A1 + b) * A1 + a) * kActs]; }
     int last = kActs, before = kActs; float seen = 0;
     float gap = 1.2f, dev = 0.8f;                    // his rhythm: free again, this long until his next cut; give or take
     void rhythm(double idle);

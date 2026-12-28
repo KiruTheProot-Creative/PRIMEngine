@@ -12,21 +12,21 @@ const char* actName(Deed a) { static const char* n[] = { "a cut", "a heavy cut",
 // ---------------------------------------------------------------- habits
 void Habits::saw(Moment m, Deed a) {
     const int i = (int)m, k = (int)a; if (i < 0 || i >= kMoments || k < 0 || k >= kActs) return;
-    auto add = [&](float* row) { for (int q = 0; q < kActs; q++) row[q] *= 0.93f; row[k] += 1; }; add(n0[i]); add(n1[i][last]); add(n2[i][before][last]); before = last; last = k; seen += 1;
+    auto add = [&](float* row) { for (int q = 0; q < kActs; q++) row[q] *= 0.93f; row[k] += 1; }; add(r0(i)); add(r1(i, last)); add(r2(i, before, last)); before = last; last = k; seen += 1;
 }
 void Habits::rhythm(double idle) { if (idle < 0 || idle > 4) return; const float e = (float)idle - gap; gap += 0.25f * e; dev = std::clamp(dev + 0.25f * (std::fabs(e) - dev), 0.05f, 2.f); }
 Guess Habits::guess(Moment m) const {   // from the coarse to the fine: each finer count only as far as there is something in it
     const int i = std::clamp((int)m, 0, kMoments - 1); Guess g; for (float& x : g.p) x = 1.f / kActs;
     auto mix = [&](const float* row, float k) { float n = 0; for (int q = 0; q < kActs; q++) n += row[q]; for (int q = 0; q < kActs; q++) g.p[q] = (row[q] + k * g.p[q]) / (n + k); };
-    mix(n0[i], 3); mix(n1[i][last], 2); mix(n2[i][before][last], 1.5f); for (int q = 0; q < kActs; q++) if (g.p[q] > g.sure) { g.sure = g.p[q]; g.best = (Deed)q; } return g;
+    mix(r0(i), 3); mix(r1(i, last), 2); mix(r2(i, before, last), 1.5f); for (int q = 0; q < kActs; q++) if (g.p[q] > g.sure) { g.sure = g.p[q]; g.best = (Deed)q; } return g;
 }
 std::string Habits::text() const {
     std::ostringstream o; o << "1 " << seen << " " << last << " " << before << " " << gap << " " << dev; auto put = [&](int kind, int a, int b, int c, float v) { if (v > 0.05f) o << " " << kind << " " << a << " " << b << " " << c << " " << std::round(v * 100) / 100; };
-    for (int i = 0; i < kMoments; i++) { for (int k = 0; k < kActs; k++) put(i, -1, -1, k, n0[i][k]); for (int a = 0; a <= kActs; a++) { for (int k = 0; k < kActs; k++) put(i, -1, a, k, n1[i][a][k]); for (int b = 0; b <= kActs; b++) for (int k = 0; k < kActs; k++) put(i, b, a, k, n2[i][b][a][k]); } } return o.str();
+    for (int i = 0; i < kMoments; i++) { for (int k = 0; k < kActs; k++) put(i, -1, -1, k, r0(i)[k]); for (int a = 0; a <= kActs; a++) { for (int k = 0; k < kActs; k++) put(i, -1, a, k, r1(i, a)[k]); for (int b = 0; b <= kActs; b++) for (int k = 0; k < kActs; k++) put(i, b, a, k, r2(i, b, a)[k]); } } return o.str();
 }
 bool Habits::read(const std::string& t) {
     *this = Habits{}; std::istringstream l(t); int v = 0; if (!(l >> v) || v != 1) return false; float n = 0, ga = 0, de = 0; int a = 0, b = 0; if (!(l >> n >> a >> b >> ga >> de) || a < 0 || a > kActs || b < 0 || b > kActs) return false; seen = n; last = a; before = b; gap = std::clamp(ga, 0.f, 4.f); dev = std::clamp(de, 0.05f, 2.f);
-    int i, p, q, k; float x; while (l >> i >> p >> q >> k >> x) { if (i < 0 || i >= kMoments || k < 0 || k >= kActs || p < -1 || p > kActs || q < -1 || q > kActs || !(x >= 0 && x < 1000)) continue; if (q < 0) n0[i][k] = x; else if (p < 0) n1[i][q][k] = x; else n2[i][p][q][k] = x; } return true;
+    int i, p, q, k; float x; while (l >> i >> p >> q >> k >> x) { if (i < 0 || i >= kMoments || k < 0 || k >= kActs || p < -1 || p > kActs || q < -1 || q > kActs || !(x >= 0 && x < 1000)) continue; if (q < 0) r0(i)[k] = x; else if (p < 0) r1(i, q)[k] = x; else r2(i, p, q)[k] = x; } return true;
 }
 
 static bool helplessOf(const HeroSeen& h) { return h.helpless || h.drinking || h.parryOver || (h.move != Move::None && h.piece == Piece::Recover && h.t > 0.04f); }
