@@ -41,6 +41,12 @@ int main() {
         CHECK(w2.loadedCount() == 5 && w2.chunk({ 0, 0, 0 }), "load budget per frame is respected, nearest first");
         w.stream({ 100, 0, 0 }, 4, 2, 1000);
         CHECK(!w.chunk({ 0, 0, 0 }) && w.chunk({ 100, 0, 0 }) && w.loadedCount() == n, "moving far away unloads the old chunks (%zu loaded)", w.loadedCount());
+        {   // chunks let go are used again, and clean: a place looks the same the second time, whatever was in them meanwhile
+            World r(reg); flat(r, reg); r.stream({ 0, 0, 0 }, 4, 2, 1000); const Chunk was = *r.chunk({ 1, 0, 1 }); for (int i = 0; i < 40; i++) r.set(16 + i % 16, 9 + i / 16, 20, reg.find("bricks"));
+            const Chunk* old = r.chunk({ 1, 0, 1 }); const_cast<Chunk*>(old)->extra[7] = 3; r.stream({ 300, 0, 0 }, 4, 2, 1000); r.stream({ 0, 0, 0 }, 4, 2, 1000); bool clean = true;
+            for (const auto& kv : r.chunks) { const Chunk& c = *kv.second; Chunk want; want.pos = kv.first; r.gen.fill(want); clean = clean && c.b == want.b && c.nonAir == want.nonAir && !c.modified && c.extra.empty() && c.pos == kv.first && c.emitters == 0 && c.mirrors == 0; }
+            CHECK(clean && r.chunk({ 1, 0, 1 })->b == was.b && r.loadedCount() == n && r.spare.size() == n, "chunks let go are used again, clean (%zu spare)", r.spare.size());
+        }
     }
     // ---- the map editor's scan: a store lists the chunks saved in its folder
     {

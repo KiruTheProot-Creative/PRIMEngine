@@ -43,6 +43,7 @@ public:
     Chunk* chunk(I3 c) const { auto it = chunks.find(c); return it == chunks.end() ? nullptr : it->second.get(); }
     Chunk& loadChunk(I3 c);                           // from disk, else generated
     void unloadChunk(I3 c);                           // saves it first if you changed it
+    std::vector<std::unique_ptr<Chunk>> spare; static constexpr size_t kSpare = 4096;   // chunks let go, for the next ones to come: giving back 16 KB each took Windows up to a millisecond - a second for a jump across the map
     void peekChunk(I3 c, Chunk& out);                 // a copy of a chunk (loaded, saved or generated) without loading it (far copies)
     bool untouched(I3 c) { return !chunk(c) && !(store && store->has(c)); }   // never changed: exactly what the generator makes (the same at every x, z)
     size_t loadedCount() const { return chunks.size(); }

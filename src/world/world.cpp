@@ -31,7 +31,7 @@ void World::markAround(I3 c) {
 
 Chunk& World::loadChunk(I3 c) {
     if (Chunk* e = chunk(c)) return *e;
-    auto ch = std::make_unique<Chunk>(); ch->pos = c;
+    std::unique_ptr<Chunk> ch; if (spare.empty()) ch = std::make_unique<Chunk>(); else { ch = std::move(spare.back()); spare.pop_back(); ch->b.fill(AIR); ch->extra.clear(); ch->nonAir = 0; ch->modified = false; ch->version = 0; ch->emitters = ch->mirrors = 0; } ch->pos = c;
     if (!(store && store->load(c, *ch))) gen.fill(*ch);
     else ch->modified = false;   // matches what is on disk
     Chunk& ref = *ch; ref.emitters = countEmitters(ref); ref.mirrors = countMirrors(ref); chunks.emplace(c, std::move(ch));
@@ -59,7 +59,7 @@ void World::peekChunk(I3 c, Chunk& out) {
 void World::unloadChunk(I3 c) {
     auto it = chunks.find(c); if (it == chunks.end()) return;
     if (it->second->modified && store) store->save(*it->second);
-    chunks.erase(it); dirty.erase(c); unloads++;
+    if (spare.size() < kSpare) spare.push_back(std::move(it->second)); chunks.erase(it); dirty.erase(c); unloads++;
 }
 
 static bool glowsIn(const BlockRegistry& reg, BlockId v) {   // a glowing block, or one standing in (glowing) lava

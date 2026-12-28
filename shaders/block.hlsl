@@ -2459,6 +2459,23 @@ float4 lowFog(float3 dir, float dist)   // what it adds (rgb) and lets through (
     return float4(hdrSafe(S), T);
 }
 
+float lowFogA(float3 dir, float dist)   // the same layer, only how much gets through: half the steps, no light (in front of a dark zone)
+{
+    float reach = max(gFogRange.y, 200) * 1.1, dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y, H = gHill.z - gHill.y, ta = (gHill.y - gCamPos.y) / dy, tb = (gHill.z - gCamPos.y) / dy;
+    float t0 = max(min(ta, tb), 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0); if (len <= 0) return 1;
+    float od = 0, closed = gOcc.x > 0.5 ? gOcc.y : 1, bend = saturate(len / 24) * 0.65, low = 0.45 + 0.3 * gHill.w;
+    [loop] for (int k = 0; k < 6; k++)
+    {
+        float u0 = k / 6.0, u1 = (k + 1) / 6.0; u0 *= lerp(1, u0, bend); u1 *= lerp(1, u1, bend); float a0 = t0 + len * u0, a1 = t0 + len * u1, t = (a0 + a1) * 0.5, dt = a1 - a0; float3 p = gCamPos.xyz + dir * t;
+        float2 n = gNoise.SampleLevel(gLinear, float3(p.x + p.y * 0.7, p.y * 1.7, p.z - p.y * 0.4) * gHill2.x + float3(gHill2.y, 0, gHill2.z), 0).rg; float w = 0.5, fine = saturate(1.6 - dt / 7);
+        [branch] if (fine > 0) { float2 f = gNoise.SampleLevel(gLinear, (p * gHill2.x + float3(gHill2.y, 0, gHill2.z)) * gHill2.w, 0).rg; w = lerp(0.5, saturate((f.x * 0.6 + f.y * 0.4 - 0.34) / 0.32), fine); }
+        float top = saturate((n.x * 0.75 + n.y * 0.25 - (0.66 - 0.5 * gHill.w)) / 0.26) * (low + (1 - low) * w), x0 = (top - (gCamPos.y + dir.y * a0 - gHill.y) / H) / 0.4, x1 = (top - (gCamPos.y + dir.y * a1 - gHill.y) / H) / 0.4;
+        float d = abs(x0 - x1) > 0.01 ? (bankBelow(x0) - bankBelow(x1)) / (x0 - x1) : smoothstep(0, 1, (x0 + x1) * 0.5);
+        od += d * gHill.x * saturate((reach - t) / (reach * 0.25)) * lerp(closed, 1, saturate(t / 60)) * dt; if (od > 6) return 0;
+    }
+    return exp(-od);
+}
+
 Texture2D gVolLow : register(t41);
 float4 PS_Volume(SkyOut i) : SV_Target   // full size: the picture seen through the air (the smaller picture brought back up), heat shimmer, murky water
 {
@@ -2796,6 +2813,7 @@ bool dkHit(float3 d, int k, float far1, out float a, out float b, out float gap)
 {
     float t0, t1; gap = 0; bool hit = dkRay(d, k, t0, t1); a = max(t0, 0); b = t1; int n = (int)gDkN[k];
     if (!hit || n < 3) return hit;
+    if (a >= far1 + 0.13 + far1 * far1 * 4e-6) return false;   // (its box begins behind what is seen here: no need to go round its corners)
     float2 v = d.xz; if (dot(v, v) < 1e-10) v = float2(1e-5, 0);
     float S = a, F = max(min(t1, far1), S), len = 0, first = 1e9, last = -1e9; int in0 = 0;
     float2 p = dkCorner(k, n - 1); float sp = p.x * v.y - p.y * v.x;
@@ -2879,6 +2897,15 @@ float4 zoneAir(float3 dir, float2 px, float dist)
     if (gHill.x > 0 && gHill2.w > 0.5 && gEnvPart.z < 0.5) { float4 lf = lowFog(dir, dist); air.rgb += air.a * lf.rgb; air.a *= lf.a; }
     return air;
 }
+float zoneThrough(float3 dir, float2 px, float dist)   // ... only how much gets through it (cheaper: no light, fewer steps - the wall of a zone is soft)
+{
+    if (gEnvPart.z > 0.5) return 1;
+    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)), T = 1 - f * f; if (T < 0.004) return 0;
+    if (gFogG.w > 0.5) T *= fogGridAt(px / gDepth.zw * float2(2, -2) + float2(-1, 1), dist).a; else T = particleAir(dir * dist, px).a;
+    if (T > 0.004 && gHill.x > 0 && gHill2.w > 0.5) T *= lowFogA(dir, dist);
+    return T;
+}
+static float sSeen = 1;                    // darkZones: how much of the zone shows through the air in front of it
 static float sZoneAt = -1;                 // darkZones: how far away the zone it drew begins (0: the camera is in it, -1: none here)
 static float sHide = 0, sHideAt = 1e5;     // a loading zone's black in front of what this pixel shows: how much of it, how far away
 float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
@@ -2903,6 +2930,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         pd = dkDepth(P - bn / max(length(bn), 1e-3) * nudge, zk);
     }
     if (a >= dist && pd < 0) return c;
+    if (a > 0.01) { sSeen = zoneThrough(dir, float2(px) + 0.5, a); if (sSeen < 0.004) return c0; }   // (far off in the fog: nothing of it to see, nothing to work out)
     sZoneAt = a;
     float inside = pd >= 0 ? 1 : 0;
     float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
@@ -2946,7 +2974,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
                 float l2 = dkFar(px + d4[q] * w, lz);
                 if (l2 > lz * 1.04) edge = 1;                                              // a silhouette: what is next to it is farther
                 else if (abs(l2 - lz) < lz * 0.04 && dot(n, gSurface.Load(int3(clamp(px + d4[q] * w, int2(0, 0), int2(gDepth.zw) - 1), 0)).xyz * 2 - 1) < 0.707) edge = 1;   // a block's edge
-                [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.08) rim = max(rim, 1 - (s - 1) / 4.0);
+                [branch] if (lz < 40) [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.08) rim = max(rim, 1 - (s - 1) / 4.0);
             }
             rim *= 1 - sHide; edge *= 1 - sHide;   // (no outlines of what is behind the black)
             rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
@@ -3144,7 +3172,7 @@ float4 PS_Post(SkyOut i) : SV_Target
             if (first) { c = lerp(black, c, lz); sHide = 1 - lz; sHideAt = lzAt; }
         }
         float3 seen = darkZones(c, px, i.ndc, dz);
-        [branch] if (sZoneAt > 0.01) seen = lerp(c, seen, zoneAir(dir, float2(px) + 0.5, sZoneAt).a);   // (seen from outside: far away the fog swallows its wall, too)
+        if (sZoneAt > 0.01) seen = lerp(c, seen, sSeen);   // (seen from outside: far away the fog swallows its wall, too)
         c = seen; if (lz < 0.999 && !first) c = lerp(black, c, lz);
     }
     c = lookGrade(c);
