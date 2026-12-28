@@ -35,6 +35,7 @@
 #include "../game/enemypack.h"
 #include "../game/shifter.h"
 #include "../game/twin.h"
+#include "../game/modelbrick.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -829,7 +830,7 @@ struct App {
     std::map<std::string, int> brickOf; std::vector<std::string> brickModel; std::vector<double> brickUsed; int objVoxCount = 0;
     std::map<int, V3> layerColor;
     V3 LayerColor(int L);
-    int BrickFor(const std::string& model);
+    int BrickFor(const std::string& model); int BrickPut(const std::string& model, const ModelBrick& k); void BrickStep(double ms); ModelBrick brickJob; std::string brickJobFor;
     // one thing for the reflection rays: drawn as world = pos + [ax ay az] (L - pivot), so L = pivot + [ax ay az]^-1 (world - pos), and its copy is L / size
     bool VoxAxes(std::vector<ObjVoxGpu>& out, const std::string& model, V3 pos, V3 ax, V3 ay, V3 az);
     bool VoxObject(std::vector<ObjVoxGpu>& out, const WorldObject& o);

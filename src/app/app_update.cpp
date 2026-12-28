@@ -78,7 +78,7 @@ void App::UpdateGame(double dt) {
         CpuMark("game: meshing"); ScheduleMeshing(pc);
         CpuMark("game: uploading meshes"); CollectMeshes();
         CpuMark("game: other");
-        if ((autosave += dt) > 60) { autosave = 0; SaveWorld(); }
+        if (playMode) autosave = 0; else if ((autosave += dt) > 60) { autosave = 0; SaveWorld(); }   // (playing changes nothing of the world: saved once when it begins)
         UpdateLoading(dt);
     }
 

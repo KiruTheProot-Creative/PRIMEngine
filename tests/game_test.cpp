@@ -31,6 +31,7 @@
 #include "../src/game/keeperlook.h"
 #include "../src/game/shifter.h"
 #include "twin_duel.h"
+#include "../src/game/modelbrick.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -2790,6 +2791,13 @@ int main() {
             CHECK(all && part && z.gone() && !z.contains({ 4, 5, 19 }), "its beacon lit: free near the beacon first, then all of it");
             std::vector<MapPt> many; for (int i = 0; i < 90; i++) many.push_back({ std::cos(i * 0.0698) * 30, std::sin(i * 0.0698) * 30 }); outlineTidy(many); CHECK(many.size() == 32 && !outlineCrosses(many) && outlineCrosses({ { 0, 0 }, { 9, 9 }, { 9, 0 }, { 0, 9 } }) && !outlineCrosses(z.pts), "an outline: at most 32 corners, crossing itself is noticed");
             WorldObject bo; bo.id = 9; bo.name = "B"; bo.kind = ObjKind::Beacon; bo.use.key = "Ember"; bo.model = "@beacon"; saveObjects("/tmp/prim_beacon.txt", { bo }); std::vector<WorldObject> in; loadObjects("/tmp/prim_beacon.txt", in); CHECK(in.size() == 1 && in[0].kind == ObjKind::Beacon && in[0].use.key == "Ember", "a beacon saved and loaded");
+        }
+        {   // a model's copy for reflections, made a little at a time: the same as all at once, and no step takes long
+            MeshModel m; m.tw = m.th = 64; m.tex.resize(64 * 64 * 4); for (size_t i = 0; i < m.tex.size(); i++) m.tex[i] = (uint8_t)(i * 37 % 251); m.unitScale = 1; m.lo = { 0, 0, 0 }; m.sx = m.sy = m.sz = 1;
+            for (int t = 0; t < 9000; t++) for (int k = 0; k < 3; k++) { MeshVert v{}; for (int q = 0; q < 3; q++) v.p[q] = (float)(((t * 7919 + k * 104729 + q * 1299709) % 1000) / 1000.0); v.uv[0] = v.p[0]; v.uv[1] = v.p[1]; m.idx.push_back((uint32_t)m.raw.size()); m.raw.push_back(v); }
+            ModelBrick all, bits; all.begin(&m); const auto a0 = std::chrono::steady_clock::now(); const bool once = all.step(m, 1e9); const double whole = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a0).count();
+            bits.begin(&m); int steps = 1; double sum = 0; for (bool d = false; !d && steps < 100000; steps++) { const auto t0 = std::chrono::steady_clock::now(); d = bits.step(m, 0.4); sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+            CHECK(once && all.acc == bits.acc && all.pixels() == bits.pixels() && steps > 3 && sum / steps < 1, "a model's copy for reflections in small steps: the same (%.1f ms at once, %d steps of %.2f)", whole, steps - 1, sum / std::max(1, steps - 1));
         }
         {   // the finished Shifter's own mouse and keyboard: it learns what he likes to do, and it helps it; it comes back with more of it
             Habits hb; for (int k = 0; k < 12; k++) { hb.saw(Moment::Winding, Deed::RollLeft); hb.saw(Moment::Near, Deed::Light); hb.rhythm(0.6); } const Guess w = hb.guess(Moment::Winding), nr = hb.guess(Moment::Near), none = Habits{}.guess(Moment::Near); Habits back; const bool rd = back.read(hb.text());

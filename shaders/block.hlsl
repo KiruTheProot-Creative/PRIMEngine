@@ -1491,6 +1491,11 @@ float4 upLowSoft(Texture2D t, int2 px, float lz)   // the sixteen around, softer
 {
     float2 ls; t.GetDimensions(ls.x, ls.y); float2 ratio = gDepth.zw / ls;
     float2 p = (float2(px) + 0.5) / ratio - 0.5, b = floor(p), f = p - b; int2 hi = int2(ls) - 1; float4 s = 0; float w = 0;
+    if (gEnvPart.z < 0.5)   // nothing in the air in any of them (most of the ground): done, four looks instead of thirty-two
+    {
+        float4 a = min(min(t.GatherAlpha(gClamp, b / ls), t.GatherAlpha(gClamp, (b + float2(2, 0)) / ls)), min(t.GatherAlpha(gClamp, (b + float2(0, 2)) / ls), t.GatherAlpha(gClamp, (b + 2) / ls)));
+        [branch] if (min(min(a.x, a.y), min(a.z, a.w)) >= 1) return float4(0, 0, 0, 1);
+    }
     [loop] for (int k = 0; k < 16; k++)
     {
         int2 o = int2(k & 3, k >> 2) - 1; int2 q = clamp(int2(b) + o, int2(0, 0), hi);
@@ -2449,7 +2454,7 @@ float4 lowFog(float3 dir, float dist)   // what it adds (rgb) and lets through (
         float h0 = (gCamPos.y + dir.y * a0 - gHill.y) / H, h1 = (gCamPos.y + dir.y * a1 - gHill.y) / H, x0 = (top - h0) / 0.4, x1 = (top - h1) / 0.4;
         float d = abs(x0 - x1) > 0.01 ? (bankBelow(x0) - bankBelow(x1)) / (x0 - x1) : smoothstep(0, 1, (x0 + x1) * 0.5);
         d *= gHill.x * saturate((reach - t) / (reach * 0.25)) * lerp(closed, 1, saturate(t / 60));
-        float a = exp(-d * dt); S += T * hillLit(mu, gHill.x * max(top - (h0 + h1) * 0.5, 0) * H * 1.4, sky, t) * (1 - a); T *= a;
+        float a = exp(-d * dt); S += T * hillLit(mu, gHill.x * max(top - (h0 + h1) * 0.5, 0) * H * 1.4, sky, t) * (1 - a); T *= a; if (T < 0.003) break;   // (nothing shows through any more)
     }
     return float4(hdrSafe(S), T);
 }

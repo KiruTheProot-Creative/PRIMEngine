@@ -209,8 +209,27 @@ V3 App::LayerColor(int L) {   // a texture's average colour (linear), for blocks
         return layerColor[L] = c;
     }
 
-int App::BrickFor(const std::string& model) {   // its copy (made the first time it is needed); -1: none
+int App::BrickFor(const std::string& model) {   // its copy; -1: none yet (the first time it is needed it is begun, BrickStep goes on with it: a new model seen in a mirror a few frames late, not a hitch)
         auto it = brickOf.find(model); if (it != brickOf.end()) { brickUsed[it->second] = animTime; return it->second; }
+        if (const BlockModel* bm = models.find(model)) {   // (a model of blocks: quick, all at once)
+            constexpr int N = ModelBrick::N; ModelBrick k; k.begin(nullptr);
+            for (int z = 0; z < N; z++) for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+                BlockId b = bm->at((int)((x + 0.5) / N * bm->sx), (int)((y + 0.5) / N * bm->sy), (int)((z + 0.5) / N * bm->sz)); if (b == AIR) continue;
+                const BlockDef& d = reg.get(b); if (d.render == Render::Air || d.liquid || d.shape != Shape::Cube) continue;
+                k.add((x + 0.5) / N, (y + 0.5) / N, (z + 0.5) / N, LayerColor(d.tex[F_PY]));
+            }
+            return BrickPut(model, k);
+        }
+        auto mi = meshModels.find(model); if (mi == meshModels.end()) { ModelBrick k; k.begin(nullptr); return BrickPut(model, k); }
+        if (noFades || loadingOn) { ModelBrick k; k.begin(&mi->second); k.step(mi->second, 1e9); return BrickPut(model, k); }   // (pictures, and behind the loading screen: now)
+        if (brickJobFor.empty()) { brickJobFor = model; brickJob.begin(&mi->second); } return -1;
+    }
+void App::BrickStep(double ms) {   // the copy being made: a little more of it
+        if (brickJobFor.empty()) return; auto mi = meshModels.find(brickJobFor); if (mi == meshModels.end() || brickOf.count(brickJobFor)) { brickJobFor.clear(); return; }
+        if (brickJob.tris != mi->second.idx.size() / 3) brickJob.begin(&mi->second);   // (loaded anew meanwhile: from the start)
+        if (!brickJob.step(mi->second, ms)) return; const std::string m = brickJobFor; brickJobFor.clear(); BrickPut(m, brickJob);
+    }
+int App::BrickPut(const std::string& model, const ModelBrick& k) {   // done: into the picture the rays look at
         if (!brickTex) {
             D3D11_TEXTURE3D_DESC d{}; d.Width = 256; d.Height = 256; d.Depth = 32; d.MipLevels = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             HR(dev->CreateTexture3D(&d, nullptr, &brickTex)); HR(dev->CreateShaderResourceView(brickTex.Get(), nullptr, &brickSRV));
@@ -218,37 +237,7 @@ int App::BrickFor(const std::string& model) {   // its copy (made the first time
         int slot = -1;
         if ((int)brickModel.size() < 64) { slot = (int)brickModel.size(); brickModel.push_back(model); brickUsed.push_back(animTime); }
         else { slot = 0; for (int i = 1; i < 64; i++) if (brickUsed[i] < brickUsed[slot]) slot = i; brickOf.erase(brickModel[slot]); brickModel[slot] = model; brickUsed[slot] = animTime; }
-        brickOf[model] = slot;
-        const int N = 32; std::vector<double> acc((size_t)N * N * N * 4, 0.0);
-        auto add = [&](double fx, double fy, double fz, V3 col) {   // fx..: 0..1 inside the model
-            int x = std::clamp((int)(fx * N), 0, N - 1), y = std::clamp((int)(fy * N), 0, N - 1), z = std::clamp((int)(fz * N), 0, N - 1);
-            double* a = &acc[(((size_t)z * N + y) * N + x) * 4]; a[0] += col.x; a[1] += col.y; a[2] += col.z; a[3] += 1;
-        };
-        if (const BlockModel* bm = models.find(model)) {
-            for (int z = 0; z < N; z++) for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
-                BlockId b = bm->at((int)((x + 0.5) / N * bm->sx), (int)((y + 0.5) / N * bm->sy), (int)((z + 0.5) / N * bm->sz)); if (b == AIR) continue;
-                const BlockDef& d = reg.get(b); if (d.render == Render::Air || d.liquid || d.shape != Shape::Cube) continue;
-                add((x + 0.5) / N, (y + 0.5) / N, (z + 0.5) / N, LayerColor(d.tex[F_PY]));
-            }
-        } else if (auto mi = meshModels.find(model); mi != meshModels.end()) {
-            const MeshModel& mm = mi->second; double sx = std::max(1e-6, mm.sx), sy = std::max(1e-6, mm.sy), sz = std::max(1e-6, mm.sz);
-            double cell = std::min({ sx, sy, sz }) / N; long budget = 3000000;
-            auto texel = [&](float u, float v) { int tx = ((int)std::floor(u * mm.tw) % mm.tw + mm.tw) % mm.tw, ty = ((int)std::floor(v * mm.th) % mm.th + mm.th) % mm.th; size_t i = ((size_t)ty * mm.tw + tx) * 4;
-                return i + 3 < mm.tex.size() ? V3{ std::pow(mm.tex[i] / 255.0, 2.2), std::pow(mm.tex[i + 1] / 255.0, 2.2), std::pow(mm.tex[i + 2] / 255.0, 2.2) } : V3{ 0.7, 0.7, 0.7 }; };
-            for (size_t t = 0; t + 2 < mm.idx.size() && budget > 0; t += 3) {
-                const MeshVert &A = mm.raw[mm.idx[t]], &B = mm.raw[mm.idx[t + 1]], &C = mm.raw[mm.idx[t + 2]];
-                V3 a = mm.blockPos(A), b = mm.blockPos(B), c = mm.blockPos(C);
-                double e = std::max({ length(b - a), length(c - a), length(c - b) }); int n = std::clamp((int)std::ceil(e / cell * 1.5), 1, 48);
-                for (int i = 0; i <= n; i++) for (int j = 0; i + j <= n; j++) {
-                    double u = (double)i / n, v = (double)j / n; V3 p = a + (b - a) * u + (c - a) * v;
-                    float tu = (float)(A.uv[0] + (B.uv[0] - A.uv[0]) * u + (C.uv[0] - A.uv[0]) * v), tv = (float)(A.uv[1] + (B.uv[1] - A.uv[1]) * u + (C.uv[1] - A.uv[1]) * v);
-                    add(p.x / sx, p.y / sy, p.z / sz, texel(tu, tv)); budget--;
-                }
-            }
-        }
-        std::vector<uint8_t> px((size_t)N * N * N * 4, 0);
-        for (size_t i = 0; i < (size_t)N * N * N; i++) { double* a = &acc[i * 4]; if (a[3] <= 0) continue;
-            for (int k = 0; k < 3; k++) px[i * 4 + k] = (uint8_t)std::clamp((int)std::lround(std::pow(a[k] / a[3], 1 / 2.2) * 255), 0, 255); px[i * 4 + 3] = 255; }
+        brickOf[model] = slot; const std::vector<uint8_t> px = k.pixels(); constexpr int N = ModelBrick::N;
         D3D11_BOX box{ (UINT)(slot % 8 * N), (UINT)(slot / 8 * N), 0, (UINT)(slot % 8 * N + N), (UINT)(slot / 8 * N + N), (UINT)N };
         ctx->UpdateSubresource(brickTex.Get(), 0, &box, px.data(), N * 4, N * N * 4);
         return slot;
@@ -275,6 +264,7 @@ bool App::VoxObject(std::vector<ObjVoxGpu>& out, const WorldObject& o) {   // a 
 void App::UpdateObjectVoxels() {   // the nearest objects and things that move (enemies, the Morph Ball, missiles, drops) for this frame's reflection rays
         objVoxCount = 0; if (!voxReady || !world) return;
         if (!objVoxBuf) objVoxBuf = MakeStructured(48, sizeof(ObjVoxGpu), objVoxSRV);
+        BrickStep(0.4);
         struct Near { double dist; int what; size_t i; };   // what: 0 object
         std::vector<Near> nearList;
         auto consider = [&](V3 p, int what, size_t i) { double dist = length(p - camPos); if (dist < 72) nearList.push_back({ dist, what, i }); };
@@ -296,7 +286,7 @@ void App::UpdateObjectVoxels() {   // the nearest objects and things that move (
     }
 
 void App::ResetVoxels() {
-        brickOf.clear(); brickModel.clear(); brickUsed.clear(); layerColor.clear(); voxIdx.clear(); voxPal.clear(); voxPalDirty = true; for (auto& sl : voxSlots) sl = VoxSlot{}; voxReady = false; }
+        brickOf.clear(); brickJobFor.clear(); brickModel.clear(); brickUsed.clear(); layerColor.clear(); voxIdx.clear(); voxPal.clear(); voxPalDirty = true; for (auto& sl : voxSlots) sl = VoxSlot{}; voxReady = false; }
 
 void App::UpdateVoxels() {
         bool want = wallLights || (settings.rayTracing && ((settings.reflections > 0 && settings.rtReflect) || settings.probes > 0 || LampBlocks() >= 2));   // (lamps without a shadow map step through it)
