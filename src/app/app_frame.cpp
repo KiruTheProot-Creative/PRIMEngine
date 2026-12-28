@@ -367,17 +367,17 @@ int App::RunQuickLook() {
             for (int x = -7; x <= 7; x++) for (int z = -9; z <= 4; z++) { world->set(gx + x, gy - 1, gz + z, fl); if (z >= 0) for (int y = 0; y < 7; y++) if (std::abs(x) > 1 || y > 3 || z > 3) world->set(gx + x, gy + y, gz + z, wl); }
             WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.pos = { gx + 0.5, (double)gy, gz + 1.5 }; o.yaw = 180; objects.push_back(o); RebuildSolids(); waitLoaded();
             s.eye = { gx + 0.5, gy + 2.0, gz - 7.0 }; s.target = { gx + 0.5, gy + 1.8, gz + 0.0 }; take(s, "loading_zone", LightStyle::Classic, false); pics.back().loose = true;
-            s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
-            {   // far off in the fog: it sinks into it as everything does (it was pitch black at any distance); near, it is black. And a dark zone's wall, near and far
-                const HillFog keepF = info.hillFog; const std::string clear = s.weather; auto mid = [&](double x, double y) { const std::vector<uint8_t>& p = pics.back().px; double v = 0; int c = 0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { const size_t q = ((size_t)(ch * y + j) * cw + (size_t)(cw * x + i)) * 4; if (q + 2 < p.size()) { v += (p[q] + p[q + 1] + p[q + 2]) / 3.0; c++; } } return c ? v / c : -1; };
+            {   // (the shot from the side stays the last one: the play tests begin where the camera was) far off in the fog: it sinks into it as everything does (it was pitch black at any distance); near, it is black. And a dark zone's wall, near and far
+                const HillFog keepF = info.hillFog; const std::string clear = s.weather; auto mid = [&](double x, double y) { const std::vector<uint8_t>& p = pics.back().px; double v = 0; int c = 0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { const size_t q = ((size_t)(ch * y + j) * cw + (size_t)(cw * x + i)) * 4; if (q + 2 < p.size()) { v += (p[q] + p[q + 1] + p[q + 2]) / 3.0; c++; } } return c ? v / c : -1; }; const double closeBy = mid(0.5, 0.5);   // (the picture before: near, clear air)
                 s.weather = find("foggy").weather; info.hillFog = HillFog{}; info.hillFog.amount = 1; info.hillFog.low = (float)gy - 3; info.hillFog.high = (float)gy + 5; info.hillFog.cover = 1; info.hillFog.patch = 400;
-                s.eye = { gx + 0.5, gy + 2.0, gz - 3.5 }; s.target = { gx + 0.5, gy + 1.8, gz + 0.0 }; take(s, "loading_zone_near_fog", LightStyle::Classic, false); pics.back().loose = true; const double closeBy = mid(0.5, 0.5);
+                s.eye = { gx + 0.5, gy + 2.0, gz - 3.5 }; s.target = { gx + 0.5, gy + 1.8, gz + 0.0 }; take(s, "loading_zone_near_fog", LightStyle::Classic, false); pics.back().loose = true;
                 s.eye = { gx + 0.5, gy + 2.0, gz - 60.0 }; take(s, "loading_zone_far_fog", LightStyle::Classic, false); pics.back().loose = true; const double farOff = mid(0.5, 0.5);
                 const std::vector<EnvZone> keepS = shotZones; EnvZone z; z.name = "Far wall"; z.env = "dark"; z.look = "Dark zone"; z.dark = true; z.deep = 40; z.lo = { gx - 200, gy - 60, gz - 1 }; z.hi = { gx + 200, gy + 30, gz + 200 }; shotZones = { z };
                 s.eye = { gx + 0.5, gy + 4.0, gz - 12.0 }; s.target = { gx + 12.0, gy + 4.0, gz + 0.0 }; take(s, "dark_wall_near_fog", LightStyle::Classic, false); pics.back().loose = true; s.eye = { gx + 0.5, gy + 4.0, gz - 110.0 }; s.target = { gx + 20.0, gy + 6.0, gz + 0.0 }; take(s, "dark_wall_far_fog", LightStyle::Classic, false); pics.back().loose = true;
                 shotZones = {}; take(s, "dark_wall_none", LightStyle::Classic, false); pics.back().loose = true; shotZones = keepS; info.hillFog = keepF; s.weather = clear;
-                const bool ok = closeBy >= 0 && closeBy < 14 && farOff > closeBy + 20; char t[200]; snprintf(t, sizeof t, "loading zone in the fog: %.1f near, %.1f far off%s", closeBy, farOff, ok ? "" : " - FAILED"); Log(t); if (!ok) sunProblem = "a loading zone doesn't stand in the fog";
+                const bool ok = closeBy >= 0 && closeBy < 4 && farOff > 60; char t[200]; snprintf(t, sizeof t, "loading zone in the fog: %.1f near, %.1f far off%s", closeBy, farOff, ok ? "" : " - FAILED"); Log(t); if (!ok) sunProblem = "a loading zone doesn't stand in the fog";
             }
+            s.eye = { gx + 5.0, gy + 2.2, gz - 4.5 }; s.target = { gx + 0.5, gy + 1.0, gz - 0.5 }; take(s, "loading_zone_side", LightStyle::Classic, false); pics.back().loose = true;
             objects.resize(n0); RebuildSolids();
         }
         std::string titleProblem = blocked.empty() ? sunProblem : blocked;
@@ -740,7 +740,7 @@ int App::RunQuickLook() {
                         WorldObject z; z.id = 1; z.model = "@loadzone"; ApplyPreset(z); z.name = "Way back"; z.pos = { 8.5, 0, 8.5 }; z.yaw = 90; z.teleport.world = from; saveObjects(dir + "/objects.txt", { z }); }
                     RefreshWorlds(); const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                     WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.name = "Way in"; o.pos = player.feet - fw * 1.0; o.yaw = heroYaw * 180 / 3.14159265358979; o.teleport.world = other; objects.push_back(o); const uint32_t lz = o.id; player.flying = false;
-                    WorldObject sf; sf.id = nextObjId++; sf.model = "@checkpoint"; ApplyPreset(sf); sf.name = "Old shrine"; sf.pos = player.feet - V3{ 1.2, 0, 0 }; objects.push_back(sf); shrines.clear(); ShrineRested(sf);
+                    WorldObject sf; sf.id = nextObjId++; sf.model = "@checkpoint"; ApplyPreset(sf); sf.name = "Old shrine"; sf.pos = player.feet - V3{ 1.2, 0, 0 }; objects.push_back(sf); shrines.clear(); ShrineRested(sf); { double y; Log(std::string("shrines: the first one ") + (enemyFloor(*world, player.feet, 0.5, 1, y) ? "has ground under it" : "hangs IN THE AIR (he will fall)")); }
                     std::string seen; int was = -1, f = 0; float most = 0; const bool drive = demoDrive; demoDrive = true; demoCtl = Controls{};
                     for (; f < 4000; f++) {
                         const double step = loadingOn ? 0.1 : 1 / 60.0; UpdateGame(step); if (pending) { auto p = pending; pending = nullptr; p(); }
