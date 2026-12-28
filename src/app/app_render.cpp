@@ -1318,7 +1318,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             vc.hud[0] = vc.hud[1] = -1;
             ctx->UpdateSubresource(cbVisor.Get(), 0, nullptr, &vc, 0, 0); ctx->PSSetConstantBuffers(6, 1, cbVisor.GetAddressOf());
         }
-        { ID3D11ShaderResourceView* pv[3] = { volSRV.Get(), bloom ? bloomLv[0].srv.Get() : nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, pv); }
+        { ID3D11ShaderResourceView* pv[3] = { volSRV.Get(), bloom ? bloomLv[0].srv.Get() : nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, pv); ctx->PSSetShaderResources(3, 1, noiseSRV.GetAddressOf()); }   // (the noise: the fog on the ground, in front of the zones)
         { ID3D11ShaderResourceView* s5 = surfSRV.Get(); ctx->PSSetShaderResources(5, 1, &s5); }   // (the dark zones' outlines: the surfaces' directions)
         { ID3D11ShaderResourceView* ms = nullptr; ctx->PSSetShaderResources(11, 1, &ms); }
         { ID3D11ShaderResourceView* ex = adaptOn ? adaptSRV[adaptCur].Get() : nullptr; ctx->PSSetShaderResources(16, 1, &ex); }

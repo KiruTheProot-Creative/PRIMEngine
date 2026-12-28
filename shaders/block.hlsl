@@ -2633,10 +2633,8 @@ float3 tonemapNeutral(float3 c)   // Khronos "PBR Neutral": colours stay as they
     return saturate(lerp(c, np.xxx, g));
 }
 float lookExposure() { return exp2(gLk0.y + gLkAdapt.x * gExposure.Load(int3(0, 0, 0)).r); }
-float3 postBase(int2 px, float2 uv, float expo)   // exposure, glow, contrast, the tone curve (before gamma)
+float3 postTone(float3 c, float expo)   // exposure, contrast, the tone curve (before gamma)
 {
-    float3 c = hdrSafe(gHdr.Load(int3(px, 0)).rgb);
-    c = lerp(c, hdrSafe(gBloom.SampleLevel(gClamp, uv, 0).rgb) / 6, gExtra.y);              // soft glow around bright things (6 levels added up)
     c *= gFogRange.z * expo;
     float l0 = dot(c, float3(0.2126, 0.7152, 0.0722));
     c *= pow(max(l0, 1e-6) / 0.18, max(gLk0.z, 0.05) - 1);                           // contrast around middle grey
@@ -2644,6 +2642,11 @@ float3 postBase(int2 px, float2 uv, float expo)   // exposure, glow, contrast, t
     else if (gLk0.x > 0.5) c = tonemapAgX(c);
     else { c = tonemap(c); float l = dot(c, float3(0.2126, 0.7152, 0.0722)); c = lerp(l.xxx, c, 1.02); }
     return max(c, 0);
+}
+float3 postBase(int2 px, float2 uv, float expo)   // ... of the picture, with its glow
+{
+    float3 c = hdrSafe(gHdr.Load(int3(px, 0)).rgb);
+    return postTone(lerp(c, hdrSafe(gBloom.SampleLevel(gClamp, uv, 0).rgb) / 6, gExtra.y), expo);              // (soft glow around bright things: 6 levels added up)
 }
 float postLum(int2 px, float2 uv, float expo) { return dot(postBase(px, uv, expo), float3(0.2126, 0.7152, 0.0722)); }
 float3 lookGrade(float3 c)   // warmth, colourfulness, colours in the shadows and highlights
@@ -2842,12 +2845,44 @@ float dkBillow(float2 q, float t)   // the wall's face: rolling billows, rising
     float d = rnoise(q * float2(2.9, 1.9) + float2(t * 0.06, -t * 0.55) + b * 1.4), g = rnoise(q * float2(7.0, 4.6) + float2(0, -t * 1.1) + d);
     return (1 - abs(a * 2 - 1)) * 0.36 + b * 0.30 + d * 0.21 + g * 0.13;
 }
+// the air between the camera and a thing drawn after the fog (particles, the zones): rgb what it adds, a what it lets through - the ground fog and
+// haze (the fog grid, else a short march), then the far fog into the sky's colour. Under water the view has its own murk: left alone
+float4 particleAir(float3 rel, float2 px)
+{
+    if (gEnvPart.z > 0.5) return float4(0, 0, 0, 1);
+    float dist = length(rel); float3 dir = rel / max(dist, 1e-3); float4 air = float4(0, 0, 0, 1);
+    if (gFogG.w > 0.5) air = fogGridAt(px / gDepth.zw * float2(2, -2) + float2(-1, 1), dist);
+    else if (gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0)
+    {
+        const int N = 6; float dt = min(dist, 192) / N;
+        float3 amb = gAmbient.rgb * 0.55 * (1 - gWeather.z * 0.4) + gSunColor.rgb * 0.18 * gOcc.z;
+        [unroll] for (int k = 0; k < N; k++)
+        {
+            float y = gCamPos.y + dir.y * (k + 0.5) * dt, dl = lookFogAt(y);
+            float d = gVolume.y * exp(-max(y - 1, 0) / 7) + gVolume.y * 0.06 + gEnv.w + dl, own = dl / max(d, 1e-4), a = exp(-d * dt);
+            air.rgb += air.a * (amb * lerp(float3(1, 1, 1), gLookFogCol.rgb * 1.6, own) + gLookFogCol.rgb * gLookFogCol.w * own) * (1 - a); air.a *= a;
+        }
+    }
+    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)); f *= f;
+    float3 sky = skyColor(dir) * (gOcc.x > 0.5 ? gOcc.y : 1);
+    return float4(air.rgb * (1 - f) + sky * f, air.a * (1 - f));
+}
+// the same with the fog on the ground: what lies in front of a zone. The zones are painted into the finished picture; behind this they stand in the world
+float4 zoneAir(float3 dir, float2 px, float dist)
+{
+    float4 air = particleAir(dir * dist, px);
+    if (gHill.x > 0 && gHill2.w > 0.5 && gEnvPart.z < 0.5) { float4 lf = lowFog(dir, dist); air.rgb += air.a * lf.rgb; air.a *= lf.a; }
+    return air;
+}
+static float sZoneAt = -1;                 // darkZones: how far away the zone it drew begins (0: the camera is in it, -1: none here)
+static float sHide = 0, sHideAt = 1e5;     // a loading zone's black in front of what this pixel shows: how much of it, how far away
 float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
 {
     if (gDk0.x < 0.5) return c;
     float3 dir = normalize(gCamF.xyz + gCamR.xyz * (ndc.x * gProj.x * gProj.y) + gCamU.xyz * (ndc.y * gProj.x));
     bool sky = zb >= 0.99999;
     float lz = sky ? 1e5 : linDepth(zb), dist = sky ? 1e5 : lz / max(dot(dir, gCamF.xyz), 1e-3);
+    if (sHide > 0.5) { sky = false; dist = min(dist, sHideAt); lz = dist * max(dot(dir, gCamF.xyz), 1e-3); }   // (the black is what stands here)
     float3 P = dir * dist;
     const float3 c0 = c; int zk = -1; float a = 1e9, b = 0, gap = 0;   // the nearest zone along this pixel's ray
     [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float ta, tb, g; if (dkHit(dir, k, dist, ta, tb, g) && ta < a) { a = ta; b = tb; gap = g; zk = k; } }
@@ -2863,6 +2898,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
         pd = dkDepth(P - bn / max(length(bn), 1e-3) * nudge, zk);
     }
     if (a >= dist && pd < 0) return c;
+    sZoneAt = a;
     float inside = pd >= 0 ? 1 : 0;
     float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
     float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
@@ -2907,6 +2943,7 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
                 else if (abs(l2 - lz) < lz * 0.04 && dot(n, gSurface.Load(int3(clamp(px + d4[q] * w, int2(0, 0), int2(gDepth.zw) - 1), 0)).xyz * 2 - 1) < 0.707) edge = 1;   // a block's edge
                 [unroll] for (int s = 1; s <= 4; s++) if (dkFar(px + d4[q] * (int)round(s * sc), lz) > lz * 1.08) rim = max(rim, 1 - (s - 1) / 4.0);
             }
+            rim *= 1 - sHide; edge *= 1 - sHide;   // (no outlines of what is behind the black)
             rim *= saturate(1 - (lz - 18) / 22);   // (near things only: far off, small things would be all rim)
             c = lerp(c, dkLin(float3(0.549, 0.278, 0.922)), lerp(0.3, 0.55, sw) * rim);
             edgeOl = edge * lerp(1, sw > 0.5 ? 0.9 : 0.4, saturate((lz - 12) / 40));   // (far away: fainter, or small things are nothing but lines)
@@ -2995,9 +3032,13 @@ float lzThick(float3 q, float3 h, float spill, float t)   // how thick the black
     float side = h.x + 1.3 * z / spill - abs(q.x), top = h.y * lerp(1, 0.15, smoothstep(0, 0.6, z / spill)) - q.y;   // (it sinks as it comes out, and spreads)
     return 7.5 * smoothstep(-0.1, 0.45, side + (n - 0.5) * 0.7) * smoothstep(-0.1, 0.5, top + (n - 0.5) * 0.9) * pow(1 - s, 0.9) * lerp(0.55, 1.3, n);
 }
-float loadZones(int2 px, float2 ndc, float zb)   // how much of the picture gets through them (0: black)
+float dkFirst(float3 dir, float dist)   // how far away the nearest dark zone begins that way (1e9: none before `dist`)
 {
-    if (gLz0.x < 0.5) return 1;
+    float a = 1e9; [loop] for (int k = 0; k < 4; k++) { if (k >= (int)gDk0.x) break; float ta, tb, g; if (dkHit(dir, k, dist, ta, tb, g)) a = min(a, ta); } return a;
+}
+float loadZones(int2 px, float2 ndc, float zb, out float at)   // how much of the picture gets through them (0: black); at: how far away the black is
+{
+    at = 0; float got = 0; if (gLz0.x < 0.5) return 1;
     float3 dir = normalize(gCamF.xyz + gCamR.xyz * (ndc.x * gProj.x * gProj.y) + gCamU.xyz * (ndc.y * gProj.x));
     float dist = zb >= 0.99999 ? 1e5 : linDepth(zb) / max(dot(dir, gCamF.xyz), 1e-3), sum = 0;
     float jt = frac(52.9829189 * frac(dot(float2(px), float2(0.06711056, 0.00583715))));
@@ -3012,11 +3053,11 @@ float loadZones(int2 px, float2 ndc, float zb)   // how much of the picture gets
         [loop] for (int s = 0; s < 32; s++)
         {
             float ts = t0 + (s + jt) * dt, near_ = lerp(1, smoothstep(0.55, 0.95, ts / max(gLz0.z, 0.1)), gLz0.w);   // (the camera may stand in it while the hero doesn't)
-            if (near_ > 0.001) sum += lzThick(ro + rd * ts, h, spill, gLz0.y) * near_ * dt;
+            if (near_ > 0.001) { float q = lzThick(ro + rd * ts, h, spill, gLz0.y) * near_ * dt, w = exp(-sum) * (1 - exp(-q)); at += w * ts; got += w; sum += q; }
             if (sum > 7) break;
         }
     }
-    return saturate(exp(-sum) * 1.006 - 0.006);   // (really black, not nearly)
+    at /= max(got, 1e-4); return saturate(exp(-sum) * 1.006 - 0.006);   // (really black, not nearly)
 }
 
 float4 PS_Post(SkyOut i) : SV_Target
@@ -3088,7 +3129,19 @@ float4 PS_Post(SkyOut i) : SV_Target
             c.r = postBase(px + o, uv + ou, expo).r; c.b = postBase(px - o, uv - ou, expo).b;
         }
     }
-    c = darkZones(c, px, i.ndc, dz);
+    float lzAt = 0, lz = loadZones(px, i.ndc, dz, lzAt);   // the zones: behind the air that lies in front of them
+    {
+        float3 dir = normalize(gCamF.xyz + gCamR.xyz * (i.ndc.x * gProj.x * gProj.y) + gCamU.xyz * (i.ndc.y * gProj.x)); float3 black = 0; bool first = false;
+        [branch] if (lz < 0.999)   // a loading zone: where it is black one sees the air before it, nothing else
+        {
+            black = postTone(hdrSafe(zoneAir(dir, float2(px) + 0.5, lzAt).rgb), expo);
+            first = gDk0.x < 0.5 || dkFirst(dir, lzAt) <= lzAt;   // (in a dark zone or behind its wall: that lies over it. Else it stands in front of the wall)
+            if (first) { c = lerp(black, c, lz); sHide = 1 - lz; sHideAt = lzAt; }
+        }
+        float3 seen = darkZones(c, px, i.ndc, dz);
+        [branch] if (sZoneAt > 0.01) seen = lerp(c, seen, zoneAir(dir, float2(px) + 0.5, sZoneAt).a);   // (seen from outside: far away the fog swallows its wall, too)
+        c = seen; if (lz < 0.999 && !first) c = lerp(black, c, lz);
+    }
     c = lookGrade(c);
     if (gFlare.z > 0.001)   // lens flare: a glow and a streak around the sun, rings along the line through the middle - only if nothing is in front of the sun
     {
@@ -3156,7 +3209,7 @@ float4 PS_Post(SkyOut i) : SV_Target
     c *= 1 - gVGrade.w * dot(v, v) * 0.5;                               // ... and the visor's own
     c = lerp(c, float3(1, 1, 1), saturate(gVMisc.w) * 0.6);             // switching visors: a flash
     if (gBoot.w > 0.5) c = bootFx(c, int2(i.pos.xy), i.ndc, dz);        // the boot-up
-    c = max(c, 0) * loadZones(px, i.ndc, dz);                           // loading zones: black, whatever the look does
+    c = max(c, 0) * lerp(smoothstep(0, 0.12, lz), 1, smoothstep(0.012, 0.05, dot(max(c, 0), W)));   // a loading zone near him: really black, whatever the look does (far off the air before it shows)
     return float4(pow(max(deathFx(c, px, tvBoost), 0), 1 / 2.2), 1);
 }
 
@@ -3274,28 +3327,6 @@ POut VS_Particle(PIn i)
     }
     o.pos = mul(float4(p, 1), gViewProj); o.uv = i.corner; o.col = i.col; o.rel = p; o.shape = i.info.z; o.seed = i.info.y; o.soft = (fl & 2) != 0 ? 1 : 0;
     return o;
-}
-// the air between the camera and a particle (they are drawn after the fog): rgb what it adds, a what it lets through - the ground fog and
-// haze (the fog grid, else a short march), then the far fog into the sky's colour. Under water the view has its own murk: left alone
-float4 particleAir(float3 rel, float2 px)
-{
-    if (gEnvPart.z > 0.5) return float4(0, 0, 0, 1);
-    float dist = length(rel); float3 dir = rel / max(dist, 1e-3); float4 air = float4(0, 0, 0, 1);
-    if (gFogG.w > 0.5) air = fogGridAt(px / gDepth.zw * float2(2, -2) + float2(-1, 1), dist);
-    else if (gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0)
-    {
-        const int N = 6; float dt = min(dist, 192) / N;
-        float3 amb = gAmbient.rgb * 0.55 * (1 - gWeather.z * 0.4) + gSunColor.rgb * 0.18 * gOcc.z;
-        [unroll] for (int k = 0; k < N; k++)
-        {
-            float y = gCamPos.y + dir.y * (k + 0.5) * dt, dl = lookFogAt(y);
-            float d = gVolume.y * exp(-max(y - 1, 0) / 7) + gVolume.y * 0.06 + gEnv.w + dl, own = dl / max(d, 1e-4), a = exp(-d * dt);
-            air.rgb += air.a * (amb * lerp(float3(1, 1, 1), gLookFogCol.rgb * 1.6, own) + gLookFogCol.rgb * gLookFogCol.w * own) * (1 - a); air.a *= a;
-        }
-    }
-    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)); f *= f;
-    float3 sky = skyColor(dir) * (gOcc.x > 0.5 ? gOcc.y : 1);
-    return float4(air.rgb * (1 - f) + sky * f, air.a * (1 - f));
 }
 float4 PS_Particle(POut i) : SV_Target
 {

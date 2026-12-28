@@ -17,7 +17,7 @@ void App::DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double
             double cx = 0, cz = 0; for (const MapPt& p : a.pts) { cx += p.x; cz += p.z; } cx /= a.pts.size(); cz /= a.pts.size();
             if (!seen(cx, cz)) continue;
             std::vector<ImVec2> v; for (const MapPt& p : a.pts) v.push_back(toScreen(p.x, p.z));
-            dl->AddConcavePolyFilled(v.data(), (int)v.size(), col(swapRB(areaKindColor(a.kind)), 0.33f));
+            uik::fillOutline(dl, v, col(swapRB(areaKindColor(a.kind)), 0.33f));
             bool sel = selKind == 1 && selId == a.id;
             dl->AddPolyline(v.data(), (int)v.size(), sel ? hi : ink, ImDrawFlags_Closed, (sel ? 2.5f : 1.6f) * uiScale);
             if (sel) for (const ImVec2& q : v) dl->AddRectFilled(ImVec2(q.x - 3 * uiScale, q.y - 3 * uiScale), ImVec2(q.x + 3 * uiScale, q.y + 3 * uiScale), hi);
@@ -26,7 +26,7 @@ void App::DrawMapNotes(ImDrawList* dl, const std::function<ImVec2(double, double
             const EnvZone& z = info.zones[i]; if (!z.dark || z.gone()) continue; const std::vector<MapPt> o = z.outline(); double cx = 0, cz = 0; for (const MapPt& p : o) { cx += p.x; cz += p.z; } cx /= o.size(); cz /= o.size();
             bool any = seen(cx, cz); for (const MapPt& p : o) any = any || seen(p.x, p.z); if (!any) continue;
             const float A = z.front >= 0 ? 1 - z.front / std::max(1.f, z.reach) : 1; const bool sel = selKind == 4 && selId == i; std::vector<ImVec2> v; for (const MapPt& p : o) v.push_back(toScreen(p.x, p.z));
-            dl->AddConcavePolyFilled(v.data(), (int)v.size(), col(0x2A1238, 0.55f * A)); dl->AddPolyline(v.data(), (int)v.size(), sel ? hi : col(0x5B2A86, 0.95f * A), ImDrawFlags_Closed, (sel ? 2.5f : 2.f) * uiScale);
+            uik::fillOutline(dl, v, col(0x2A1238, 0.55f * A)); dl->AddPolyline(v.data(), (int)v.size(), sel ? hi : col(0x5B2A86, 0.95f * A), ImDrawFlags_Closed, (sel ? 2.5f : 2.f) * uiScale);
             if (sel) for (const ImVec2& q : v) dl->AddRectFilled(ImVec2(q.x - 3 * uiScale, q.y - 3 * uiScale), ImVec2(q.x + 3 * uiScale, q.y + 3 * uiScale), hi);
             if (!explored) {
                 const ImVec2 c = toScreen(cx, cz); SpacedText(dl, 15 * uiScale, c, col(0xD9C2F0), z.name.c_str(), 0.06f, 0.5f);

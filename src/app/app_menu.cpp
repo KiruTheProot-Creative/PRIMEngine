@@ -43,7 +43,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
         auto line = [&](float x0, float y0, float x1, float y1, uint32_t c, float w) { dl->AddLine(P(x0, y0), P(x1, y1), C(c), std::max(1.f, w * k)); dl->AddCircleFilled(P(x0, y0), w * k * 0.5f, C(c)); dl->AddCircleFilled(P(x1, y1), w * k * 0.5f, C(c)); };
         auto poly = [&](std::initializer_list<float> v, uint32_t fill, uint32_t stroke = 0, float w = 0) {
             std::vector<ImVec2> p; for (auto it = v.begin(); it != v.end(); it += 2) p.push_back(P(*it, *(it + 1)));
-            if (fill) dl->AddConcavePolyFilled(p.data(), (int)p.size(), C(fill)); if (stroke) dl->AddPolyline(p.data(), (int)p.size(), C(stroke), ImDrawFlags_Closed, std::max(1.f, w * k));
+            if (fill) uik::fillOutline(dl, p, C(fill)); if (stroke) dl->AddPolyline(p.data(), (int)p.size(), C(stroke), ImDrawFlags_Closed, std::max(1.f, w * k));
         };
         auto circ = [&](float x, float y, float r, uint32_t fill, uint32_t stroke = 0, float w = 0) { if (fill) dl->AddCircleFilled(P(x, y), r * k, C(fill), 32); if (stroke) dl->AddCircle(P(x, y), r * k, C(stroke), 32, std::max(1.f, w * k)); };
         auto qcurve = [&](float x0, float y0, float cx, float cy, float x1, float y1, uint32_t c, float w) { dl->PathLineTo(P(x0, y0)); dl->PathBezierQuadraticCurveTo(P(cx, cy), P(x1, y1)); dl->PathStroke(C(c), 0, std::max(1.f, w * k)); };

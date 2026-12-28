@@ -5,6 +5,11 @@
 #include "imgui.h"
 
 namespace uik {
+// a drawn outline filled, dents and all, whichever way round it was drawn (ImGui fills one that runs the other way straight across its dents)
+inline void fillOutline(ImDrawList* dl, std::vector<ImVec2> v, ImU32 c) {
+    double a = 0; for (size_t i = 0; i < v.size(); i++) { const ImVec2& p = v[i], & q = v[(i + 1) % v.size()]; a += (double)p.x * q.y - (double)q.x * p.y; }
+    if (v.size() < 3) return; if (a < 0) std::reverse(v.begin(), v.end()); dl->AddConcavePolyFilled(v.data(), (int)v.size(), c);
+}
 // the game's colours (Lorey, grayscale since 2026-12-16: iron and silver; health, mana and the map keep their colours)
 namespace pal {
 constexpr uint32_t line = 0xACACAC, metalDark = 0x5B5B5B, metalHi = 0xBFBFBF, rim = 0x727272, edgeBright = 0xCFCFCF;   // frames, housings, rims
