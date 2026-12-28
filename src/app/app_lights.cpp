@@ -566,7 +566,7 @@ void App::CollectLights() {
         }
         if (playMode && bossEnd.on) { auto e = enemyRt.find(bossEnd.id); for (const WorldObject& o : objects) if (o.id == bossEnd.id && e != enemyRt.end()) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) { const float f = -BossFire(e->second, *d), b = f > 1 ? std::max(0.f, 2 - f) : f; if (b > 0.02f) simple(e->second.pos + V3{ 0, 1.1, 0 }, 11, V3{ 1.0, 0.42, 0.12 } * (5.0 * b)); }   // (a boss burning up)
         }
-        if (const float g = playMode ? ShrineLight() : 0.f; g > 0.005f) { const uint32_t k = shrineGlowColor; simple(shrineGlowAt + V3{ 0, 0.3, 0 }, 16, V3{ std::pow(((k >> 16) & 255) / 255.0, 2.2), std::pow(((k >> 8) & 255) / 255.0, 2.2), std::pow((k & 255) / 255.0, 2.2) } * (14.0 * g)); }   // (a shrine's burst of light)
+        if (const float g = playMode ? ShrineLight() : 0.f; g > 0.005f) { const uint32_t k = shrineGlowColor; simple(shrineGlowAt + V3{ 0, 0.3, 0 }, 20, V3{ std::pow(((k >> 16) & 255) / 255.0, 2.2), std::pow(((k >> 8) & 255) / 255.0, 2.2), std::pow((k & 255) / 255.0, 2.2) } * (45.0 * g)); }   // (a shrine's burst of light)
         if (playMode) for (const auto& kv : lumenLights) if (const float b = kv.second.bright(); b > 0.01f) { auto e = enemyRt.find(kv.first); if (e != enemyRt.end()) simple(kv.second.middle(e->second.pos + V3{ 0, 0.5, 0 }) + V3{ 0, 0.25, 0 }, 7, V3{ 1.0, 0.80, 0.46 } * (3.0 * std::sqrt(b))); }   // (a fallen enemy turning into light: it wanders to the hero with the motes)
         { V3 la; if (playMode && heroLanternOn && game.lantern.light > 0.01f) { const V3 c = ColorOf(game.lantern.color); const double k = game.lantern.light * (1.1 + 1.6 * heroDarkIn) * flickerAt(Flicker::Candle, animTime * 0.7, 5); simple(heroLanternMid, 5.5, V3{ std::pow(c.x, 2.2), std::pow(c.y, 2.2), std::pow(c.z, 2.2) } * k); } else if (DarkLantern(la)) simple(la, 4.5, V3{ 1.0, 0.72, 0.32 } * (2.4 * heroDarkIn)); }   // Wren's lantern in a dark zone: warm gold
         for (const LampProxy& lp : lampProxies) all.push_back({ lp.p, lp.range, lp.col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, true, false, dist(lp.p) });
@@ -758,6 +758,18 @@ void App::DrawParticles() {
         for (auto& e : fx) push(e);
         for (auto& kv : npcFlames) push(kv.second);
         if (playMode) {
+            if (shrineGlowT >= 0 && shrineGlowT < 1.8f) {   // a shrine's burst: a ball of light, a pillar up into the sky, a ring running out over the ground
+                const float t = shrineGlowT, in = std::min(1.f, t / 0.08f), fall = std::pow(1 - t / 1.8f, 2.5f), run = 1 - std::pow(1 - std::min(1.f, t / 1.1f), 3.f); const uint32_t kc = shrineGlowColor;
+                auto ch = [&](int sh) { return (float)std::pow(((kc >> sh) & 255) / 255.0, 2.2); }; const float c3[3] = { ch(16), ch(8), ch(0) };
+                static const float c[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+                auto quad = [&](V3 mid, V3 a, V3 b, float bright, float white, PShape shape) {   // a, b: half its sides
+                    for (auto& cc : c) { const V3 r = mid + a * cc[0] + b * cc[1] - camPos; add.push_back({ { (float)r.x, (float)r.y, (float)r.z }, { cc[0], cc[1] }, { (c3[0] + (1 - c3[0]) * white) * bright, (c3[1] + (1 - c3[1]) * white) * bright, (c3[2] + (1 - c3[2]) * white) * bright, 1 }, { 1, 0, (float)shape, 4 }, { 0, 0, 0 } }); } };
+                V3 to = camPos - shrineGlowAt; const double far_ = std::max(0.5, length(to)); to = to * (1 / far_); const V3 up{ 0, 1, 0 }; V3 right = cross(up, to); right = length(right) > 1e-3 ? Norm(right) : V3{ 1, 0, 0 }; const V3 top = cross(to, right);
+                const V3 front = shrineGlowAt + to * std::min(1.4, far_ * 0.4);   // (before the shrine itself, or it would hide its own light)
+                const double ball = 1.6 + 2.6 * run; quad(front, right * ball, top * ball, 7 * in * fall, 0.5f, PShape::Dot);
+                quad(front + V3{ 0, 4.2, 0 }, right * (0.9 * (1 - 0.6 * run)), up * 5.5, 5 * in * fall, 0.35f, PShape::Spark);
+                const double wide = 0.6 + 7.5 * run; quad(V3{ shrineGlowAt.x, shrineGlowFloor + 0.22, shrineGlowAt.z }, V3{ wide, 0, 0 }, V3{ 0, 0, wide }, 6 * in * fall, 0.2f, PShape::Ring);
+            }
             push(lumenFx);
             for (const Particle& p : lumenFx.ps) {   // (each one: a small bright square in its glow, white first, then gold)
                 const V3 r = p.pos - camPos; if (dot(r, camFwdNow) < -1) continue; const float g = std::clamp(p.age * 1.25f, 0.f, 1.f), z = 0.034f * p.size; order.push_back({ -dot(r, r), soft.size() });

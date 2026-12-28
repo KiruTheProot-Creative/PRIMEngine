@@ -515,7 +515,7 @@ struct App {
     std::map<int, int> doorOpenerSide;   // (it closes once he has gone through to the other side)
     // shrines (app_shrine.cpp): the burst of light, "Shrine discovered", going from one to another
     std::vector<SaveGame::Shrine> shrines; struct ShrineWay { SaveGame::Shrine s; double far_ = -1; }; std::vector<ShrineWay> shrineTo; uint32_t shrineHere = 0;   // found; where he can go from here (far_: blocks, < 0 another map)
-    bool shrineOpen = false, shrineFollow = false, shrineArriving = false; int shrineSel = 0, shrineScroll = 0; float shrineFade = 0, shrineGlowT = -1, shrineSayT = 0, shrineSayAll = 1; V3 shrineGlowAt{ 0, 0, 0 }, shrineBurstAt{ 0, 0, 0 }; uint32_t shrineGlowColor = 0xFFDFA0; std::string shrineSay, shrineSayName;
+    bool shrineOpen = false, shrineFollow = false, shrineArriving = false; int shrineSel = 0, shrineScroll = 0; float shrineFade = 0, shrineGlowT = -1, shrineGlowFloor = 0, shrineSayT = 0, shrineSayAll = 1; V3 shrineGlowAt{ 0, 0, 0 }, shrineBurstAt{ 0, 0, 0 }; uint32_t shrineGlowColor = 0xFFDFA0; std::string shrineSay, shrineSayName;
     bool ShrineFound(uint32_t id) const; void ShrineBurst(V3 at, uint32_t color); float ShrineLight() const; void ShrineRested(const WorldObject& o); void ShrineList(); void ShrineOpen(); void ShrineClose(); void ShrineGo(int i);
     bool ShrineArrive(V3& to, double& yaw); void ShrineStep(double dt); bool ShrineKey(WPARAM k, bool repeat); void ShrineFrame(ImDrawList* dl, float dt); void ShrineSays(ImDrawList* dl);
     bool HeroNearCheckpoint(V3* at = nullptr) const; void HeroStartRest(); void HeroRestStep(double dt); void HeroHitReact(float dmg, V3 from, bool hasFrom);

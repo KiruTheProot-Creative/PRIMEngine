@@ -8,11 +8,10 @@ static std::string shrineTitle(const std::string& n) { return n.empty() || n[0] 
 
 bool App::ShrineFound(uint32_t id) const { for (const auto& s : shrines) if (s.id == id && s.world == CurrentWorld()) return true; return false; }
 
-void App::ShrineBurst(V3 at, uint32_t color) {   // the flash (a light that dies away, ShrineLight), sparks every way, then motes that rise slowly
-        shrineGlowT = 0; shrineGlowAt = at; shrineGlowColor = color;
-        ParticleSettings f; f.burst = 1; f.life = 0.55f; f.lifeVar = 0; f.speed = f.speedVar = 0; f.size0 = 0.8f; f.size1 = 5.5f; f.color0 = 0xFFFFFF; f.alpha0 = 0.8f; f.glow = 2.5f; f.shape = PShape::Flare; SpawnFx(f, at, V3{ 0, 1, 0 }, color);
-        ParticleSettings s; s.burst = 130; s.life = 1.1f; s.lifeVar = 0.5f; s.spread = 180; s.speed = 6; s.speedVar = 3; s.drag = 3.2f; s.gravity = 0.6f; s.size0 = 0.09f; s.size1 = 0.02f; s.color0 = 0xFFFFFF; s.glow = 4; s.shape = PShape::Dot; SpawnFx(s, at, V3{ 0, 1, 0 }, color);
-        ParticleSettings m; m.burst = 70; m.life = 3; m.lifeVar = 1; m.spread = 20; m.speed = 0.7f; m.speedVar = 0.5f; m.drag = 0.1f; m.size0 = 0.07f; m.size1 = 0.03f; m.color0 = color; m.glow = 3; m.area = PArea::Sphere; m.areaSize = { 1.5, 0.8, 1.5 }; m.wobble = 0.15f; m.shape = PShape::Dot; SpawnFx(m, at, V3{ 0, 1, 0 }, color);
+void App::ShrineBurst(V3 at, uint32_t color) {   // the flash (a light that dies away, ShrineLight; its ball, pillar and ring: DrawParticles), sparks every way, then motes that rise slowly
+        shrineGlowT = 0; shrineGlowFloor = (float)player.feet.y; shrineGlowAt = at; shrineGlowColor = color;
+        ParticleSettings s; s.burst = 130; s.life = 1.1f; s.lifeVar = 0.5f; s.spread = 180; s.speed = 8; s.speedVar = 4; s.drag = 3.2f; s.gravity = 0.6f; s.size0 = 0.2f; s.size1 = 0.04f; s.color0 = 0xFFFFFF; s.glow = 9; s.shape = PShape::Spark; SpawnFx(s, at, V3{ 0, 1, 0 }, color);
+        ParticleSettings m; m.burst = 70; m.life = 3; m.lifeVar = 1; m.spread = 20; m.speed = 0.7f; m.speedVar = 0.5f; m.drag = 0.1f; m.size0 = 0.14f; m.size1 = 0.05f; m.color0 = color; m.glow = 7; m.area = PArea::Sphere; m.areaSize = { 1.5, 0.8, 1.5 }; m.wobble = 0.15f; m.shape = PShape::Dot; SpawnFx(m, at, V3{ 0, 1, 0 }, color);
     }
 float App::ShrineLight() const {   // how bright the flash is now: up in a tenth of a second, gone after two and a half
         if (shrineGlowT < 0 || shrineGlowT > 2.5f) return 0; const float up = std::min(1.f, shrineGlowT / 0.1f), down = 1 - shrineGlowT / 2.5f; return up * down * down;
