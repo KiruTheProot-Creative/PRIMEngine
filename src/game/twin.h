@@ -25,8 +25,8 @@ struct Habits {   // counted: what came next at such a moment, after the last on
     const float* r0(int i) const { return &n0[i * kActs]; } const float* r1(int i, int a) const { return &n1[(i * A1 + a) * kActs]; } const float* r2(int i, int b, int a) const { return &n2[((i * A1 + b) * A1 + a) * kActs]; }
     int last = kActs, before = kActs; float seen = 0;
     float gap = 1.2f, dev = 0.8f;                    // his rhythm: free again, this long until his next cut; give or take
-    void rhythm(double idle);
-    void saw(Moment m, Deed a);
+    void rhythm(double idle, float weight = 1);
+    void saw(Moment m, Deed a, float weight = 1);    // weight: seen in another fight than its own: it counts less
     Guess guess(Moment m) const;                     // little seen: nearly even (sure: small)
     std::string text() const; bool read(const std::string& t);   // (in the save)
 };
@@ -63,6 +63,8 @@ struct Twin {
     std::vector<double> move(const MeshModel& m, const HeroClips& base, const TwinRules& r, const TwinSenses& s, EnemyRun& run, double dt);
     void stop();                                     // he was hit, or is on his knee: whatever he did is over
 };
+constexpr float kSeenElsewhere = 0.35f, kSeenWatching = 0.7f;   // how much his other fights tell it; and those it stands by and watches
+Moment enemyMoment(const EnemyDef& d, const EnemyRun& r, double dist);   // what another enemy looks like to the hero
 bool twinFits(const MeshModel& hero);                // the model has what he needs
 double twinReach(const TwinRules& r);                // from here a cut lands (blocks)
 float twinDamage(Move m);                            // a cut's share of his damage

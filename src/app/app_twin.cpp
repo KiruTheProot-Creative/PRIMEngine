@@ -17,9 +17,16 @@ bool App::TwinOn(const WorldObject& o, EnemyRt& r, const MeshModel& m) {   // it
         if (!on) { if (!r.own.empty()) { r.own.clear(); r.run.active = false; if (r.twin) r.twin->stop(); } return false; }
         if (r.own.empty()) { r.run.cut = true; r.twinAt = r.pos; } return true;
     }
-void App::TwinsWatch(double dt) {   // once a frame: what he just began, and at what moment: they all learn from it
-        const EnemyRt* closest = nullptr; double best = 1e9; for (const auto& kv : enemyRt) if (isShifter(kv.first) && kv.second.twin && !kv.second.own.empty()) if (const double d = length(kv.second.pos - player.feet); d < best) { best = d; closest = &kv.second; }
-        if (!closest || play.dead()) { heroWatch = ActWatch{}; return; } Deed a; if (!heroWatch.step(HeroAsSeen(), closest->pos, dt, a)) return; habits.saw(closest->twin->moment(best), a); if (heroWatch.waited >= 0) habits.rhythm(heroWatch.waited);
+void App::TwinsWatch(double dt) {   // once a frame: what he just began, and at what moment: they all learn from it. From his other fights too: it has always watched him
+        if (play.dead() || player.flying) { heroWatch = ActWatch{}; return; } const WorldObject* foe = nullptr; const EnemyRt* by = nullptr; double best = 1e9; bool own = false;
+        for (const WorldObject& o : objects) {   // whom he fights: one of them before all others, else the nearest who is at him
+            if (o.kind != ObjKind::Enemy) continue; auto it = enemyRt.find(o.id); if (it == enemyRt.end() || !it->second.run.set || ShifterWatches(o)) continue; const EnemyRt& r = it->second; const bool mine = r.twin && !r.own.empty(); const double d = length(r.pos - player.feet);
+            if (!mine && (!r.run.awake() || r.run.hidden || d > 9)) continue; if (own && !mine) continue; if (mine == own && d >= best) continue; own = mine; best = d; foe = &o; by = &r;
+        }
+        const bool stands = shiftRun.st == ShifterRun::Watch && enemyRt.count(kShifterId) > 0; if (!by && stands) { by = &enemyRt[kShifterId]; best = length(by->pos - player.feet); }   // (nobody to fight: it sees how he moves, all the same)
+        if (!by) { heroWatch = ActWatch{}; return; } Deed a; if (!heroWatch.step(HeroAsSeen(), by->pos, dt, a)) return;
+        const EnemyDef* d = foe ? enemyBook.find(foe->enemy.type) : nullptr; const float w = own || (foe && isShifter(foe->id)) ? 1.f : stands ? kSeenWatching : kSeenElsewhere;
+        habits.saw(own ? by->twin->moment(best) : d ? enemyMoment(*d, by->run, best) : Moment::Far, a, w); if (heroWatch.waited >= 0 && foe) habits.rhythm(heroWatch.waited, w);
     }
 void App::TwinStep(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const EnemySenses& s, V3& goal, double& angle, double px, double dt) {
         const MeshModel& hm = meshModels.at(game.player.bodyModel); const TwinRules R = TwinsRules(px); static const CombatClips great = greatswordClips(); static const double LATE[kDifficulties] = { 0.34, 0.28, 0.22, 0.19, 0.16, 0.13 }, WITS[kDifficulties] = { 0.5, 0.7, 0.9, 1, 1, 1 }; const int lv = std::clamp(journeyHard, 0, kDifficulties - 1);

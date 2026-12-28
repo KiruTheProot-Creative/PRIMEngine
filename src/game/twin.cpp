@@ -10,11 +10,11 @@ static const double PI = 3.14159265358979, D = PI / 180, F = 1 / 24.0;
 const char* actName(Deed a) { static const char* n[] = { "a cut", "a heavy cut", "a shield bash", "a parry", "his shield", "a roll to its left", "a roll to its right", "a step back", "a roll at it", "walking off", "a shot or a spell", "a drink" }; return n[std::clamp((int)a, 0, kActs - 1)]; }
 
 // ---------------------------------------------------------------- habits
-void Habits::saw(Moment m, Deed a) {
+void Habits::saw(Moment m, Deed a, float w) {
     const int i = (int)m, k = (int)a; if (i < 0 || i >= kMoments || k < 0 || k >= kActs) return;
-    auto add = [&](float* row) { for (int q = 0; q < kActs; q++) row[q] *= 0.93f; row[k] += 1; }; add(r0(i)); add(r1(i, last)); add(r2(i, before, last)); before = last; last = k; seen += 1;
+    auto add = [&](float* row) { for (int q = 0; q < kActs; q++) row[q] *= 1 - 0.07f * w; row[k] += w; }; w = std::clamp(w, 0.f, 1.f); add(r0(i)); add(r1(i, last)); add(r2(i, before, last)); before = last; last = k; seen += w;
 }
-void Habits::rhythm(double idle) { if (idle < 0 || idle > 4) return; const float e = (float)idle - gap; gap += 0.25f * e; dev = std::clamp(dev + 0.25f * (std::fabs(e) - dev), 0.05f, 2.f); }
+void Habits::rhythm(double idle, float w) { if (idle < 0 || idle > 4) return; const float e = (float)idle - gap; gap += 0.25f * w * e; dev = std::clamp(dev + 0.25f * w * (std::fabs(e) - dev), 0.05f, 2.f); }
 Guess Habits::guess(Moment m) const {   // from the coarse to the fine: each finer count only as far as there is something in it
     const int i = std::clamp((int)m, 0, kMoments - 1); Guess g; for (float& x : g.p) x = 1.f / kActs;
     auto mix = [&](const float* row, float k) { float n = 0; for (int q = 0; q < kActs; q++) n += row[q]; for (int q = 0; q < kActs; q++) g.p[q] = (row[q] + k * g.p[q]) / (n + k); };
@@ -54,6 +54,9 @@ void Twin::start(const MeshModel&, const HeroClips&, const CombatClips& c, const
 void Twin::stop() { combatCancel(cut); cut.guard = CombatState::Off; cut.wAct = 0; cut.last.clear(); body = HeroState{}; keys = was = TwinKeys{}; plan = Look; more = 0; think = 0.1; tap = 0; answerAt = -1; answer = 0; blockT = 0; }
 Moment Twin::moment(double dist) const {
     if (cut.move == Move::Heavy && cut.piece != Piece::Recover) return Moment::WindingHeavy; if (cut.move != Move::None) return cut.piece == Piece::Recover ? Moment::After : Moment::Winding; return dist > 4.5 ? Moment::Far : Moment::Near;
+}
+Moment enemyMoment(const EnemyDef& d, const EnemyRun& r, double dist) {
+    if (r.st == EnemyState::Attack) { const bool heavy = r.atk >= 0 && r.atk < (int)d.attacks.size() && d.attacks[r.atk].heavy; return r.piece == 2 ? Moment::After : heavy ? Moment::WindingHeavy : Moment::Winding; } return dist > 4.5 ? Moment::Far : Moment::Near;
 }
 const HeroSeen& Twin::seen(double late) const { static const HeroSeen none; if (past.empty()) return none; for (size_t i = past.size(); i-- > 0;) if (clock - past[i].first >= late) return past[i].second; return past.front().second; }
 
