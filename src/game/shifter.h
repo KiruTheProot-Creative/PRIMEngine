@@ -10,22 +10,26 @@
 
 namespace mc {
 
-constexpr uint32_t kShifterId = 0xFFFFFF01u;             // its object in play (never saved)
+constexpr uint32_t kShifterId = 0xFFFFFF01u;             // its object in play (never saved); the ones that come with it: the next numbers
+constexpr int kShifters = 4;                             // never more than this together
+inline bool isShifter(uint32_t id) { return id >= kShifterId && id < kShifterId + (uint32_t)kShifters; }
 inline const char* kShifter = "@shifter";                // its model and its kind of enemy, made while playing
 
 struct ShifterSettings {   // (the Enemies window; with the enemies in enemies.txt)
     enum Snd { Looked, Gone, Swing, Hurt, Falls, Appears, SOUNDS };
-    int looksFrom = 5, looksTo = 10;                     // how many looks from one phase to the next
+    int looksFrom = 4, looksTo = 8;                      // how many looks from one phase to the next
     float farOff = 20;                                    // how far off it starts, near the zone's side (blocks; deep inside, where the fog hides more, about half)
     float wildHealth = 110, trueHealth = 170, wildDamage = 7, trueDamage = 26; int wildLumen = 60, trueLumen = 150;
     std::string shape;                                   // the developer's thin shape: a model with the hero's own boxes and joints, only moved ("": worked out)
     float tall = 1.7f;                                   // how much taller than him it is at first (the worked-out shape)
+    int most = kShifters;                                // beaten, it comes back with one more of it, up to this many together (1: beaten once is beaten)
+    float wits = 1;                                      // finished: how well it reads him (twin.h). 0: it only knows its three attacks
     SoundSet sounds[SOUNDS];
 };
 const char* shifterSoundName(int s);
 void shifterSettingsSave(std::ostream& f, const ShifterSettings& s); bool shifterSettingsLine(const std::string& line, ShifterSettings& s);   // (a line of enemies.txt)
 
-struct ShifterMemory { int phase = 1, looks = 0, need = 0; bool beaten = false; };   // one zone's, kept in the save. need: this many looks to the next phase (0: not rolled yet)
+struct ShifterMemory { int phase = 1, looks = 0, need = 0; bool beaten = false; int wave = 1; };   // one zone's, kept in the save. wave: this many come together; need: this many looks to the next phase (0: not rolled yet)
 double shifterForm(const ShifterMemory& m);              // 0 the thin shape .. 1 his height .. 2 his hair and sword .. 3 him
 struct ShifterBlend { double shape, body, face; bool hair, sword; }; ShifterBlend shifterBlend(double form);   // (Lorey's numbers)
 double shifterDistance(const ShifterSettings& s, double form, double deep);   // how far from him it stands (blocks)
@@ -43,6 +47,7 @@ struct ShifterRun {
 ShifterDo shifterStep(ShifterRun& r, ShifterMemory& m, const ShifterSettings& s, const ShifterSenses& in, double deep, double dt);
 ShifterDo shifterStruck(ShifterRun& r, const ShifterMemory& m);   // he hit it while it only watched
 void shifterPlaced(ShifterRun& r, bool ok);              // (after Appear) it stands there now, or there was no place
+bool shifterNext(ShifterMemory& m, const ShifterSettings& s);   // the last one of them fell: true: more of them come, finished ones; false: beaten for good
 void shifterFightOver(ShifterRun& r);                    // it lost him, or it is dead
 void shifterHeroDied(ShifterRun& r, ShifterMemory& m);   // finished: it has to find itself in him once more
 

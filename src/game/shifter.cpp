@@ -8,14 +8,15 @@ namespace mc {
 
 const char* shifterSoundName(int s) { static const char* n[] = { "He sees it", "It vanishes", "Swings", "Is hit", "Falls", "It appears" }; return s >= 0 && s < ShifterSettings::SOUNDS ? n[s] : ""; }
 void shifterSettingsSave(std::ostream& f, const ShifterSettings& s) {
-    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << " " << s.tall << "\n";
+    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << " " << s.tall << " " << s.most << " " << s.wits << "\n";
     for (int k = 0; k < ShifterSettings::SOUNDS; k++) for (const SoundUse& u : s.sounds[k].sounds) if (!u.empty()) f << "shiftersound " << k << " " << escText(soundUseText(u)) << "\n";
 }
 bool shifterSettingsLine(const std::string& line, ShifterSettings& s) {
     std::istringstream l(line); std::string k, a; l >> k;
     if (k == "shifter") {
         ShifterSettings t; if (l >> t.looksFrom >> t.looksTo >> t.farOff >> t.wildHealth >> t.trueHealth >> t.wildDamage >> t.trueDamage >> t.wildLumen >> t.trueLumen) {
-            if (l >> a && a != "-") t.shape = unescText(a); if (float h = 0; l >> h) t.tall = std::clamp(h, 1.f, 2.5f); for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
+            if (l >> a && a != "-") t.shape = unescText(a); if (float h = 0; l >> h) t.tall = std::clamp(h, 1.f, 2.5f); if (int n = 0; l >> n) { t.most = std::clamp(n, 1, kShifters); if (float w = 1; l >> w) t.wits = std::clamp(w, 0.f, 1.f); } else if (t.looksFrom == 5 && t.looksTo == 10) { t.looksFrom = 4; t.looksTo = 8; }   // (from before it changed a little faster)
+            for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
             t.looksFrom = std::clamp(t.looksFrom, 1, 50); t.looksTo = std::clamp(t.looksTo, t.looksFrom, 50); t.farOff = std::clamp(t.farOff, 8.f, 60.f); t.wildHealth = std::max(1.f, t.wildHealth); t.trueHealth = std::max(1.f, t.trueHealth); s = t; }
         return true;
     }
@@ -57,7 +58,7 @@ ShifterDo shifterStep(ShifterRun& r, ShifterMemory& m, const ShifterSettings& s,
         if (in.dist < r.want * 0.6 || (r.rush > 0.35 && in.onScreen && in.dist < r.want * 0.95)) { if (r.looked) fed(r, m, s); away(r, 12 + r.rnd() * 10); return ShifterDo::Vanish; }
     } else if (m.phase >= 4 && ((r.looked && r.since > 0.4) || r.t > 7 || in.dist < 3)) { r.st = ShifterRun::Fighting; r.t = 0; return ShifterDo::Fight; }
     // only while nobody looks: changed a little, somewhere else
-    if (r.looked && r.hidden > 2.5) { fed(r, m, s); away(r, 2 + r.rnd() * 5); return ShifterDo::Leave; }
+    if (r.looked && r.hidden > 1.8) { fed(r, m, s); away(r, 1.4 + r.rnd() * 3.4); return ShifterDo::Leave; }
     if (r.hidden > (in.dist > r.want * 1.8 ? 2 : 22)) { away(r, 0.5 + r.rnd() * 2); return ShifterDo::Leave; }
     return ShifterDo::None;
 }
@@ -66,6 +67,7 @@ ShifterDo shifterStruck(ShifterRun& r, const ShifterMemory& m) {
     r.st = ShifterRun::Fighting; r.t = 0; return ShifterDo::Fight;
 }
 void shifterPlaced(ShifterRun& r, bool ok) { if (!ok) { r.wait = 0.7; return; } const double w = r.want; away(r, 0); r.want = w; r.st = ShifterRun::Watch; }
+bool shifterNext(ShifterMemory& m, const ShifterSettings& s) { if (m.wave >= std::clamp(s.most, 1, kShifters)) { m.beaten = true; return false; } m.wave++; m.phase = 4; m.looks = m.need = 0; return true; }
 void shifterFightOver(ShifterRun& r) { away(r, 15 + r.rnd() * 10); }
 void shifterHeroDied(ShifterRun& r, ShifterMemory& m) { if (m.phase >= 4) { m.phase = 3; m.looks = 0; m.need = 0; } away(r, 20 + r.rnd() * 10); }
 
@@ -177,7 +179,7 @@ void shifterPaint(ArmorPicture& p, const std::vector<uint8_t>& head, double body
 }
 EnemyDef shifterDef(const ShifterSettings& s, const MeshModel& body, bool finished, const std::string& sword) {
     EnemyDef d; d.id = d.model = kShifter; d.name = finished ? "something with your face" : "something not quite you"; d.prefix = finished ? "sht_" : "shw_"; d.weapon = sword; d.eyes = false; d.blood = false;
-    d.health = finished ? s.trueHealth : s.wildHealth; d.poise = finished ? 120.f : 80.f; d.lumen = finished ? s.trueLumen : s.wildLumen; d.sight = d.hearing = 60; d.lose = 90; d.speed = finished ? 1.15f : 1.5f; d.atOnce = 9; d.call = 0;
+    d.health = finished ? s.trueHealth : s.wildHealth; d.poise = finished ? 120.f : 80.f; d.lumen = finished ? s.trueLumen : s.wildLumen; d.sight = d.hearing = 60; d.lose = 90; d.speed = finished ? 1.15f : 1.5f; d.atOnce = finished ? 2 : 9; d.call = 0;
     d.pause0 = finished ? 0.9f : 0.05f; d.pause1 = finished ? 0.9f : 0.5f; d.inOrder = finished; d.kneel = 2.5f;
     auto add = [&](const char* clip, float dmg, float weight, float lunge, float farPx = 40) { EnemyAttack a; a.clip = clip; a.damage = dmg; a.weight = weight; a.lunge = lunge; a.nearPx = 10; a.farPx = farPx; a.from = a.from2 = 1; a.to = a.to2 = 4; if (!enemyPieces(body, d, a).empty()) d.attacks.push_back(a); };
     if (finished) { add("three", s.trueDamage * 0.7f, 1, 40); add("heavy", s.trueDamage * 1.3f, 1, 45, 44); add("low", s.trueDamage, 1, 40); }

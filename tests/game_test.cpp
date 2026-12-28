@@ -30,6 +30,7 @@
 #include "../src/game/enemypack.h"
 #include "../src/game/keeperlook.h"
 #include "../src/game/shifter.h"
+#include "twin_duel.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -2789,6 +2790,16 @@ int main() {
             CHECK(all && part && z.gone() && !z.contains({ 4, 5, 19 }), "its beacon lit: free near the beacon first, then all of it");
             std::vector<MapPt> many; for (int i = 0; i < 90; i++) many.push_back({ std::cos(i * 0.0698) * 30, std::sin(i * 0.0698) * 30 }); outlineTidy(many); CHECK(many.size() == 32 && !outlineCrosses(many) && outlineCrosses({ { 0, 0 }, { 9, 9 }, { 9, 0 }, { 0, 9 } }) && !outlineCrosses(z.pts), "an outline: at most 32 corners, crossing itself is noticed");
             WorldObject bo; bo.id = 9; bo.name = "B"; bo.kind = ObjKind::Beacon; bo.use.key = "Ember"; bo.model = "@beacon"; saveObjects("/tmp/prim_beacon.txt", { bo }); std::vector<WorldObject> in; loadObjects("/tmp/prim_beacon.txt", in); CHECK(in.size() == 1 && in[0].kind == ObjKind::Beacon && in[0].use.key == "Ember", "a beacon saved and loaded");
+        }
+        {   // the finished Shifter's own mouse and keyboard: it learns what he likes to do, and it helps it; it comes back with more of it
+            Habits hb; for (int k = 0; k < 12; k++) { hb.saw(Moment::Winding, Deed::RollLeft); hb.saw(Moment::Near, Deed::Light); hb.rhythm(0.6); } const Guess w = hb.guess(Moment::Winding), nr = hb.guess(Moment::Near), none = Habits{}.guess(Moment::Near); Habits back; const bool rd = back.read(hb.text());
+            for (int k = 0; k < 14; k++) { hb.saw(Moment::Winding, Deed::Parry); hb.saw(Moment::Near, Deed::Light); } const Guess w2 = hb.guess(Moment::Winding), wb = back.guess(Moment::Winding); Habits bad; const bool junk = !bad.read("nonsense") && bad.seen == 0;
+            CHECK(w.best == Deed::RollLeft && w.sure > 0.6f && nr.best == Deed::Light && none.sure < 0.1f && std::fabs(hb.gap - 0.6f) < 0.1f && w2.best == Deed::Parry && rd && wb.best == Deed::RollLeft && std::fabs(wb.sure - w.sure) < 0.05f && junk, "it learns his habits and his rhythm, notices when he changes, and it is kept (%.2f, %.2f, %.2f)", w.sure, w2.sure, wb.sure);
+            std::string said; bool better = true; for (int habit : { 0, 2, 3, 4 }) { int took[2] = { 0, 0 }, hit[2] = { 0, 0 }, saw = 0; for (int k = 0; k < 8; k++) for (int m = 0; m < 2; m++) { Habits h; const duel::Res r = duel::duel(habit, 60, m ? 1 : 0.2, h, k + 1, m > 0); took[m] += r.hitsH; hit[m] += r.hitsT; if (m) saw += r.foreseen; } better = better && took[1] < took[0] * 0.85 && hit[1] * took[0] > hit[0] * took[1] && saw > 20; said += " " + std::to_string(hit[0]) + ":" + std::to_string(took[0]) + " -> " + std::to_string(hit[1]) + ":" + std::to_string(took[1]); }
+            CHECK(better, "who knows him lands more for what it takes, whatever his habit (%s)", said.c_str());
+            ShifterSettings S; ShifterMemory m; m.phase = 3; int come = 0; std::string waves; while (shifterNext(m, S) && come++ < 9) waves += std::to_string(m.wave); ShifterMemory one; ShifterSettings S1; S1.most = 1; const bool last = !shifterNext(one, S1) && one.beaten; ShifterSettings old, now; shifterSettingsLine("shifter 5 10 20 110 170 7 26 60 150 - 1.7", old); std::ostringstream o; S1.wits = 0.5f; S1.looksFrom = 5; S1.looksTo = 10; shifterSettingsSave(o, S1); shifterSettingsLine(o.str(), now);
+            SaveGame g, r; g.used = true; g.shifter["A|B c"] = { 4, 0, 0, false, 3 }; g.habits = hb.text(); writeSave("/tmp/prim_twin_save.txt", g); readSave("/tmp/prim_twin_save.txt", r);
+            CHECK(waves == "234" && m.beaten && m.phase == 4 && last && old.looksFrom == 4 && old.looksTo == 8 && old.most == 4 && now.looksFrom == 5 && now.most == 1 && now.wits == 0.5f && r.shifter["A|B c"].wave == 3 && r.shifter["A|B c"].phase == 4 && r.habits == g.habits && isShifter(kShifterId + 3) && !isShifter(kShifterId + 4), "beaten it comes back as two, three, four, then never again; kept in the save (%s)", waves.c_str());
         }
         {   // the Shifter: watched and left alone, run at, struck; its places; its body between the thin shape and him
             ShifterSettings S; S.looksFrom = S.looksTo = 3; ShifterRun r; r.rng = 5; r.wait = 0; ShifterMemory m; ShifterSenses in; in.inZone = true; int looks = 0, early = 0; double lastWant = 99; bool nearer = true, fought = false; double t = 0;

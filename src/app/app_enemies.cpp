@@ -17,7 +17,7 @@ V3 App::FoePos(const WorldObject& o) const {
     }
 bool App::FoeUp(const WorldObject& o) const { if (!IsFoe(o)) return false; if (o.kind != ObjKind::Dummy) return true; auto it = dummyRt.find(o.id); return it != dummyRt.end() && it->second.d.down <= 0; }   // (a dummy: not lying down)
 void App::FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from) {   // an arrow, a spell
-        if (o.kind == ObjKind::Enemy) { EnemyHurt(o, dmg, stun, at, from); return; }
+        if (o.kind == ObjKind::Enemy) { if (auto it = enemyRt.find(o.id); it != enemyRt.end() && !TwinTakes(it->second, Move::None, dmg, stun, from)) return; EnemyHurt(o, dmg, stun, at, from); return; }
         auto it = dummyRt.find(o.id); if (it != dummyRt.end()) { V3 p = FoePos(o); it->second.d.hitBy(dmg, stun, at, std::atan2(p.x - from.x, p.z - from.z) * 180 / 3.14159265358979); }
     }
 
@@ -108,7 +108,7 @@ void App::EnemyHits() {   // his blade (swept since the last frame) or his shiel
             const bool hit = heroCombat.move == Move::Bash ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, r.tall, rad) : bladeHas && bladePrevHas && (bladeHitsBody(r.body, bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], 0.05, &where) || bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, r.tall, rad, &where));   // (his bones as they are now, or the middle of him)
             if (!hit) continue; r.swingBy = heroCombat.swing;
             float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
-            const EnemyDef* ed = enemyBook.find(o.enemy.type); BladeSound(heroCombat.move == Move::Bash, !ed || ed->blood, where); EnemyHurt(o, moveDamage(heroCombat.move) * dm, moveStun(heroCombat.move) * sm, where, player.feet); SkillUse(use);
+            const EnemyDef* ed = enemyBook.find(o.enemy.type); BladeSound(heroCombat.move == Move::Bash, !ed || ed->blood, where); float hurt = moveDamage(heroCombat.move) * dm, stag = moveStun(heroCombat.move) * sm; const Move by = heroCombat.move; if (!TwinTakes(r, by, hurt, stag, player.feet)) { if (heroCombat.move != by) return; continue; } EnemyHurt(o, hurt, stag, where, player.feet); SkillUse(use);
         }
     }
 
@@ -124,7 +124,7 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
             ParticleSettings ps; ps.rate = 0; ps.burst = 34; ps.life = 0.35f; ps.spread = 180; ps.speed = 5; ps.gravity = -8; ps.size0 = 0.06f; ps.size1 = 0.01f; ps.glow = 4; ps.shape = PShape::Spark; SpawnFx(ps, at, { 0, 1, 0 }, 0xFFD890);
             EnemySound(d, r, EnemyDef::Stagger); ClipEvent("parry_works", at); SkillUse("shield"); return;
         }
-        (void)o; HurtPlayer(r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name);
+        (void)o; HurtPlayer(!r.own.empty() && r.twin ? shiftSet.trueDamage * twinDamage(r.twin->cut.move) : r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name);
     }
 
 void App::EnemiesStep(double dt) {
@@ -134,8 +134,9 @@ void App::EnemiesStep(double dt) {
         const double PI = 3.14159265358979, D = PI / 180; enemyLookBudget = 1.0;
         const bool cutting = heroCombat.move != Move::None && heroCombat.move != Move::Bash, began = cutting && heroCombat.piece == Piece::Windup && (heroCombat.move != heroCutSeen || heroCombat.t < heroCutT); heroCutSeen = cutting ? heroCombat.move : Move::None; heroCutT = heroCombat.t;   // (he begins a cut)
         const double pxb = HeroBodyScale() / 16.0; std::set<uint32_t> seen;
+        TwinsWatch(dt);
         // those who fight him together share one mind (enemypack.h): who goes where round him, who strikes when
-        std::vector<PackFoe> foes; for (const WorldObject& o : objects) { if (o.kind != ObjKind::Enemy || Gone(o)) continue; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || !it->second.run.set) continue; foes.push_back({ o.id, it->second.pos, it->second.run.st, d->atOnce, enemyRing(*d, pxb * d->size), d->call }); }
+        std::vector<PackFoe> foes; for (const WorldObject& o : objects) { if (o.kind != ObjKind::Enemy || Gone(o)) continue; auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || !it->second.run.set) continue; foes.push_back({ o.id, it->second.pos, !it->second.own.empty() && it->second.twin && it->second.twin->cut.move != Move::None ? EnemyState::Attack : it->second.run.st, d->atOnce, enemyRing(*d, pxb * d->size), d->call }); }
         const V3 lk = player.forward(); const bool open = (heroSt.over >= 0 && heroSt.overDrink) || !stam.can(1, playRules.staminaLimits);
         std::map<uint32_t, PackOrder> orders = enemyPack.step(foes, player.feet, std::atan2(lk.x, lk.z), open, [&](V3 a, V3 b) { return SeesFrom(a + V3{ 0, 1.4, 0 }, b + V3{ 0, 1.4, 0 }); }, [&](V3 a, V3 b) { return enemyStraight(*world, a, b); }, dt * difficulty(journeyHard).speed);
         for (WorldObject& o : objects) {
@@ -166,10 +167,10 @@ void App::EnemiesStep(double dt) {
             s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage && !scene.on; s.mayAttack = !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay; s.swung = began; s.moves = MovesOf(*d); s.mayAttack = s.mayAttack && !SceneOn();
             V3 goal = player.feet; if (auto w = orders.find(o.id); w != orders.end()) { const PackOrder& q = w->second; goal = q.goal; s.mayAttack = s.mayAttack && q.may; s.start = q.start; s.together = q.together; s.called = q.called && !player.flying; s.arc = q.arc; s.ring = enemyRing(*d, px); s.drift = q.drift; s.mood = q.mood; s.open = open; if (q.warn) EnemySound(*d, r, EnemyDef::Notice); }
             const EnemyState stWas = r.run.st; const double edt = dt * (stWas == EnemyState::Stagger || stWas == EnemyState::Collapse || stWas == EnemyState::Pile || stWas == EnemyState::Rise ? 1.0 : (double)difficulty(journeyHard).speed);   // (faster or slower altogether; down on his knee: always as long)
-            enemyStep(*d, m, r.run, s, px, edt);
+            double angle = s.angle; const bool twin = TwinOn(o, r, m); if (twin) TwinStep(o, r, *d, s, goal, angle, px, edt); else enemyStep(*d, m, r.run, s, px, edt);
             for (int q = 0; q < EnemyDef::SOUNDS; q++) if (r.run.sounds & (1u << q)) EnemySound(*d, r, q); r.run.sounds = 0;
             if (r.run.leap) BossLeaps(r, *d, px); if (r.run.back) BossSmoke(r.pos, r.tall, true);
-            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : goal, s.angle, s.homeTurn, r.tall, px, edt, enemyLookBudget);
+            enemyWalk(*world, r, r.run, r.run.st == EnemyState::Home ? r.home : goal, angle, s.homeTurn, r.tall, px, edt, enemyLookBudget);
             if (r.run.st == EnemyState::Home && r.noWay > 4 && !NpcSeen(r.pos) && !NpcSeen(r.home)) { r.pos = r.home; r.heading = r.homeHeading; r.noWay = 0; }   // (no way back: put there once nobody looks)
             if (r.pos.y < -64) { evSlain.insert(o.id); r.run.dead = true; r.run.hp = 0; r.run.st = EnemyState::Pile; r.pos = r.home; }
             // in each other: they make room
@@ -181,6 +182,7 @@ void App::EnemiesStep(double dt) {
             for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
             EnemyPose(o, r, *d, m, dt);
             // his blade against the hero
+            if (twin && r.twin->cut.move == Move::Bash) { if (r.run.active && r.struck != r.run.swing && !play.dead() && heroFin.which < 0) TwinBash(r); continue; }
             const bool bodyHits = r.run.active && r.run.part == 0 && r.run.atk >= 0 && r.run.atk < (int)d->attacks.size() && !d->attacks[r.run.atk].body.empty();   // (with his shoulder)
             if (bodyHits && r.struck != r.run.swing && !play.dead() && heroFin.which < 0) { int bone = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == d->attacks[r.run.atk].body) bone = i; for (const BodyBox& b : r.body) if (b.part == bone && r.struck != r.run.swing && sphereHits(b.c, 0.15 + std::max({ length(b.x), length(b.y), length(b.z) }), player.feet, player.height, player.halfW)) EnemyStrike(o, r, *d); }
             else if (r.run.active && !bodyHits && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && heroFin.which < 0 && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
@@ -193,6 +195,7 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         const int c = m.findClip(r.run.clip); std::vector<double> pose = m.pose(c, 0);
         if (c >= 0) { const double L = std::max(0.02, (double)m.clips[c].length); const EnemyState st = r.run.st; const bool loop = st == EnemyState::Idle ? r.run.clip != d.prefix + "idle_skull" : st == EnemyState::Chase || st == EnemyState::Guard || st == EnemyState::Pile || st == EnemyState::Home || (st == EnemyState::Stagger && r.run.clip == d.prefix + "stunned");
             if (st == EnemyState::Finished) pose = poseBetween(m, c, (float)std::clamp(r.run.ct, 0.0, L)); else pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
+        if (r.run.st != EnemyState::Guard) r.own.clear(); if (r.own.size() == pose.size()) pose = r.own;   // (its own hand)
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
         r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale; if (o.id == kShifterId) { r.at.pos = r.at.pos + shiftSpot.side * (shiftSpot.shift * shiftOut); r.at.roll = ShifterRoll(r.at.yaw); }   // (leaning out from behind its cover)
@@ -202,8 +205,9 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         int grip = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "l_grip") grip = i;
         WeaponDef own; const WeaponDef* wd = EnemyWeapon(d, m, own) ? &own : nullptr; auto wm = wd ? meshModels.find(wd->model) : meshModels.end();
         if (wm != meshModels.end() && placeWeapon(m, pose, r.at, wd->hand, wm->second, wd->grip, r.swordAt)) { r.sword = true; if (length(wd->bladeTip - wd->bladeBase) > 1e-6) { r.blade1[0] = weaponPoint(wm->second, r.swordAt, wd->bladeBase); r.blade1[1] = weaponPoint(wm->second, r.swordAt, wd->bladeTip); r.bladeOn = true; } }
+        r.shield = false; if (isShifter(o.id) && shiftForm >= 3 && !HeroTwoHanded() && !HeroShield().empty()) for (const WeaponDef& w : game.weapons) if (w.name == HeroShield()) if (auto sm = meshModels.find(w.model); sm != meshModels.end()) r.shield = placeWeapon(m, pose, r.at, w.hand, sm->second, w.grip, r.shieldAt);   // (his shield, too)
         if (!r.bladeOn && grip >= 0) { const V3 j = m.jointRest(grip); const std::vector<V3> q = m.partCarry(pose, grip, { j, j + V3{ 0, 0, -21.3 } * (1 / (16 * m.unitScale)) }); r.blade1[0] = W(q[0]); r.blade1[1] = W(q[1]); r.bladeOn = true; }
-        if (NpcSeen(r.pos) || !r.posed || scene.on || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose), o.id == kShifterId ? shiftHair : -1); r.gpu.mesh = true; r.gpu.tex = o.id == kShifterId ? shiftSkin : GpuModel(d.model).tex; r.posed = true; }
+        if (NpcSeen(r.pos) || !r.posed || scene.on || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose), isShifter(o.id) ? shiftHair : -1); r.gpu.mesh = true; r.gpu.tex = isShifter(o.id) ? shiftSkin : GpuModel(d.model).tex; r.posed = true; }
         if (length(r.pos - player.feet) < 8 || !d.cape.empty()) r.body = bodyBoxes(m, pose, nullptr, nullptr, r.at); else r.body.clear();   // his bones, for blades
         CapeStep(r, d, m, dt);
         // the eyes: a small steady glow in front of each
@@ -219,7 +223,7 @@ void App::DrawEnemies(int pass, V3 cam) {
         for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (!r.posed || r.gone) continue; auto lu = lumenLights.find(kv.first); drawLumen = lu == lumenLights.end() ? 0.f : lu->second.body(); if (r.run.hidden) { drawLumen = 0; continue; } bool burns = false; if (r.run.dead) for (const WorldObject& o : objects) if (o.id == kv.first) if (const EnemyDef* d = enemyBook.find(o.enemy.type)) if (const float f = BossFire(r, *d); f < 0) { drawLumen = f; burns = true; }
             if (drawLumen > -2) { DrawObject(r.at, pass, cam, &r.gpu); if (r.capeOn) DrawObject(r.capeAt, pass, cam, &r.capeGpu); } if (burns) drawLumen = 0; if (r.run.dead && inv.has(kv.first)) { drawLumen = 0; continue; }   // (pulled out: his)
               // (a boss burns; his sword doesn't)
-            if (r.sword && (kv.first != kShifterId || shiftSwordShows)) DrawObject(r.swordAt, pass, cam, kv.first == kShifterId && shiftDark && shiftSwordOf == r.swordAt.model ? &shiftSword : nullptr); drawLumen = 0; }
+            if (r.shield) DrawObject(r.shieldAt, pass, cam); if (r.sword && (!isShifter(kv.first) || shiftSwordShows)) DrawObject(r.swordAt, pass, cam, isShifter(kv.first) && shiftDark && shiftSwordOf == r.swordAt.model ? &shiftSword : nullptr); drawLumen = 0; }
     }
 
 void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, damage numbers

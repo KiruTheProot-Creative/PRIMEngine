@@ -34,6 +34,7 @@
 #include "../game/enemy.h"
 #include "../game/enemypack.h"
 #include "../game/shifter.h"
+#include "../game/twin.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
 #include "../game/archery.h"
@@ -923,7 +924,7 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false, introduced = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; };   // gone: he has turned into light; leftAt: where he vanished
+        int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false, introduced = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; std::shared_ptr<Twin> twin; std::vector<double> own; V3 twinAt{ 0, 0, 0 }; bool shield = false; WorldObject shieldAt; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)
     std::map<std::string, EnemyMoves> enemyMoves; void LoadEnemyMoves(); const EnemyMoves* MovesOf(const EnemyDef& d) const; bool EnemyWeapon(const EnemyDef& d, const MeshModel& m, WeaponDef& w) const;
@@ -945,12 +946,17 @@ struct App {
     std::map<std::string, CapeShape> capeShapes; const CapeShape* CapeOf(const std::string& model); void CapeStep(EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt);
     bool BossBeaten(uint32_t id) const { return evHeld.count(id) > 0; } int BossSwordInReach(V3* at = nullptr) const; void BossSwordTake(uint32_t id); void BossItem(EnemyDef& d);   // beaten for good (rests don't bring him back); his sword in the floor
     void BossBar(ImDrawList* dl); std::string BossCuts(const EnemyDef& d) const; bool BossHealthKey(WPARAM k); std::vector<V3> BodyPoints(const EnemyRt& r, const MeshModel& m, size_t want, uint32_t seed) const; bool EnemyAway(uint32_t id) const { auto it = enemyRt.find(id); return it != enemyRt.end() && it->second.run.hidden; }
-    void LumenStep(double dt); void LumenPay(LumenLight& l); void LumenSettle(bool drop); int LumenOwed() const; bool LumenTurns(uint32_t id, const EnemyDef& d) const { return !d.boss && id != kShifterId; }
+    void LumenStep(double dt); void LumenPay(LumenLight& l); void LumenSettle(bool drop); int LumenOwed() const; bool LumenTurns(uint32_t id, const EnemyDef& d) const { return !d.boss && !isShifter(id); }
     // the Shifter (app_shifter.cpp; shifter.h): how far it is in each dark zone, the one that is out now, its body and picture
     std::map<std::string, SaveGame::Shifted> shifterMem; ShifterRun shiftRun; ShifterSettings shiftSet; std::string shiftZone, shiftBodyKey; MeshModel shiftBody, shiftShape; std::vector<uint8_t> shiftHead; ComPtr<ID3D11ShaderResourceView> shiftSkin; ModelGpu shiftSword; std::string shiftSwordOf;
     // hiding: the place it has, how far it leans out of it (0 hidden .. 1), where the eye was when it was chosen; looking for a place a little each frame; its buffers, kept
     ShifterSpot shiftSpot, shiftBest; double shiftOut = 0, shiftRe = 0; V3 shiftEye{ 0, 0, 0 }; int shiftTries = -1; ModelGpu shiftGpu; double shiftSlowest = 0;
     double ShifterRoll(double yaw) const { const double a = yaw * 3.14159265358979 / 180; return (shiftSpot.side.x * std::cos(a) - shiftSpot.side.z * std::sin(a) >= 0 ? 1 : -1) * shiftSpot.lean * shiftOut; }
+    // finished, it fights with its own mouse and keyboard (app_twin.cpp; twin.h). EnemyRt::own: its pose while it does
+    Habits habits; ActWatch heroWatch; int twinParries = 0, twinBlocks = 0; HeroSeen HeroAsSeen() const; TwinRules TwinsRules(double px) const; bool TwinOn(const WorldObject& o, EnemyRt& r, const MeshModel& m); void TwinsWatch(double dt);
+    void TwinStep(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const EnemySenses& s, V3& goal, double& angle, double px, double dt); bool TwinTakes(EnemyRt& r, Move by, float& dmg, float& stagger, V3 from); void TwinBash(EnemyRt& r);
+    // beaten, it comes back with one more of it: this many are still to come, in this long; how long each has lain there
+    int shiftMore = 0, shiftMoreTries = 0; double shiftMoreT = 0; std::map<uint32_t, double> shiftLies; bool ShifterOneMore(const EnvZone& home); void ShifterGone(uint32_t id, bool smoke); void ShifterSmoke(V3 at, double half); void ShifterFighting(double dt, const EnvZone* home, bool inZone, bool heroOk);
     bool ShifterPeeks(double dt); bool ShifterSearch(const EnvZone& home, double form); void ShifterTell(int k, V3 at);
     int shiftHair = 0; double shiftForm = -1, shiftDist = 99, shiftLieT = 0, shiftPoseAt = 0; std::string shiftClip; ArmorPicture heroSkinPic; bool shiftSwordShows = false, shiftDark = false;
     void ShifterLoad(); void ShifterKeep(); bool ShifterReady(); void ShifterStep(double dt); void ShifterTake(bool smoke); void ShifterFights(); bool ShifterMayHit(const WorldObject& o); void ShifterHeroDied(); void ShifterRested(); bool ShifterSeen(V3 feet, bool* middle = nullptr) const; bool ShifterShows(const ShifterSpot& s, double out, bool* middle = nullptr) const; void ShifterShape(double form); void ShifterUI(); WorldObject* ShifterObject(); const EnvZone* ShifterZoneNow() const;
