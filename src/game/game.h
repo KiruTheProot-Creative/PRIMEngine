@@ -250,6 +250,8 @@ struct HillFog {
     float cover = 0.55f, patch = 90;                // how much of the band is fog (0 a few scraps .. 1 closed), how large a bank is (blocks)
     float drift = 1; bool comes = false;            // how fast it creeps along; only in the morning, the evening and wet weather
     float now(float hour, float rain, float wet, float weatherFog) const;   // how thick at this hour, in this weather
+    float billows() const;                          // a low layer (fog on the ground): how many billows go into one pattern. 0: a tall band
+    float denser() const;                           // a low layer is thicker, or nothing of it would be seen
     float period() const;                           // the size of its pattern: goes into 14400 blocks a whole number of times (the picture's world repeats there)
 };
 struct WorldInfo {

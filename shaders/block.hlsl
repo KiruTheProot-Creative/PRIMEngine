@@ -63,7 +63,7 @@ cbuffer Frame : register(b0)
     float4 gVisFx2;                 // x how far up you look (-1..1), y how fast the view turns sideways (signed), z the face in the glass (0..1), w the splat's clock (s)
     float4 gVisSplat;               // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
     float4 gHill;                   // fog in the hills: x how thick (a block), y from, z to which height (world Y), w how much of it is closed (0..1)
-    float4 gHill2;                  // x 1 / the size of its pattern, yz how far it has crept (in patterns)
+    float4 gHill2;                  // x 1 / the size of its pattern, yz how far it has crept (in patterns), w a low layer (fog on the ground): billows in one pattern (0: a tall band)
     float4 gBlocks;                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z the fading clock (s, see fadeOf), w glow animations' clock (s)
 };
 // pixelated shadows (gAA.w: 16 or 32 a block): the spot a shadow is looked up at snapped to a grid on the surface, like the textures' pixels
@@ -1487,6 +1487,19 @@ float4 upLow(Texture2D t, int2 px, float lz)   // the four smaller pixels around
     return w > 1e-3 ? s / w : best;   // (nothing alike around: the closest in distance)
 }
 
+float4 upLowSoft(Texture2D t, int2 px, float lz)   // the sixteen around, softer: clouds and far fog, whose steps begin at a different spot in each pixel, without that grain
+{
+    float2 ls; t.GetDimensions(ls.x, ls.y); float2 ratio = gDepth.zw / ls;
+    float2 p = (float2(px) + 0.5) / ratio - 0.5, b = floor(p), f = p - b; int2 hi = int2(ls) - 1; float4 s = 0; float w = 0;
+    [loop] for (int k = 0; k < 16; k++)
+    {
+        int2 o = int2(k & 3, k >> 2) - 1; int2 q = clamp(int2(b) + o, int2(0, 0), hi);
+        float2 d = abs(f - float2(o)), c = d < 1 ? (4 - 6 * d * d + 3 * d * d * d) / 6 : pow(max(2 - d, 0), 3) / 6;
+        float ww = c.x * c.y * exp(-abs(lowLz(q, ratio) - lz) / (lz * 0.04 + 0.08)); s += t.Load(int3(q, 0)) * ww; w += ww;
+    }
+    return w > 1e-2 ? s / w : upLow(t, px, lz);
+}
+
 float4 PS_AO(SkyOut i) : SV_Target
 {
     int2 px = min(int2((i.ndc * float2(0.5, -0.5) + 0.5) * gDepth.zw), int2(gDepth.zw) - 1);   // (whatever the smaller picture's size)
@@ -2099,6 +2112,7 @@ float hillFogAt(float3 p, float eat)   // p: world position; how thick (per bloc
     float d = saturate((n.x * 0.75 + n.y * 0.25 - (0.66 - 0.5 * gHill.w)) / 0.26) * shape;
     return saturate(d - (1 - f.y) * 0.95 * eat * (1 - d)) * gHill.x;
 }
+float bankBelow(float x) { x = max(x, 0); return x < 1 ? x * x * x * (1 - 0.5 * x) : x - 0.5; }   // (all of a smoothstep from 0 up to x)
 float3 hillLit(float mu, float od, float3 sky, float t)   // its light: the sun through what lies before it (od), the sky; far away it takes the haze's colour, as the land does
 {
     float phase = lerp(phaseHG(mu, -0.2), phaseHG(mu, 0.6), 0.6) * 12.566, dark = 1 - gWeather.z * 0.6;
@@ -2120,14 +2134,15 @@ float fogSun(float3 s0, float3 sd, float3 sx, float3 sy, float t0, float t1, flo
     }
     return lerp(open, s / 4, near);
 }
-float4 fogCell(float3 rel, float3 dir, float t, float sunIn)   // sunIn: the sun there (below 0: one look, as it was)   // what one spot of the air gives off (rgb, per block) and how thick it is (a)
+// yc: the camera's height plus this cell's lower end, middle and upper end: the mist is what the whole cell holds, not what one random spot of it does (that was grain)
+float4 fogCell(float3 rel, float3 dir, float t, float sunIn, float3 yc)   // sunIn: the sun there (below 0: one look, as it was)   // what one spot of the air gives off (rgb, per block) and how thick it is (a)
 {
     float y = gCamPos.y + rel.y;
     float3 E = 0; float sigma = 0;
     if ((gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0) && t < 192)
     {
-        float dl = lookFogAt(y);
-        float d = gVolume.y * exp(-max(y - 1, 0) / 7) + gVolume.y * 0.06 + gEnv.w + dl;
+        float dl = (lookFogAt(yc.x) + lookFogAt(yc.y) * 4 + lookFogAt(yc.z)) / 6;
+        float d = gVolume.y * dot(exp(-max(yc - 1, 0) / 7), float3(1, 4, 1) / 6) + gVolume.y * 0.06 + gEnv.w + dl;
         float open = gOcc.x > 0.5 ? skyAt(rel) : 1;
         float sun = sunIn < 0 ? open : sunIn;
         if (gSunDir.w > 0.5 && sunIn < 0)
@@ -2143,7 +2158,7 @@ float4 fogCell(float3 rel, float3 dir, float t, float sunIn)   // sunIn: the sun
         E += ((gSunColor.rgb * sun * phase * 0.18 * gOcc.z + amb * open) * tint) * d + gLookFogCol.rgb * gLookFogCol.w * dl;
         sigma += d;
     }
-    if (gHill.x > 0 && gFogJ.z > 0 && t < 192 && gCamPos.y + rel.y > gHill.y && gCamPos.y + rel.y < gHill.z)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
+    if (gHill.x > 0 && gHill2.w < 0.5 && gFogJ.z > 0 && t < 192 && gCamPos.y + rel.y > gHill.y && gCamPos.y + rel.y < gHill.z)   // the fog in the hills, near you: here it is steady and ends exactly at what stands in it (on the small picture every blade of grass made it jump)
     {
         float3 p = gCamPos.xyz + rel; float reach = max(gFogRange.y, 200) * 1.1;
         float d = hillFogAt(p, saturate(1.3 - t / reach)) * saturate((reach - t) / (reach * 0.25)) * lerp(gOcc.x > 0.5 ? gOcc.y : 1, 1, saturate(t / 60));
@@ -2191,6 +2206,7 @@ void PS_FogGrid(SkyOut i)   // one column of the grid per pixel (the grid's size
     float2 cell = float2(xy) + rnd.xy;
     float3 dir = fogDir(cell);
     float3 S = 0; float T = 1;
+    float3 dirC = gFogJ.z > 0 ? fogDir(float2(xy) + 0.5) : dir;   // (the cell's middle)
     bool shafts = gFogJ.z > 0 && gSunDir.w > 0.5 && (gVolume.y > 0 || gEnv.w > 0 || gLookFog.x > 0);
     float3 s0 = mul(float4(0, 0, 0, 1), gCascVP[3]).xyz, d0 = fogDir(float2(xy)), sd = mul(float4(d0, 1), gCascVP[3]).xyz - s0;
     float3 sx = mul(float4(fogDir(float2(xy) + float2(1, 0)), 1), gCascVP[3]).xyz - s0 - sd, sy = mul(float4(fogDir(float2(xy) + float2(0, 1)), 1), gCascVP[3]).xyz - s0 - sd;
@@ -2200,10 +2216,10 @@ void PS_FogGrid(SkyOut i)   // one column of the grid per pixel (the grid's size
         float t0 = fogT(z), t1 = fogT(z + 1), t = lerp(t0, t1, gFogJ.z > 0 ? frac(rnd.z + z * 0.618034) : gFogR.y);
         float3 rel = dir * t;
         float sun = -1; if (shafts && t < 192) sun = fogSun(s0, sd, sx, sy, t0, t1, rnd, gOcc.x > 0.5 ? skyAt(rel) : 1);
-        float4 c = fogCell(rel, dir, t, sun);
+        float4 c = fogCell(rel, dirC, t, sun, gFogJ.z > 0 ? gCamPos.y + dirC.y * float3(t0, (t0 + t1) * 0.5, t1) : (gCamPos.y + rel.y).xxx);
         if (gFogR.z > 0)   // what this spot was the frame before: where it was on that frame's grid
         {
-            float3 relP = rel + gHistCam.xyz;
+            float3 relP = (gFogJ.z > 0 ? dirC * ((t0 + t1) * 0.5) : rel) + gHistCam.xyz;
             float4 h = mul(float4(relP, 1), gHistVP);
             if (h.w > 1e-3)
             {
@@ -2232,7 +2248,20 @@ float4 fogGridAt(float2 ndc, float dist)   // the air between the camera and thi
 {
     float zc = fogZ(min(dist, gFogR.x));
     float2 uv = ndc * float2(0.5, -0.5) + 0.5;
-    float4 g = gFogGrid.SampleLevel(gClamp, float3(uv, (zc - 0.5) / gFogG.z), 0);   // (a slice holds what is added up to its far end)
+    float4 g;
+    if (gFogJ.z > 0)   // smooth in all three directions (a cubic B-spline out of eight looks): the plain look showed the cells as specks and their shells as rings
+    {
+        float3 p = float3(uv * gFogG.xy, zc - 0.5) - 0.5, b = floor(p), f = p - b, f2 = f * f, f3 = f2 * f;
+        float3 w0 = (1 - 3 * f + 3 * f2 - f3) / 6, w1 = (4 - 6 * f2 + 3 * f3) / 6, w3 = f3 / 6, w2 = 1 - w0 - w1 - w3, s0 = w0 + w1, s1 = w2 + w3;
+        float3 a0 = (b - 0.5 + w1 / s0) / gFogG.xyz, a1 = (b + 1.5 + w3 / s1) / gFogG.xyz;
+        g = 0;
+        [unroll] for (int k = 0; k < 8; k++)
+        {
+            float3 o = float3(k & 1, (k >> 1) & 1, k >> 2), w = lerp(s0, s1, o);
+            g += gFogGrid.SampleLevel(gClamp, lerp(a0, a1, o), 0) * (w.x * w.y * w.z);
+        }
+    }
+    else g = gFogGrid.SampleLevel(gClamp, float3(uv, (zc - 0.5) / gFogG.z), 0);   // (a slice holds what is added up to its far end)
     float k = saturate(zc);
     return lerp(float4(0, 0, 0, 1), g, k);
 }
@@ -2384,6 +2413,7 @@ float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through
     float reach = max(gFogRange.y, 200) * 1.1, dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y;   // (no farther than there is land)
     float ta = (gHill.y - gCamPos.y) / dy, tb = (gHill.z - gCamPos.y) / dy;
     float t0 = max(min(ta, tb), gFogG.w > 0.5 && gFogJ.z > 0 ? gFogR.x : 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0);
+    if (gHill2.w > 0.5) len = 0;   // (a low layer: at full size, lowFog)
     float jitter = ign(i.pos.xy), mu = dot(dir, gSunDir.xyz);
     float3 sky = lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), S = 0;
     float T = 1, closed = gOcc.x > 0.5 ? gOcc.y : 1, k = 0;
@@ -2393,6 +2423,33 @@ float4 PS_HillFog(SkyOut i) : SV_Target   // what it adds (rgb) and lets through
         float3 p = gCamPos.xyz + dir * t;
         float d = hillFogAt(p, saturate(1.3 - t / reach)) * saturate((reach - t) / (reach * 0.25)) * lerp(closed, 1, saturate(t / 60));   // (thin around him under a roof: none in caves and houses)
         float a = exp(-d * dt); S += T * hillLit(mu, hillFogAt(p + gSunDir.xyz * 16, 0) * 32, sky, t) * (1 - a); T *= a; k += 1;
+    }
+    return float4(hdrSafe(S), T);
+}
+
+// a low layer of fog on the ground, for every pixel of the picture by itself: thinner than the cells of the fog grid it came out as specks, and as rings
+// seen from above (the grid's round shells cutting through it). No random spots here: what a step holds is summed up exactly from its lower to its upper end
+float4 lowFog(float3 dir, float dist)   // what it adds (rgb) and lets through (a)
+{
+    float reach = max(gFogRange.y, 200) * 1.1, dy = abs(dir.y) < 1e-4 ? 1e-4 : dir.y, H = gHill.z - gHill.y;
+    float ta = (gHill.y - gCamPos.y) / dy, tb = (gHill.z - gCamPos.y) / dy;
+    float t0 = max(min(ta, tb), 0), len = max(min(min(dist, reach), max(ta, tb)) - t0, 0);
+    if (len <= 0) return float4(0, 0, 0, 1);
+    float mu = dot(dir, gSunDir.xyz), T = 1, closed = gOcc.x > 0.5 ? gOcc.y : 1, bend = saturate(len / 24) * 0.65, low = 0.45 + 0.3 * gHill.w;
+    float3 sky = lerp(gSkyHorizon.rgb, gSkyTop.rgb, pow(saturate(dir.y), 0.45)), S = 0;
+    [loop] for (int k = 0; k < 12; k++)
+    {
+        float u0 = k / 12.0, u1 = (k + 1) / 12.0; u0 *= lerp(1, u0, bend); u1 *= lerp(1, u1, bend);   // (finer near you)
+        float a0 = t0 + len * u0, a1 = t0 + len * u1, t = (a0 + a1) * 0.5, dt = a1 - a0;
+        float3 p = gCamPos.xyz + dir * t;
+        float3 q = float3(p.x + p.y * 0.7, p.y * 1.7, p.z - p.y * 0.4) * gHill2.x + float3(gHill2.y, 0, gHill2.z);
+        float2 n = gNoise.SampleLevel(gLinear, q, 0).rg, f = gNoise.SampleLevel(gLinear, (p * gHill2.x + float3(gHill2.y, 0, gHill2.z)) * gHill2.w, 0).rg;
+        float w = lerp(0.5, saturate((f.x * 0.6 + f.y * 0.4 - 0.34) / 0.32), saturate(1.6 - dt / 7));   // billows (a step longer than they are wide: evened out)
+        float top = saturate((n.x * 0.75 + n.y * 0.25 - (0.66 - 0.5 * gHill.w)) / 0.26) * (low + (1 - low) * w);   // how high it stands here (of the layer)
+        float h0 = (gCamPos.y + dir.y * a0 - gHill.y) / H, h1 = (gCamPos.y + dir.y * a1 - gHill.y) / H, x0 = (top - h0) / 0.4, x1 = (top - h1) / 0.4;
+        float d = abs(x0 - x1) > 0.01 ? (bankBelow(x0) - bankBelow(x1)) / (x0 - x1) : smoothstep(0, 1, (x0 + x1) * 0.5);
+        d *= gHill.x * saturate((reach - t) / (reach * 0.25)) * lerp(closed, 1, saturate(t / 60));
+        float a = exp(-d * dt); S += T * hillLit(mu, gHill.x * max(top - (h0 + h1) * 0.5, 0) * H * 1.4, sky, t) * (1 - a); T *= a;
     }
     return float4(hdrSafe(S), T);
 }
@@ -2416,8 +2473,9 @@ float4 PS_Volume(SkyOut i) : SV_Target   // full size: the picture seen through 
     float zb = gSceneDepth.Load(int3(px, 0));
     float dist = zb >= 1 ? 1e9 : gDepth.x * gDepth.y / (gDepth.y - zb * (gDepth.y - gDepth.x)) / max(dot(dir, gCamF.xyz), 1e-3);
     float lz = zb >= 1 ? 1e5 : linDepth(zb);
-    float4 air = upLow(gVolLow, px, lz);
+    float4 air = 0; if (gFogJ.z > 0 || gFogG.w < 0.5) air = upLowSoft(gVolLow, px, lz); else air = upLow(gVolLow, px, lz);
     scene = scene * air.a + (gEnvPart.z > 0.5 ? 0 : air.rgb);
+    if (gHill.x > 0 && gHill2.w > 0.5 && gEnvPart.z < 0.5) { float4 lf = lowFog(dir, dist); scene = scene * lf.a + lf.rgb; }   // fog on the ground
     if (gFogG.w > 0.5 && gEnvPart.z < 0.5) { float4 fg = fogGridAt(i.ndc, dist); scene = scene * fg.a + fg.rgb; }   // the fog grid (smooth fog): fog, light shafts and glowing lights, already added up
     // under water / in lava: the view gets murky (and then what the water adds on top: the light shafts)
     if (gEnvPart.z > 0.5)

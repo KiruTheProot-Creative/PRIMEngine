@@ -100,7 +100,7 @@ int App::RunQuickLook() {
                     fogSteady = k == 0 ? 0.f : 1.f; if (k == 2) info.hillFog.amount = 0; fogHistOk = false; std::vector<uint8_t> p1, p2, heat; double sum = 0; int got = 0; const int warm = k == 2 ? 3 : 9;
                     for (int f = 0; f < warm + (k == 2 ? 1 : 5); f++) {
                         frameNo++; RenderWorld(backRTV.Get()); if (f < warm) { swap->Present(0, 0); retired.clear(); continue; }
-                        std::vector<uint8_t> px; SaveShot(sc && f == warm ? shotDir + "/rain_fog_" + (k == 0 ? "was" : k == 1 ? "now" : "none") + ".png" : "", &px); swap->Present(0, 0); retired.clear();
+                        std::vector<uint8_t> px; SaveShot(f == warm ? shotDir + (sc ? "/rain_fog_" : "/god_rays_") + (k == 0 ? "was" : k == 1 ? "now" : "none") + ".png" : "", &px); swap->Present(0, 0); retired.clear();
                         if (p2.size() == px.size() && !px.empty()) {
                             if (heat.empty()) heat.assign(px.size(), 0); double s = 0;
                             for (size_t q = 0; q < px.size(); q++) { if ((q & 3) == 3) { heat[q] = 255; continue; } const double d = std::abs(p1[q] - (p2[q] + px[q]) * 0.5); s += d; heat[q] = (uint8_t)std::min(255.0, heat[q] + d * 8); }
@@ -116,6 +116,10 @@ int App::RunQuickLook() {
                     auto apart = [&](int a, int c) { double s = 0; for (size_t q = 0; q < last[a].size() && q < last[c].size(); q++) s += std::abs((int)last[a][q] - (int)last[c][q]); return s / std::max<size_t>(1, last[a].size()); };
                     const double was = apart(0, 2), now = apart(1, 2); fogMissing = now < was * 0.5; snprintf(t, sizeof t, "hill fog: it changes the picture by %.2f as it was, by %.2f now%s", was, now, fogMissing ? " - FAILED" : ""); Log(t);
                 }
+            }
+            for (int k = 0; k < 3; k++) {   // a thin layer on the ground: from the side, from above, and from above without it (smooth and full: no specks, no rings)
+                DemoShot sh = find("house_noon"); info.hillFog = HillFog{}; if (k < 2) { info.hillFog.amount = 1; info.hillFog.low = -2; info.hillFog.high = 2; info.hillFog.cover = 1; info.hillFog.patch = 400; }
+                if (k) { sh.target = sh.eye + V3{ 1, 0, 1 }; sh.eye.y += 30; } take(sh, k == 0 ? "ground_fog" : k == 1 ? "ground_fog_above" : "ground_fog_none", LightStyle::Classic, false);
             }
             frameDt = keepDt; fogSteady = 1; info.hillFog = keepH; fogHistOk = false;
         }

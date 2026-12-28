@@ -393,6 +393,8 @@ float HillFog::now(float hour, float rain, float wet, float weatherFog) const {
     const float m = std::exp(-std::pow((hour - 7) / 2.f, 2.f)), e = std::exp(-std::pow((hour - 20.5f) / 1.5f, 2.f));
     return std::clamp(amount, 0.f, 1.f) * std::clamp(std::max({ m, e * 0.7f, rain * 0.9f, wet * 0.8f, (weatherFog - 1) / 3 }), 0.f, 1.f);
 }
+float HillFog::billows() const { return high - low < 24 ? std::max(1.f, std::round(period() / 48)) : 0.f; }
+float HillFog::denser() const { return std::clamp(15.f / std::max(high - low, 2.f), 1.f, 5.f); }
 float HillFog::period() const { return 14400.f / std::max(1.f, std::round(14400.f / (std::clamp(patch, 20.f, 400.f) * 4))); }
 bool WorldInfo::load(const std::string& dir) {
     VIn f(dir + "/world.txt"); if (!f) return false;
