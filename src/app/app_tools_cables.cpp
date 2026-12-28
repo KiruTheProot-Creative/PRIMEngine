@@ -102,7 +102,7 @@ void App::ClimbDownGo() {   // over the edge in front of him, onto the ladder or
     }
 void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the hero do (with his body model; without one, the plain jump)
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on && !zoneRun.stage && !SceneOn();
+        bool fg = GetForegroundWindow() == hwnd || (bench.replay && bench.on), act = fg && Playing() && !play.dead() && !wheelOn && !talk.on && !zoneRun.stage && !SceneOn() && !doorWalk.on;
         if (talkClickHold && !ActDown(Act::Attack)) talkClickHold = false;   // (an answer was clicked: the click isn't an attack)
         act = act && !talkClickHold;   // (the magic wheel open: his hands are busy)
         {   // the target button (Zelda style): held, he faces where the camera looks and strafes, walks back and side-rolls; with enemies later it locks onto them
@@ -140,6 +140,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack))); heroUseHeld = act && ActDown(Act::Use);
         ZoneControls(c, keys, cf, cr);   // (a loading zone: it moves him)
         SceneControls(c, keys, cf, cr);   // (the scene before a boss's fight: he walks in)
+        DoorWalkControls(c, keys, cf, cr, dt);   // (a door he opened: he runs through)
         HeroRestStep(dt);
         if (heroSt.locked || heroResting || heroUse.kind) {   // (staggered, lying, getting up, a hard landing, resting, the start of a turn: the keys can't move him)
             c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; dodgeDown = false; crouchPress = false;

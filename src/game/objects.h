@@ -94,6 +94,7 @@ struct DoorSettings {
     SoundUse openSound, closeSound;                   // its own sounds (none: the game's door sounds, Player > Sounds)
     int hand = 0;                                     // by hand: 0 from both sides, 1 only from its front (then for good from both), 2 only from its back, 3 not at all (a lever, an event)
     bool heavy = false;                               // he pushes it open with both hands (door_push)
+    bool walk = true;                                 // opened by hand, he runs through by himself
     bool keep = false;                                // once open it stays open (remembered in the save)
 };
 

@@ -722,6 +722,18 @@ int main() {
         WorldObject t; t.yaw = 90; V3 m = doorNormal(t); bool turned = std::fabs(m.x - 1) < 1e-9 && std::fabs(m.z) < 1e-9 && m.y == 0;
         CHECK(side && way && past && reach && turned, "doors: which side, the doorway, passed through, in reach and faced");
         bool gate = doorReachSpan({ 2.4, 0, -1.2 }, n, 2.0, { 0, 0, 1 }) > 0.5 && doorReachSpan({ 2.4, 0, -1.2 }, n, 0.5, { 0, 0, 1 }) < 0 && doorReachScore({ 2.4, 0, -1.2 }, { 0, 0, 1 }) < 0 && doorReachSpan({ 0, 0, -1.5 }, n, 2.0, { 0, 0, -1 }) < 0;
+        {   // he runs through by himself: from beside the door into its middle, waiting for it, out clear on the other side; not over an edge, not against a wall, not when it stays shut
+            ModelFrame fr; fr.sx = 2; fr.sy = 3; fr.sz = 0.25; WorldObject o; o.id = 7; o.kind = ObjKind::Door; o.pos = { 100, 5, 50 }; o.door.w = 2; o.door.h = 3; const V3 mid = useMiddle(o, fr), dn = doorNormal(o), al{ dn.z, 0, -dn.x };
+            auto run = [&](V3 from, double opens, double dropAt, double wallAt, double& p, double& q, double& early, bool& ended) {
+                DoorWalk w; w.begin(o, fr, from); V3 f = from; const V3 way = w.way(); early = -9; double t = 0;
+                for (; t < 10 && w.on; t += 1 / 60.0) { p = dot(f - mid, way); const bool open = t >= opens; if (!open) early = std::max(early, p); V3 g = w.step(1 / 60.0, f, open, p + 0.8 > dropAt ? 9 : 0); V3 nf = f + g * (4.3 / 60); if (dot(nf - mid, way) < wallAt) f = nf; }
+                p = dot(f - mid, way); q = dot(f - mid, al); ended = !w.on; return t; };
+            double p, q, e; bool end; double t1 = run(mid + dn * 1.4 + al * 0.9, 0.5, 99, 99, p, q, e, end); const bool thr = end && p >= 2 && p < 2.2 && std::fabs(q) < 0.3 && e < -0.5 && t1 < 2.2;
+            run(mid - dn * 1.4, 0.3, 99, 99, p, q, e, end); const bool other = end && p >= 2; run(mid + dn * 1.4, 0.3, 1.2, 99, p, q, e, end); const bool edge = end && p < 1.2; run(mid + dn * 1.4, 0.3, 99, 0.9, p, q, e, end); const bool wall = end && p < 1; double t2 = run(mid + dn * 1.4, 99, 99, 99, p, q, e, end); const bool shut = end && p < -0.5 && t2 < 4.5;
+            CHECK(thr && other && edge && wall && shut, "doors: opened by hand he runs through by himself (%d%d%d%d%d)", thr, other, edge, wall, shut);
+            o.door.walk = false; std::vector<WorldObject> v{ o }, v2; saveObjects("/tmp/prim_doorwalk.txt", v); loadObjects("/tmp/prim_doorwalk.txt", v2); o.door.walk = true; v[0] = o; std::vector<WorldObject> v3; saveObjects("/tmp/prim_doorwalk.txt", v); loadObjects("/tmp/prim_doorwalk.txt", v3);
+            CHECK(v2.size() == 1 && !v2[0].door.walk && v3.size() == 1 && v3[0].door.walk, "doors: running through can be switched off, saved with the door");
+        }
         CHECK(gate, "doors: a wide gate is reached anywhere along it, not only by its middle");
     }
     {

@@ -117,10 +117,31 @@ void App::UseDo() {   // what it does
         heroUse = HeroUseRun{};   // (gone in the meantime)
     }
 
+void App::DoorWalkControls(Controls& c, V3& keys, V3 camFwd, V3 camRight, double dt) {   // through the door he opened, by himself (DoorWalk); pulling back stops it
+        if (doorWalkNext && !heroUse.kind) {
+            const uint32_t id = doorWalkNext; doorWalkNext = 0;
+            if (!heroSt.locked && !zoneRun.stage && !SceneOn()) for (const WorldObject& o : objects) if (o.id == id) if (FrameRef f = ModelOf(o)) { doorWalk.begin(o, *f, player.feet); doorWalkT = 0; }
+        }
+        if (!doorWalk.on) return;
+        if (zoneRun.stage || SceneOn() || play.dead() || player.flying || heroLedge || heroSwim || heroSt.locked || heroUse.kind || heroRollOn || talk.on || heroResting || heroFin.which >= 0) { doorWalk = DoorWalk{}; return; }
+        const V3 way = doorWalk.way(); doorWalkT += (float)dt; if (doorWalkT > 0.35f && dot(keys, way) < -0.5) { doorWalk = DoorWalk{}; return; }
+        bool there = false, open = false;
+        for (const WorldObject& o : objects) if (o.id == doorWalk.id) {
+            there = true; auto it = doorRt.find(o.id); if (it == doorRt.end() || it->second.blocks()) break;
+            const DoorRuntime& r = it->second; const float len = ClipLen(o.model, 0) * (o.door.heavy && ClipLen(o.model, 0) > 0.01f ? std::max(1.f, (kPushDone - kPushOpens) / ClipLen(o.model, 0)) : 1.f);
+            open = r.state == DoorRuntime::Open || r.clipTime >= len * 0.55f; break;   // (its halves are more than half out of the way)
+        }
+        if (!there) { doorWalk = DoorWalk{}; return; }
+        const bool ground = !player.onGround || world->groundBelow(player.feet + way * 0.8, 0.15, 1.3); const bool sprint = c.sprint;
+        const V3 go = doorWalk.step(dt, player.feet, open, ground ? 0 : 9); if (!doorWalk.on) return;   // (through: the keys are his again)
+        c = Controls{}; keys = go; const double l = std::hypot(go.x, go.z); heroMoveHeld = l > 0; heroDrawIdle = 0; if (l > 0) { keys = go * (1 / l); c.stick = true; c.stickX = (float)dot(go, camRight); c.stickY = (float)dot(go, camFwd); c.sprint = sprint && open; }
+    }
+
 void App::DoorOpens(const WorldObject& o) {   // by his hand: which side he opened it from; one-sided: open to both from now on; "stays open": for good
         FrameRef f = ModelOf(o); if (!f) return; Box3 b = objectBounds(o, *f); V3 c = (b.lo + b.hi) * 0.5;
         int s = doorSide(player.feet - c, doorNormal(o)); doorOpenerSide[o.id] = s ? s : 1; doorRt[o.id].open();
         if (o.door.hand) inv.taken[o.id] = -1;
+        doorWalkNext = o.door.walk ? o.id : 0;
         if (o.door.keep) evHeld.insert(o.id);
     }
 

@@ -211,7 +211,7 @@ void App::TravelTo(const std::string& worldName, const std::string& target) {
             editCam = player;   // this world's own editor camera stays as it was
             player.flying = flew; player.crouched = false; player.pitch = 0;   // (that camera may have been flying: he isn't)
             heroLedge = 0;
-            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; platRun.clear(); ContraptionsStop(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
+            inv.taken = takenByWorld[worldName]; doorRt.clear(); doorGpu.clear(); useAnim.clear(); heroUse = HeroUseRun{}; doorWalk = DoorWalk{}; doorWalkNext = 0; platRun.clear(); ContraptionsStop(); insideNow.clear(); breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear();
             if (!shotDir.size()) captureNext = true;
             EvStart(true);
             BeginLoading();   // (another world: the loading screen)
@@ -675,6 +675,8 @@ void App::DoorInspector(WorldObject& o, bool& ch_) {
         Prop("Heavy"); if (ImGui::Checkbox("##dheavy", &o.door.heavy) && o.door.heavy) o.door.keep = true;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("He pushes it open with both hands and walks with it.");
         Prop("Stays open for good"); ImGui::Checkbox("##dkeep", &o.door.keep);
+        Prop("Runs through"); ImGui::Checkbox("##dwalk", &o.door.walk);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Once he has opened it by hand he runs through by himself.\nPulling back stops him; he never runs over an edge behind it.");
         Prop("Needs key"); ImGui::InputTextWithHint("##dkey", "no key needed", &o.door.key);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The name of a key pickup, like \"Red key\".");
         int op = ClipOf(o.model, 0), cl = ClipOf(o.model, 1);

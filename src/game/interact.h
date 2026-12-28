@@ -30,6 +30,17 @@ constexpr float kLeverMoves = 11 / 24.f, kLeverDone = 20 / 24.f, kLeverLeave = 2
 constexpr float kBeaconLit = 30 / 24.f, kBeaconLeave = 62 / 24.f;                            // the light goes up; he lowers his arm
 constexpr float kPickHand = 9 / 24.f, kPickLeave = 15 / 24.f;                                // his hand closes
 constexpr float kPushOpens = 12 / 24.f, kPushDone = 44 / 24.f, kPushLeave = 48 / 24.f;       // the door starts to move
+// he opened a door by hand: by himself he lines up with the doorway, waits for it to swing open and runs through, clear of it on the other side
+struct DoorWalk {
+    bool on = false; uint32_t id = 0;
+    void begin(const WorldObject& door, const ModelFrame& m, V3 feet);
+    // each frame: which way he goes (flat; its length 0..1: how fast, 0 waits). open: the way is free (it blocks nothing, its halves are out of the way).
+    // drop: how deep it goes down just ahead (blocks). On his way through nothing holds him, but he stops by himself: stuck, an edge, the door won't open
+    V3 step(double dt, V3 feet, bool open, double drop);
+    V3 way() const { return go; }
+private:
+    V3 mid{ 0, 0, 0 }, go{ 0, 0, 1 }, along{ 1, 0, 0 }, last{ 0, 0, 0 }; double lane = 0, end = 2, t = 0, waited = 0, still = 0;
+};
 double pushTravel(float t);                                         // how far he has walked with the door by then (pixels, 22 in all)
 
 // what he got, for the plate on the screen

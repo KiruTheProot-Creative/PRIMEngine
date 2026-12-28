@@ -340,6 +340,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " use " << U.faceYaw << " " << escText(U.key) << " " << escText(U.opens) << " " << (U.stays ? 1 : 0) << " " << escText(soundUseText(U.sound)) << " " << U.items.size();
             for (const ChestItem& c : U.items) f << " " << c.what << " " << escText(c.name) << " " << c.amount;
             if (U.opensPlace || !U.hold || !U.also.empty()) { f << " works " << U.opensPlace << " " << (U.hold ? 1 : 0) << " " << U.also.size(); for (const UseLink& k : U.also) f << " " << escText(k.name) << " " << k.place; } }
+        if (!o.door.walk) f << " nowalk";
         if (o.door.hand || o.door.heavy || o.door.keep) f << " hand " << o.door.hand << " " << (o.door.heavy ? 1 : 0) << " " << (o.door.keep ? 1 : 0);
         if (o.pickup.byHand) f << " byhand";
         if (o.kind == ObjKind::LoadZone) f << " spill " << o.spill;
@@ -406,6 +407,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                 continue; }
             if (t == "spill") { float v; if (l >> v) o.spill = std::clamp(v, 0.f, 8.f); continue; }
             if (t == "byhand") { o.pickup.byHand = true; continue; }
+            if (t == "nowalk") { o.door.walk = false; continue; }
             if (t == "hand") { int h = 0, hv = 0, kp = 0; if (l >> h >> hv >> kp) { o.door.hand = std::clamp(h, 0, 3); o.door.heavy = hv != 0; o.door.keep = kp != 0; } continue; }
             if (t == "use") { UseSettings& U = o.use; std::string ky, op, sn; int st = 0; size_t n = 0;
                 if (l >> U.faceYaw >> ky >> op >> st >> sn >> n) { U.key = unescText(ky); U.opens = unescText(op); U.stays = st != 0; soundUseFrom(unescText(sn), U.sound); U.items.clear();

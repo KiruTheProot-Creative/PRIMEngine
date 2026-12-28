@@ -35,6 +35,23 @@ UseSpot pushSpot(const WorldObject& o, const ModelFrame& m, V3 feet, double px) 
     if (o.door.w < 3.5) side = 0; else side = std::clamp(side, -room, room);   // (a doorway: its middle; a wide gate: where he is)
     return facing(c + along * side + n * (useHalf(o, m, n) + 13 * px), n);
 }
+void DoorWalk::begin(const WorldObject& o, const ModelFrame& m, V3 feet) {
+    *this = DoorWalk{}; on = true; id = o.id; mid = useMiddle(o, m); V3 n = doorNormal(o); if (doorSide(feet - mid, n) < 0) n = n * -1.0;
+    go = n * -1.0; along = { n.z, 0, -n.x }; last = feet; const double room = std::max(0.0, o.door.w * 0.5 - 0.6);
+    lane = o.door.w < 3.5 ? 0 : std::clamp(dot(feet - mid, along), -room, room);   // (a doorway: its middle; a wide gate: where he is)
+    end = std::max(2.0, useHalf(o, m, n) + 1.2);
+}
+V3 DoorWalk::step(double dt, V3 feet, bool open, double drop) {
+    const V3 none{ 0, 0, 0 }; if (!on || dt <= 0) return none; t += dt;
+    const V3 rel = feet - mid; const double p = rel.x * go.x + rel.z * go.z, q = rel.x * along.x + rel.z * along.z - lane;   // p: how far along the way (0 in the doorway), q: beside his lane
+    const double moved = std::hypot(feet.x - last.x, feet.z - last.z); last = feet;
+    if (p >= end || t > 7) { on = false; return none; }
+    const bool aside = std::fabs(q) > 0.18 && p < -0.3; if (!open && !aside) { waited += dt; if (waited > 3.5) on = false; return none; }   // (in line: he waits for it)
+    if (open && drop > 1.3) { on = false; return none; }
+    still = moved < 0.4 * dt ? still + dt : 0; if (still > 0.7) { on = false; return none; }
+    V3 to = go * (aside ? std::max(-0.8, p) - p : 1.4) - along * q; const double l = std::hypot(to.x, to.z); if (l < 1e-6) return none;
+    return to * ((aside && !open ? 0.6 : 1.0) / l);
+}
 bool useInFront(const WorldObject& o, const ModelFrame& m, V3 feet) { V3 d = feet - useMiddle(o, m), n = useFront(o); double l = std::sqrt(d.x * d.x + d.z * d.z); return l > 1e-6 && (d.x * n.x + d.z * n.z) / l > 0.35; }
 bool doorOpensHere(const DoorSettings& d, int side, bool unlocked) {
     if (d.hand == 3) return false; if (d.hand == 0 || unlocked) return true;

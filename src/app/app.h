@@ -512,6 +512,7 @@ struct App {
     void FoundShow(const std::vector<Found>& got); void HudFound(ImDrawList* dl); void UseInspector(WorldObject& o); void UseGuide(ImDrawList* dl, const WorldObject& o);
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
+    DoorWalk doorWalk; float doorWalkT = 0; uint32_t doorWalkNext = 0; void DoorWalkControls(Controls& c, V3& keys, V3 camFwd, V3 camRight, double dt);   // he opened a door by hand: he runs through by himself (Next: once his hands are off it)
     std::map<int, int> doorOpenerSide;   // (it closes once he has gone through to the other side)
     // shrines (app_shrine.cpp): the burst of light, "Shrine discovered", going from one to another
     std::vector<SaveGame::Shrine> shrines; struct ShrineWay { SaveGame::Shrine s; double far_ = -1; }; std::vector<ShrineWay> shrineTo; uint32_t shrineHere = 0;   // found; where he can go from here (far_: blocks, < 0 another map)
