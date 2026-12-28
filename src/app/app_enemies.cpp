@@ -150,7 +150,7 @@ void App::EnemiesStep(double dt) {
             if (r.gone) { enemyEyesFx.erase(o.id); continue; }
             enemyLevel(r.run, difficulty(journeyHard).health, difficulty(journeyHard).poise);
             r.scale = k; r.tall = std::max(0.8, m.sy * k * 0.92);
-            if (ShifterWatches(o)) { r.run.st = EnemyState::Idle; r.run.clip = shiftClip; r.run.ct = shiftPoseAt; EnemyPose(o, r, *d, m, dt); continue; }   // (the Shifter: not a move while it watches)
+            if (ShifterWatches(o)) { r.run.st = EnemyState::Idle; r.run.clip = shiftClip; r.run.ct = shiftPoseAt + (o.id - kShifterId) * 0.9; EnemyPose(o, r, *d, m, dt); continue; }   // (the Shifter: not a move while it watches)
             if (const Cutscene* sc = SceneOf(*d); sc && SceneWaits(o.id)) { ScenePose(o, r, *d, *sc, m, dt); continue; }   // (before his fight: the scene has him)
             if (r.run.st == EnemyState::Finished) {   // a finisher on him: where and how its clip has him
                 if (heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
@@ -198,7 +198,7 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         if (r.run.st != EnemyState::Guard) r.own.clear(); if (r.own.size() == pose.size()) pose = r.own;   // (its own hand)
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
-        r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale; if (o.id == kShifterId) { r.at.pos = r.at.pos + shiftSpot.side * (shiftSpot.shift * shiftOut); r.at.roll = ShifterRoll(r.at.yaw); }   // (leaning out from behind its cover)
+        r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale; if (isShifter(o.id)) { const ShiftStand& t = shiftStand[o.id - kShifterId]; r.at.pos = r.at.pos + t.spot.side * (t.spot.shift * t.out); r.at.roll = ShifterRoll(r.at.yaw, o.id); }   // (leaning out from behind its cover)
         auto W = [&](V3 q) { return objectPoint(r.at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
         // the sword in his hand, and its blade's line (no sword picked, or no line on it: as long as Lorey's starter sword)
         r.blade0[0] = r.blade1[0]; r.blade0[1] = r.blade1[1]; r.bladeWas = r.bladeOn; r.bladeOn = false; r.sword = false;

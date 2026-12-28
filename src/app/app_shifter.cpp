@@ -40,16 +40,16 @@ bool App::ShifterShows(const ShifterSpot& s, double out, bool* middle) const {  
 void App::ShifterTell(int k, V3 at) {   // one of its sounds, from where it is (far off in the fog: still heard, from that side)
         const SoundSet& s = shiftSet.sounds[k]; if (s.empty()) return; const V3 e = player.eye(), d = at - e; const double l = length(d); if (l > 10) at = e + d * (10 / l); PlaySoundIn(SND_ENEMIES, s, 1, &at);
     }
-bool App::ShifterPeeks(double dt) {   // behind its cover: out it leans while he doesn't see it, and back behind it when he has walked on. True: some of it can be seen now
-        const bool shows = ShifterShows(shiftSpot, shiftOut); if (shows || !shiftSpot.cover) { return shows; }
-        const V3 moved = camPos - shiftEye; shiftRe -= dt;
-        if (dot(moved, moved) > 1.0 && shiftRe <= 0) {   // (from where he is now, what hid it may not hide it any more)
-            shiftRe = 0.35; const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e; auto it = enemyRt.find(kShifterId); if (!home || it == enemyRt.end()) return false;
-            const V3 d = shiftSpot.at - player.feet; const double l = std::hypot(d.x, d.z), tall = HeroBodyScale() * meshModels[kShifter].sy; ShifterSpot q;
-            for (double a : { 0.0, 0.05, -0.05 }) if (l > 2 && shifterCover(*world, *home, player.feet, camPos, camFwdNow, std::atan2(d.x, d.z) + a, l, tall, shiftForm >= 2, dot(shiftSpot.side, V3{ d.z, 0, -d.x }) > 0 ? 0.2f : 0.8f, [&](V3 x, V3 y) { return SeesFrom(x, y); }, q) && length(q.at - shiftSpot.at) < 2.5) {
-                shiftSpot = q; shiftOut = 0; shiftEye = camPos; it->second.pos = q.at; it->second.heading = std::atan2(player.feet.x - q.at.x, player.feet.z - q.at.z) * 180 / 3.14159265358979; return false; }
+bool App::ShifterPeeks(double dt, int which) {   // behind its cover: out it leans while he doesn't see it, and back behind it when he has walked on. True: some of it can be seen now
+        ShiftStand& t = shiftStand[which]; const uint32_t id = kShifterId + (uint32_t)which; const bool shows = ShifterShows(t.spot, t.out); if (shows || !t.spot.cover) { return shows; }
+        const V3 moved = camPos - t.eye; t.re -= dt;
+        if (dot(moved, moved) > 1.0 && t.re <= 0) {   // (from where he is now, what hid it may not hide it any more)
+            t.re = 0.35; const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e; auto it = enemyRt.find(id); if (!home || it == enemyRt.end()) return false;
+            const V3 d = t.spot.at - player.feet; const double l = std::hypot(d.x, d.z), tall = HeroBodyScale() * meshModels[kShifter].sy; ShifterSpot q;
+            for (double a : { 0.0, 0.05, -0.05 }) if (l > 2 && shifterCover(*world, *home, player.feet, camPos, camFwdNow, std::atan2(d.x, d.z) + a, l, tall, shiftForm >= 2, dot(t.spot.side, V3{ d.z, 0, -d.x }) > 0 ? 0.2f : 0.8f, [&](V3 x, V3 y) { return SeesFrom(x, y); }, q) && length(q.at - t.spot.at) < 2.5) {
+                t.spot = q; t.out = 0; t.eye = camPos; it->second.pos = q.at; it->second.heading = std::atan2(player.feet.x - q.at.x, player.feet.z - q.at.z) * 180 / 3.14159265358979; return false; }
         }
-        const double was = shiftOut; shiftOut = std::min(1.0, shiftOut + dt / 1.4); (void)was; return false;
+        const double was = t.out; t.out = std::min(1.0, t.out + dt / 1.4); (void)was; return false;
     }
 bool App::ShifterSearch(const EnvZone& home, double form) {   // a few tries each frame (all at once is a hitch). True: over, one way or the other
         if (shiftTries < 0) { shiftTries = 0; shiftBest = ShifterSpot{}; return false; }
@@ -75,14 +75,14 @@ void App::ShifterGone(uint32_t id, bool smoke) {   // one of them
         if (id == kShifterId) shiftGpu = std::move(it->second.gpu); enemyRt.erase(it); if (smoke) { ShifterSmoke(at, half); ShifterTell(ShifterSettings::Gone, at); }
     }
 void App::ShifterTake(bool smoke) {   // gone from the world, all of it
-        for (int k = 0; k < kShifters; k++) ShifterGone(kShifterId + (uint32_t)k, smoke); shiftSpot = ShifterSpot{}; shiftOut = 0; shiftMore = 0; shiftLies.clear();
+        for (int k = 0; k < kShifters; k++) ShifterGone(kShifterId + (uint32_t)k, smoke); for (ShiftStand& t : shiftStand) t = ShiftStand{}; shiftMore = 0; shiftPairTries = 0; shiftLies.clear();
     }
 bool App::ShifterOneMore(const EnvZone& home) {   // another one steps out of the dark, near him, rather where he doesn't look
         uint32_t id = 0; for (int k = 0; k < kShifters && !id; k++) { const uint32_t q = kShifterId + (uint32_t)k; if (!enemyRt.count(q) && std::none_of(objects.begin(), objects.end(), [&](const WorldObject& o) { return o.id == q; })) id = q; } if (!id) return true;
         const V3 lk = player.forward(); V3 at; bool ok = false; shiftMoreTries++;
         for (int k = 0; k < 4 && !ok; k++) { if (!enemyBlinkSpot(*world, player.feet, player.feet, 12, player.feet, std::atan2(lk.x, lk.z), HeroBodyScale() / 16.0, (uint32_t)(shiftRun.rnd() * 1e9f), at) || home.depthAt(at + V3{ 0, 0.9, 0 }) < 0) continue; ok = true; if (shiftMoreTries < 8) for (int j = 0; j < kShifters; j++) if (auto e = enemyRt.find(kShifterId + (uint32_t)j); e != enemyRt.end() && length(e->second.pos - at) < 1.8) ok = false; }
         if (!ok) return false; shiftMoreTries = 0; evSlain.erase(id); shiftLies.erase(id);
-        WorldObject n; n.id = id; n.kind = ObjKind::Enemy; n.model = kShifter; n.enemy.type = kShifter; n.collide = Collide::None; n.scale = HeroBodyScale(); n.pos = at; n.yaw = std::atan2(player.feet.x - at.x, player.feet.z - at.z) * 180 / 3.14159265358979 + 180; objects.push_back(n); enemyRt.erase(id);
+        ShifterStands(id, at);
         ShifterSmoke(at + V3{ 0, 0.9, 0 }, 0.7); ShifterTell(ShifterSettings::Appears, at + V3{ 0, 1.5, 0 }); return true;
     }
 void App::ShifterFighting(double dt, const EnvZone* home, bool inZone, bool heroOk) {   // the ones that are out; beaten, they lie there a moment, then they are smoke; then more of them come
@@ -95,37 +95,50 @@ void App::ShifterFighting(double dt, const EnvZone* home, bool inZone, bool hero
         for (uint32_t id : gone) ShifterGone(id, true);
         if (!home || !home->dark || lost || (!inZone && (closest > 4 || outside))) { shifterFightOver(shiftRun); ShifterTake(true); return; }   // (the light of a beacon, or he got out, or they lost him; how many come is kept)
         if (shiftMore > 0) { if (heroOk && (shiftMoreT -= dt) <= 0) { shiftMoreT = 0.45; if (ShifterOneMore(*home)) shiftMore--; else if (shiftMoreTries > 60) { shiftMoreTries = 0; shifterFightOver(shiftRun); ShifterTake(true); } } return; }
-        if (left) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave }; const bool more = shifterNext(m, shiftSet); q = { m.phase, m.looks, m.need, m.beaten, m.wave };
-        if (!more || !ShifterReady()) { shifterFightOver(shiftRun); ShifterTake(false); return; } ShifterShape(3); if (objects.capacity() < objects.size() + 6) objects.reserve(objects.size() + 64); shiftMore = m.wave; shiftMoreT = 4.5; shiftMoreTries = 0; shiftSpot = ShifterSpot{}; shiftOut = 0;   // (quiet, for a moment)
+        if (left) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave, q.rest }; const bool more = shifterNext(m, shiftSet); q = { m.phase, m.looks, m.need, m.beaten, m.wave, m.rest };
+        (void)more; shifterFightOver(shiftRun); ShifterTake(false);   // (quiet now: m.rest)
     }
-void App::ShifterFights() {   // from standing there to fighting, at once
-        auto it = enemyRt.find(kShifterId); const EnemyDef* d = enemyBook.find(kShifter); if (it == enemyRt.end() || !d) return; EnemyRt& r = it->second; const double ct = r.run.ct;
-        enemyStart(*d, r.run, false, false, shiftRun.rng); r.run.st = EnemyState::Chase; r.run.clip = d->prefix + "run"; r.run.ct = ct; r.run.cut = true; r.sees = true; r.lookT = 0; shiftLieT = 0; r.twin.reset(); r.own.clear(); shiftLies.clear(); shiftMore = std::clamp(shifterMem[shiftZone].wave, 1, kShifters) - 1; shiftMoreT = 1.3; shiftMoreTries = 0;   // (the others: a moment later)
+void App::ShifterFights() {   // from standing there to fighting, at once, all that stand there
+        const EnemyDef* d = enemyBook.find(kShifter); if (!d || !enemyRt.count(kShifterId)) return; int here = 0;
+        for (int k = 0; k < kShifters; k++) {
+            auto it = enemyRt.find(kShifterId + (uint32_t)k); if (it == enemyRt.end()) continue; here++; EnemyRt& r = it->second; const double ct = r.run.ct;
+            enemyStart(*d, r.run, false, false, shiftRun.rng + (uint32_t)k * 77); r.run.st = EnemyState::Chase; r.run.clip = d->prefix + "run"; r.run.ct = ct; r.run.cut = true; r.sees = true; r.lookT = 0; r.twin.reset(); r.own.clear();
+        }
+        shiftLieT = 0; shiftLies.clear(); shiftMore = std::max(0, std::clamp(shifterMem[shiftZone].wave, 1, std::clamp(shiftSet.most, 1, kShifters)) - here); shiftMoreT = 1.3; shiftMoreTries = 0;   // (one that found no place to watch from: a moment later)
         if (*d->problem(&meshModels[kShifter])) { shifterFightOver(shiftRun); shiftLieT = -1; }   // (his model has no sword clips: it can only vanish)
     }
+void App::ShifterStands(uint32_t id, V3 at) {   // there it stands, looking at him
+        WorldObject n; n.id = id; n.kind = ObjKind::Enemy; n.model = kShifter; n.enemy.type = kShifter; n.collide = Collide::None; n.scale = HeroBodyScale(); n.pos = at; n.yaw = std::atan2(player.feet.x - at.x, player.feet.z - at.z) * 180 / 3.14159265358979 + 180; evSlain.erase(id); objects.push_back(n); enemyRt.erase(id);
+    }
+void App::ShifterPair(const EnvZone& home) {   // the second one: behind something else, about as far off, a few looks for a place each frame
+        const uint32_t id = kShifterId + 1; if (shiftPairTries <= 0 || enemyRt.count(id) || !enemyRt.count(kShifterId)) return; shiftPairTries--; const double tall = HeroBodyScale() * meshModels[kShifter].sy, want = std::max(5.0, shiftRun.want); ShifterSpot q;
+        if (!shifterCover(*world, home, player.feet, camPos, camFwdNow, shiftRun.rnd() * 6.283185307, want, tall, shiftForm >= 2, shiftRun.rnd(), [&](V3 a, V3 b) { return SeesFrom(a, b); }, q) || length(q.at - shiftSpot.at) < 3.5 || length(q.at - player.feet) < want * 0.8 || ShifterShows(q, 0)) return;
+        shiftPairTries = 0; ShifterStands(id, q.at); shiftStand[1] = ShiftStand{}; shiftStand[1].spot = q; shiftStand[1].eye = camPos; ShifterTell(ShifterSettings::Appears, q.at + V3{ 0, 1.5, 0 });
+    }
 bool App::ShifterMayHit(const WorldObject& o) {   // false: the blow does nothing to it
-        if (o.id != kShifterId || shiftRun.st == ShifterRun::Fighting) return true; const ShifterDo w = shifterStruck(shiftRun, [&] { const SaveGame::Shifted& q = shifterMem[shiftZone]; return ShifterMemory{ q.phase, q.looks, q.need, q.beaten, q.wave }; }());
+        if (!isShifter(o.id) || shiftRun.st == ShifterRun::Fighting) return true; const ShifterDo w = shifterStruck(shiftRun, [&] { const SaveGame::Shifted& q = shifterMem[shiftZone]; return ShifterMemory{ q.phase, q.looks, q.need, q.beaten, q.wave, q.rest }; }());
         if (w == ShifterDo::Fight) { ShifterFights(); return shiftRun.st == ShifterRun::Fighting; } shiftRun.wait = std::max(shiftRun.wait, 12.0); shiftLieT = -1; return false;   // (it is taken out in ShifterStep: whoever hit it is still going through the objects)
     }
-void App::ShifterHeroDied() { if (shiftZone.empty()) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave }; shifterHeroDied(shiftRun, m); q = { m.phase, m.looks, m.need, m.beaten, m.wave }; ShifterTake(true); }
+void App::ShifterHeroDied() { if (shiftZone.empty()) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave, q.rest }; shifterHeroDied(shiftRun, m); q = { m.phase, m.looks, m.need, m.beaten, m.wave, m.rest }; ShifterTake(true); }
 void App::ShifterRested() { if (shiftRun.st != ShifterRun::Away) shifterFightOver(shiftRun); ShifterTake(false); }
 
 void App::ShifterStep(double dt) {
         if (!playMode || !world) return; const auto t0 = std::chrono::steady_clock::now(); struct Took { App* a; std::chrono::steady_clock::time_point t; ~Took() { const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); a->shiftSlowest = std::max(a->shiftSlowest, ms); a->SlowNote("the Shifter", ms); } } took{ this, t0 };
-        if (shiftRun.st == ShifterRun::Fighting) { shiftOut *= std::exp(-dt * 10); } if (shiftLieT < 0) { shiftLieT = 0; ShifterTake(true); }
+        if (shiftRun.st == ShifterRun::Fighting) { for (ShiftStand& t : shiftStand) t.out *= std::exp(-dt * 10); } if (shiftLieT < 0) { shiftLieT = 0; ShifterTake(true); }
+        for (auto& kv : shifterMem) if (kv.second.rest > 0) kv.second.rest = std::max(0.0, kv.second.rest - dt);   // (beaten: the pause until they come again, wherever he is)
         const EnvZone* z = ShifterZoneNow(); const std::string key = z ? CurrentWorld() + "|" + z->name : "";
         if (z && key != shiftZone && shiftRun.st == ShifterRun::Away) { shiftZone = key; shiftRun.wait = 5 + shiftRun.rnd() * 6; }   // (just come in)
         WorldObject* o = ShifterObject(); if (shiftRun.st == ShifterRun::Watch && (!o || !enemyRt.count(kShifterId))) { if (!o || shiftRun.t > 1) { shifterFightOver(shiftRun); ShifterTake(false); o = nullptr; } }
-        if (shiftZone.empty()) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave }; if (m.beaten && shiftRun.st == ShifterRun::Away) return;
+        if (shiftZone.empty()) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave, q.rest }; if (m.beaten && shiftRun.st == ShifterRun::Away) return;
         ShifterSenses s; s.inZone = z && key == shiftZone; s.heroOk = !play.dead() && !player.flying && !talk.on && !zoneRun.stage && heroFin.which < 0 && !heroSwim;
         auto it = enemyRt.find(kShifterId); const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e;
         if (shiftRun.st == ShifterRun::Fighting) { ShifterFighting(dt, home, s.inZone, s.heroOk); return; }
         if (shiftRun.st != ShifterRun::Away && it != enemyRt.end()) {
-            const V3 d = player.feet - it->second.pos; s.dist = length(d); s.closing = (shiftDist - s.dist) / std::max(1e-4, dt); if (std::fabs(s.closing) > 30) s.closing = 0; shiftDist = s.dist; if (shiftRun.st == ShifterRun::Watch) { ShifterPeeks(dt); s.onScreen = ShifterShows(shiftSpot, shiftOut, &s.middle); }
+            const V3 d = player.feet - it->second.pos; s.dist = length(d); auto two = enemyRt.find(kShifterId + 1); if (two != enemyRt.end()) s.dist = std::min(s.dist, length(player.feet - two->second.pos)); s.closing = (shiftDist - s.dist) / std::max(1e-4, dt); if (std::fabs(s.closing) > 30) s.closing = 0; shiftDist = s.dist; if (shiftRun.st == ShifterRun::Watch) { ShifterPeeks(dt); s.onScreen = ShifterShows(shiftSpot, shiftOut, &s.middle); if (two != enemyRt.end()) { ShifterPeeks(dt, 1); bool mid = false; s.onScreen = ShifterShows(shiftStand[1].spot, shiftStand[1].out, &mid) || s.onScreen; s.middle = s.middle || mid; } else if (home) ShifterPair(*home); }   // (a look at either feeds them both)
             if (!home || !home->dark || !home->contains(it->second.pos + V3{ 0, 0.9, 0 })) if (!it->second.run.down() || (home && home->front >= 0)) { shifterFightOver(shiftRun); ShifterTake(true); return; }   // (the light of a beacon reached it, or it ran out of the dark)
         }
         const double deep = home ? std::max(0.f, home->depthAt(player.feet + V3{ 0, 0.9, 0 })) : 0; const V3 was = it != enemyRt.end() ? it->second.pos + V3{ 0, 1, 0 } : V3{ 0, 0, 0 };
-        const ShifterDo w = shifterStep(shiftRun, m, shiftSet, s, deep, dt); q = { m.phase, m.looks, m.need, m.beaten, m.wave };
+        const ShifterDo w = shifterStep(shiftRun, m, shiftSet, s, deep, dt); q = { m.phase, m.looks, m.need, m.beaten, m.wave, m.rest };
         if (w != ShifterDo::Appear) shiftTries = -1;   // (he went out while it looked for a place: from the start next time)
         if (shiftRun.firstLook) ShifterTell(ShifterSettings::Looked, was);
         if (w == ShifterDo::Leave) ShifterTake(false); else if (w == ShifterDo::Vanish) ShifterTake(true); else if (w == ShifterDo::Fight) ShifterFights();
@@ -134,7 +147,7 @@ void App::ShifterStep(double dt) {
             const double form = shifterForm(m); if (shiftTries < 0) { if (std::fabs(form - shiftForm) > 1e-6 || form >= 1) ShifterShape(form); if (objects.capacity() < objects.size() + 2) objects.reserve(objects.size() + 64); }   // (one thing a frame: its looks first - what he wears may have changed too -, then where, then it is there)
             shiftRun.wait = 0; if (!ShifterSearch(*home, form)) return; shiftTries = -1; if (shiftBest.score < 0 || ShifterShows(shiftBest, 0)) { const bool seen = shiftBest.score >= 0; shifterPlaced(shiftRun, false); shiftRun.wait = seen ? 0.1 : 2; return; }
             ShifterTake(false); shiftSpot = shiftBest; if (!shiftSpot.cover) { const V3 d = shiftSpot.at - camPos; const double l = std::max(0.05, std::hypot(d.x, d.z)); shiftSpot.side = { d.z / l, 0, -d.x / l }; } shiftOut = 0; shiftEye = camPos; shiftRe = 0; const V3 at = shiftSpot.at; shifterPlaced(shiftRun, true); shiftRun.want = std::max(3.0, length(player.feet - at));
-            WorldObject n; n.id = kShifterId; n.kind = ObjKind::Enemy; n.model = kShifter; n.enemy.type = kShifter; n.collide = Collide::None; n.scale = HeroBodyScale(); n.pos = at; n.yaw = std::atan2(player.feet.x - at.x, player.feet.z - at.z) * 180 / 3.14159265358979 + 180; objects.push_back(n); enemyRt[kShifterId].gpu = std::move(shiftGpu); ShifterTell(ShifterSettings::Appears, at + V3{ 0, 1.5, 0 });
+            ShifterStands(kShifterId, at); shiftPairTries = shifterMem[shiftZone].wave > 1 && shiftSet.most > 1 ? 160 : 0; enemyRt[kShifterId].gpu = std::move(shiftGpu); ShifterTell(ShifterSettings::Appears, at + V3{ 0, 1.5, 0 });
             const MeshModel& b = meshModels[kShifter]; const char* stand = form >= 2 ? "shw_guard" : "shw_idle"; const int c = b.findClip(stand); shiftClip = stand; shiftPoseAt = c >= 0 ? shiftRun.rnd() * b.clips[c].length : 0; shiftDist = length(player.feet - at);
         }
     }
@@ -148,7 +161,9 @@ void App::ShifterUI() {
         ImGui::SeparatorText("Attacked too early: wild"); Prop("Health"); ImGui::SliderFloat("##shh", &s.wildHealth, 10, 1000, "%.0f"); done(); Prop("Each cut"); ImGui::SliderFloat("##shd", &s.wildDamage, 1, 60, "%.0f"); done(); Prop("Lumen"); ImGui::InputInt("##shu", &s.wildLumen); s.wildLumen = std::max(0, s.wildLumen); done();
         ImGui::SeparatorText("Finished: him"); Prop("Health"); ImGui::SliderFloat("##sth", &s.trueHealth, 10, 1000, "%.0f"); done(); Prop("Each cut"); ImGui::SliderFloat("##std", &s.trueDamage, 1, 90, "about %.0f"); done(); Prop("Lumen"); ImGui::InputInt("##stu", &s.trueLumen); s.trueLumen = std::max(0, s.trueLumen); done();
         Prop("Reads him"); ImGui::SliderFloat("##stw", &s.wits, 0, 1, s.wits <= 0 ? "not at all" : "%.2f"); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("It has its own mouse and keyboard: his moves, his rolls, his stamina, his shield. It learns what he likes to do\nand when, from every fight of his (its own and those it watches count more), and answers that before it happens. Kept in his save. 0: only its three attacks, always in the same order.");
-        Prop("Together at most"); ImGui::SliderInt("##stm", &s.most, 1, kShifters); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Beaten, it comes back with one more of it, until this many came together and fell. 1: beaten once, it is gone for good.");
+        Prop("Together at most"); ImGui::SliderInt("##stm", &s.most, 1, kShifters); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Beaten the first time, it comes back with a second one, and they stalk him together.");
+        Prop("Comes back after"); ImGui::SliderFloat("##stp", &s.pause, 0, 15, "%.1f minutes"); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("They begin half way to him then, not as the thin shape.");
+        Prop("Every time"); if (ImGui::Checkbox("##sta", &s.again)) save = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: they keep coming until the zone's beacon is lit. Off: once the two have fallen, the zone is free of them.");
         if (habits.seen > 4) { const Guess g = habits.guess(Moment::Near), w = habits.guess(Moment::Winding); ImGui::TextDisabled("It expects %s (%.0f %%); when it swings: %s (%.0f %%)", actName(g.best), g.sure * 100, actName(w.best), w.sure * 100); if (ImGui::SmallButton("Let it forget him")) habits = Habits{}; }
         ImGui::SeparatorText("Its first shape"); Prop("Taller than him"); ImGui::SliderFloat("##sht", &s.tall, 1, 2.5f, "x %.2f"); done(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("At first. It shrinks to his size as it turns into him. (The worked-out shape; your own model is as tall as you made it.)"); auto h = meshModels.find(game.player.bodyModel); Prop("Model"); if (ImGui::BeginCombo("##shs", s.shape.empty() ? "worked out (or a model called shifter)" : s.shape.c_str())) { if (ImGui::Selectable("worked out", s.shape.empty())) { s.shape.clear(); save = true; } if (h != meshModels.end()) for (const auto& kv : meshModels) if (!kv.first.empty() && kv.first[0] != '@' && kv.first != h->first && shifterFits(h->second, kv.second) && ImGui::Selectable(kv.first.c_str(), kv.first == s.shape)) { s.shape = kv.first; save = true; } ImGui::EndCombo(); }
         Hint("Your own: a copy of the hero's Blockbench file with the same boxes and joints, only moved, stretched and thinned. Only models that fit are listed.");

@@ -8,14 +8,14 @@ namespace mc {
 
 const char* shifterSoundName(int s) { static const char* n[] = { "He sees it", "It vanishes", "Swings", "Is hit", "Falls", "It appears" }; return s >= 0 && s < ShifterSettings::SOUNDS ? n[s] : ""; }
 void shifterSettingsSave(std::ostream& f, const ShifterSettings& s) {
-    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << " " << s.tall << " " << s.most << " " << s.wits << "\n";
+    f << "shifter " << s.looksFrom << " " << s.looksTo << " " << s.farOff << " " << s.wildHealth << " " << s.trueHealth << " " << s.wildDamage << " " << s.trueDamage << " " << s.wildLumen << " " << s.trueLumen << " " << (s.shape.empty() ? "-" : escText(s.shape)) << " " << s.tall << " " << s.most << " " << s.wits << " " << s.pause << " " << (s.again ? 1 : 0) << "\n";
     for (int k = 0; k < ShifterSettings::SOUNDS; k++) for (const SoundUse& u : s.sounds[k].sounds) if (!u.empty()) f << "shiftersound " << k << " " << escText(soundUseText(u)) << "\n";
 }
 bool shifterSettingsLine(const std::string& line, ShifterSettings& s) {
     std::istringstream l(line); std::string k, a; l >> k;
     if (k == "shifter") {
         ShifterSettings t; if (l >> t.looksFrom >> t.looksTo >> t.farOff >> t.wildHealth >> t.trueHealth >> t.wildDamage >> t.trueDamage >> t.wildLumen >> t.trueLumen) {
-            if (l >> a && a != "-") t.shape = unescText(a); if (float h = 0; l >> h) t.tall = std::clamp(h, 1.f, 2.5f); if (int n = 0; l >> n) { t.most = std::clamp(n, 1, kShifters); if (float w = 1; l >> w) t.wits = std::clamp(w, 0.f, 1.f); } else if (t.looksFrom == 5 && t.looksTo == 10) { t.looksFrom = 4; t.looksTo = 8; }   // (from before it changed a little faster)
+            if (l >> a && a != "-") t.shape = unescText(a); if (float h = 0; l >> h) t.tall = std::clamp(h, 1.f, 2.5f); if (int n = 0; l >> n) { t.most = std::clamp(n, 1, kShifters); if (float w = 1; l >> w) t.wits = std::clamp(w, 0.f, 1.f); if (float p = 3; l >> p) { t.pause = std::clamp(p, 0.f, 30.f); if (int g = 1; l >> g) t.again = g != 0; } } else if (t.looksFrom == 5 && t.looksTo == 10) { t.looksFrom = 4; t.looksTo = 8; }   // (from before it changed a little faster)
             for (int i = 0; i < ShifterSettings::SOUNDS; i++) t.sounds[i] = s.sounds[i];
             t.looksFrom = std::clamp(t.looksFrom, 1, 50); t.looksTo = std::clamp(t.looksTo, t.looksFrom, 50); t.farOff = std::clamp(t.farOff, 8.f, 60.f); t.wildHealth = std::max(1.f, t.wildHealth); t.trueHealth = std::max(1.f, t.trueHealth); s = t; }
         return true;
@@ -45,7 +45,7 @@ ShifterDo shifterStep(ShifterRun& r, ShifterMemory& m, const ShifterSettings& s,
     r.t += dt; r.firstLook = false; if (m.beaten) return ShifterDo::None;
     if (r.st == ShifterRun::Fighting) return ShifterDo::None;
     if (r.st == ShifterRun::Away) {
-        if (!in.inZone || !in.heroOk) return ShifterDo::None; r.wait -= dt; if (r.wait > 0) return ShifterDo::None;
+        if (!in.inZone || !in.heroOk || m.rest > 0) return ShifterDo::None; r.wait -= dt; if (r.wait > 0) return ShifterDo::None;
         r.want = shifterDistance(s, shifterForm(m), deep); return ShifterDo::Appear;
     }
     // it stands there
@@ -67,7 +67,10 @@ ShifterDo shifterStruck(ShifterRun& r, const ShifterMemory& m) {
     r.st = ShifterRun::Fighting; r.t = 0; return ShifterDo::Fight;
 }
 void shifterPlaced(ShifterRun& r, bool ok) { if (!ok) { r.wait = 0.7; return; } const double w = r.want; away(r, 0); r.want = w; r.st = ShifterRun::Watch; }
-bool shifterNext(ShifterMemory& m, const ShifterSettings& s) { if (m.wave >= std::clamp(s.most, 1, kShifters)) { m.beaten = true; return false; } m.wave++; m.phase = 4; m.looks = m.need = 0; return true; }
+bool shifterNext(ShifterMemory& m, const ShifterSettings& s) {
+    const int most = std::clamp(s.most, 1, kShifters); if (m.wave >= most && !s.again) { m.beaten = true; return false; }
+    m.wave = std::min(m.wave + 1, most); m.phase = 2; m.need = std::max(2, (s.looksFrom + s.looksTo) / 2); m.looks = m.need / 2; m.rest = s.pause * 60.0; return true;   // (the middle: his height, his hair beginning)
+}
 void shifterFightOver(ShifterRun& r) { away(r, 15 + r.rnd() * 10); }
 void shifterHeroDied(ShifterRun& r, ShifterMemory& m) { if (m.phase >= 4) { m.phase = 3; m.looks = 0; m.need = 0; } away(r, 20 + r.rnd() * 10); }
 

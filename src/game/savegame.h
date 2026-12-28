@@ -29,7 +29,7 @@ struct SaveGame {
     std::string skills;                               // SkillProgress::text()
     struct Frozen { int minute = 0; V3 pos{ 0, 0, 0 }; double yaw = 0; };
     std::map<std::string, Frozen> frozen;             // the swallowed, where and when the dark took them ("npc id world")
-    struct Shifted { int phase = 1, looks = 0, need = 0; bool beaten = false; int wave = 1; };
+    struct Shifted { int phase = 1, looks = 0, need = 0; bool beaten = false; int wave = 1; double rest = 0; };
     std::map<std::string, Shifted> shifter;           // how far the Shifter of each dark zone is ("world|zone"; shifter.h)
     std::string habits;                               // what the finished Shifter has learned about how he fights (twin.h, Habits::text())
     std::set<std::string> met;                        // the NPCs the keeper has talked to (their ids)

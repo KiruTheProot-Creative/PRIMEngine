@@ -28,7 +28,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
       << "\nhealth " << g.health << "\nmana " << g.mana << "\nquest " << (g.questOn ? 1 : 0) << "\nquest_name " << oneLine(g.questName)
       << "\nquest_objective " << oneLine(g.questObjective) << "\nquest_marker " << oneLine(g.questMarker) << "\n";
     for (const std::string& k : g.keys) f << "key " << oneLine(k) << "\n";
-    for (auto& kv : g.shifter) if (kv.second.wave > 1) f << "shifterwave " << kv.second.wave << " " << oneLine(kv.first) << "\n"; if (!g.habits.empty()) f << "habits " << oneLine(g.habits) << "\n";
+    for (auto& kv : g.shifter) { if (kv.second.wave > 1) f << "shifterwave " << kv.second.wave << " " << oneLine(kv.first) << "\n"; if (kv.second.rest > 0) f << "shifterrest " << kv.second.rest << " " << oneLine(kv.first) << "\n"; } if (!g.habits.empty()) f << "habits " << oneLine(g.habits) << "\n";
     for (auto& kv : g.shifter) f << "shifter " << kv.second.phase << " " << kv.second.looks << " " << kv.second.need << " " << (kv.second.beaten ? 1 : 0) << " " << oneLine(kv.first) << "\n";
     for (auto& kv : g.frozen) f << "frozen " << kv.second.minute << " " << kv.second.pos.x << " " << kv.second.pos.y << " " << kv.second.pos.z << " " << kv.second.yaw << " " << oneLine(kv.first) << "\n";
     for (auto& q : g.shrines) f << "shrine " << q.id << " " << q.off.x << " " << q.off.y << " " << q.off.z << " " << q.yaw << " " << oneLine(q.world + "|" + q.region + "|" + q.name) << "\n";
@@ -69,8 +69,8 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "quest") { int v = 0; f >> v; g.questOn = v != 0; }
         else if (k == "quest_name") g.questName = fromLine(rest()); else if (k == "quest_objective") g.questObjective = fromLine(rest()); else if (k == "quest_marker") g.questMarker = fromLine(rest());
         else if (k == "key") g.keys.insert(fromLine(rest()));
-        else if (k == "shifter") { SaveGame::Shifted z; int b = 0; f >> z.phase >> z.looks >> z.need >> b; z.beaten = b != 0; z.phase = z.phase < 1 ? 1 : z.phase > 4 ? 4 : z.phase; { SaveGame::Shifted& to = g.shifter[fromLine(rest())]; z.wave = to.wave; to = z; } }
-        else if (k == "shifterwave") { int n = 1; f >> n; g.shifter[fromLine(rest())].wave = n < 1 ? 1 : n > 4 ? 4 : n; } else if (k == "habits") g.habits = fromLine(rest());
+        else if (k == "shifter") { SaveGame::Shifted z; int b = 0; f >> z.phase >> z.looks >> z.need >> b; z.beaten = b != 0; z.phase = z.phase < 1 ? 1 : z.phase > 4 ? 4 : z.phase; { SaveGame::Shifted& to = g.shifter[fromLine(rest())]; z.wave = to.wave; z.rest = to.rest; to = z; } }
+        else if (k == "shifterwave") { int n = 1; f >> n; g.shifter[fromLine(rest())].wave = n < 1 ? 1 : n > 2 ? 2 : n; } else if (k == "shifterrest") { double n = 0; f >> n; g.shifter[fromLine(rest())].rest = n > 0 && n < 7200 ? n : 0; } else if (k == "habits") g.habits = fromLine(rest());
         else if (k == "frozen") { SaveGame::Frozen z; f >> z.minute >> z.pos.x >> z.pos.y >> z.pos.z >> z.yaw; g.frozen[fromLine(rest())] = z; }
         else if (k == "shrine") { SaveGame::Shrine q; f >> q.id >> q.off.x >> q.off.y >> q.off.z >> q.yaw; const std::string v = rest(); const size_t a = v.find('|'), b = a == std::string::npos ? a : v.find('|', a + 1); if (b != std::string::npos) { q.world = v.substr(0, a); q.region = v.substr(a + 1, b - a - 1); q.name = v.substr(b + 1); g.shrines.push_back(q); } }
         else if (k == "met") g.met.insert(fromLine(rest()));
