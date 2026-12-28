@@ -127,7 +127,7 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
         for (const WorldObject& o : objects) {
             if (!seen(o.pos.x, o.pos.z)) continue;
             ImVec2 p = toScreen(o.pos.x, o.pos.z);
-            if (o.kind == ObjKind::Checkpoint) { flameIcon(dl, ImVec2(p.x, p.y), 16 * s, col(0xE3A65A)); label(ImVec2(p.x + 12 * s, p.y), o.name.empty() || o.name[0] == '_' ? "Shrine" : o.name, 0x22160C, 17); }
+            if (o.kind == ObjKind::Checkpoint) { const bool found = ShrineFound(o.id); flameIcon(dl, ImVec2(p.x, p.y), 16 * s, found ? col(0xE3A65A) : col(0x5A4026, 0.8f)); if (found) label(ImVec2(p.x + 12 * s, p.y), o.name.empty() || o.name[0] == '_' ? "Shrine" : o.name, 0x22160C, 17); }
             else if (o.kind == ObjKind::Trigger && !o.name.empty() && o.name[0] != '_' && placesFound.count(CurrentWorld() + "|" + o.name)) label(ImVec2(p.x - SpacedWidth(18 * s, o.name.c_str(), 0.02f) * 0.5f, p.y), o.name, kInk);
         }
         V3 qp; if (quest.on && QuestMarkerPos(qp)) {   // the quest marker, named after its object

@@ -464,7 +464,7 @@ void App::StartPlay(bool grabMouse) {
         broken.clear(); heroCamSet = false; heroYawSet = false; heroSt = HeroState{}; heroRollOn = false; heroLedge = 0; heroCrouchOn = false; player.crouched = false; heroTargetOn = false; heroDraw = WeaponDraw{}; heroDrawIdle = 0; heroCombat = CombatState{}; heroFin = FinisherRun{}; dummyRt.clear(); looseParts.clear(); blood.clear(); swingTrail.clear(); arrows.clear(); heroBow = BowState{}; heroResting = false; zoneRun = ZoneRun{}; zoneTold = 0; bossEnd = BossEnd{}; bossId = 0; bossIn = 0; capeShapes.clear(); LoadEnemyMoves(); ContraptionsStop(); enemyRt.clear(); enemyEyesFx.clear(); heroUse = HeroUseRun{}; useAnim.clear(); found.clear(); foundT = 0; heroDrinkItem.clear(); heroFallTop = player.feet.y; heroKeysPrev = false; aimZoom = 0; finFlash = 0; finCamW = 0; finishersLoaded = false; bladePrevHas = false;
         stam.reset(playRules.maxStamina); mana = playRules.maxMana; hudHealthLag = play.health; hudStaminaLag = stam.value; quest = QuestNow{}; questLog = QuestLog{}; worldMaps.clear(); mapPicWorld.clear(); mapJobWorld.clear(); placesFound.clear(); ownMarkerOn = false; mapDirty = true;
         spellsKnown = SpellKnowledge{}; for (const SpellDef& sd : spellBook.defs) if (spellsKnown.learned.size() < 7) spellsKnown.learn(sd.id);   // (a play test from the editor: every spell; a journey: its talent's, set right after)
-        journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
+        shrines.clear(); shrineTo.clear(); shrineOpen = shrineArriving = false; shrineSayT = 0; shrineGlowT = -1; journeySavedAt = 0; skillProg = SkillProgress{}; skillProg.points = 5; menuSkill.clear();   // (a play test from the editor: 5 points to try; a journey: its own, set right after)
         wheelOn = false; wheelAmt = 0; wheelSel = -1; spellCool = wardLeft = lightLeft = manaWait = 0; heroLockId = 0; heroSwingSeen = -1; heroMoveSeen = Move::None;
         hudMapBuild = MinimapImage{}; hudMapShown = MinimapImage{}; hudMapRow = 0;
         if (flowGo < 0) EvStart();   // (a saved journey: LoadJourney starts them, right after this, with what already ran)
@@ -476,7 +476,7 @@ void App::StartPlay(bool grabMouse) {
 void App::StopPlay(bool quitBuilt) {
         SlowTimer slow{ this, "stopping play" };
         if (!playMode) return;
-        menuOn = false; menuHeld = MenuHeld{}; talk = TalkState{};
+        menuOn = shrineOpen = false; menuHeld = MenuHeld{}; talk = TalkState{};
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
         if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
         if (gameOnly && quitBuilt) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
@@ -505,7 +505,7 @@ void App::PlayHud(ImDrawList* dl) {
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + e, vy + H), r, z, z, r);
             dl->AddRectFilledMultiColor(ImVec2(vx + W - e, vy), ImVec2(vx + W, vy + H), z, r, r, z);
         }
-        GameHud(dl);   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
+        ShrineSays(dl); GameHud(dl);   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
         if (playMode && talk.fade > 0) TalkDraw(dl);   // (talking: the dialogue box; app_talk.cpp)
         SceneDraw(dl);   // (a boss's scene: his name, skipping it; app_cutscene.cpp)
         if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle

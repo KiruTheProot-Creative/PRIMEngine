@@ -23,7 +23,7 @@ int zoneArrive(const std::vector<WorldObject>& objs, const std::string& target, 
 // one trip
 struct ZoneRun {
     enum Stage { None = 0, In = 1, Away = 2, Out = 3 };   // running in while it goes black; black (the other map loads); the picture back, walking out
-    int stage = None; double t = 0; uint32_t id = 0; std::string world, target, fromWorld, fromName;
+    int stage = None; double t = 0; uint32_t id = 0, shrine = 0; std::string world, target, fromWorld, fromName;
     V3 way{ 0, 0, 0 }, to{ 0, 0, 0 }; bool walk = false, fast = false, arrived = false; float black = 0, blackFrom = 1;
     void step(double dt, bool loading);             // the clock and the black; Away begins once it is all black, Out once he has arrived and nothing loads
     bool leaves() const { return stage == Away && !arrived; }

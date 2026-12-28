@@ -350,7 +350,7 @@ bool App::PauseArtReady() {
     }
 
 void App::PauseMenu() {   // paused, and no menu yet: the window was left, or a question was answered - the game menu's System tab
-        if (playMode && paused && !menuOn && !optOn && !ImGui::GetTopMostPopupModal()) OpenGameMenu(4, true);
+        if (playMode && paused && !menuOn && !shrineOpen && !optOn && !ImGui::GetTopMostPopupModal()) OpenGameMenu(4, true);
     }
 
 // ---------------------------------------------------------------- the Screens window

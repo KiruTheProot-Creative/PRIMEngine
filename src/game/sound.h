@@ -56,6 +56,7 @@ struct PlayerSounds {
     SoundSet menuOpen, menuClose;                       // the pause menu
     SoundSet uiHover, uiClick, uiBack;                  // in a menu: picking something, using it, going back
     SoundSet pickHealth, message, hurt, death;          // health picked up, a message, getting hurt, dying
+    SoundSet shrineRest, shrineFound;                   // resting at a shrine (its burst of light), the first time there
     SoundSet lumenGlow, lumenTaken;                     // a fallen enemy turning into light, its light reaching the hero
     SoundSet waterIn, waterOut, underwater;             // water: jumping in, climbing out, a loop while your head is under
     float muffleHz = 700;                               // under water every sound (but menus and music) is muffled down to this (Hz; 20000: not at all)

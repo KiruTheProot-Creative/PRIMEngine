@@ -372,7 +372,7 @@ int App::RunQuickLook() {
                 titleOld.clear();
                 ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame();
                 if (titleOn) TitleFrame(dt);
-                else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); GameMenu(dt); ZoneCover(ImGui::GetForegroundDrawList()); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
+                else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); ShrineFrame(ImGui::GetForegroundDrawList(), dt); GameMenu(dt); ZoneCover(ImGui::GetForegroundDrawList()); }   // (in play: the HUD too - bars, minimap, quest - and the game menu when open)
                 TitleBlackFade(dt); ImGui::Render(); RenderMenuHero(dt);
                 const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black);
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
@@ -549,9 +549,10 @@ int App::RunQuickLook() {
                         evSlain = { foe.id, boss.id }; evHeld.insert(boss.id); playSpawn = V3{ 1, 2, 3 }; player.feet = stand; player.vel = { 0, 0, 0 }; player.onGround = true; heroResting = false; heroSt = HeroState{}; heroCombat = CombatState{}; heroUse = HeroUseRun{}; play.health = 20; const bool drv = demoDrive; demoDrive = true; demoCtl = Controls{}; std::string bad;
                         auto go = [&](int k) { for (int q = 0; q < k; q++) { UpdateGame(1 / 60.0); play.health = heroRestHealed ? play.health : 20.f; if (q % 15 == 0) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } } }; heroRestHealed = false; go(30);
                         if (sh.kind != ObjKind::Checkpoint || !sh.lit) bad += " no light in it"; if (length(playSpawn - V3{ 1, 2, 3 }) > 1e-9) bad += " touching it counted"; if (!HeroNearCheckpoint()) bad += " not near";
-                        HeroStartRest(); const bool kneels = heroResting; go(75); if (!kneels || !heroRestHealed || play.health < playRules.maxHealth) bad += " no rest(" + std::to_string(kneels) + std::to_string(heroRestHealed) + ")"; if (length(playSpawn - player.feet) > 0.5) bad += " he doesn't come back here"; if (evSlain.count(foe.id) || !IsFoe(objects[n0 + 1])) bad += " the enemy isn't back"; if (IsFoe(objects[n0 + 2])) bad += " the beaten boss is back";
+                        shrines.clear(); HeroStartRest(); const bool kneels = heroResting; go(75); if (shrines.size() != 1 || shrineSay != "SHRINE DISCOVERED" || shrineSayT <= 0 || ShrineLight() <= 0 || fx.size() < 3) bad += " no light or not discovered"; if (!kneels || !heroRestHealed || play.health < playRules.maxHealth) bad += " no rest(" + std::to_string(kneels) + std::to_string(heroRestHealed) + ")"; if (length(playSpawn - player.feet) > 0.5) bad += " he doesn't come back here"; if (evSlain.count(foe.id) || !IsFoe(objects[n0 + 1])) bad += " the enemy isn't back"; if (IsFoe(objects[n0 + 2])) bad += " the beaten boss is back";
                         const float cd0 = heroCamDist, pt0 = (float)player.pitch, yw0 = (float)player.yaw; const bool fly = player.flying; player.flying = false; player.yaw = heroYaw + 0.9; player.pitch = -0.3; heroCamDist = 3.f; heroCamSet = false; for (int k = 0; k < 4; k++) { RenderWorld(backRTV.Get()); if (k < 3) { swap->Present(0, 0); retired.clear(); } } if (fly) bad += " he was flying"; if (!heroLanternOn || !(length(heroLanternMid - player.feet) < 3)) bad += " no lantern at his hip";
                         char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "shrine_and_lantern"); SaveShot(std::string(shot)); swap->Present(0, 0); retired.clear();
+                        ShrineBurst(sh.pos + V3{ 0, 0.7, 0 }, 0xFFDFA0); shrineSayT = shrineSayAll - 1; for (int k = 0; k < 9; k++) { ShrineStep(1 / 60.0); UpdateParticles(1 / 60.0); } for (int k = 0; k < 3; k++) { uiFrame(1 / 60.f); if (k < 2) { swap->Present(0, 0); retired.clear(); } } SaveShot(shotDir + "/shrine_burst.png"); swap->Present(0, 0); retired.clear();
                         heroCamDist = cd0; player.pitch = pt0; player.yaw = yw0; heroCamSet = false; Log("shrine at " + std::to_string(sh.pos.x - player.feet.x) + " " + std::to_string(sh.pos.z - player.feet.z) + ", lantern " + std::to_string(heroLanternMid.x - player.feet.x) + " " + std::to_string(heroLanternMid.y - player.feet.y) + " " + std::to_string(heroLanternMid.z - player.feet.z) + ", body " + std::to_string(bodyReady));
                         Log("shrine: " + (bad.empty() ? std::string("touching it does nothing, a rest heals, he comes back here, the enemy stands again, the boss doesn't; the lantern hangs at his hip") : "FAILED:" + bad)); if (!bad.empty()) titleProblem = "the shrine or the lantern didn't work:" + bad;
                         demoDrive = drv; heroResting = false; heroSt = HeroState{}; game.lantern = keepL; heroLanternOn = false; heroSwing.hung = false; hero->second.clips = keepH; meshModels.erase(lamp.name); modelGpu.erase(lamp.name); evHeld.erase(boss.id); evSlain.clear(); enemyRt.clear(); objects.resize(n0); playSpawn = spawn0; playYaw = yaw0; play.health = hp0; player.feet = stand; player.vel = { 0, 0, 0 };
@@ -715,6 +716,7 @@ int App::RunQuickLook() {
                         WorldObject z; z.id = 1; z.model = "@loadzone"; ApplyPreset(z); z.name = "Way back"; z.pos = { 8.5, 0, 8.5 }; z.yaw = 90; z.teleport.world = from; saveObjects(dir + "/objects.txt", { z }); }
                     RefreshWorlds(); const V3 fw{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                     WorldObject o; o.id = nextObjId++; o.model = "@loadzone"; ApplyPreset(o); o.name = "Way in"; o.pos = player.feet - fw * 1.0; o.yaw = heroYaw * 180 / 3.14159265358979; o.teleport.world = other; objects.push_back(o); const uint32_t lz = o.id; player.flying = false;
+                    WorldObject sf; sf.id = nextObjId++; sf.model = "@checkpoint"; ApplyPreset(sf); sf.name = "Old shrine"; sf.pos = player.feet - V3{ 1.2, 0, 0 }; objects.push_back(sf); shrines.clear(); ShrineRested(sf);
                     std::string seen; int was = -1, f = 0; float most = 0; const bool drive = demoDrive; demoDrive = true; demoCtl = Controls{};
                     for (; f < 4000; f++) {
                         const double step = loadingOn ? 0.1 : 1 / 60.0; UpdateGame(step); if (pending) { auto p = pending; pending = nullptr; p(); }
@@ -727,6 +729,19 @@ int App::RunQuickLook() {
                     const bool ok = seen == "1230" && CurrentWorld() == other && most == 1 && off < 1.5 && saved;
                     Log("loading zone: stages " + seen + " in " + std::to_string(f) + " frames, now in " + CurrentWorld() + ", " + std::to_string(off) + " blocks from where he should come out" + (saved ? ", saved there" : ", NOT saved") + (ok ? "" : " - FAILED"));
                     if (!ok) titleProblem = "the loading zone didn't work"; (void)lz;
+                    if (ok) {   // from shrine to shrine: on this map, then back to the first one
+                        for (int k = 0; k < 240 && zoneRun.stage; k++) UpdateGame(1 / 60.0); const V3 h = player.feet; WorldObject a = sf, b = sf; a.id = nextObjId++; a.name = "Shrine by the gate"; a.pos = h - V3{ 1.2, 0, 0 }; b.id = nextObjId++; b.name = "Shrine in the field"; b.pos = h + V3{ 14, 0, 0 }; objects.push_back(a); objects.push_back(b); std::string bad;
+                        player.feet = b.pos + V3{ 0, 0, 1.3 }; ShrineRested(b); player.feet = h; ShrineRested(a); if (shrines.size() != 3 || shrineTo.size() != 2 || shrineTo[0].s.id != b.id || shrineTo[1].s.id != sf.id) bad += " list(" + std::to_string(shrines.size()) + " " + std::to_string(shrineTo.size()) + ")";
+                        auto go = [&](int row, uint32_t id, const std::string& w, V3 at) {
+                            ShrineOpen(); if (!shrineOpen || !paused) { bad += " not open"; return; } for (int k = 0; k < 12; k++) { uiFrame(1 / 30.f); if (k == 11 && !row) SaveShot(shotDir + "/shrine_travel.png"); swap->Present(0, 0); retired.clear(); }
+                            if (row) OnKey(VK_DOWN, false); OnKey(VK_RETURN, false); demoDrive = true; demoCtl = Controls{}; float dark = 0; int q = 0;
+                            for (; q < 4000 && (zoneRun.stage || q < 5); q++) { const double step = loadingOn ? 0.1 : 1 / 60.0; UpdateGame(step); if (pending) { auto p = pending; pending = nullptr; p(); } dark = std::max(dark, zoneRun.black); if (q % 10 == 0) { uiFrame((float)step); swap->Present(0, 0); retired.clear(); } if (loadingOn) Sleep(2); }
+                            demoDrive = drive; const double off2 = std::hypot(player.feet.x - at.x, player.feet.z - at.z); if (zoneRun.stage || shrineOpen || paused || dark < 1 || CurrentWorld() != w || off2 > 0.6 || std::fabs(player.feet.y - at.y) > 1.5) bad += " to " + std::to_string(id) + "(" + CurrentWorld() + " " + std::to_string(off2) + " " + std::to_string(player.feet.y - at.y) + " dark " + std::to_string(dark) + ")";
+                        };
+                        go(0, b.id, other, b.pos + V3{ 0, 0, 1.3 }); shrineHere = b.id; ShrineList(); int back = -1; for (int k = 0; k < (int)shrineTo.size(); k++) if (shrineTo[k].s.id == sf.id && shrineTo[k].s.world == from) back = k; if (back != 1) bad += " way back"; else go(1, sf.id, from, sf.pos + V3{ 1.2, 0, 0 });
+                        SaveGame s2; if (!readSave(saveSlotPath(SavesHome(), journeySlot), s2) || s2.shrines.size() != 3 || s2.world != from) bad += " not saved";
+                        Log("shrines: " + (bad.empty() ? std::string("from one to another on this map, and back to the first map; all kept in the save: yes") : "FAILED:" + bad)); if (!bad.empty()) titleProblem = "going from shrine to shrine didn't work:" + bad;
+                    }
                 }
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
@@ -1352,6 +1367,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());
             if (showF3) DrawF3();
             PauseMenu();            // (paused another way than by its keys: the game menu opens)
+            ShrineFrame(ImGui::GetForegroundDrawList(), (float)dt);   // (kneeling at a shrine: where to go)
             GameMenu((float)dt);    // (Tab or Esc in play: the game menu)
         }
         if (!menuOn) OptionsFrame((float)dt);   // (the game's Options menu over the title screen; in play it is part of the game menu)

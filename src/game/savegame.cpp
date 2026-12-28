@@ -30,6 +30,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
     for (const std::string& k : g.keys) f << "key " << oneLine(k) << "\n";
     for (auto& kv : g.shifter) f << "shifter " << kv.second.phase << " " << kv.second.looks << " " << kv.second.need << " " << (kv.second.beaten ? 1 : 0) << " " << oneLine(kv.first) << "\n";
     for (auto& kv : g.frozen) f << "frozen " << kv.second.minute << " " << kv.second.pos.x << " " << kv.second.pos.y << " " << kv.second.pos.z << " " << kv.second.yaw << " " << oneLine(kv.first) << "\n";
+    for (auto& q : g.shrines) f << "shrine " << q.id << " " << q.off.x << " " << q.off.y << " " << q.off.z << " " << q.yaw << " " << oneLine(q.world + "|" + q.region + "|" + q.name) << "\n";
     for (const std::string& k : g.met) f << "met " << oneLine(k) << "\n";
     for (auto& c : g.counts) f << "count " << c.second << " " << oneLine(c.first) << "\n";
     if (g.hour >= 0) f << "hour " << g.hour << "\n";
@@ -69,6 +70,7 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "key") g.keys.insert(fromLine(rest()));
         else if (k == "shifter") { SaveGame::Shifted z; int b = 0; f >> z.phase >> z.looks >> z.need >> b; z.beaten = b != 0; z.phase = z.phase < 1 ? 1 : z.phase > 4 ? 4 : z.phase; g.shifter[fromLine(rest())] = z; }
         else if (k == "frozen") { SaveGame::Frozen z; f >> z.minute >> z.pos.x >> z.pos.y >> z.pos.z >> z.yaw; g.frozen[fromLine(rest())] = z; }
+        else if (k == "shrine") { SaveGame::Shrine q; f >> q.id >> q.off.x >> q.off.y >> q.off.z >> q.yaw; const std::string v = rest(); const size_t a = v.find('|'), b = a == std::string::npos ? a : v.find('|', a + 1); if (b != std::string::npos) { q.world = v.substr(0, a); q.region = v.substr(a + 1, b - a - 1); q.name = v.substr(b + 1); g.shrines.push_back(q); } }
         else if (k == "met") g.met.insert(fromLine(rest()));
         else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
         else if (k == "hour") f >> g.hour; else if (k == "flag") g.flags.insert(fromLine(rest())); else if (k == "gone") g.gone.insert(fromLine(rest()));

@@ -2431,9 +2431,9 @@ int main() {
             bool mine = screenSound(ps, &PlayerSounds::titleConfirm, &PlayerSounds::uiClick).sounds[0].file == "title ok.wav";
             int pages[SCREEN_PAGES] = {}; for (auto& g : gameSoundSlots()) if (g.screen >= 0) pages[g.screen]++;
             savePlayerSounds("/tmp/prim_screen_sounds.txt", ps); PlayerSounds back; loadPlayerSounds("/tmp/prim_screen_sounds.txt", back);
-            CHECK(fallback && mine && pages[ScreenTitle] == 4 && pages[ScreenPause] == 5 && pages[ScreenOptions] == 5 && pages[ScreenHud] == 6 && pages[ScreenEveryMenu] == 3
+            CHECK(fallback && mine && pages[ScreenTitle] == 4 && pages[ScreenPause] == 5 && pages[ScreenOptions] == 5 && pages[ScreenHud] == 8 && pages[ScreenEveryMenu] == 3
                   && back.titleConfirm.sounds.size() == 1 && back.titleConfirm.sounds[0].file == "title ok.wav" && std::fabs(back.titleConfirm.sounds[0].volume - 0.5f) < 1e-4f && back.titleBurn.sounds.size() == 1 && back.uiClick.sounds.size() == 1,
-                  "screen sounds: a screen's own or every menu's; title 4, pause 5, options 5, HUD 6, every menu 3 slots; saved and read back");
+                  "screen sounds: a screen's own or every menu's; title 4, pause 5, options 5, HUD 8, every menu 3 slots; saved and read back");
         }
         // the settings: saved and read back
         GameSettings g; g.titleScreen = false; g.titleFont = "ferrum.otf"; g.titleMusic = "menu theme.wav"; g.titleLoop = 9.6f; g.titleSplash1 = "Made by Someone"; g.titleName = "LIGHT KEEPER";
@@ -2677,9 +2677,11 @@ int main() {
         {   // what happened in the worlds: pickups taken, events that ran, locks, broken blocks, flags, the hour
             SaveGame w = g; WorldMemory m; m.broken.push_back({ 1, -2, 3, 77 }); m.fired.push_back({ 4, "Bridge falls down", 2, true }); m.hidden = { 5, 6 }; m.off = { 7 }; m.locked = { 8 }; m.held = { 9 }; m.kicked = { 10 }; m.triggered = { 11 };
             w.worlds["old village"] = m; w.taken["old village"] = { { 21, -1.f }, { 22, 12.5f } }; w.flags = { "met the smith" }; w.gone = { "old village#30" }; w.hour = 17.25f;
+            w.shrines = { { 12, "old village", "The Lowlands", "Shrine | of the hill", { 1.25, 0, -0.5 }, 2.5 }, { 3, "cave", "", "Shrine", { 0, 0, 1 }, 0 } };
             writeSave(saveSlotPath(dir, 2), w); SaveGame b; readSave(saveSlotPath(dir, 2), b); const WorldMemory& n = b.worlds["old village"];
             CHECK(n.broken == m.broken && n.fired.size() == 1 && n.fired[0].card == 4 && n.fired[0].name == "Bridge falls down" && n.fired[0].count == 2 && n.fired[0].counted
                   && n.hidden == m.hidden && n.off == m.off && n.locked == m.locked && n.held == m.held && n.kicked == m.kicked && n.triggered == m.triggered, "a save keeps what happened in a world: broken blocks, events, locks, doors");
+            CHECK(b.shrines.size() == 2 && b.shrines[0].id == 12 && b.shrines[0].world == "old village" && b.shrines[0].region == "The Lowlands" && b.shrines[0].name == "Shrine | of the hill" && b.shrines[0].off.x == 1.25 && b.shrines[0].yaw == 2.5 && b.shrines[1].region.empty() && b.shrines[1].name == "Shrine", "a save keeps the shrines he has found, on every map");
             CHECK(b.taken == w.taken && b.flags == w.flags && b.gone == w.gone && std::fabs(b.hour - 17.25f) < 1e-4f && b.worlds.size() == 1, "a save keeps the pickups taken, the flags and the hour");
             CHECK(r.hour < 0 && r.worlds.empty() && b.bag == w.bag, "a save from before that: no hour, no worlds, and the rest is still read");
         }

@@ -35,6 +35,8 @@ struct SaveGame {
     std::map<std::string, WorldMemory> worlds;        // what happened in each world (events that ran, locks, doors, broken blocks)
     std::map<std::string, std::map<uint32_t, float>> taken;   // the pickups taken in each world (< 0: gone for good, else seconds until it is back)
     std::set<std::string> flags, gone;                // the events' flags; things broken for good ("world#id")
+    struct Shrine { uint32_t id = 0; std::string world, region, name; V3 off{ 0, 0, 0 }; double yaw = 0; };   // off: where he knelt, from the shrine
+    std::vector<Shrine> shrines;                      // the shrines he has rested at: he can go from one to another
     float hour = -1;                                  // the time of day (< 0: a save from before it was kept)
 };
 constexpr int kSaveSlots = 3;

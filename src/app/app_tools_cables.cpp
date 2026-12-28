@@ -137,7 +137,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         V3 keys = c.stick ? cf * (double)c.stickY + cr * (double)c.stickX : cf * (double)((c.forward ? 1 : 0) - (c.back ? 1 : 0)) + cr * (double)((c.right ? 1 : 0) - (c.left ? 1 : 0));   // (a controller's stick: its way)
         { double kl = std::sqrt(keys.x * keys.x + keys.z * keys.z); keys = kl > 1e-6 ? keys * (1 / kl) : V3{ 0, 0, 0 }; }
         heroMoveHeld = act && (keys.x != 0 || keys.z != 0);
-        heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack) || ActDown(Act::Use)));
+        heroAnyHeld = heroMoveHeld || (act && (jumpDown || dodgeDown || ActDown(Act::Attack))); heroUseHeld = act && ActDown(Act::Use);
         ZoneControls(c, keys, cf, cr);   // (a loading zone: it moves him)
         SceneControls(c, keys, cf, cr);   // (the scene before a boss's fight: he walks in)
         HeroRestStep(dt);

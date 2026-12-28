@@ -1017,6 +1017,7 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
             if (talk.on) { if (pressed(Act::Use)) TalkUse(); }   // talking: Use goes on (or finishes the typing, or picks the answer)
             else if (SceneOn()) {}   // (a scene: his hands are not his)
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
+            else if (pressed(Act::Use) && !menuOn && heroResting) { if (heroRestHealed && heroRestT > 1) ShrineOpen(); }   // (kneeling: to another shrine)
             else if (pressed(Act::Use) && !menuOn && heroUse.kind) {}   // (his hands are on something)
             else if (pressed(Act::Use) && !menuOn && UseInReach() >= 0) UseGo(UseInReach());   // a chest, a lever, something on the ground
             else if (pressed(Act::Use) && !menuOn && HeroDoorInReach() >= 0) HeroOpenDoor(HeroDoorInReach());   // a door in front of him (before a shrine)
@@ -1049,6 +1050,7 @@ void App::OnKey(WPARAM k, bool repeat) {
         if (titleOn) { TitleKey(k, repeat); return; }   // (the title screen has the keys)
         if (optOn) { OptionsKey(k, repeat); return; }   // (the Options menu, over the title or in the game menu)
         if (screen == Screen::Game && playMode && talk.on && !paused && !menuOn && TalkKey(k, repeat)) return;   // (talking: the box has the keys, but for stopping play)
+        if (screen == Screen::Game && ShrineKey(k, repeat)) return;   // (the list of shrines)
         if (screen == Screen::Game && GameMenuKey(k, repeat)) return;   // (the game menu: Tab; the quick items 1 to 4)
         if (screen != Screen::Game) {
             if (k == VK_ESCAPE) { if (bindCapture >= 0) bindCapture = -1; else if (editorOpen) editorOpen = false; else if (showSettings) showSettings = false; else libraryOpen = false; }

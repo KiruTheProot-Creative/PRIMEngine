@@ -160,7 +160,7 @@ void App::UpdateHelpers(double dt) {
                 { SlowTimer s3{ this, "picking up: its events (Signal)" }; Signal(When::Pickup, o.name, o.pickup.type == PickupType::Health ? "Health" : o.pickup.name); } } break; }
             case ObjKind::Checkpoint:
                 if (auto hm = meshModels.find(game.player.bodyModel); hm != meshModels.end() && hm->second.findClip(heroClips.restLoop) >= 0) break;   // (he can kneel: only a rest counts)
-                if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; if (journeySlot >= 0) SaveJourney("Checkpoint - saved"); else Toast("Checkpoint"); }
+                if (entered) { playSpawn = { o.pos.x, b.hi.y + 0.01, o.pos.z }; playYaw = player.yaw; ShrineRested(o); if (journeySlot >= 0) SaveJourney(nullptr); }
                 break;
             case ObjKind::Teleporter:
                 if (teleportLock != o.id && !travel) { travel = true; travelWorld = o.teleport.world; travelTarget = o.teleport.target; from = o.id; }
@@ -309,7 +309,7 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Enemy: EnemyInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
-        case ObjKind::Checkpoint: ImGui::SeparatorText("Shrine"); Hint("E near it: he kneels and rests. Health, stamina and mana are full again, the journey is saved, and he comes back here when he falls. Every enemy stands again, only beaten bosses don't.\nAny model can be one. Touching it alone does nothing."); if (!o.lit && ImGui::Button("Let it shine")) { const Collide c = o.collide; MakeShrine(o); o.collide = c; } break;
+        case ObjKind::Checkpoint: ImGui::SeparatorText("Shrine"); Hint("E near it: he kneels and rests. Health, stamina and mana are full again, the journey is saved, and he comes back here when he falls. The first rest discovers it: from then on he can travel to it from any other shrine (E again while he kneels). Every enemy stands again, only beaten bosses don't.\nAny model can be one. Touching it alone does nothing."); if (!o.lit && ImGui::Button("Let it shine")) { const Collide c = o.collide; MakeShrine(o); o.collide = c; } break;
         case ObjKind::Bed: {
             ImGui::SeparatorText("Bed");
             Hint("Where its sleeper lies: the stick figure in the world. A house (Map editor) holds as many NPCs as it has beds.");

@@ -468,7 +468,7 @@ struct App {
     void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
     // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
     // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
-    float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
+    float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroUseHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
     double heroRestT = 0; std::string heroDrinkItem; V3 heroRestAt{ 0, 0, 0 };
     // the map editor (app_mapeditor.cpp): the whole world from above; areas, paths and text drawn by hand (mapnotes.h), saved with the world
     bool mapEdWin = false; MapNotes mapNotes; WorldMapData mapEdTerrain; Parchment mapEdPic; UiTex mapEdTex; ParchmentJob mapEdJob;   // (the picture: drawn on a worker thread)
@@ -513,6 +513,11 @@ struct App {
     int HeroDoorInReach() const;      // the closed door he reaches and faces best (Use opens it), or -1
     bool HeroOpenDoor(int id);        // Use on a door: opens it (a locked one needs its key: "Locked"); remembers which side he opened it from
     std::map<int, int> doorOpenerSide;   // (it closes once he has gone through to the other side)
+    // shrines (app_shrine.cpp): the burst of light, "Shrine discovered", going from one to another
+    std::vector<SaveGame::Shrine> shrines; struct ShrineWay { SaveGame::Shrine s; double far_ = -1; }; std::vector<ShrineWay> shrineTo; uint32_t shrineHere = 0;   // found; where he can go from here (far_: blocks, < 0 another map)
+    bool shrineOpen = false, shrineFollow = false, shrineArriving = false; int shrineSel = 0, shrineScroll = 0; float shrineFade = 0, shrineGlowT = -1, shrineSayT = 0, shrineSayAll = 1; V3 shrineGlowAt{ 0, 0, 0 }, shrineBurstAt{ 0, 0, 0 }; uint32_t shrineGlowColor = 0xFFDFA0; std::string shrineSay, shrineSayName;
+    bool ShrineFound(uint32_t id) const; void ShrineBurst(V3 at, uint32_t color); float ShrineLight() const; void ShrineRested(const WorldObject& o); void ShrineList(); void ShrineOpen(); void ShrineClose(); void ShrineGo(int i);
+    bool ShrineArrive(V3& to, double& yaw); void ShrineStep(double dt); bool ShrineKey(WPARAM k, bool repeat); void ShrineFrame(ImDrawList* dl, float dt); void ShrineSays(ImDrawList* dl);
     bool HeroNearCheckpoint(V3* at = nullptr) const; void HeroStartRest(); void HeroRestStep(double dt); void HeroHitReact(float dmg, V3 from, bool hasFrom);
     BowClips bowClips; BowState heroBow; std::vector<Arrow> arrows; V3 bowGripNow{ 0, 0, 0 }; bool bowHas = false; float aimZoom = 0, bowTwistSign = 1; std::string bowTwistFor;
     bool HeroBowWeapon() const; std::string HeroAmmo() const; void ShootArrow(float power); void UpdateArrows(double dt); void DrawArrows(ImDrawList* dl); void BowCrosshair(ImDrawList* dl);

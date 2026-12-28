@@ -42,7 +42,7 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
         g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
         g.met = npcMet; g.frozen = npcFrozen; g.shifter = shifterMem; g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
-        g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.hour = settings.timeOfDay;
+        g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.shrines = shrines; g.hour = settings.timeOfDay;
         if (!writeSave(saveSlotPath(SavesHome(), journeySlot), g)) { Toast("Couldn't save the game"); return; }
         journeySavedAt = g.savedAt; savingT = 2.2f;   // (the saving symbol glows)
         if (hudMapShown.size > 0) {   // the map around him: 64 blocks of the minimap's picture, 2 to a pixel ... wider than tall, like the slot's picture
@@ -64,7 +64,7 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         journeySavedAt = g.savedAt;
         journeySlot = slot; heroName = g.hero; heroTalentName = g.talent; keeper.parse(g.look); journeyHard = g.difficulty; playedSecs = g.played;
         // the worlds as he left them, before their events start (what ran only once doesn't run again, pickups stay taken, locks stay open)
-        worldMem = g.worlds; takenByWorld = g.taken; goneForGood = g.gone; evRun.flags.clear(); pending = nullptr;
+        worldMem = g.worlds; takenByWorld = g.taken; goneForGood = g.gone; shrines = g.shrines; evRun.flags.clear(); pending = nullptr;
         const std::string first = CurrentWorld();
         if (!g.world.empty() && g.world != first) TravelTo(g.world, "");
         if (CurrentWorld() == first) { auto t = takenByWorld.find(first); inv.taken = t == takenByWorld.end() ? std::map<uint32_t, float>{} : t->second; EvStart(); RebuildSolids(); }

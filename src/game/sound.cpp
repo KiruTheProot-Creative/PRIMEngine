@@ -109,6 +109,7 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
         { "options_move", "Moving between settings or tabs", &PlayerSounds::optionsMove, "Menus", ScreenOptions }, { "options_confirm", "Changing a setting, applying", &PlayerSounds::optionsConfirm, "Menus", ScreenOptions },
         { "options_back", "Going back (Esc)", &PlayerSounds::optionsBack, "Menus", ScreenOptions },
         { "hud_prompt", "A prompt appears (a finisher, a lift)", &PlayerSounds::hudPrompt, "HUD", ScreenHud }, { "hud_low_health", "Health gets low (under a quarter)", &PlayerSounds::hudLowHealth, "HUD", ScreenHud },
+        { "shrine_rest", "Resting at a shrine", &PlayerSounds::shrineRest, "HUD", ScreenHud }, { "shrine_found", "Shrine discovered", &PlayerSounds::shrineFound, "HUD", ScreenHud },
         { "pick_health", "Health picked up", &PlayerSounds::pickHealth, "HUD", ScreenHud }, { "message", "A message", &PlayerSounds::message, "HUD", ScreenHud },
         { "hurt", "Getting hurt", &PlayerSounds::hurt, "HUD", ScreenHud }, { "death", "Dying", &PlayerSounds::death, "HUD", ScreenHud },
         { "ui_hover", "Moving between buttons", &PlayerSounds::uiHover, "Menus", ScreenEveryMenu }, { "ui_click", "Choosing one", &PlayerSounds::uiClick, "Menus", ScreenEveryMenu },

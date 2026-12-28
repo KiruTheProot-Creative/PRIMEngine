@@ -11,6 +11,7 @@ void App::ZoneStep(double dt) {
         ZoneRun& r = zoneRun;
         if (!playMode) { r = ZoneRun{}; zoneTold = 0; return; }
         if (paused) return;
+        ShrineStep(dt);
         if (r.stage == ZoneRun::None) {
             if (Frozen() || play.dead() || player.flying || !world || pending) return;
             bool in = false;
@@ -40,7 +41,7 @@ void App::ZoneStep(double dt) {
     }
 
 bool App::ZoneArriveNow(const std::string& worldName, const std::string& target, V3& to, double& yaw) {   // (from TravelTo) out of the zone on this side
-        ZoneRun& r = zoneRun; if (r.stage != ZoneRun::Away) return false;
+        ZoneRun& r = zoneRun; if (r.stage != ZoneRun::Away) return false; if (r.shrine) return ShrineArrive(to, yaw);
         const bool same = worldName.empty() || worldName == r.fromWorld;
         int i = zoneArrive(objects, target, r.fromWorld, r.fromName, same ? r.id : 0); r.walk = false;
         if (same) BeginLoading();   // (another place on this map: what is around it loads behind the black too)

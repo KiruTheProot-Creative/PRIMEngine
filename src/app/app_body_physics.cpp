@@ -72,9 +72,11 @@ void App::HeroRestStep(double dt) {
         if (!heroRestHealed && (heroSt.shot == HeroShot::Rest || heroRestT > 0.7)) {   // (kneeling: all back, the journey saved, he comes back here)
             EnemiesReturn(); ShifterRested(); heroRestHealed = true; play.health = playRules.maxHealth; stam.value = stam.max; mana = playRules.maxMana;
             playSpawn = player.feet; playYaw = player.yaw;
-            if (journeySlot >= 0) SaveJourney("Rested - saved"); else Toast("Rested");
+            shrineTo.clear(); for (const WorldObject& o : objects) if (o.kind == ObjKind::Checkpoint && length(o.pos - heroRestAt) < 1e-6) { const WorldObject at = o; ShrineRested(at); break; }   // (its burst of light; found)
+            if (journeySlot >= 0) SaveJourney(nullptr);
         }
-        if (heroRestT > 1.0 && heroAnyHeld) { const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi != meshModels.end()) heroRest(mi->second, heroClipsNow, heroSt, false); heroResting = false; }
+        if (heroRestT > 1.0 && (heroAnyHeld || (heroUseHeld && heroRestHealed && shrineTo.empty())))   // (Use: the other shrines, if there are any; PlayKeys)
+            { const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi != meshModels.end()) heroRest(mi->second, heroClipsNow, heroSt, false); heroResting = false; }
         if (heroSt.shot != HeroShot::RestEnter && heroSt.shot != HeroShot::Rest && heroSt.shot != HeroShot::RestExit && heroRestT > 0.2) heroResting = false;
     }
 
