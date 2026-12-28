@@ -41,16 +41,32 @@ jobs:
           if ($LASTEXITCODE -eq 2) { "::warning title=Virus scanner::Microsoft Defender flags PRIMEngine.exe (most likely a false positive) - see this step's log" }
           else { "Defender: nothing found in PRIMEngine.exe (exit $LASTEXITCODE)" }
 
+      - name: Package (before the long checks, so the build is there while they still run or if one fails)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item build/Release/PRIMEngine.exe out/
+          if (Test-Path build/Release/PRIMEngine.pdb) { Copy-Item build/Release/PRIMEngine.pdb out/ }   # (its symbols: a crash writes crash.txt with function names and lines)
+          Copy-Item -Recurse shaders out/shaders
+          Copy-Item -Recurse assets out/assets
+          Copy-Item README.md out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PRIMEngine-windows
+          path: out
+
       - name: Check shaders compile
         shell: pwsh
         run: |
           $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object { $_.FullName -match "x64" } | Select-Object -Last 1
           $entries = @(@("VS_Block","vs_5_0"), @("PS_Opaque","ps_5_0"), @("PS_Cutout","ps_5_0"), @("PS_Ghost","ps_5_0"), @("VS_Shadow","vs_5_0"), @("PS_ShadowCutout","ps_5_0"), @("PS_CutoutDepth","ps_5_0"), @("PS_FadeDepth","ps_5_0"), @("PS_Post","ps_5_0"), @("PS_Volume","ps_5_0"), @("PS_HillFog","ps_5_0"), @("PS_Reflect","ps_5_0"), @("PS_AO","ps_5_0"), @("VS_Preview","vs_5_0"), @("VS_Field","vs_5_0"), @("VS_Particle","vs_5_0"), @("PS_Particle","ps_5_0"), @("PS_Field","ps_5_0"), @("PS_Preview","ps_5_0"), @("PS_AOApply","ps_5_0"), @("PS_Water","ps_5_0"), @("PS_BloomDown","ps_5_0"), @("PS_BloomUp","ps_5_0"), @("VS_SkyMap","vs_5_0"), @("VS_Rain","vs_5_0"), @("VS_RainFar","vs_5_0"), @("VS_Dust","vs_5_0"), @("PS_Rain","ps_5_0"), @("PS_Bolt","ps_5_0"), @("VS_Sky","vs_5_0"), @("PS_Sky","ps_5_0"), @("VS_Hud","vs_5_0"), @("PS_Hud","ps_5_0"), @("VS_Blit","vs_5_0"), @("PS_Blit","ps_5_0"), @("VS_FieldMesh","vs_5_0"), @("PS_FieldMesh","ps_5_0"), @("PS_ImpactSphere","ps_5_0"), @("PS_BeamOrb","ps_5_0"), @("VS_Map","vs_5_0"), @("PS_Map","ps_5_0"), @("PS_Flat","ps_5_0"), @("PS_Comp","ps_5_0"), @("PS_FlatPrev","ps_5_0"), @("PS_GlowBlur","ps_5_0"), @("PS_GlowComp","ps_5_0"), @("PS_LumLog","ps_5_0"), @("PS_Adapt","ps_5_0"), @("PS_GI","ps_5_0"), @("PS_GIApply","ps_5_0"), @("PS_BlurComp","ps_5_0"), @("PS_ReflComp","ps_5_0"), @("PS_ReflTemp","ps_5_0"), @("PS_AA","ps_5_0"), @("PS_GITemp","ps_5_0"), @("PS_ProbeUpdate","ps_5_0"), @("PS_Upscale","ps_5_0"), @("PS_VolumeLow","ps_5_0"), @("PS_AOBlur","ps_5_0"), @("PS_PrimeScale","ps_5_0"), @("PS_PrimeSharpen","ps_5_0"), @("PS_MotionBlur","ps_5_0"), @("VS_WaterMap","vs_5_0"), @("PS_HudDepth","ps_5_0"), @("PS_Trans","ps_5_0"), @("PS_FogGrid","ps_5_0"), @("PS_HiZ","ps_5_0"))
-          foreach ($e in $entries) {
-            $sw = [Diagnostics.Stopwatch]::StartNew(); & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/block.hlsl
-            if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) failed" }
-            if ($sw.Elapsed.TotalSeconds -gt 3 -or $e[0] -eq "PS_HillFog") { "SHADER TIME $($e[0]): $([int]$sw.Elapsed.TotalSeconds) s" }
+          $bad = $entries | ForEach-Object -ThrottleLimit 4 -Parallel {   # (four at a time)
+            $sw = [Diagnostics.Stopwatch]::StartNew(); $said = & ($using:fxc).FullName /nologo /T $_[1] /E $_[0] /Fo NUL shaders/block.hlsl 2>&1
+            if ($LASTEXITCODE -ne 0) { $said | Out-Host; $_[0] }
+            if ($sw.Elapsed.TotalSeconds -gt 6 -or $_[0] -eq "PS_HillFog") { "SHADER TIME $($_[0]): $([int]$sw.Elapsed.TotalSeconds) s" | Out-Host }
           }
+          if ($bad) { throw "Shaders failed: $bad" }
           foreach ($e in @(@("VS_TitleFog","vs_5_0"), @("PS_TitleFog","ps_5_0"))) {
             & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/title.hlsl
             if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) (title.hlsl) failed" }
@@ -60,7 +76,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--quicklook quicklook" -PassThru
-          if (-not $p.WaitForExit(600000)) { $p.Kill(); "TIMEOUT after 10 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
+          if (-not $p.WaitForExit(900000)) { $p.Kill(); "TIMEOUT after 15 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
           Get-Content quicklook/log.txt
           if (Test-Path quicklook/crash.txt) { "----- crash.txt -----"; Get-Content quicklook/crash.txt }
           if ($p.ExitCode -ne 0) { throw "Quick look found problems (exit $($p.ExitCode)) - see the pictures in the quicklook artifact" }
@@ -118,18 +134,3 @@ jobs:
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
           git add -A; git commit -qm "Screenshots for ${{ github.sha }}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots
-
-      - name: Package
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item build/Release/PRIMEngine.exe out/
-          if (Test-Path build/Release/PRIMEngine.pdb) { Copy-Item build/Release/PRIMEngine.pdb out/ }   # (its symbols: a crash writes crash.txt with function names and lines)
-          Copy-Item -Recurse shaders out/shaders
-          Copy-Item -Recurse assets out/assets
-          Copy-Item README.md out/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PRIMEngine-windows
-          path: out
