@@ -32,6 +32,7 @@
 #include "../src/game/shifter.h"
 #include "twin_duel.h"
 #include "../src/game/modelbrick.h"
+#include "../src/game/focus.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -1957,6 +1958,15 @@ int main() {
     }
 
 
+    {   // depth of field: the hero, who he talks to and the fight round him stay sharp, the land behind goes soft; the focus glides
+        printf("\ndepth of field\n");
+        bool hero = true, order = true; for (double h : { 0.0, 1.0, 4.0, 7.0 }) for (double m : { 0.0, 3.0, 20.0, 400.0 }) { FocusPull p; FocusAim a; a.hero = h; a.middle = m; p.step(a, 0.016); hero = hero && p.blur(std::max(h, 0.3)) == 0 && p.blur(m > h ? m : h + 0.5) == 0; double was = -1; for (double z = 0.1; z < 900; z *= 1.1) { const double b = p.blur(z); order = order && b >= was && b <= 1; was = b; } }
+        FocusPull t; FocusAim ta; ta.kind = FocusAim::Talk; ta.hero = 3; ta.subject = 5; ta.middle = 200; t.step(ta, 0.016); FocusPull f; FocusAim fa; fa.kind = FocusAim::Fight; fa.hero = 4; fa.subject = 7; f.step(fa, 0.016);
+        const bool talk = t.blur(3) == 0 && t.blur(5) == 0 && t.blur(30) > 0.6, fight = f.blur(4) == 0 && f.blur(7) == 0 && f.blur(15) == 0 && f.blur(100) > 0.6;
+        FocusPull g; FocusAim ga; ga.middle = 400; g.step(ga, 0.016); const bool wide = g.blur(400) == 0; ga.middle = 8; const double z0 = g.farFrom; double worst = 0, last = g.blur(120); for (int k = 0; k < 120; k++) { g.step(ga, 1 / 60.0); worst = std::max(worst, std::fabs(g.blur(120) - last)); last = g.blur(120); }
+        CHECK(hero && order && talk && fight && wide && worst < 0.09 && g.farFrom < 27 && z0 > 600, "depth of field: hero sharp %d, more blur farther %d, talking %d, a fight %d, a far view sharp %d, the focus glides (at most %.3f a frame, to %.1f)", hero, order, talk, fight, wide, worst, g.farFrom);
+        Settings a; a.focusBlur = 0.35f; a.save("/tmp/prim_settings_focus.txt"); Settings b; b.focusBlur = 0; b.load("/tmp/prim_settings_focus.txt"); CHECK(std::fabs(b.focusBlur - 0.35f) < 1e-4f, "depth of field: its strength is kept (%.2f)", b.focusBlur);
+    }
     {   // options: Sound, Graphics, Controls (one list for the in-visor page and the editor's window)
         printf("\noptions\n");
         const auto& defs = optionDefs(); Settings st; int bad = 0, keysN = 0; std::set<std::string> keys;

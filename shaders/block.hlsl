@@ -4115,6 +4115,60 @@ float4 PS_PrimeSharpen(SkyOut i) : SV_Target   // PrimeScaler's picture onto the
     return float4(saturate(clamp(r, mn, mx)), 1);
 }
 
+// ---------------------------------------------------------------- depth of field: what is out of focus goes soft (focus.h says what is sharp)
+// gOffset: x sharp up to here, y sharp from here on, z the widest blur in pixels of the half size, w where the helmet's depth ends (never blurred)
+// At half size: PS_FocusDown (the picture; alpha: how blurred, behind the sharp part 0..1, in front of it -0.8..0), PS_FocusBlur; then PS_FocusMix
+float focusBlur(float zb)
+{
+    if (zb < gOffset.w) return 0;
+    float z = linDepth(zb);
+    return z > gOffset.x ? 1 - gOffset.x / z : -0.8 * saturate((gOffset.y - z) / gOffset.y);
+}
+float4 PS_FocusDown(SkyOut i) : SV_Target
+{
+    int2 p = int2(i.pos.xy) * 2, hi = int2(gDepth.zw) - 1; float3 sum = 0; float w = 0, a = 0;
+    for (int k = 0; k < 4; k++)
+    {
+        int3 q = int3(min(p + int2(k & 1, k >> 1), hi), 0); float b = focusBlur(gSceneDepth.Load(q)), v = abs(b) + 0.001;
+        sum += min(gHdr.Load(q).rgb, 60) * v; w += v; if (abs(b) > abs(a)) a = b;   // (at an edge the soft side counts: the sharp one keeps its own pixels anyway)
+    }
+    return float4(sum / w, a);
+}
+float4 PS_FocusBlur(SkyOut i) : SV_Target
+{
+    float2 size; gHdr.GetDimensions(size.x, size.y); float2 uv = i.pos.xy / size;
+    float4 c = gHdr.SampleLevel(gClamp, uv, 0); const float R = gOffset.z, back = max(c.a, 0);
+    float3 farSum = c.rgb, nearSum = c.rgb * saturate(-c.a * 4); float farW = 1, nearW = saturate(-c.a * 4);
+    // three rings of 7, 14 and 21, each turned a little: the same for every pixel, so nothing sparkles
+    [loop] for (int r = 1; r <= 3; r++)
+    {
+        const int n = r * 7; const float d = R * r / 3.0;
+        [loop] for (int k = 0; k < n; k++)
+        {
+            float sn, cs; sincos(6.2831853 * (k + 0.37 * r) / n, sn, cs);
+            float4 s = gHdr.SampleLevel(gClamp, uv + float2(cs, sn) * d / size, 0);
+            float w = s.a > 0 ? saturate(min(s.a, back) * R - d + 1) : 0; farSum += s.rgb * w; farW += w;   // (what is sharp never runs into what is behind it)
+            float v = saturate(-s.a * R - d + 1) * saturate(-s.a * 4); nearSum += s.rgb * v; nearW += v;
+        }
+    }
+    const float front = saturate(nearW / 43 * 2);
+    float3 o = farSum / farW; if (nearW > 0.001) o = lerp(o, nearSum / nearW, front);
+    return float4(o, front > back ? -front : back);
+}
+float4 PS_FocusMix(SkyOut i) : SV_Target
+{
+    int3 px = int3(int2(i.pos.xy), 0); float3 sharp = gHdr.Load(px).rgb; float zb = gSceneDepth.Load(px);
+    if (zb < gOffset.w) return float4(sharp, 1);
+    float2 size; gBloom.GetDimensions(size.x, size.y); float2 uv = i.pos.xy / gDepth.zw; float3 sum = 0; float w = 0, front = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        float4 s = gBloom.SampleLevel(gClamp, uv + (float2(k & 1, k >> 1) - 0.5) / size, 0); float v = abs(s.a) + 0.002;
+        sum += s.rgb * v; w += v; front += max(-s.a, 0) * 0.25;
+    }
+    const float b = focusBlur(zb), own = saturate(abs(b) * gOffset.z / 1.5);
+    return float4(lerp(sharp, sum / w, max(own, front)), 1);
+}
+
 // ---------------------------------------------------------------- motion blur: the picture smeared along how the camera moved it since the frame before
 // gOffset: x how long (a share of the frame's movement), y where the helmet's depth ends (it moves with you: never smeared), z the longest smear (0..1 of the picture)
 float4 PS_MotionBlur(SkyOut i) : SV_Target

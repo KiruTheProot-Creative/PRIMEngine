@@ -25,6 +25,7 @@
 #include "../game/npcmove.h"
 #include "../game/swallowed.h"
 #include "../game/talk.h"
+#include "../game/focus.h"
 #include "../game/cutscene.h"
 #include "../game/hiplantern.h"
 #include "../game/heropicture.h"
@@ -330,6 +331,7 @@ struct App {
     ComPtr<ID3D11Texture2D> volLowTex, aoTex2; ComPtr<ID3D11RenderTargetView> volLowRTV, aoRTV2; ComPtr<ID3D11ShaderResourceView> volLowSRV, aoSRV2;
     ComPtr<ID3D11PixelShader> psVolumeLow, psHillFog, psAOBlur; ComPtr<ID3D11BlendState> bsAir;
     // PrimeScaler: the picture rebuilt at the screen's size from several frames (the camera moves a fraction of a pixel each frame)
+    ComPtr<ID3D11PixelShader> psFocusDown, psFocusBlur, psFocusMix; FocusPull focusPull; float focusShow[2] = { 0, 0 }; void DrawFocus();   // depth of field (focus.h); focusShow: farFrom, nearTo as a test wants them
     ComPtr<ID3D11PixelShader> psPrimeScale, psPrimeSharpen, psMotionBlur; double frameDt = 1.0 / 60; V3 blurPrevCam{ 0, 0, 0 }, blurPrevFwd{ 0, 0, 1 }; float jitX = 0, jitY = 0; XMMATRIX jitM = XMMatrixIdentity(); float sampBias = 0;
     static float Halton(uint32_t i, uint32_t b) { float f = 1, r = 0; while (i > 0) { f /= (float)b; r += f * (float)(i % b); i /= b; } return r; }
     bool PrimeOn() const { return !dsFrame && (settings.upscaler == 1 || (VrBench() && vrDraw < 0.999f)); }   // (the DS mode: hard pixels, never rebuilt)
@@ -339,6 +341,7 @@ struct App {
     void SetTextureSharpness(float bias);      // ... with clouds and fog
     ComPtr<ID3D11ShaderResourceView> depthSRV, noiseSRV, depthCopySRV; ComPtr<ID3D11Texture2D> depthCopy; ComPtr<ID3D11DepthStencilView> depthCopyDSV, depthCopyRODSV; bool waterNow = false; ComPtr<ID3D11PixelShader> psWater; ComPtr<ID3D11SamplerState> sampLinear, sampClamp; double cloudTime = 0, precipTime = 0, precipWindX = 0, precipWindZ = 0; float gustNow = 1; V3 rainCamLast{ 0, 0, 0 }; double rainCamT = -1; V3 rainCamVel{ 0, 0, 0 };   // depthCopy: the world's depth without the water (see-through things behind the water test against it)
     struct BloomLevel { ComPtr<ID3D11Texture2D> tex; ComPtr<ID3D11RenderTargetView> rtv; ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
+    BloomLevel focusLv[2];   // depth of field: the picture at half size, and that blurred
     BloomLevel aaSrc;   // anti-aliasing: the finished picture, before its edges are smoothed
     // render scale: the world drawn at sceneW x sceneH (rw x rh while it is drawn), then fitted to the screen (rw x rh the rest of the time)
     BloomLevel primeHist[2]; int primeCur = 0; bool primeOk = false; V3 primePrevCam{ 0, 0, 0 }; uint32_t primeFrame = 0; ID3D11RenderTargetView* primeLastOut = nullptr;

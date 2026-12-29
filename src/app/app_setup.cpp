@@ -284,6 +284,9 @@ void App::Init() {
         b = Compile(src, "PS_AOBlur", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psAOBlur));
         b = Compile(src, "PS_PrimeScale", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPrimeScale));
         b = Compile(src, "PS_PrimeSharpen", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPrimeSharpen));
+        b = Compile(src, "PS_FocusDown", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psFocusDown));
+        b = Compile(src, "PS_FocusBlur", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psFocusBlur));
+        b = Compile(src, "PS_FocusMix", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psFocusMix));
         b = Compile(src, "PS_MotionBlur", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psMotionBlur));
         b = Compile(src, "PS_Water", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psWater));
         b = Compile(src, "PS_Post", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psPost));
@@ -415,6 +418,11 @@ void App::MakeTargets() {
                 HR(dev->CreateTexture2D(&bd2, nullptr, &L.tex)); HR(dev->CreateRenderTargetView(L.tex.Get(), nullptr, &L.rtv)); HR(dev->CreateShaderResourceView(L.tex.Get(), nullptr, &L.srv)); };
             mk(aaSrc, rw, rh);
             mk(blurSrc, rw, rh); blurLv.resize(4); for (int i = 0, w = rw / 2, h = rh / 2; i < 4; i++, w /= 2, h /= 2) mk(blurLv[i], w, h);
+        }
+        for (BloomLevel& L : focusLv) {   // depth of field: half size, with how blurred each pixel is
+            L = BloomLevel{}; L.w = std::max(1, rw / 2); L.h = std::max(1, rh / 2);
+            D3D11_TEXTURE2D_DESC bd2{}; bd2.Width = (UINT)L.w; bd2.Height = (UINT)L.h; bd2.MipLevels = 1; bd2.ArraySize = 1; bd2.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; bd2.SampleDesc.Count = 1; bd2.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            HR(dev->CreateTexture2D(&bd2, nullptr, &L.tex)); HR(dev->CreateRenderTargetView(L.tex.Get(), nullptr, &L.rtv)); HR(dev->CreateShaderResourceView(L.tex.Get(), nullptr, &L.srv));
         }
         bloomLv.clear();   // half size, quarter size, ... six levels
         for (int i = 0, w = rw / 2, h = rh / 2; i < 6; i++, w = std::max(1, w / 2), h = std::max(1, h / 2)) {

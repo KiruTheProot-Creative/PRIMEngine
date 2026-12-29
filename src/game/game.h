@@ -89,6 +89,7 @@ struct Settings {
     bool rtReflect = true, rtObjects = true, rtShadows = true;   // ... reflections of the blocks (off screen too), objects and enemies in them, lamp shadows through the blocks
     int lampBlocks = 2;        // glowing blocks: 0 classic (light spreads block by block), 1 real light, 2 real light and shadows
     float lampFill = 0.35f;    // real lamp blocks: how much of the classic spreading light stays as a soft fill (0 none .. 1 all)
+    float focusBlur = 0.5f;    // depth of field: what is out of focus goes soft (0 off .. 1 strong; focus.h)
     float motionBlur = 0;      // the picture smeared as the camera moves (0 off .. 1: as long as a sixtieth of a second)
     bool lightFog = true;
     bool fogGrid = true;

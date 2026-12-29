@@ -88,6 +88,10 @@ int App::RunQuickLook() {
         };
         std::vector<DemoShot> ds = demoShots(); auto find = [&](const char* nm) { for (auto& d : ds) if (d.name == nm) return d; return ds[0]; };
         take(find("house_noon"), "day_classic", LightStyle::Classic, false);
+        for (int k = 0; k < 2; k++) {   // depth of field: the near arches sharp, the rest soft; then the same with something right before the camera out of focus
+            const float keepF = settings.focusBlur; settings.focusBlur = 1; focusShow[0] = k ? 60.f : 11.f; focusShow[1] = k ? 9.f : 0.3f;
+            take(find("arches_afternoon"), k ? "focus_far" : "focus_near", LightStyle::Classic, false); settings.focusBlur = keepF; focusShow[0] = 0;
+        }
         bool fogMissing = false;
         {   // the fog and the god rays must hold still: how much each frame jumps away from the way the picture was going (the middle one of three against its neighbours:
             // a smooth change is none), without falling drops and film grain. The sun's shafts through the tree; then rain with hill fog (which must be there at all)
@@ -1682,6 +1686,7 @@ std::vector<App::CostItem> App::CostItems() {   // what the cost check turns off
             { "Water foam", [](Settings& s) { if (!s.waterFoam) return false; s.waterFoam = false; return true; } },
             { "Distant detail (far copies)", [](Settings& s) { if (s.distantDetail <= 0) return false; s.distantDetail = 0; return true; } },
             { "Bloom", [](Settings& s) { if (s.bloom <= 0) return false; s.bloom = 0; return true; } },
+            { "Depth of field", [](Settings& s) { if (s.focusBlur <= 0) return false; s.focusBlur = 0; return true; } },
             { "Motion blur", [](Settings& s) { if (s.motionBlur <= 0) return false; s.motionBlur = 0; return true; } },
             { "Eye adaptation", [](Settings& s) { if (!s.eyeAdapt) return false; s.eyeAdapt = false; return true; } },
             { "Film grain and fringes", [](Settings& s) { if (!s.filmFx) return false; s.filmFx = false; return true; } },

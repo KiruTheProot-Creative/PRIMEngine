@@ -1193,6 +1193,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->Draw(3, 0);
         { ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(41, 1, &n1); }
 
+        GpuMark("depth of field"); DrawFocus(); ctx->RSSetViewports(1, &v);   // (before sparks and blades' light: they write no depth, so what is behind them would make them soft)
         GpuMark("particles, effects");
         // ---- glowing effects after the clouds and fog: they do not write depth, so the clouds (far away) would cover them
         ctx->PSSetShaderResources(0, 4, none);
