@@ -89,7 +89,7 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
             UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); rclick = false;
         }
         // ---- the map
-        dl->PushClipRect(m.P(px0, py0), m.P(px0 + pw, py0 + ph), true);
+        UiShadow(dl, m.P(72, 162), m.P(1431, 1008), s); dl->PushClipRect(m.P(px0, py0), m.P(px0 + pw, py0 + ph), true);
         dl->AddRectFilled(m.P(px0, py0), m.P(px0 + pw, py0 + ph), col(0x080808, 0.9f));   // (not explored yet: dark)
         if (mapTex.srv) {
             ImVec2 a = toScreen(mapPic.x0, mapPic.z0), b = toScreen(mapPic.x0 + (double)mapPic.w / mapPic.ppb, mapPic.z0 + (double)mapPic.h / mapPic.ppb);
@@ -130,7 +130,7 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
             plaque(tx - 12 - lw - 15, sy - 21, px0 + pw - 27, sy + 21); dl->AddRectFilled(m.P(tx - 12 - lw, sy - 3), m.P(tx - 12, sy + 3), col(kInk)); SpacedText(dl, 21 * s, m.P(tx, sy), col(kInk), t.c_str(), 0, 0);
         }
         dl->PopClipRect();
-        UiShadow(dl, m.P(72, 162), m.P(1431, 1008), s, 0.6f); IronBox(dl, "frame", m.P(66, 156), m.P(1437, 1014), s);   // (the frame over the map's edges)
+        IronBox(dl, "frame", m.P(66, 156), m.P(1437, 1014), s);   // (the frame over the map's edges)
         { const std::string reg = RegionName(); const float w = std::max(366.f, UiCapsWidth(34 * s, reg.c_str()) / s + 90); UiPlateBig(dl, m.P(150, 150), m.P(150 + w, 216), reg.c_str(), 34 * s, s); }
         // ---- beside it: the key, the tracked quest
         UiPanel(dl, m.P(1467, 162), m.P(1848, 1008), s); UiTitle(dl, m.P(1503, 147), "Key", s); const float x = 1511, w = 297; float y = 250;
@@ -140,7 +140,7 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
             else if (what == 3) { dl->AddRectFilled(m.P(x + 3, y - 15), m.P(x + 33, y + 15), col(0x0B0B0C)); dl->AddRectFilled(m.P(x + 6, y - 12), m.P(x + 30, y + 12), col(0x6B4A78)); }
             else if (what == 4) IronBox(dl, "slot", m.P(x + 1.5f, y - 16.5f), m.P(x + 34.5f, y + 16.5f), s);
             else { UiDiamond(dl, c, 15 * s, col(0x0B0B0C)); UiDiamond(dl, c, 12 * s, col(0xE6E6E6)); UiDiamond(dl, c, 8 * s, col(0x7A1F12)); }
-            SpacedText(dl, 22 * s, m.P(x + 55, y), col(pal::text), t, 0, 0); y += 54;
+            const float tw = SpacedWidth(22 * s, t, 0) / s; SpacedText(dl, 22 * s * std::min(1.f, 246 / std::max(1.f, tw)), m.P(x + 55, y), col(pal::text), t, 0, 0); y += 54;
         };
         keyRow(0, "You"); keyRow(1, "Where you want to go"); keyRow(2, "Shrine (rest and save)"); keyRow(3, "Dark zone"); keyRow(4, "Not explored yet"); if (ownMarkerOn) keyRow(5, "Your own marker");
         y = std::max(y, 540.f); UiRule(dl, m.P(x, y), w * s, s); y += 45;

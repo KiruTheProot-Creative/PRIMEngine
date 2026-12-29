@@ -152,7 +152,7 @@ void App::TalkDraw(ImDrawList* dl) {
         { const std::string name = talk.scene ? talk.who : npcs.npcs[talk.npc].name; const float nw = std::max(240 * s, UiCapsWidth(33 * s, name.c_str()) + 90 * s); if (!name.empty()) UiPlateBig(dl, ImVec2(a.x + 63 * s, a.y - 30 * s), ImVec2(a.x + 63 * s + nw, a.y + 36 * s), name.c_str(), 33 * s, s); }
         {   // the text, as far as it has typed
             const TalkPage typed = talkTyped(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)], (int)talk.typed);
-            const bool full = typed.size() > 2; const float size = 39 * s, lh = (full ? 48 : 51) * s; float y = a.y + (full ? 42 : 54) * s + (lh - size) * 0.5f;
+            const bool full = typed.size() > 2; const float size = 39 * s, lh = (full ? 46 : 51) * s; float y = a.y + (full ? 39 : 54) * s + (lh - size) * 0.5f;
             for (const TalkRow& r : typed) {
                 float x = a.x + 66 * s;
                 for (const TalkRun& u : r) {
@@ -167,7 +167,7 @@ void App::TalkDraw(ImDrawList* dl) {
         const bool done = talk.typed >= talkLetters(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)]);
         if (done) {   // Next (or Choose) with the Use key at the lower right; the pulsing mark on the bottom edge
             const std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            const char* word = talk.choosing ? "Choose" : "Next"; const float ww = UiCapsWidth(24 * s, word), ry = b.y - (talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)].size() > 2 ? 36 : 51) * s, rx = b.x - 72 * s;
+            const char* word = talk.choosing ? "Choose" : "Next"; const float ww = UiCapsWidth(24 * s, word), ry = b.y - (talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)].size() > 2 ? 45 : 51) * s, rx = b.x - 72 * s;
             UiKeyCap(dl, ImVec2(std::round(rx - ww - 12 * s - UiKeyWidth(key.c_str(), s)), ry), key.c_str(), s); UiCaps(dl, 24 * s, ImVec2(rx, ry - 2 * s), C(0xC4BDAE, 1), word, 1);
             if (!talk.choosing) { const float pl = 0.5f + 0.5f * std::sin(talk.pulse / 1.2f * 6.2831853f); IronMark(dl, "mark_quest", ImVec2((a.x + b.x) * 0.5f, b.y - 9 * s + std::round(pl * 2) * bigPixel(s)), s); }   // (it bobs, by whole pixels)
         }

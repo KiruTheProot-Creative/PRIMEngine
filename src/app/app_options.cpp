@@ -95,7 +95,7 @@ void App::OptionsRebindPoll() {   // a key being set: the next key or mouse butt
 
 // ---------------------------------------------------------------- drawing (and the mouse)
 void App::UiArrow(ImDrawList* dl, ImVec2 c, int dir, bool on, float s, float alpha) {   // a small iron button with a stepped arrow in it
-        const float px = uik::bigPixelOf(s), h = std::round(19.5f * s); IronBox(dl, on ? "button_on" : "button", ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), s, uik::col(0xFFFFFF, alpha)); const ImU32 q = uik::col(on ? 0xFFFFFF : uik::pal::text, alpha); c.x = std::round(c.x); c.y = std::round(c.y - px);
+        const float px = uik::bigPixelOf(s), h = std::round(19.5f * s); IronBox(dl, on ? "slot_on" : "key", ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), s, uik::col(0xFFFFFF, alpha)); const ImU32 q = uik::col(on ? 0xFFFFFF : uik::pal::text, alpha); c.x = std::round(c.x); c.y = std::round(c.y - (on ? 0 : px));
         for (int k = 0; k < 4; k++) { const float x = c.x + dir * (1.5f - k) * px - px * 0.5f; dl->AddRectFilled(ImVec2(x, c.y - (k + 0.5f) * px), ImVec2(x + px, c.y + (k + 0.5f) * px), q); }
     }
 void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {   // inMenu: on the game menu's System tab, in its right panel (else the whole screen's)
@@ -110,7 +110,7 @@ void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {
         auto over = [&](float x0, float y0, float x1, float y1) { return mouseOk && io.MousePos.x >= x0 && io.MousePos.x < x1 && io.MousePos.y >= y0 && io.MousePos.y < y1; };
         auto moveSnd = [&] { UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover); };
         auto okSnd = [&] { UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); };
-        if (!inMenu) { UiWall(dl, 0, 0, W, H, true, A); UiPanel(dl, M.P(592, 162), M.P(1848, 1008), s, false, A); UiPlateBig(dl, M.P(1040, 48), M.P(1400, 132), "Options", 44 * s, s, A); }
+        if (!inMenu) { UiWall(dl, 0, 0, W, H, true, A); UiPanel(dl, M.P(592, 162), M.P(1848, 1008), s, false, A); UiPlateBig(dl, M.P(1040, 60), M.P(1400, 126), "Options", 42 * s, s, A); }
         for (int t = 0; t < OPT_TABS; t++) {   // the tabs
             const float w = (R - L - 18.f * (OPT_TABS - 1)) / OPT_TABS, x = L + t * (w + 18); const bool on = t == m.tab, hov = over(X(x), Y(204), X(x + w), Y(264)) && m.ask == OptionsMenu::Ask::None; std::string nm = optTabName(t); for (size_t q = 1; q < nm.size(); q++) nm[q] = (char)std::tolower((unsigned char)nm[q]);
             UiButton(dl, M.P(x, 204), M.P(x + w, 264), on, nm.c_str(), 26 * s, s, A, on ? pal::textBright : hov ? pal::text : pal::textMuted); if (hov && clicked && !on) { m.setTab(t); optTip.clear(); moveSnd(); }

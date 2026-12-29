@@ -271,7 +271,7 @@ void App::GameMenu(float dt) {
         UiKeyHints(dl, m.P(72, 1045), keys, s, 0, fa);
     }
 
-void App::IronBeam(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 tint) { IronLoad(); IronQuads(dl, ironFind("tabs_0"), { { std::round(a.x), std::round(a.y), std::round(b.x), std::round(b.y), 0, 0, 0.25f, 1 } }, tint); }   // a plain piece of it
+void App::IronBeam(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 tint) { IronLoad(); IronQuads(dl, ironFind("tabs_0"), { { std::round(a.x), std::round(a.y), std::round(b.x), std::round(b.y), 8 / 640.f, 0, 168 / 640.f, 1 } }, tint); }   // a plain piece of it
 
 void App::MenuSlot(ImDrawList* dl, const MenuSpace& m, EquipSlot sl, ImVec2 mouse, bool& click) {
         float x, y, w, h; slotBox(sl, x, y, w, h); const float s = m.s;
@@ -299,7 +299,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         else UiLantern(dl, m.P(420, 420), "crest", s, 0.25f);
         for (int i = 0; i < (int)EquipSlot::Count; i++) MenuSlot(dl, m, (EquipSlot)i, mouse, click);
         auto fitted = [&](float cx, float cy, const std::string& t, float size, uint32_t c, float room) { const float w = SpacedWidth(size * s, t.c_str(), 0) / s; SpacedText(dl, size * s * std::min(1.f, room / std::max(1.f, w)), m.P(cx, cy), col(c), t.c_str(), 0); };
-        auto under = [&](EquipSlot sl, float y, const char* none) { float x, sy, w, h; slotBox(sl, x, sy, w, h); const ItemDef* d = items.find(bag.eq[sl]); fitted(x + w * 0.5f, y, d ? d->name : none, 20, d ? pal::text : pal::textMuted, 158); };
+        auto under = [&](EquipSlot sl, float y, const char* none) { float x, sy, w, h; slotBox(sl, x, sy, w, h); const ItemDef* d = items.find(bag.eq[sl]); fitted(x + w * 0.5f, y, d ? d->name : none, 20, d ? pal::text : pal::textMuted, 138); };
         under(EquipSlot::Weapon, 467, "Weapon"); under(EquipSlot::Support, 467, "Support"); under(EquipSlot::Chest, 611, "Chest"); under(EquipSlot::Hands, 611, "Hands"); under(EquipSlot::Legs, 743, "Legs"); under(EquipSlot::Feet, 743, "Feet");
         fitted(309, 645, "Helmet", 18, pal::textMuted, 90); fitted(459, 645, "Rings", 18, pal::textMuted, 200);
         // the numbers
@@ -311,7 +311,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
             { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); std::snprintf(v[3], 32, "%.0f", wi ? bag.weaponDamage(items, *wi) : 0.f); }   // (with his attributes)
             std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
             const char* L[6] = { "Health", "Stamina", "Mana", "Damage", "Armor", "Block" };
-            for (int i = 0; i < 6; i++) { const float x = 108 + (i % 3) * 216.f, y = 792 + (i / 3) * 42.f; SpacedText(dl, 22 * s, m.P(x, y), col(pal::textMuted), L[i], 0, 0); SpacedText(dl, 27 * s, m.P(x + 192, y - 2), col(pal::text), v[i], 0, 1); }
+            for (int i = 0; i < 6; i++) { const float x = 108 + (i % 3) * 216.f, y = 792 + (i / 3) * 42.f; SpacedText(dl, 22 * s, m.P(x, y), col(pal::textMuted), L[i], 0, 0); const float room = 180 * s - SpacedWidth(22 * s, L[i], 0), vw = SpacedWidth(27 * s, v[i], 0); SpacedText(dl, 27 * s * std::min(1.f, room / std::max(1.f, vw)), m.P(x + 192, y - 2), col(pal::text), v[i], 0, 1); }
             for (int a = 0; a < AttrCount; a++) {
                 const float x = 108 + a * 105.f; IronBox(dl, "slot", m.P(x, 882), m.P(x + 99, 972), s); std::string nm = attrName(a); for (size_t q = 1; q < nm.size(); q++) nm[q] = (char)std::tolower((unsigned char)nm[q]);
                 UiCaps(dl, 19 * s, m.P(x + 49, 901), col(pal::textMuted), nm.c_str()); SpacedText(dl, 38 * s, m.P(x + 49, 937), col(pal::text), std::to_string(bag.attrTotal(items, a)).c_str(), 0);

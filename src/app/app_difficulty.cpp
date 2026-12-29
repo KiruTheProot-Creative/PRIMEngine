@@ -71,7 +71,7 @@ void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, 
         }
         if (hardFade > 0.01f) for (int i = 8; i > 0; i--) dl->AddEllipseFilled(m.P(1375, 497), ImVec2(620 * s * i / 8, 640 * s * i / 8), IM_COL32(0, 0, 0, (int)(110 * a * hardFade)));   // (only the dark)
         FlowTop(dl, m, "A new journey, difficulty", "How Dark Shall It Be?", a);
-        UiPanel(dl, m.P(110, 156), m.P(810, 891), s, false, a); const float L = 158, W = 604;
+        UiPanel(dl, m.P(110, 156), m.P(810, 906), s, false, a); const float L = 158, W = 604;
         for (int i = 0; i < kDifficulties; i++) {
             const float y = 198 + i * 66.f + (i == kOneLife ? 12 : 0); const bool on = i == flowHard, over = !padLast && !ask && inRectM(mouse, L, y, W, 60);
             IronBox(dl, on ? "button_on" : "button", m.P(L, y), m.P(L + W, y + 60), s, col(0xFFFFFF, a)); UiCaps(dl, 26 * s, m.P(L + 36, y + 27), col(on ? 0xFFFFFF : over ? pal::text : 0xB9B2A4, a), difficulty(i).name, 0);
@@ -84,7 +84,7 @@ void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, 
             UiBar(dl, m.P(x0, y - 12), m.P(x1, y + 9), i ? "fill_stamina" : "fill_health", hardBars[i] / most, 0, s, a); const float mx = x0 + 9 + (x1 - x0 - 18) / most; dl->AddRectFilled(m.P(mx - 1.5f, y - 18), m.P(mx + 1.5f, y + 15), col(pal::text, a));
             char t[16]; snprintf(t, sizeof t, "%d %%", (int)std::lround(lv[i] * 100)); SpacedText(dl, 26 * s, m.P(L + W, y), col(0xFFFFFF, a), t, 0, 1);
         }
-        SpacedText(dl, 21 * s, m.P(L, 852), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0, 0);
+        SpacedText(dl, 21 * s, m.P(L, 850), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0, 0);
         auto button = [&](float x, float y, float w, float h, const char* t, bool main) { const bool over = !padLast && inRectM(mouse, x, y, w, h); UiButton(dl, m.P(x, y), m.P(x + w, y + h), main || over, t, 28 * s, s, a); return over && click; };
         const bool goBack = button(110, 930, 339, 60, "Back", false) && !ask, go = button(471, 930, 339, 60, "Begin", true) && !ask;
         if (flowNewSlot >= 0 && flowNewSlot < kSaveSlots && flowSaves[flowNewSlot].used) { const std::string n = "No free slot: this journey takes the place of " + flowSaves[flowNewSlot].hero + "'s."; SpacedText(dl, 18 * s, m.P(460, 1006), col(pal::worse, a), n.c_str(), 0); }

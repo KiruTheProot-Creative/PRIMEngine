@@ -147,7 +147,7 @@ void App::MenuWeb(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click)
             dl->AddRectFilled(ImVec2(std::round(c.x - w), std::round(y - 11 * s)), ImVec2(std::round(c.x + w), std::round(y + 12 * s)), col(0x0D0C0C, 0.78f)); SpacedText(dl, size, ImVec2(c.x, y), col(webProg.has(n.id) || q.first == webSel ? 0xFFFFFF : 0xBDBDBD, n.ready ? 1.f : 0.6f), t.c_str(), 0);
         }
         dl->PopClipRect();
-        for (int i = 0; i < 4; i++) UiButton(dl, m.P(bs[i].x, bs[i].y), m.P(bs[i].x + bs[i].w, bs[i].y + 48), i == overB, bs[i].t, 23 * s, s);
+        for (int i = 0; i < 4; i++) { const ImVec2 a = m.P(bs[i].x, bs[i].y), b = m.P(bs[i].x + bs[i].w, bs[i].y + 48); if (i > 1) UiButton(dl, a, b, i == overB, bs[i].t, 23 * s, s); else { IronBox(dl, i == overB ? "slot_on" : "key", a, b, s); SpacedText(dl, 30 * s, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f - 3 * s), col(pal::textBright), bs[i].t, 0); } }
         // ---- his attributes; what he has chosen but not confirmed counts already
         std::array<int, AttrCount> up{}; for (const std::string& id : webProg.pending) { const int n = skillWeb.find(id); if (n >= 0) for (int a = 0; a < AttrCount; a++) up[a] += skillWeb.nodes[n].attrs[a]; }
         IronBox(dl, "slab", m.P(72, 219), m.P(312, 441), s); UiCaps(dl, 21 * s, m.P(96, 246), col(pal::textMuted), "Attributes", 0); float y = 281;

@@ -144,8 +144,8 @@ void App::SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, floa
         }
     }
 
-// the wheel's picture has its top field lit and sample spells drawn in: the top is laid over with the lower half turned over, the lit field
-// is cut out and put where the pointer is, and every field gets a dark socket with his own spell in it
+// the wheel's picture has its top field lit and sample spells drawn in: that field is laid with plain stone, the one under the pointer lit
+// instead, and every field gets a dark socket with his own spell in it
 void App::MagicWheel(ImDrawList* dl) {
         const float A = wheelAmt; if (A <= 0.01f) return;
         const float s = rh / 1080.f, k = s * (0.94f + 0.06f * A), top = vy + (rh - 1080 * s) * 0.5f;   // (it grows in a little as it opens)
@@ -154,15 +154,15 @@ void App::MagicWheel(ImDrawList* dl) {
         dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + rw, vy + rh), IM_COL32(4, 4, 5, (int)(120 * A)));   // the world behind, darker
         dl->AddCallback(PointSampling, nullptr);
         dl->AddImage(id, ImVec2(C.x - R, C.y - R), ImVec2(C.x + R, C.y + R), ImVec2(0, 0), ImVec2(1, 1), tint);
-        const float half = 0.3926991f, r0 = 198, r1 = 417;   // (a field between two spokes: from the inner ring to the outer one)
-        auto field = [&](float at, float from, bool flip) {   // the field at `at` shows the picture's field at `from`
-            const int N = 14; for (int i = 0; i < N; i++) {
-                const float a0 = -half * 0.9f + half * 1.8f * i / N, a1 = -half * 0.9f + half * 1.8f * (i + 1) / N; auto uv = [&](float a, float r) { const float q = flip ? -(from + a) : from + a; return ImVec2(0.5f + std::cos(q) * r / 948, 0.5f + std::sin(q) * r / 948); };
-                dl->AddImageQuad(id, P(at + a0, r0), P(at + a1, r0), P(at + a1, r1), P(at + a0, r1), uv(a0, r0), uv(a1, r0), uv(a1, r1), uv(a0, r1), tint);
-            }
-        };
-        const float up = -1.5707963f; if (wheelSel != 0) field(up, up, true); if (wheelSel > 0) field(up + wheelSel * 0.78539816f, up, false);
         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        // (a field between two spokes, from the inner ring to the outer one, laid with the panels' stone; lit: lighter)
+        const int st = ironFind("stone"); const float up = -1.5707963f, tile = 192 * bigPixel(s); auto field = [&](float at, bool lit) {
+            const int N = 14; const float r0 = 198, r1 = 414; const ImVec2 c = P(at, 306); const ImTextureID sid = (ImTextureID)(intptr_t)ironTex[st].srv.Get();
+            auto A2 = [&](float r, int i) { const float h = 0.3926991f - 14 / r; return at - h + 2 * h * i / N; }; auto uv = [&](ImVec2 p) { return ImVec2(0.5f + (p.x - c.x) / tile, 0.5f + (p.y - c.y) / tile); };
+            dl->AddCallback(PointSampling, nullptr); for (int i = 0; i < N; i++) { const ImVec2 a = P(A2(r0, i), r0), b = P(A2(r0, i + 1), r0), d = P(A2(r1, i + 1), r1), e = P(A2(r1, i), r1); dl->AddImageQuad(sid, a, b, d, e, uv(a), uv(b), uv(d), uv(e), tint); } dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+            if (lit) for (int i = 0; i < N; i++) dl->AddQuadFilled(P(A2(r0, i), r0), P(A2(r0, i + 1), r0), P(A2(r1, i + 1), r1), P(A2(r1, i), r1), cl(0xF4EFE2, 0.2f));
+        };
+        if (wheelSel != 0) field(up, false); if (wheelSel > 0) field(up + wheelSel * 0.78539816f, true);
         for (int i = 0; i < 8; i++) {   // the sockets, the spells' names and what they cost
             const bool sel = i == wheelSel; const SpellDef* d = spellBook.find(spellsKnown.wheel[i]); const ImVec2 b = P(up + i * 0.78539816f, 302), sc(b.x, b.y - 29 * k); dl->AddCircleFilled(sc, 54 * k, cl(0x3E4148), 40); dl->AddCircleFilled(sc, 50 * k, cl(0x0D0D0F), 40);
             if (d) SpellGlyph(dl, (int)d->icon, sc, 26 * k, cl(d->tint), 3 * s); else SpellGlyph(dl, -1, sc, 18 * k, cl(0x5A5D66), 3 * s);

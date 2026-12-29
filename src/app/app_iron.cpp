@@ -121,7 +121,7 @@ void App::UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, const char* fill, float frac
     }
 // a slider's rail with its iron grip; the value 0 to 1
 void App::UiSlider(ImDrawList* dl, ImVec2 a, ImVec2 b, float v, float s, bool on, float alpha) {
-        UiBar(dl, a, b, "fill_stamina", v, 0, s, alpha); const float x = a.x + 9 * s + (b.x - a.x - 18 * s) * std::clamp(v, 0.f, 1.f), cy = (a.y + b.y) * 0.5f; const float g = (b.y - a.y) * 0.9f; IronBox(dl, on ? "button_on" : "button", ImVec2(x - 15 * s, cy - g), ImVec2(x + 15 * s, cy + g), s, col(0xFFFFFF, alpha));
+        UiBar(dl, a, b, "fill_stamina", v, 0, s, alpha); const float x = a.x + 9 * s + (b.x - a.x - 18 * s) * std::clamp(v, 0.f, 1.f), cy = (a.y + b.y) * 0.5f; const float g = (b.y - a.y) * 0.9f; IronBox(dl, on ? "slot_on" : "key", ImVec2(x - 15 * s, cy - g), ImVec2(x + 15 * s, cy + g), s, col(0xFFFFFF, alpha));
     }
 void App::UiWall(ImDrawList* dl, float x, float y, float w, float h, bool dark, float alpha) {   // the wall behind the menus, over the whole view (a wide one: more of it to the sides)
         IronLoad(); const int k = ironFind(dark ? "wall_dark" : "wall"); const float pw = h * 640 / 360, x0 = x + (w - pw) * 0.5f; std::vector<SliceQuad> q; dl->PushClipRect(ImVec2(x, y), ImVec2(x + w, y + h), true);

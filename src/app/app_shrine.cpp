@@ -71,7 +71,7 @@ void App::ShrineFrame(ImDrawList* dl, float dt) {   // the list
         shrineFade = std::min(1.f, shrineFade + dt * 6); const ImGuiIO& io = ImGui::GetIO(); MenuSpace m; m.s = std::min(rh / 1080.f, rw / 1920.f); m.ox = vx + (rw - 1920 * m.s) * 0.5f; m.oy = vy + (rh - 1080 * m.s) * 0.5f; const float s = m.s;
         const int n = (int)shrineTo.size(), shown = std::min(n, 7); const float x0 = 555, w = 810, rowH = 75, h = 171 + shown * rowH, y0 = std::round((525 - h * 0.5f) / 3) * 3, top = y0 + 126;
         dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + rw, vy + rh), IM_COL32(3, 3, 5, (int)(130 * shrineFade))); UiPanel(dl, m.P(x0, y0), m.P(x0 + w, y0 + h), s);
-        UiPlateBig(dl, m.P(810, y0 - 30), m.P(1110, y0 + 48), "Travel", 42 * s, s); SpacedText(dl, 23 * s, m.P(960, y0 + 84), col(pal::textMuted), "To a shrine you have found", 0);
+        UiPlateBig(dl, m.P(810, y0 - 30), m.P(1110, y0 + 36), "Travel", 42 * s, s); SpacedText(dl, 23 * s, m.P(960, y0 + 84), col(pal::textMuted), "To a shrine you have found", 0);
         const ImVec2 mouse = m.Inv(io.MousePos); const bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0, click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         if (io.MouseWheel != 0) { shrineScroll -= (int)std::lround(io.MouseWheel); shrineFollow = false; } else if (shrineFollow) { shrineScroll = std::clamp(shrineScroll, shrineSel - shown + 1, shrineSel); shrineFollow = false; }
         shrineScroll = std::clamp(shrineScroll, 0, std::max(0, n - shown));
