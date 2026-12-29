@@ -4,6 +4,8 @@
 #include <chrono>
 #include <climits>
 #include <algorithm>
+#include <atomic>
+#include <unordered_map>
 
 namespace mc {
 
@@ -34,7 +36,7 @@ Chunk& World::loadChunk(I3 c) {
     std::unique_ptr<Chunk> ch; if (spare.empty()) ch = std::make_unique<Chunk>(); else { ch = std::move(spare.back()); spare.pop_back(); ch->b.fill(AIR); ch->extra.clear(); ch->nonAir = 0; ch->modified = false; ch->version = 0; ch->emitters = ch->mirrors = 0; } ch->pos = c;
     if (!(store && store->load(c, *ch))) gen.fill(*ch);
     else ch->modified = false;   // matches what is on disk
-    Chunk& ref = *ch; ref.emitters = countEmitters(ref); ref.mirrors = countMirrors(ref); chunks.emplace(c, std::move(ch));
+    Chunk& ref = *ch; ref.emitters = countEmitters(ref); ref.mirrors = countMirrors(ref); { static std::atomic<uint32_t> loads{ 0 }; ref.serial = ++loads; } chunks.emplace(c, std::move(ch));
     if (store) {   // (saved before blocks could stand in water: water beside one wakes up and fills it)
         BlockId wt = reg.liquidBlock(1); bool any = false;
         if (wt) for (BlockId v : ref.b) if (v != AIR && typeOf(v) == typeOf(wt)) { any = true; break; }
@@ -321,13 +323,33 @@ struct SmoothLook {
     }
     SmoothCls cls(int x, int y, int z) const { return smoothClass(w.reg, get(x, y, z)); }
 };
+// The surface of a smooth block, kept: working its corners out reads hundreds of blocks, and whoever walks on smooth ground asks for the
+// same few over and over. Good as long as the chunks it reads (up to 3 blocks around it) are the ones they were; each thread keeps its own.
+struct SmoothKept { uint64_t stamp = 0; std::vector<SmoothTri> tris; };
+const SmoothKept& smoothBlock(const SmoothLook& L, int x, int y, int z) {
+    static thread_local std::unordered_map<I3, SmoothKept, I3Hash> kept;
+    uint64_t s = 1469598103934665603ull; auto mix = [&](uint64_t v) { s = (s ^ v) * 1099511628211ull; }; mix((uint64_t)(uintptr_t)&L.w); mix(L.w.reg.changes);
+    const I3 a = chunkOf(x - 3, y - 3, z - 3), b = chunkOf(x + 3, y + 3, z + 3);
+    for (int cy = a.y; cy <= b.y; cy++) for (int cz = a.z; cz <= b.z; cz++) for (int cx = a.x; cx <= b.x; cx++) { const I3 k{ cx, cy, cz }; if (k != L.cc) { L.cc = k; L.c = L.w.chunk(k); } mix(L.c ? ((uint64_t)L.c->serial << 32 | L.c->version) : 0); }
+    if (kept.size() > 40000) kept.clear();
+    SmoothKept& q = kept[{ x, y, z }]; if (q.stamp == s) return q; q.stamp = s; q.tris.clear(); q.tris.shrink_to_fit();
+    smoothSurface([&](int i, int j, int k) { return L.cls(i, j, k); }, x, y, z, x, y, z, q.tris); return q;
+}
+void smoothOf(const SmoothLook& L, int x0, int y0, int z0, int x1, int y1, int z1, std::vector<SmoothTri>& out, std::vector<I3>* buried) {   // as smoothSurface
+    for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+        if (L.cls(x, y, z) != SC_SMOOTH) continue;
+        const bool open = L.cls(x + 1, y, z) == SC_OPEN || L.cls(x - 1, y, z) == SC_OPEN || L.cls(x, y + 1, z) == SC_OPEN || L.cls(x, y - 1, z) == SC_OPEN || L.cls(x, y, z + 1) == SC_OPEN || L.cls(x, y, z - 1) == SC_OPEN;
+        if (!open) { if (buried) buried->push_back({ x, y, z }); continue; }
+        const SmoothKept& k = smoothBlock(L, x, y, z); out.insert(out.end(), k.tris.begin(), k.tris.end());
+    }
+}
 }
 
 bool World::groundNormal(V3 f, double reach, V3& n) const {
     if (!reg.smoothUsed) return false;
     SmoothLook L(*this); auto cls = [&](int x, int y, int z) { return L.cls(x, y, z); };
     int x = ifloor(f.x), y = ifloor(f.y), z = ifloor(f.z);
-    std::vector<SmoothTri> tris; smoothSurface(cls, x - 1, y - 1 - (int)std::ceil(reach), z - 1, x + 1, y + 1, z + 1, tris);
+    std::vector<SmoothTri> tris; smoothOf(L, x - 1, y - 1 - (int)std::ceil(reach), z - 1, x + 1, y + 1, z + 1, tris, nullptr);
     V3 o{ f.x, f.y + 0.3, f.z }, d{ 0, -1, 0 }; double best = 0.3 + reach; bool any = false;
     for (const SmoothTri& t : tris) {
         double tt; if (!rayTri(o, d, t.a, t.b, t.c, tt) || tt > best) continue;
@@ -402,7 +424,7 @@ bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
             for (int k = 0; k < 27 && !close; k++) close = cls(x + k % 3 - 1, y + (k / 3) % 3 - 1, z + k / 9 - 1) == SC_SMOOTH;
             if (close) {
                 tris.clear(); std::vector<I3> buried;
-                smoothSurface(cls, x - 1, y - 1, z - 1, x + 1, y + 1, z + 1, tris, &buried);
+                smoothOf(L, x - 1, y - 1, z - 1, x + 1, y + 1, z + 1, tris, &buried);
                 for (const SmoothTri& tr : tris) {
                     double tt; if (!rayTri(o, d, tr.a, tr.b, tr.c, tt) || tt > maxT || (smHit && tt >= sm.t)) continue;
                     static const int N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
@@ -462,7 +484,7 @@ void World::smoothNear(const double lo[3], const double hi[3], SmoothNear& out) 
     SmoothLook L(*this); auto cls = [&](int x, int y, int z) { return L.cls(x, y, z); };
     int x0 = ifloor(lo[0]) - 1, y0 = ifloor(lo[1]) - 1, z0 = ifloor(lo[2]) - 1, x1 = ifloor(hi[0]) + 1, y1 = ifloor(hi[1]) + 1, z1 = ifloor(hi[2]) + 1;
     for (int y = y0; y <= y1 && !out.any; y++) for (int z = z0; z <= z1 && !out.any; z++) for (int x = x0; x <= x1 && !out.any; x++) out.any = cls(x, y, z) == SC_SMOOTH;
-    if (out.any) smoothSurface(cls, x0, y0, z0, x1, y1, z1, out.tris, &out.buried);
+    if (out.any) smoothOf(L, x0, y0, z0, x1, y1, z1, out.tris, &out.buried);
 }
 bool World::boxFree(V3 f, double h, double H) const { return boxFreeWith(f, h, H, nullptr); }
 bool World::groundBelow(V3 f, double h, double down) const {

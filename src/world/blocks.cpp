@@ -61,7 +61,7 @@ BlockId BlockRegistry::add(const BlockDef& d) {
     BlockId id = (BlockId)nextId; put(id, d); return id;
 }
 void BlockRegistry::put(BlockId id, const BlockDef& d) {
-    id = typeOf(id); if (id == AIR) return;
+    id = typeOf(id); if (id == AIR) return; static uint32_t every = 0; changes = ++every;
     if (defs.size() <= id) { BlockDef gap; gap.exists = false; defs.resize(id + 1, gap); }
     defs[id] = d; defs[id].exists = true; nextId = std::max<int>(nextId, id + 1); if (d.smooth) smoothUsed = true;
     resolveVary(defs[id]);
@@ -80,7 +80,7 @@ void BlockRegistry::put(BlockId id, const BlockDef& d) {
 }
 void BlockRegistry::remove(BlockId id) {
     id = typeOf(id); if (id == AIR || id >= defs.size()) return;
-    defs[id] = BlockDef{}; defs[id].exists = false;   // the id stays used: worlds may still contain it
+    changes += 0x10000000u; defs[id] = BlockDef{}; defs[id].exists = false;   // the id stays used: worlds may still contain it
 }
 BlockId BlockRegistry::liquidBlock(int kind) const {
     for (size_t i = 1; i < defs.size(); i++) if (defs[i].exists && defs[i].liquid == kind && !defs[i].spring) return (BlockId)i;

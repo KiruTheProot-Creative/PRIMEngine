@@ -36,7 +36,7 @@ const CapeShape* App::CapeOf(const std::string& model) {   // the cape a model i
 void App::CapeStep(EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt) {
         r.capeOn = false; const CapeShape* s = CapeOf(d.cape); if (!s || r.lastPose.size() != m.parts.size() * 9) return; int torso = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "torso") torso = i; if (torso < 0) return;
         if (r.capeOf != d.cape || r.capeQ != settings.capePhysics) { r.cape.make(*s, settings.capePhysics); r.capeOf = d.cape; r.capeQ = settings.capePhysics; r.capeMesh = MeshModel{}; r.capeGpu = ModelGpu{}; }
-        if (r.run.hidden) { r.cape.hung = false; return; }
+        if (r.run.hidden || (!NpcSeen(r.pos) && !scene.on && length(r.pos - player.feet) >= 12)) { r.cape.hung = false; return; }   // (nobody sees it, like the body's own drawing: it hangs still again when he comes into view)
         std::vector<V3> hang = m.partCarry(r.lastPose, torso, r.cape.rest); for (V3& q : hang) q = objectPoint(r.at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale });
         const double h = (r.at.yaw) * 3.14159265358979 / 180, px = m.unitScale * r.scale; const V3 back = r.cape.backOf(hang, V3{ std::sin(h), 0, std::cos(h) }); const double away = length(r.pos - player.feet);
         capeWind += dt; const bool still = heroDarkIn > 0.5f; const V3 wind = still ? V3{ 0, 0, 0 } : V3{ std::sin(capeWind * 0.7) * 5 + std::sin(capeWind * 1.9) * 3, 0, std::cos(capeWind * 0.53) * 4 } * px;   // (a light wind; none in the dark zones)

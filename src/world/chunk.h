@@ -18,6 +18,7 @@ struct Chunk {
     int nonAir = 0;
     bool modified = false;             // differs from what the generator makes: must be saved
     uint32_t version = 0;              // bumped on every change (stale meshes are thrown away)
+    uint32_t serial = 0;               // which one it is of all ever loaded (with the version: the same blocks as before?)
     int emitters = 0;                  // glowing blocks in it (kept by World): light is only worked out near these
     int mirrors = 0;                   // mirror blocks in it (kept by World)
     std::unordered_map<uint16_t, uint16_t> extra;   // per block (its index): overlay quarter turns, 2 bits per face (Ctrl+R); gone when the block changes

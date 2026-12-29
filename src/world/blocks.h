@@ -186,6 +186,7 @@ public:
     void resolveVary(BlockDef& d) const;                   // a varying face's other textures: names -> layers
     std::string uniqueName(const std::string& want, BlockId except = AIR) const;
     int nextId = 1;                                         // ids below this were given out once (saved in blocks.txt)
+    uint32_t changes = 0;                                   // counts every change to a block type
     bool smoothUsed = false;                                // some block type is (or was) ticked Smooth: collision looks for smooth ground
 
 private:

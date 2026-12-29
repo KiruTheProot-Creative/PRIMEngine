@@ -96,6 +96,18 @@ int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } else { printf("ok:   " __VA_ARGS__); printf("\n"); } } while (0)
 
 static double wrapTest(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
+static void testSmoothKept() {   // smooth ground's surface is remembered: it must always be what working it out afresh gives
+    BlockRegistry r; registerBuiltinBlocks(r); const BlockId di = r.find("dirt"), st = r.find("stone"); { BlockDef d = r.get(di); d.smooth = true; r.put(di, d); }
+    World w(r); w.gen.layers = { { st, 2 }, { di, 3 } }; w.stream({ 0, 0, 0 }, 2, 2, 100000); uint32_t q = 7; auto rnd = [&](int n) { q = q * 1664525u + 1013904223u; return (int)((q >> 10) % n); };
+    auto same = [&](double x, double y, double z) {
+        const double lo[3] = { x - 0.3, y, z - 0.3 }, hi[3] = { x + 0.3, y + 1.8, z + 0.3 }; World::SmoothNear a; w.smoothNear(lo, hi, a); std::vector<SmoothTri> t; std::vector<I3> b; if (!a.any) return true;
+        smoothSurface([&](int i, int j, int k) { return w.loaded(i, j, k) ? smoothClass(r, w.get(i, j, k)) : smoothClass(r, SMOOTH_UNKNOWN); }, ifloor(lo[0]) - 1, ifloor(lo[1]) - 1, ifloor(lo[2]) - 1, ifloor(hi[0]) + 1, ifloor(hi[1]) + 1, ifloor(hi[2]) + 1, t, &b);
+        if (t.size() != a.tris.size() || b.size() != a.buried.size()) return false; for (size_t i = 0; i < t.size(); i++) if (length(t[i].a - a.tris[i].a) + length(t[i].b - a.tris[i].b) + length(t[i].c - a.tris[i].c) > 1e-9 || t[i].face != a.tris[i].face || t[i].bx != a.tris[i].bx) return false; return true;
+    };
+    int bad = 0; for (int k = 0; k < 1500; k++) { const int x = rnd(12) - 6, y = rnd(6) - 4, z = rnd(12) - 6; w.set(x, y, z, k % 3 ? di : k % 2 ? AIR : st); bad += !same(x + rnd(5) - 2 + 0.4, y + rnd(3) - 1, z + rnd(5) - 2 + 0.6); } CHECK(bad == 0, "smooth ground: what is remembered of it is right after every block placed or taken");
+    w.unloadChunk({ -1, -1, -1 }); bad = !same(0.5, -1, 0.5); w.loadChunk({ -1, -1, -1 }); bad += !same(0.5, -1, 0.5); { BlockDef d = r.get(st); d.smooth = true; r.put(st, d); } bad += !same(0.5, -1, 0.5); CHECK(bad == 0, "smooth ground: right after a chunk goes, comes back, and a block type changes");
+    const auto t0 = std::chrono::steady_clock::now(); double y = 0; for (int k = 0; k < 2000; k++) enemyFloor(w, { 9.5 + (k % 40) * 0.1, 0, 9.5 }, 1.1, 1.3, y); const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 2000; std::printf("      an enemy's look for floor on smooth ground: %.4f ms\n", ms); CHECK(ms < 0.05, "smooth ground: looking for floor is quick");
+}
 static void testCodex() {   // the book of enemies: pages, which enemy gives which, what is kept, how a page bends
     CodexBook b; const bool read = b.load("{\"categories\":[\"Bones\",\"Beasts\",\"Kings\"],\"pages\":[{\"c\":0,\"pic\":\"p_bones\",\"pap\":\"r_1\",\"n\":\"Bone Men\",\"s\":\"Bones\",\"t\":[\"One.\",\"Two.\"],\"m\":\"note\"},{\"c\":0,\"pic\":\"p_rattlers\",\"n\":\"Rattlers\"},{\"c\":2,\"pic\":\"p_king\",\"n\":\"Red King\"},{\"c\":2,\"pic\":\"p_nobody\",\"n\":\"\"}]}");
     CHECK(read && b.pages.size() == 4 && b.pages[0].text.size() == 2 && !CodexBook().load("{}"), "codex: its pages are read");
@@ -130,6 +142,7 @@ static void testNineSlice() {   // the stone and iron UI's boxes: corners keep t
 int main() {
     testNineSlice();
     testCodex();
+    testSmoothKept();
     setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: if a test ever crashes, the last line printed is the one before it)
     BlockRegistry reg; registerBuiltinBlocks(reg);
     World w(reg); WorldInfo info; info.applyGenerator(w.gen, reg); w.stream({ 0, 0, 0 }, 4, 2, 100000);
