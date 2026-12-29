@@ -2984,14 +2984,17 @@ float3 dkWallThick(float3 p, float deep, float up, float t, float far1, bool aga
     float3 w = p + float3(t * 0.30, -t * 0.16, t * 0.17);
     if (!again) { float2 hu = gNoise.SampleLevel(gLinear, w / float3(223, 151, 223), 0), bi = gNoise.SampleLevel(gLinear, w / float3(83, 61, 83), 0); slow = float3(hu.x * 0.22 + bi.x * 0.16, bi.y, hu.y); sWallVein = hu.x + bi.x * 0.12; }   // (again: a second look close by - the large shapes are the same there)
     float2 mid = gNoise.SampleLevel(gLinear, (w + float3(0, -t * 0.28, 0)) / float3(31, 26, 31), 0);
-    float fine = far1 < 260 ? gNoise.SampleLevel(gLinear, (w + float3(t * 0.25, -t * 0.6, 0)) / 11.3, 0).y : 0.5; float close1 = saturate(1.4 - far1 / 50);
-    [branch] if (close1 > 0) fine = lerp(fine, fine * 0.55 + gNoise.SampleLevel(gLinear, (w + float3(-t * 0.3, -t * 0.9, t * 0.2)) / 4.3, 0).y * 0.45, close1);
-    float puff = slow.y * 0.42 + mid.y * 0.40 + fine * 0.18, n = puff * 0.62 + slow.x;
     float solid = saturate(deep / 9.0);                                                   // the face: hollows reach up to 9 blocks in
     float torn = smoothstep(0.30, 1.0, up + (slow.z - 0.5) * 0.45);                       // toward the top: more and more of it missing
+    float bare = lerp(0.62, 0.20, solid) + torn * 0.52 - (1 - up) * 0.03;
+    bool air = (slow.y * 0.42 + mid.y * 0.40 + 0.15) * 0.62 + slow.x <= bare, veined = !again && torn < 0.99 && sWallVein > 0.46;   // (open air whatever the fine noise says: most of the way through the torn top - nothing more to look up)
+    [branch] if (air && !veined) return float3(0, smoothstep(0.34, 0.66, slow.y * 0.42 + mid.y * 0.40 + 0.09), 0);
+    float fine = far1 < 260 ? gNoise.SampleLevel(gLinear, (w + float3(t * 0.25, -t * 0.6, 0)) / 11.3, 0).y : 0.5; float close1 = saturate(1.4 - far1 / 50);
+    [branch] if (close1 > 0 && !air) fine = lerp(fine, fine * 0.55 + gNoise.SampleLevel(gLinear, (w + float3(-t * 0.3, -t * 0.9, t * 0.2)) / 4.3, 0).y * 0.45, close1);
+    float puff = slow.y * 0.42 + mid.y * 0.40 + fine * 0.18, n = puff * 0.62 + slow.x;
     float crack = 0;
-    if (!again) { float vein = abs(gNoise.SampleLevel(gLinear, (w + (mid.x - 0.5) * 14) / float3(97, 119, 97), 0).x - 0.5); crack = (1 - smoothstep(0.004, 0.030, vein)) * smoothstep(0.46, 0.60, sWallVein) * (1 - torn); }
-    float need = lerp(0.62, 0.20, solid) + torn * 0.52 - (1 - up) * 0.03 + crack * 0.34 * (1 - solid * 0.35);
+    [branch] if (veined) { float vein = abs(gNoise.SampleLevel(gLinear, (w + (mid.x - 0.5) * 14) / float3(97, 119, 97), 0).x - 0.5); crack = (1 - smoothstep(0.004, 0.030, vein)) * smoothstep(0.46, 0.60, sWallVein) * (1 - torn); }
+    float need = bare + crack * 0.34 * (1 - solid * 0.35);
     return float3(smoothstep(0.0, 0.13, n - need), smoothstep(0.34, 0.66, puff), crack);
 }
 float2 dkBoltAt(float2 q, float seed)   // a bolt's own plane (x along the wall, y up from its foot): x how near its line, y how far along it (0..1)
@@ -3008,7 +3011,7 @@ float4 dkWall(float3 dir, float a0, float b1, int zk, float2 nrm, float2 px)
     float t = gDk0.w, ground = gDkLo[zk].y + gCamPos.y, tall = max(gDkHi[zk].y - gDkLo[zk].y, 4), into = max(abs(dir.x * nrm.x + dir.z * nrm.y), 0.12);
     float foot = max(ground, gCamPos.y - 40), high = max(ground + tall - foot, 6);        // (a zone that begins deep under the ground: it starts to tear above him, not down there)
     float thick = 26, len = min(b1 - a0, min(thick / into, 95)); if (len <= 0) return float4(0, 0, 0, 1);
-    const int N = 26; float dt = len / N, jt = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+    const int N = a0 < 45 ? 26 : a0 < 110 ? 20 : 15; float dt = len / N, jt = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
     float low1 = max(ground, floor((gCamPos.y - 6) / 16) * 16) + 6;   // (they start a little above where he stands)
     // the bolts: the wall in pieces of 44 blocks; in each of them, every few seconds, perhaps one
     float2 along = float2(-nrm.y, nrm.x); float3 e0 = dir * (a0 + min(3.5 / into, len)) + gCamPos.xyz; float u = dot(float2(e0.x, e0.z), along), flash = 0; float3 boltAt = 0; float2 bolt = float2(1e3, 0);
@@ -3032,11 +3035,12 @@ float4 dkWall(float3 dir, float a0, float b1, int zk, float2 nrm, float2 px)
         float3 slow = 0, k = dkWallThick(p, deep, up, t, a0, false, slow); float d = k.x;
         float inner = smoothstep(1.5, 10, deep) * (0.12 + 0.88 * breathe); sum += violet * (k.z * inner * 0.075 * dt * into) * through;   // (the light stands in the cracks like in fog)
         if (d < 0.004) continue;
+        float op = 1 - exp(-d * dt * into * 1.3); if (op * through < 0.012) { through *= 1 - op; continue; }   // (next to nothing here)
         float3 k2 = dkWallThick(p + float3(0, 3.4, 0) + float3(nrm.x, 0, nrm.y) * 1.8, max(deep - 1.8, 0), up, t, a0, true, slow); float d2 = k2.x, relief = saturate((k.y - k2.y) * 1.7 + 0.35);   // toward the open sky: is there cloud, too?
-        float open = saturate(1 - d2), op = 1 - exp(-d * dt * into * 1.3);
+        float open = saturate(1 - d2);
         float3 col = float3(0.0022, 0.0016, 0.0038) + top * (0.055 * relief * relief * k.y + 0.075 * open * (0.2 + 0.8 * k.y)) * lerp(0.35, 1.1, up);   // black; the crests and upper edges take a little of the sky
         col += violet * (0.10 * inner * (1 - d * 0.85) * (1 - smoothstep(0.35, 0.8, up) * 0.8) + 0.5 * k.z * inner + flash * 0.40 * (1 - d * 0.5) * (0.3 + 0.7 * k.y) * saturate(1.2 - abs(deep - 4) * 0.12));   // the light inside, and a bolt's
-        sum += col * op * through; through *= 1 - op; if (through < 0.01) { through = 0; break; }
+        sum += col * op * through; through *= 1 - op; if (through < 0.03) { through = 0; break; }
     }
     if (!done) sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * through;
     // what is left of the view through the body of it: the light inside, not the land behind

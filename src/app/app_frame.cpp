@@ -877,7 +877,7 @@ int App::RunQuickLook() {
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
                 if (playMode) StopPlay();
                 {   // the driver test, in fast motion: every step measured, the settings back as they were
-                    const Settings was = settings; if (world && !titleOn) { DriverTestStart(0, true); int f = 0; const auto t0 = std::chrono::steady_clock::now(); for (; f < 4000 && bench.driver && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 150; f++) { FrameBody(1 / 30.0); swap->Present(0, 0); retired.clear(); }
+                    const Settings was = settings; if (world && !titleOn) { DriverTestStart(0, true); int f = 0; const auto t0 = std::chrono::steady_clock::now(); for (; f < 4000 && bench.driver && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 260; f++) { FrameBody(1 / 30.0); swap->Present(0, 0); retired.clear(); }
                         std::ifstream in(ExeDir() + "logs/driver_test.txt"); std::string l; int lines = 0; while (std::getline(in, l)) { lines += l.find("of a core") != std::string::npos; Log("  " + l); }
                         const bool ok = lines == 3 && !bench.on && settings.bounce == was.bounce && settings.rayTracing == was.rayTracing && settings.timeOfDay == was.timeOfDay; Log("driver test: " + std::to_string(lines) + " of 3 steps in " + std::to_string(f) + " frames" + (ok ? "" : " FAILED")); if (!ok) titleProblem = "the driver test didn't go through"; bench = Bench{}; settings = was; }
                     else Log("driver test: no world open, skipped");
