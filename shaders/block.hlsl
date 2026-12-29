@@ -2001,7 +2001,7 @@ float4 PS_ReflComp(SkyOut i) : SV_Target
 }
 
 // ---------------------------------------------------------------- the shore's foam
-// how close the shore is: 1 right at it, 0 about 1.4 blocks out. From the water map (where the water ends, all round it - your own bank too: two rings of
+// how close the shore is: 1 right at it, 0 about 1.6 blocks out. From the water map (where the water ends, all round it - your own bank too: two rings of
 // eight looks; which way the land lies adds up, so the two banks of a narrow stream do not make it all white), from how shallow it is (slopes), and
 // from what stands in it just behind
 float shoreAt(float3 rel, float thick, float3 dir, float dist)
@@ -2016,9 +2016,9 @@ float shoreAt(float3 rel, float thick, float3 dir, float dist)
             [loop] for (int k = 0; k < 8; k++)
             {
                 float2 d; sincos((k + 0.25) * 0.78539816, d.y, d.x);   // (a quarter turn off: along the blocks' sides each look counts at another distance - no steps)
-                v1 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 0.5, z); v2 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 1.4, z);
+                v1 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 0.5, z); v2 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 1.6, z);
             }
-            float2 m = saturate(float2(length(v1), length(v2)) / 2.6), e = 1 - sqrt(1 - m * m);   // (a straight shore r x away: m = sqrt(1 - x x))
+            float2 m = saturate(float2(length(v1), length(v2)) / 2.3), e = 1 - sqrt(1 - m * m);   // (a straight shore r x away: m = sqrt(1 - x x))
             s = max(s, (e.x + e.y) * 0.5 * saturate((60 - dist) / 15));
         }
     }
@@ -2027,13 +2027,13 @@ float shoreAt(float3 rel, float thick, float3 dir, float dist)
 // a bright line at the shore that breathes, a thin web of foam farther out, and now and then a little wave rolling in. dens: how much foam is about
 float shoreFoam(float2 p, float shore, float t, float dist, out float dens)
 {
-    float n = gNoise.SampleLevel(gLinear, float3(p.x * 0.03 + t * 0.004, p.y * 0.03, 0.61), 0).x, n2 = gNoise.SampleLevel(gLinear, float3(p.x * 0.06 + 3.1, p.y * 0.06 - t * 0.006, 0.23), 0).x;
-    float lap = 0.5 + 0.5 * sin(t * 1.1 + n * 14), edge = smoothstep(0.80 - 0.10 * lap, 1, shore), lace = smoothstep(0, 0.7, shore) * (0.42 + 0.14 * lap);
-    float ph = frac(t * 0.10 + n * 2.2), b = (shore - ph) * 7, wave = exp(-b * b) * saturate(ph * 4) * saturate((1 - ph) * 5);
-    dens = (edge * 0.7 + lace + wave * 0.38) * (0.55 + 0.9 * n2) * saturate(shore * 4);
-    float c = causticCells(p * 1.5, t * 0.45) * 0.6, fine = saturate(1.5 - dist / 24);   // (far away the small web would only flicker)
-    float c2 = 0.3; [branch] if (fine > 0) c2 = lerp(0.3, causticCells(p * 3.7 + 3.7, t * 0.6), fine);
-    return smoothstep(0, 0.30, dens - c - c2 * 0.4);
+    float n = gNoise.SampleLevel(gLinear, float3(p.x * 0.03 + t * 0.004, p.y * 0.03, 0.61), 0).x, n2 = smoothstep(0.2, 0.8, gNoise.SampleLevel(gLinear, float3(p.x * 0.11 + 3.1, p.y * 0.11 - t * 0.006, 0.23), 0).x);
+    float lap = 0.5 + 0.5 * sin(t * 1.1 + n * 14), edge = smoothstep(0.72 - 0.16 * lap, 1, shore), lace = smoothstep(0, 0.5, shore) * (0.19 + 0.08 * lap);
+    float ph = frac(t * 0.10 + n * 2.2), b = (shore - ph) * 6, wave = exp(-b * b) * saturate(ph * 4) * saturate((1 - ph) * 5);
+    dens = (edge * 0.36 + lace + wave * 0.15) * (0.6 + 0.8 * n2) * saturate(shore * 8);
+    float c = causticCells(p * 1.15, t * 0.45) * 0.6, fine = saturate(1.5 - dist / 24);   // (far away the small web would only flicker)
+    float c2 = 0.3; [branch] if (fine > 0) c2 = lerp(0.3, causticCells(p * 3.1 + float2(3.7, 0), t * 0.6), fine);
+    return smoothstep(-0.03, 0.2, dens - c - c2 * 0.4) * (0.55 + 0.45 * smoothstep(0, 0.8, shore));
 }
 
 // ---------------------------------------------------------------- water: waves, what is under it (bent, and bluer the deeper), reflections
@@ -2108,7 +2108,7 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
             {
                 float2 fp = wp.xz; if (gAA.w > 0.5) fp = (floor(fp * gAA.w) + 0.5) / gAA.w;   // (pixelated shadows: the foam in the same pixel grid)
                 float dens; float fm = shoreFoam(fp, shore, t, dist, dens) * saturate((80 - dist) / 30);
-                c += (gAmbient.rgb * wsv + gSunColor.rgb * saturate(gSunDir.y) * 0.3 * open) * float3(0.55, 0.8, 0.8) * dens * 0.05;   // (tiny bubbles under it: the water a little milky)
+                c += (gAmbient.rgb * wsv + gSunColor.rgb * saturate(gSunDir.y) * 0.3 * open) * float3(0.55, 0.8, 0.8) * dens * 0.1;   // (tiny bubbles under it: the water a little milky)
                 [branch] if (fm > 0.002)   // (the sun's shadow only where there is foam)
                 {
                     float3 foamLit = gSunColor.rgb * saturate(gSunDir.y) * shadowAt(i.rel, float3(0, 1, 0), saturate(gSunDir.y), i.pos.xy) + gAmbient.rgb * wsv;
