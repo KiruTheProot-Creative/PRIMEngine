@@ -37,7 +37,7 @@ static const float kTabX = 540, kTabStep = 168;   // the tabs' middles, under th
 void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha) {
         if (!d.picture.empty()) { int iw = 0, ih = 0; if (ID3D11ShaderResourceView* im = PictureAt(d.picture, uiClock, true, &iw, &ih)) { float k = std::min((b.x - a.x) / std::max(1, iw), (b.y - a.y) / std::max(1, ih)); ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); dl->AddImage((ImTextureID)(intptr_t)im, ImVec2(c.x - iw * k * 0.5f, c.y - ih * k * 0.5f), ImVec2(c.x + iw * k * 0.5f, c.y + ih * k * 0.5f), ImVec2(0, 0), ImVec2(1, 1), col(0xFFFFFF, alpha)); return; } }
         if (const UiTex& t = ItemTex(d); t.srv) {   // the pixel picture: whole dots, as big as the panels' where there is room, in the middle
-            const float s = rh / 1080.f, bw = b.x - a.x + 12 * s, bh = b.y - a.y + 12 * s; float px = bigPixel(s); while (px > 1 && (t.w * px > bw || t.h * px > bh)) px -= 1; if (t.w * px > bw || t.h * px > bh) px = std::min(bw / t.w, bh / t.h);
+            const float s = rh / 1080.f, bw = b.x - a.x + 16.5f * s, bh = b.y - a.y + 16.5f * s; float px = bigPixel(s); while (px > 1 && (t.w * px > bw || t.h * px > bh)) px -= 1; if (t.w * px > bw || t.h * px > bh) px = std::min(bw / t.w, bh / t.h);
             const float x = std::round((a.x + b.x - t.w * px) * 0.5f), y = std::round((a.y + b.y - t.h * px) * 0.5f); dl->AddCallback(PointSampling, nullptr); dl->AddImage((ImTextureID)(intptr_t)t.srv.Get(), ImVec2(x, y), ImVec2(x + t.w * px, y + t.h * px), ImVec2(0, 0), ImVec2(1, 1), col(0xFFFFFF, alpha)); dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); return;
         }
         float vw = 100, vh = 100;   // the drawing's own box
