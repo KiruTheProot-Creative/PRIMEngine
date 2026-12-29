@@ -611,7 +611,7 @@ void App::CollectLights() {
                 auto body = [&](V3 at, double tall) { if (length(at - camPos) < 48) lshMovers.push_back({ at + V3{ 0, tall * 0.5, 0 }, tall * 0.75 }); };   // (farther off nobody sees it)
                 for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (r.posed && !r.gone && !r.run.hidden && !(r.run.dead && r.run.t > 5)) body(r.pos, std::max(1.0, r.tall)); }
                 for (const NpcRt& r : npcRt) if (r.placed && r.posed) body(r.pos + r.off, std::max(1.0, r.tall));
-                for (const auto& kv : dummyRt) if (kv.second.posed) body(kv.second.pos, 1.8);
+                for (const WorldObject& o : objects) if (o.kind == ObjKind::Dummy) if (auto it = dummyRt.find(o.id); it != dummyRt.end() && it->second.posed) body(it->second.moved ? it->second.pos : o.pos, 1.8);
             }
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
             for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
