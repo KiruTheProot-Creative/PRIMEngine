@@ -2644,7 +2644,7 @@ cbuffer LookCB : register(b10)
     float4 gBootCam;   // xyz: where the camera is inside its block (the outlines line up with the blocks)
     float4 gDk0;       // the dark zones (Lorey's): x how many (0..4), y the outline's colour (0 purple, 1 black), z its width (pixels), w the clock (s)
     float4 gDkLant;    // Wren's lantern: xyz where (camera-relative), w how lit (0..1)
-    float4 gDkCam;     // x how deep he is in his zone (0 its side .. 1 its deepest), y the pale smudge where the sun should be (0..1)
+    float4 gDkCam;     // x how deep he is in his zone (0 its side .. 1 its deepest), y the pale smudge where the sun should be (0..1), z how many swallowed, w how strong the bolts in the wall may flash
     float4 gDkLo[4];   // each zone's box (camera-relative): its low corner, w blocks from its side to its deepest
     float4 gDkHi[4];   // its high corner
     float4 gDkSw[8];   // the swallowed nearest (gDkCam.z of them): where they stand (camera-relative), how tall
@@ -2931,13 +2931,6 @@ float dkBank(float3 w, float t)   // banks of fog creeping over the land: how th
     float n = rnoise(w.xz * 0.085 + float2(t * 0.035, t * 0.02) + w.y * 0.05) * 0.62 + rnoise(w.xz * 0.27 + float2(-t * 0.06, t * 0.045) + w.y * 0.21) * 0.38;
     return 0.35 + 1.3 * smoothstep(0.22, 0.78, n);
 }
-float dkBillow(float2 q, float t)   // the wall's face: rolling billows, rising
-{
-    q = floor(q * 16 + 0.5) / 16;   // (in the blocks' own pixels, like everything else here)
-    float a = rnoise(q * float2(0.42, 0.26) + float2(t * 0.05, -t * 0.12)), b = rnoise(q * float2(1.1, 0.7) + float2(-t * 0.07, -t * 0.26) + a * 1.8);
-    float d = rnoise(q * float2(2.9, 1.9) + float2(t * 0.06, -t * 0.55) + b * 1.4), g = rnoise(q * float2(7.0, 4.6) + float2(0, -t * 1.1) + d);
-    return (1 - abs(a * 2 - 1)) * 0.36 + b * 0.30 + d * 0.21 + g * 0.13;
-}
 // the air between the camera and a thing drawn after the fog (particles, the zones): rgb what it adds, a what it lets through - the ground fog and
 // haze (the fog grid, else a short march), then the far fog into the sky's colour. Under water the view has its own murk: left alone
 float4 particleAir(float3 rel, float2 px)
@@ -2975,6 +2968,82 @@ float zoneThrough(float3 dir, float2 px, float dist)   // ... only how much gets
     if (T > 0.004 && gHill.x > 0 && gHill2.w > 0.5) T *= lowFogA(dir, dist);
     return T;
 }
+float2 dkSide(float3 e, int k)   // the outline's side nearest to a place (camera-relative): which way out of the zone, flat
+{
+    int n = (int)gDkN[k];
+    if (n < 3) { float2 a = e.xz - gDkLo[k].xz, b = gDkHi[k].xz - e.xz; float m = min(min(a.x, a.y), min(b.x, b.y)); return m == a.x ? float2(-1, 0) : m == b.x ? float2(1, 0) : m == a.y ? float2(0, -1) : float2(0, 1); }
+    float best = 1e9; float2 u = dkCorner(k, n - 1), o = float2(1, 0);
+    [loop] for (int i = 0; i < n; i++) { float2 v = dkCorner(k, i), g = v - u, q = e.xz - u; q -= g * saturate(dot(q, g) / max(dot(g, g), 1e-6)); float d = dot(q, q); if (d < best) { best = d; o = float2(g.y, -g.x) / max(length(g), 1e-3); } u = v; }   // (the inside is on the left)
+    return o;
+}
+// The wall of a dark zone, seen from outside: a thick black bank of clouds, a real volume. Its face is carved into billows, violet light from
+// inside leaks out where it is thin, now and then a small bolt lights it from within, and toward the top it breaks up into loose pieces.
+static float sWallVein = 0; static float3 sWallTop = 0;   // (set before the wall is drawn: the sky's light as it shows on the screen)
+float3 dkWallThick(float3 p, float deep, float up, float t, float far1, bool again, inout float3 slow)   // x how thick at a place (world), y how puffy it is there (its crests 1, its hollows 0), z a crack in it (1 in the middle). deep: blocks behind the border; up: 0 low .. 1 at the zone's top
+{
+    float3 w = p + float3(t * 0.30, -t * 0.16, t * 0.17);
+    if (!again) { float2 hu = gNoise.SampleLevel(gLinear, w / float3(223, 151, 223), 0), bi = gNoise.SampleLevel(gLinear, w / float3(83, 61, 83), 0); slow = float3(hu.x * 0.22 + bi.x * 0.16, bi.y, hu.y); sWallVein = hu.x + bi.x * 0.12; }   // (again: a second look close by - the large shapes are the same there)
+    float2 mid = gNoise.SampleLevel(gLinear, (w + float3(0, -t * 0.28, 0)) / float3(31, 26, 31), 0);
+    float fine = far1 < 260 ? gNoise.SampleLevel(gLinear, (w + float3(t * 0.25, -t * 0.6, 0)) / 11.3, 0).y : 0.5; float close1 = saturate(1.4 - far1 / 50);
+    [branch] if (close1 > 0) fine = lerp(fine, fine * 0.55 + gNoise.SampleLevel(gLinear, (w + float3(-t * 0.3, -t * 0.9, t * 0.2)) / 4.3, 0).y * 0.45, close1);
+    float puff = slow.y * 0.42 + mid.y * 0.40 + fine * 0.18, n = puff * 0.62 + slow.x;
+    float solid = saturate(deep / 9.0);                                                   // the face: hollows reach up to 9 blocks in
+    float torn = smoothstep(0.30, 1.0, up + (slow.z - 0.5) * 0.45);                       // toward the top: more and more of it missing
+    float crack = 0;
+    if (!again) { float vein = abs(gNoise.SampleLevel(gLinear, (w + (mid.x - 0.5) * 14) / float3(97, 119, 97), 0).x - 0.5); crack = (1 - smoothstep(0.004, 0.030, vein)) * smoothstep(0.46, 0.60, sWallVein) * (1 - torn); }
+    float need = lerp(0.62, 0.20, solid) + torn * 0.52 - (1 - up) * 0.03 + crack * 0.34 * (1 - solid * 0.35);
+    return float3(smoothstep(0.0, 0.13, n - need), smoothstep(0.34, 0.66, puff), crack);
+}
+float2 dkBoltAt(float2 q, float seed)   // a bolt's own plane (x along the wall, y up from its foot): x how near its line, y how far along it (0..1)
+{
+    float len = 11 + 15 * frac(seed * 7.31), v = saturate(q.y / len);
+    float path = (rnoise(float2(q.y * 0.32 + seed * 31, seed * 9)) - 0.5) * 7 + (rnoise(float2(q.y * 1.15 + seed * 17, seed * 5)) - 0.5) * 2.6 + (rnoise(float2(q.y * 3.7, seed * 3)) - 0.5) * 0.8;
+    float d = abs(q.x - path), fork = 0.35 + 0.3 * frac(seed * 3.77), side = frac(seed * 5.13) > 0.5 ? 1 : -1;
+    if (v > fork) d = min(d, abs(q.x - path - side * (v - fork) * len * 0.75 - (rnoise(float2(q.y * 1.6, seed * 23)) - 0.5) * 1.5) + (v - fork) * 0.25);
+    float ends = max(-q.y, q.y - len); return float2(max(d, ends * 0.7), v);
+}
+// rgb what it gives, a what gets through it. a0: where the ray goes in, b1: where it ends (the zone's far side, or a thing), nrm: the border's own direction there (outward, flat)
+float4 dkWall(float3 dir, float a0, float b1, int zk, float2 nrm, float2 px)
+{
+    float t = gDk0.w, ground = gDkLo[zk].y + gCamPos.y, tall = max(gDkHi[zk].y - gDkLo[zk].y, 4), into = max(abs(dir.x * nrm.x + dir.z * nrm.y), 0.12);
+    float foot = max(ground, gCamPos.y - 40), high = max(ground + tall - foot, 6);        // (a zone that begins deep under the ground: it starts to tear above him, not down there)
+    float thick = 26, len = min(b1 - a0, min(thick / into, 95)); if (len <= 0) return float4(0, 0, 0, 1);
+    const int N = 26; float dt = len / N, jt = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+    float low1 = max(ground, floor((gCamPos.y - 6) / 16) * 16) + 6;   // (they start a little above where he stands)
+    // the bolts: the wall in pieces of 44 blocks; in each of them, every few seconds, perhaps one
+    float2 along = float2(-nrm.y, nrm.x); float3 e0 = dir * (a0 + min(3.5 / into, len)) + gCamPos.xyz; float u = dot(float2(e0.x, e0.z), along), flash = 0; float3 boltAt = 0; float2 bolt = float2(1e3, 0);
+    [unroll] for (int s = -1; s <= 1; s++)
+    {
+        float cell = floor(u / 44 + s + 0.5), slot = floor(t / 4.3 + hash21(float2(cell, 3.1))), when = (t / 4.3 + hash21(float2(cell, 3.1)) - slot) * 4.3, r = hash21(float2(cell * 1.7 + 0.3, slot * 0.61 + 1.9)); if (r > 0.24) continue;
+        float seed = r / 0.24, on = gDkCam.w * saturate(when / 0.05) * exp(-max(when - 0.05, 0) * 6.5) * (0.75 + 0.25 * cos(when * 34)); if (on < 0.02) continue;   // (up at once, gone in about half a second; no hard flicker)
+        float2 at = float2((cell + (hash21(float2(slot, cell)) - 0.5) * 0.5) * 44, low1 + hash21(float2(cell, slot + 7.7)) * min(high * 0.4, 24));
+        float2 q = float2(u - at.x, e0.y - at.y), l = dkBoltAt(q, seed);
+        if (l.x < bolt.x) { bolt = l; } float2 c = q - float2(0, 7); float glow = on * exp(-dot(c, c) / 170); flash = max(flash, glow); if (l.x < 3) boltAt = float3(on, seed, 1);
+    }
+    float line1 = boltAt.x * exp(-max(bolt.x - max(0.05, a0 * 0.0011), 0) * 7.0 / max(1, a0 * 0.02)) * lerp(1, 0.45, bolt.y);
+    // through it
+    float3 sum = 0; float through = 1; const float3 violet = float3(0.36, 0.10, 0.80); float3 top = sWallTop; float line0 = 3.5 / into;
+    float breathe = smoothstep(0.50, 0.72, gNoise.SampleLevel(gLinear, float3(u / 130 + t * 0.004, e0.y / 95, t * 0.006), 0).x);   // where the light inside is strong just now
+    bool done = false;
+    [loop] for (int i = 0; i < N; i++)
+    {
+        float x = (i + jt) * dt; float3 p = dir * (a0 + x) + gCamPos.xyz; float up = saturate((p.y - foot) / high), deep = x * into;
+        if (!done && x > line0) { sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * through; done = true; }
+        float3 slow = 0, k = dkWallThick(p, deep, up, t, a0, false, slow); float d = k.x;
+        float inner = smoothstep(1.5, 10, deep) * (0.12 + 0.88 * breathe); sum += violet * (k.z * inner * 0.075 * dt * into) * through;   // (the light stands in the cracks like in fog)
+        if (d < 0.004) continue;
+        float3 k2 = dkWallThick(p + float3(0, 3.4, 0) + float3(nrm.x, 0, nrm.y) * 1.8, max(deep - 1.8, 0), up, t, a0, true, slow); float d2 = k2.x, relief = saturate((k.y - k2.y) * 1.7 + 0.35);   // toward the open sky: is there cloud, too?
+        float open = saturate(1 - d2), op = 1 - exp(-d * dt * into * 1.3);
+        float3 col = float3(0.0022, 0.0016, 0.0038) + top * (0.055 * relief * relief * k.y + 0.075 * open * (0.2 + 0.8 * k.y)) * lerp(0.35, 1.1, up);   // black; the crests and upper edges take a little of the sky
+        col += violet * (0.10 * inner * (1 - d * 0.85) * (1 - smoothstep(0.35, 0.8, up) * 0.8) + 0.5 * k.z * inner + flash * 0.40 * (1 - d * 0.5) * (0.3 + 0.7 * k.y) * saturate(1.2 - abs(deep - 4) * 0.12));   // the light inside, and a bolt's
+        sum += col * op * through; through *= 1 - op; if (through < 0.01) { through = 0; break; }
+    }
+    if (!done) sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * through;
+    // what is left of the view through the body of it: the light inside, not the land behind
+    float up1 = saturate((e0.y - foot) / high), body = len >= min(thick / into, 95) - 0.5 ? 1 - smoothstep(0.28, 0.62, up1) : 0;
+    sum += violet * (0.05 + 0.34 * breathe + flash * 0.5) * through * body; through *= 1 - body;
+    return float4(sum, through);
+}
 static float sSeen = 1;                    // darkZones: how much of the zone shows through the air in front of it
 static float sZoneAt = -1;                 // darkZones: how far away the zone it drew begins (0: the camera is in it, -1: none here)
 static float sHide = 0, sHideAt = 1e5;     // a loading zone's black in front of what this pixel shows: how much of it, how far away
@@ -3002,6 +3071,11 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
     if (a >= dist && pd < 0) return c;
     if (a > 0.01) { sSeen = zoneThrough(dir, float2(px) + 0.5, a); if (sSeen < 0.004) return c0; }   // (far off in the fog: nothing of it to see, nothing to work out)
     sZoneAt = a;
+    float4 wall = float4(0, 0, 0, 1);
+    [branch] if (!camIn) wall = dkWall(dir, a, min(b, dist), zk, dkSide(dir * a, zk), float2(px) + 0.5);
+    [branch] if (wall.a < 0.01) c = wall.rgb;   // (nothing of the inside shows through it: no need to work that out)
+    else
+    {
     float inside = pd >= 0 ? 1 : 0;
     float3 lant = gDkLant.xyz; float lr = 2.7;   // (Lorey: 48 px)
     float ld = sky ? 1e5 : length(P - lant), inner = gDkLant.w * (ld < lr * 0.67 ? 1 : ld < lr ? 0.4 : 0);
@@ -3090,26 +3164,15 @@ float3 darkZones(float3 c, int2 px, float2 ndc, float zb)
             c = lerp(c, dkLin(float3(0.055, 0.025, 0.085)), saturate(ink));
         }
     }
-    if (!camIn)   // seen from outside: the wall of fog where it starts (billowing, thicker low, a soft top, lit from outside)
+    if (!camIn)   // seen from outside: the wall in front of it. Toward its top the zone itself ends softly, too (no edge of a box in the sky)
     {
-        float top = gDkHi[zk].y - gDkLo[zk].y, t = gDk0.w; float3 wc = 0; float through = 1;
-        [loop] for (int s = 0; s < 4; s++)   // four sheets of it, one behind the other: the billows have depth as you walk past
-        {
-            float ta = a + s * 0.8; if (ta >= min(dist, b)) break;
-            float soft = saturate((dist - ta) / 0.2);   // (a sheet fades out right in front of a thing: one lying on the border doesn't flicker through it)
-            float3 wp = dir * ta + gCamPos.xyz; float wy = wp.y - (gDkLo[zk].y + gCamPos.y); float2 q = float2(wp.x + wp.z + s * 7.3, wp.y);
-            float nz = dkBillow(q, t), lit = saturate((nz - dkBillow(q + float2(0.25, 0.45), t)) * 2.6 + 0.5);   // (lit from above: the upper side of each billow)
-            float ground = saturate(1 - (wp.y - gCamPos.y + 2) / 5);
-            float op = (0.05 + 0.42 * smoothstep(0.42, 0.78, nz) + 0.16 * ground) * saturate((top - wy - nz * 4) / 3) * soft;
-            float3 col = lerp(dkLin(float3(0.16, 0.10, 0.22)), dkLin(float3(0.47, 0.41, 0.50)), lit * (0.3 + 0.7 * nz)) * (1 - s * 0.14);
-            col += dkLin(float3(0.45, 0.24, 0.72)) * 0.10 * smoothstep(0.62, 0.9, nz);   // (a breath of violet on the crests)
-            wc += col * op * through; through *= 1 - saturate(op);
-        }
-        c = c * through + wc;
+        float y0 = max(gDkLo[zk].y, -40), upE = saturate((dir.y * a - y0) / max(gDkHi[zk].y - y0, 6));
+        c = lerp(c, c0, smoothstep(0.30, 0.72, upE)) * wall.a + wall.rgb;
     }
     if (sky && camIn)   // flames with only the sky behind them (they leave no distance): they still burn there (not the sun)
     {
         float3 over = max(c0 - 0.9, 0) * (1 - smoothstep(0.97, 0.985, dot(dir, normalize(gSunDir.xyz)))); c += min(over, 3) * lerp(0.8, 0.35, deep);
+    }
     }
     if (gDkFront[zk].w >= 0)   // its beacon is lit: the light runs out from there and the dark burns off before it (what this pixel shows goes by where its ray ends in the zone)
     {
@@ -3241,6 +3304,7 @@ float4 PS_Post(SkyOut i) : SV_Target
             first = gDk0.x < 0.5 || dkFirst(dir, lzAt) <= lzAt;   // (in a dark zone or behind its wall: that lies over it. Else it stands in front of the wall)
             if (first) { c = lerp(black, c, lz); sHide = 1 - lz; sHideAt = lzAt; }
         }
+        if (gDk0.x > 0.5) sWallTop = postTone(hdrSafe(gSkyHorizon.rgb * 0.5 + gAmbient.rgb * 0.25), expo);
         float3 seen = darkZones(c, px, i.ndc, dz);
         if (sZoneAt > 0.01) seen = lerp(c, seen, sSeen);   // (seen from outside: far away the fog swallows its wall, too)
         c = seen; if (lz < 0.999 && !first) c = lerp(black, c, lz);
