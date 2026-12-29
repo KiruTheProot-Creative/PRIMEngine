@@ -186,7 +186,8 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.tIdle += dt; if (c.guardJumps && in.lockedOn && s.shot == HeroShot::Land) s.tIdle = 0;   // (the stance goes on from its first frame: that is where the landing ends)
     int stW = -1, stR = -1;   // on stairs: the clip's place comes from his place on them, so every foot stands on its step
     {
-        const bool on = in.stairs && in.stair && in.stairWay && in.onGround && !in.crouch && !in.lockedOn && !in.swim && !in.ledge && m.findClip(StairClips::name(in.stair, in.stairWay, false)) >= 0 && in.stairs->find(StairClips::name(in.stair, in.stairWay, false));
+        const bool same = s.wStair < 0.05f || (in.stair == s.stairKind && in.stairWay == s.stairWay);   // (another flight, turning round on them: out of the one clip first, then into the other)
+        const bool on = same && in.stairs && in.stair && in.stairWay && in.onGround && !in.crouch && !in.lockedOn && !in.swim && !in.ledge && m.findClip(StairClips::name(in.stair, in.stairWay, false)) >= 0 && in.stairs->find(StairClips::name(in.stair, in.stairWay, false));
         const bool fresh = on && (s.wStair <= 0.01f || in.stair != s.stairKind || in.stairWay != s.stairWay);
         if (on) { s.stairKind = in.stair; s.stairWay = in.stairWay; s.stairU = in.stairU; } else s.stairU += sp * px * dt;   // (just off them: the stride goes on while it fades)
         s.wStair = approach(s.wStair, on ? 1.f : 0.f, 1 / 0.15f, dt);
@@ -194,11 +195,16 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         const StairClips::One* w = in.stairs && s.wStair > 0 ? in.stairs->find(nw) : nullptr, *r = in.stairs && s.wStair > 0 ? in.stairs->find(nr) : nullptr;
         if (w) stW = m.findClip(nw); if (r) stR = m.findClip(nr);
         if (stW >= 0) {
-            if (stR >= 0) { const double mid = std::sqrt((double)w->speed * r->speed), v = sp * px; if (fresh && s.wStair < 0.2f) { s.stairJog = v > mid; s.wStairRun = s.stairJog ? 1.f : 0.f; } else if (v > mid * 1.08) s.stairJog = true; else if (v < mid * 0.92) s.stairJog = false; } else s.stairJog = false;
+            if (stR >= 0) { const double mid = std::sqrt((double)w->speed * r->speed), v = sp * px; if (fresh && s.wStair < 0.2f) { s.stairJog = v > mid; s.wStairRun = s.stairJog ? 1.f : 0.f; } else if (v > mid) s.stairJog = true; else if (v < mid * 0.88) s.stairJog = false; } else s.stairJog = false;
             s.wStairRun = approach(s.wStairRun, s.stairJog ? 1.f : 0.f, 6, dt);
-            const StairClips::One& g = s.stairJog ? *r : *w; const int treads = s.stairKind == 5 ? 1 : s.stairKind; auto step = [&](const StairClips::One& q, int off) { const float f = stairPhase(q, s.stairU + (double)off / treads) * q.falls * 0.5f; return f - std::floor(f); };
-            if (fresh) { float best = 9; for (int o = 0, n = std::max(1, (int)std::lround(g.stride * treads)); o < n; o++) { const float d = std::fabs(std::remainder(step(g, o) - s.phase, 1.f)); if (d < best - 1e-4f) { best = d; s.stairOff = o; } } }   // (the tread his foot is nearest to coming down on)
-            s.stairWalkPh = stairPhase(*w, s.stairU + (double)s.stairOff / treads); if (stR >= 0) s.stairRunPh = stairPhase(*r, s.stairU + (double)s.stairOff / treads);
+            const StairClips::One& g = s.stairJog ? *r : *w; const int treads = s.stairKind == 5 ? 1 : s.stairKind, skip = s.stairJog ? stairSkip(s.stairKind, in.sprinting && sp * px > r->speed * 1.1) : 1;
+            auto step = [&](const StairClips::One& q, int off) { const float f = stairPhase(q, s.stairU + (double)off / treads, skip) * q.falls * 0.5f; return f - std::floor(f); };
+            if (fresh || skip != s.stairSkip) {   // (the tread his foot is nearest to coming down on; what is still missing eases in)
+                float best = 9; for (int o = 0, n = std::max(1, (int)std::lround(g.stride * treads * skip)); o < n; o++) { const float d = std::fabs(std::remainder(step(g, o) - s.phase, 1.f)); if (d < best - 1e-4f) { best = d; s.stairOff = o; } }
+                s.stairSlip = fresh ? 0.f : std::remainder(s.stairRunPh - stairPhase(g, s.stairU + (double)s.stairOff / treads, skip), 1.f); s.stairSkip = skip;
+            }
+            auto wrap = [](float f) { return f - std::floor(f); };
+            s.stairWalkPh = stairPhase(*w, s.stairU + (double)s.stairOff / treads); if (stR >= 0) s.stairRunPh = wrap(stairPhase(*r, s.stairU + (double)s.stairOff / treads, skip) + s.stairSlip); s.stairSlip *= std::exp(-dt / 0.1f);
             if (s.wStair > 0.5f) s.phase = step(g, s.stairOff);   // (his arms, and the stride he goes on with after them)
         }
     }

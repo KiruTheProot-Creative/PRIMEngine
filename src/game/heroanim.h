@@ -81,7 +81,7 @@ struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
     float w8[8] = {}, wEight = 0, phase8 = 0;   // locked on in eight directions (ahead, then round to his right): each clip's share, how much they show, their stride
-    float wStair = 0, wStairRun = 0; int stairKind = 0, stairWay = 0, stairOff = 0; double stairU = 0; float stairWalkPh = 0, stairRunPh = 0; bool stairJog = false;   // on stairs: how much the stair clips show, the jogging one's share; stairOff: the tread his stride began on
+    float wStair = 0, wStairRun = 0; int stairKind = 0, stairWay = 0, stairOff = 0; double stairU = 0; float stairWalkPh = 0, stairRunPh = 0, stairSlip = 0; int stairSkip = 1; bool stairJog = false;   // on stairs: how much the stair clips show, the jogging one's share; stairOff: the tread his stride began on
     float tStill = 0; int idleActs = 0;   // standing still for this long; how many times he looked around
     float tIdle = 0, tCrouch = 0, tAir = 0;
     float wMove = 0, wRun = 0, wSprint = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;

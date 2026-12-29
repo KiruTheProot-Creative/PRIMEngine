@@ -26,7 +26,8 @@ struct StairClips {   // stairs_v2.json
     const One* find(const std::string& n) const { auto i = clips.find(n); return i == clips.end() ? nullptr : &i->second; }
     static std::string name(int kind, int way, bool jog);   // stairs_up_run_3
 };
-float stairPhase(const StairClips::One& c, double u);   // 0..1 in the clip; u: how far along, the way he goes
-double stairSlower(int kind, int way);                  // his speed on them (times)
+float stairPhase(const StairClips::One& c, double u, int skip = 1);   // 0..1 in the clip; u: how far along, the way he goes; skip: a foot comes down only on every so many of the clip's treads (sprinting)
+int stairSkip(int kind, bool sprint);
+double stairSpeed(const StairClips& c, int kind, int way, double speed, bool sprint);   // how fast he goes on them (blocks a second), from his speed on level ground: his legs keep a natural pace
 
 } // namespace mc

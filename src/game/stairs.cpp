@@ -79,7 +79,13 @@ bool StairClips::read(const std::string& text, std::string* err) {
     return !clips.empty();
 }
 std::string StairClips::name(int kind, int way, bool jog) { return std::string("stairs_") + (way > 0 ? "up_" : "down_") + (jog ? "run_" : "") + (kind == 5 ? "slab" : std::to_string(kind)); }
-float stairPhase(const StairClips::One& c, double u) { const double p = (u + c.start) / c.stride; return (float)(p - std::floor(p)); }
-double stairSlower(int kind, int way) { return !kind || !way ? 1 : kind == 5 ? (way > 0 ? 0.9 : 0.95) : way > 0 ? 0.8 : 0.9; }   // (Lorey: up 0.8, down 0.9; slab stairs are half as steep)
+float stairPhase(const StairClips::One& c, double u, int skip) { const double p = (u + c.start) / (c.stride * std::max(1, skip)); return (float)(p - std::floor(p)); }
+int stairSkip(int kind, bool sprint) { return !sprint || kind == 5 ? 1 : kind == 3 ? 3 : 2; }   // (sprinting: one foot a block)
+double stairSpeed(const StairClips& c, int kind, int way, double speed, bool sprint) {
+    if (!kind || !way) return speed; const double slower = kind == 5 ? (way > 0 ? 0.9 : 0.95) : way > 0 ? 0.8 : 0.9;   // (Lorey: up 0.8, down 0.9; slab stairs are half as steep)
+    const StairClips::One* jog = c.find(StairClips::name(kind, way, true)); if (!jog) return speed * slower;
+    // his feet stand on the steps, so his legs go as fast as he does: no faster than the jog's clip was made for (at the full 2.1 a second he pattered up 3 to 6 steps a second, sprinting up to 15)
+    const double most = jog->speed * stairSkip(kind, sprint) * 0.85 * (kind == 5 && sprint ? 1.5 : 1); return std::min(speed * slower, most);
+}
 
 } // namespace mc
