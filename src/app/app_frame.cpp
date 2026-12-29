@@ -244,6 +244,10 @@ int App::RunQuickLook() {
                         settings.showFps = true; gpuT.ms.clear(); for (int f = 0; f < 30; f++) { GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear(); CollectMeshes(); } settings.showFps = keepShow;
                         Log(std::string("lake, ") + (how ? "with rays: " : "with the mirror picture: ") + std::to_string(gpuT.ms["water"]) + " ms, the mirror view " + std::to_string(gpuT.ms["mirror view"]) + " ms, mirror " + (lastMirror.valid ? "on" : "off"));
                     }
+                    settings.planarFloors = true;   // the foam round the banks, close: along your own bank and round a stone; then from above
+                    put(px - 7, gy, pz - 8, S); put(px - 7, gy + 1, pz - 8, S); put(px - 6, gy, pz - 8, S);
+                    take(DemoShot{ "shore", { px - 11.5, gy + 2.7, pz - 12.5 }, { px - 6.5, gy + 0.5, pz - 7.0 }, 13.0f }, "lake_foam", LightStyle::Classic, false);
+                    take(DemoShot{ "shore", { px + 0.5, gy + 14.0, pz - 9.0 }, { px + 0.5, gy + 0.5, pz + 0.5 }, 13.0f }, "lake_foam_above", LightStyle::Classic, false);
                     settings.planarFloors = keepP; settings.reflections = keepR; floorAge = 9; for (size_t k = was.size(); k-- > 0;) world->set(was[k].first.x, was[k].first.y, was[k].first.z, was[k].second);
                 }
             }

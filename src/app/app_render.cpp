@@ -535,7 +535,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         XMStoreFloat4x4(&fc.skyVP, skyvp);
         // the water map (water's tops from above, 128 x 128 blocks around you): caustics under and above the water, light shafts under it
         bool underWater = fc.envPart[2] > 0.5f && fc.envPart[2] < 1.5f;
-        bool waterMap = settings.waterCaustics > 0 || (settings.waterShafts && underWater);
+        bool waterMap = settings.waterCaustics > 0 || settings.waterFoam || (settings.waterShafts && underWater);
         XMMATRIX watervp = XMMatrixIdentity(); bool waterRender = false;
         if (waterMap) {   // (the same: every 4 frames or after moving)
             V3 dm = camPos - waterCam; waterAge++;
