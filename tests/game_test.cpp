@@ -87,6 +87,7 @@
 #include "../src/game/contraption.h"
 #include "../src/game/enemy.h"
 #include "../src/game/titlescreen.h"
+#include "../src/game/titleworld.h"
 #include "../src/game/optionsmenu.h"
 #include "../src/game/hud.h"
 #include "../src/game/events.h"
@@ -2453,6 +2454,28 @@ int main() {
         bool same = back.size() == pre.size(); for (size_t i = 0; same && i < pre.size(); i++) same = back[i].name == pre[i].name && back[i].kinds == pre[i].kinds && back[i].ground == pre[i].ground && back[i].logBlock == pre[i].logBlock
             && back[i].minHeight == pre[i].minHeight && back[i].maxHeight == pre[i].maxHeight && std::fabs(back[i].fullness - pre[i].fullness) < 1e-4 && std::fabs(back[i].density - pre[i].density) < 1e-4;
         CHECK(pre.size() >= 6 && same, "forest presets: %zu ready-made, saved and read back (names and blocks with spaces too)", pre.size());
+    }
+    {   // the title over a living world: its times, the lantern, the eyes, which world, the layout
+        TitleNight n; auto near2 = [](float a, float b, float e) { return std::fabs(a - b) <= e; };
+        CHECK(titleLamp(10.5f, n) == 0 && titleLamp(10.85f, n) > 0.4f && titleLamp(11.1f, n) < titleLamp(10.85f, n) && titleLamp(12.3f, n) > 1.35f && near2(titleLamp(16, n), 1, 0.1f), "title lantern: out, a try, a dip, up past itself, settled");
+        float lo = 9, hi = 0; for (float t = 31; t < 60; t += 0.02f) { lo = std::min(lo, titleLamp(t, n)); hi = std::max(hi, titleLamp(t, n)); }
+        CHECK(lo > 0.9f && hi < 1.1f && hi - lo > 0.05f && titleLamp(27.9f, n) > 1.15f, "title lantern: flickers a little (%.2f to %.2f), swells at the big entry", lo, hi);
+        CHECK(near2(titleSky(9, n), 0.13f, 1e-4f) && near2(titleSky(15.4f, n), 1, 1e-3f), "title sky: nearly dark, then its own");
+        CHECK(titleNight(6, 9, n) == 1 && titleNight(9.6f, 9, n) == 0 && titleNight(30, 0, n) == 1 && titleNight(30, 2, n) == 0, "title night: black until its time and until the world is there");
+        CHECK(titleEyes(27, n) == 0 && titleEyes(29, n) == 1 && titleEyes(30.05f, n) < 0.1f && titleEyes(33, n) == 0, "title eyes: open, a blink, closed");
+        int looks = 0; bool was = false; for (float t = 0; t < 600; t += 0.05f) { bool now = titleEyes(t, n) > 0.5f; looks += now && !was; was = now; }
+        CHECK(looks >= 12 && looks <= 24, "title eyes: again every 45 to 90 s (%d openings in 10 min, a blink counted)", looks);
+        CHECK(titleStandIn("walker_M_v38", "walker_F_v47") && titleStandIn("Hero", "hero") && !titleStandIn("chest_v1", "walker_M_v1") && !titleStandIn("", ""), "title keeper: another version of his model stands in");
+        CHECK(titleWorldOf("", { "Level 1", "Menu map" }) == "Menu map" && titleWorldOf("Level 1", { "Level 1", "Menu map" }) == "Level 1" && titleWorldOf("none", { "Menu map" }).empty() && titleWorldOf("", { "Level 1" }).empty(), "title world: picked, or called menu / title");
+        TitleNight b; b.burn = 2; b.menu = NAN; b.tidy(); CHECK(b.burn > b.series && b.menu > b.burn, "title times: kept in order");
+        TitleTimes T; T.night(n); TitleTexts tx; tx.left = true; TitleFont f; f.load(std::string(SOURCE_DIR) + "/assets/fonts/Barlow-Medium.ttf"); TitleArt art; const bool made = makeTitleArt(f, tx, 1920, 1080, art);
+        TitleState s; s.times = T; auto find = [&](int pic) { for (auto& q : titleFrame(art, s)) if (q.pic == pic && (q.col >> 24) > 3 && (q.col & 0xFFFFFF) > 0) return q; TitleQuad none{}; none.pic = -1; return none; };
+        s.t = 13; const bool before = find(TitleArt::Franchise).pic < 0; s.t = 25; const TitleQuad q = find(TitleArt::Title); const Rgba& w = art.pics[TitleArt::Title]; int fx = w.w, lx = 0; for (int y = 0; y < w.h; y++) for (int x = 0; x < w.w; x++) if (w.at(x, y)[3] > 200) { fx = std::min(fx, x); lx = std::max(lx, x); }
+        const uint8_t* L = nullptr, * R = nullptr; for (int y = 0; y < w.h; y++) { if (!L && w.at(fx, y)[3] > 200) L = w.at(fx, y); if (!R && w.at(lx, y)[3] > 200) R = w.at(lx, y); }
+        CHECK(made && before && q.pic >= 0 && q.x[0] + fx > 140 && q.x[0] + fx < 165 && L && R && L[2] > R[2] + 25 && find(TitleArt::FogPass).pic < 0, "title words: on the left (%.0f), silver turning gold, no fog", q.x[0] + fx);
+        CHECK(titleMenuY(0, true) == 588 && titleMenuY(1, true) == 698 && titleMenuY(1, false) == 664, "title menu: its lines");
+        GameSettings g, g2; g.titleWorld = "Menu map"; g.titleNight.lantern = 11; const std::string at = (std::filesystem::temp_directory_path() / "titleworld_game.txt").string(); g.save(at); g2.load(at);
+        CHECK(g2.titleWorld == "Menu map" && g2.titleNight.lantern == 11 && g2.titleNight.entry == n.entry, "title world: kept in the game's settings");
     }
     {   // the title screen: the timeline, skipping, the burn, the layout (with the engine's own font: the game's font is never in the repo)
         std::string fontPath = std::filesystem::path(__FILE__).parent_path().string() + "/../assets/fonts/Barlow-Medium.ttf";

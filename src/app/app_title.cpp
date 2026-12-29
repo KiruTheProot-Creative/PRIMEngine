@@ -48,7 +48,7 @@ bool App::TitleArtReady() {   // the pictures, made for this screen size (again 
         if (!titleTex.empty() && now - titleSizeAt < 0.25) return true;   // (being resized: the old ones stretched, until it settles)
         titleSizeAt = now;
         if (!TitleFontReady()) return false;
-        TitleTexts tx; tx.splash1 = game.titleSplash1; tx.splash2 = game.titleSplash2; tx.franchise = game.titleFranchise; tx.title = game.titleName;
+        TitleTexts tx; tx.splash1 = game.titleSplash1; tx.splash2 = game.titleSplash2; tx.franchise = game.titleFranchise; tx.title = game.titleName; tx.left = titleWorldWant;
         tx.buttons.clear(); titleButtons.clear();
         if (TitleHasSave()) { tx.buttons.push_back("CONTINUE"); titleButtons.push_back(TitleBtn::Continue); }
         tx.buttons.push_back("NEW GAME"); titleButtons.push_back(TitleBtn::NewGame);
@@ -87,7 +87,7 @@ void App::TitleUpload(ID3D11Texture2D* t, const Rgba& img) {
     }
 
 void App::TitleMusicStart(float from) {   // the theme from `from` seconds; at its end it goes on from the loop point (straight into the theme again)
-        TitleMusicStop();
+        TitleMusicStop(); titleMusicFrom = from;
         std::string f = TitleMusicFile(); if (f.empty() || !audioOk) return;
         titleWav = LoadSound(f); if (!titleWav || titleWav->samples.empty() || titleWav->channels <= 0) { titleWav.reset(); return; }
         const WavData& w = *titleWav; titleS.times.musicLength = w.seconds();
@@ -117,8 +117,9 @@ void App::OpenTitle(bool fromEditor) {
         flow = TitleStep::None; flowLeaving = false; flowGo = -1;   // (a built game: back to its title, not closed)
         if (captured) Capture(false);
         StopMusic(0.2f);
+        TitleWorldClose(); titleWorldWant = !TitleWorldName().empty(); titleReady = 0; titleBlack = 1; titleDark = 0;
         titleOn = true; titleFromEditor = fromEditor; showSettings = false;
-        titleS = TitleState{}; titleS.times.timeTo(game.titleBloom, game.titleBurnIn, game.titleMenuIn); titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
+        titleS = TitleState{}; titleS.times.timeTo(game.titleBloom, game.titleBurnIn, game.titleMenuIn); if (titleWorldWant) titleS.times.night(game.titleNight); titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
         titleFontOk = false; titleTex.clear();   // (the font and texts may have changed in the editor)
         if (!TitleArtReady()) { titleOn = false; Toast("The title screen couldn't be made (its font?)"); return; }
         titleS.selected = 0; for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::Continue) titleS.selected = (int)i;   // (a save: Continue first)
@@ -190,7 +191,7 @@ void App::SavingSign(float dt) {   // the saving symbol, small in a corner: it g
     }
 
 void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)
-        titleOn = false; TitleMusicStop(); titleWav.reset(); titleBaked.reset();
+        TitleWorldClose(); titleWorldWant = false; titleOn = false; TitleMusicStop(); titleWav.reset(); titleBaked.reset();
         for (auto& v : titleTex) titleOld.push_back(v);
         titleOld.push_back(titleNowSRV); titleOld.push_back(titleNowTx); titleOld.push_back(titleBurnSRV); titleOld.push_back(titleBurnTx);
         titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset();
@@ -258,17 +259,22 @@ void App::TitleKey(WPARAM k, bool repeat) {
 
 void App::TitleFrame(float dt) {
         if (!TitleArtReady()) { CloseTitle(); return; }
+        if (titleWorldWant) { if (!titleWorldOn) TitleWorldOpen(); TitleWorldStep(std::min(dt, 0.1f)); }   // (opened here: nothing of the editor is being drawn now)
         if (openStep >= 0) { OpeningFrame(std::min(dt, 0.1f)); return; }
         bool wasDone = titleS.introDone();
         titleS.update(std::min(dt, 0.1f));
+        if (titleWorldOn && titleVoice && !titleS.introDone() && titleWav && titleWav->rate > 0) {   // (a world loading costs a hitch: the picture stays with the music)
+            XAUDIO2_VOICE_STATE vs{}; titleVoice->GetState(&vs); const float at = titleMusicFrom + (float)((double)vs.SamplesPlayed / titleWav->rate); if (vs.SamplesPlayed > 0 && std::fabs(at - titleS.t) > 0.06f) titleS.t = titleS.musicT = at;
+        }
         if (!wasDone && titleS.introDone() && !titleS.skippable) MarkTitleSeen();   // (watched once whole: any key skips it from now on)
         if (titleVoice) titleVoice->SetVolume(CatVolume(SND_MUSIC) * (1 - titleS.burn()));   // (New Game: the music goes with the screen)
         // the mouse: pointing picks a button, a click chooses it
         const float s = titleArt.scale, cx = titleArt.screenW * 0.5f; ImGuiIO& io = ImGui::GetIO();
         if (titleS.introDone() && !titleS.leaving && !optOn && flow == TitleStep::None && !io.WantCaptureMouse) {
+            const bool more = !titleButtons.empty() && titleButtons[0] == TitleBtn::Continue;
             for (int i = 0; i < (int)titleButtons.size(); i++) {
                 const Rgba& p = titleArt.pics[TitleArt::ButtonFirst + 2 * i]; float y = (680 + 60.f * i) * s, hw = p.w * 0.5f + 20 * s;
-                bool over = io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
+                bool over = titleWorldOn ? io.MousePos.x > 132 * s && io.MousePos.x < 528 * s && std::fabs(io.MousePos.y - titleMenuY(i, more) * s) < 36 * s : io.MousePos.x > cx - hw && io.MousePos.x < cx + hw && io.MousePos.y > y - 26 * s && io.MousePos.y < y + 26 * s;
                 if (over && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) && titleS.selected != i) { titleS.selected = i; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); }
                 if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) TitleChoose(i);
             }
@@ -278,7 +284,8 @@ void App::TitleFrame(float dt) {
         ImDrawList* dl = ImGui::GetBackgroundDrawList(); bool fogOk = TitleFogReady();
         float ti = (titleS.t - titleS.times.titleIn) / titleS.times.titleLen; bool burning = ti > 0 && ti < 1;
         if (burning) { burnIn(titleArt.pics[TitleArt::Title], ti, titleWordField, titleNowPx); TitleUpload(titleNowTx.Get(), titleNowPx); }
-        dl->AddCallback(TitleWrapCb, nullptr); bool add = false;
+        TitleWorldUnder(dl);
+        dl->AddCallback(TitleWrapCb, nullptr); bool add = false; titleS.night = titleBlack;
         for (const TitleQuad& q : titleFrame(titleArt, titleS)) {
             if (q.pic == TitleArt::FogPass) {
                 titleFogNow[0] = q.time; titleFogNow[1] = q.fog; titleFogNow[2] = q.light; fogNoise = nullptr;
@@ -287,7 +294,7 @@ void App::TitleFrame(float dt) {
                 continue;
             }
             if (q.pic < 0 || q.pic >= (int)titleTex.size()) continue;
-            if ((optOn || flow != TitleStep::None) && q.pic != TitleArt::Vignette && q.pic != TitleArt::Grain) continue;   // (Options or the new game's screens: the fog and its light stay, the title's words make room)
+            if ((optOn || flow != TitleStep::None) && q.pic != TitleArt::Vignette && q.pic != TitleArt::Grain && !(titleArt.left && q.pic == TitleArt::Dot)) continue;   // (Options or the new game's screens: the fog and its light stay, the title's words make room)
             if (q.add != add) {
                 if (q.add) dl->AddCallback(TitleAddCb, nullptr); else { dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); dl->AddCallback(TitleWrapCb, nullptr); }
                 add = q.add;
@@ -297,6 +304,7 @@ void App::TitleFrame(float dt) {
                 ImVec2(q.u[0], q.v[0]), ImVec2(q.u[1], q.v[1]), ImVec2(q.u[2], q.v[2]), ImVec2(q.u[3], q.v[3]), (ImU32)q.col);
         }
         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        TitleWorldMenu(dl);
         FlowDraw(dl, std::min(dt, 0.1f));   // (New Game's and Continue's screens, over the fog: they burn away with it)
         if (titleS.leaving) {   // New Game: the screen burns away, then black
             float b = titleS.burn();

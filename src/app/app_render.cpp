@@ -75,6 +75,10 @@ void App::SkyParams(FrameCB& fc, float hour) {
         float flash = weather.flash * atm * settings.flashes;
         for (int i = 0; i < 3; i++) { fc.ambient[i] += flash * fl[i] * 1.2f; fc.skyTop[i] += flash * fl[i] * 0.25f; fc.skyHorizon[i] += flash * fl[i] * 0.3f; }
         exposure *= 1 + dim * 0.15f;
+        if (titleWorldOn) {   // (the title's night: the sky comes up with the lantern; the eye doesn't brighten it away)
+            for (int i = 0; i < 3; i++) { fc.sunColor[i] *= titleSkyK; fc.ambient[i] *= titleSkyK; fc.skyTop[i] *= titleSkyK; fc.skyHorizon[i] *= titleSkyK; fc.sunGlow[i] *= titleSkyK; }
+            nightEyeLimit = 1 + (nightEyeLimit - 1) * std::clamp((titleSkyK - kTitleSkyBefore) / (1 - kTitleSkyBefore), 0.f, 1.f);
+        }
         nightAmount = std::max(1 - sstep(-0.25f, 0.0f, h), 1 - atm);   // in space the stars are always out
     }
 

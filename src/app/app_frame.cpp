@@ -885,6 +885,30 @@ int App::RunQuickLook() {
                 titleBlackIn = 0;
             }
         }
+        if (titleProblem.empty()) {   // the title over a living world: another map of the project opens behind it, seen from its spawn point, the keeper in his stand-in's place; the times, the menu, the eyes; then the map that was open comes back
+            const std::string home = CurrentWorld(), bodyWas = game.player.bodyModel, wantWas = game.titleWorld; const Settings was = settings; const bool keepPlain = plainView;
+            for (const char* v : { "keeper_M_v1", "keeper_F_v2" }) { MeshModel m = meshModels["@enemy-walker"]; m.name = v; if (v[7] == 'F') { AnimClip c; c.name = "title_sit"; c.length = 10; m.clips.push_back(c); } meshModels[v] = m; } game.player.bodyModel = "keeper_F_v2";
+            CreateWorld("Menu test", 0); Capture(false); const std::string made = CurrentWorld(); waitLoaded(); const BlockId lg = reg.find("log"), lf = reg.find("leaves"), st = reg.find("stone");
+            for (int k = 0; k < 9; k++) { const int x = -14 + (k * 7) % 27, z = -9 - (k * 5) % 17; for (int y = 0; y < 5; y++) world->set(x, y, z, lg ? lg : st); for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) for (int y = 4; y < 7; y++) if (std::abs(i) + std::abs(j) + (y - 4) < 4) world->set(x + i, y, z + j, lf ? lf : st); }
+            WorldObject o; o.id = nextObjId++; o.kind = ObjKind::Prop; o.model = "keeper_M_v1"; o.pos = { 1.8, 0, -3.2 }; o.yaw = 160; objects.push_back(o); o = WorldObject{}; o.id = nextObjId++; o.kind = ObjKind::Prop; o.model = "@chest"; o.pos = { 2.6, 0, -4.4 }; o.scale = 0.6; o.lit = true; o.light.range = 14; o.light.intensity = 2; o.light.color = 0xFFB050; objects.push_back(o);
+            info.hasSpawn = true; info.spawn = { 0, 0, 0 }; info.spawnYaw = 3.14159265358979; info.startHour = 19.3f; EnvZone z; z.name = "Menu dark"; z.env = "dark"; z.look = "Dark zone"; z.dark = true; z.deep = 40; z.lo = { -200, -20, -160 }; z.hi = { 200, 50, -46 }; info.zones = { z };
+            RebuildSolids(); SaveWorld(); OpenWorld(home); Capture(false); player.feet = { 3.5, 9, 4.5 }; const V3 stood = player.feet; game.titleWorld.clear();
+            OpenTitle(true); openStep = -1; titleS.skippable = false; std::string bad; int f = 0; const auto t0 = std::chrono::steady_clock::now();
+            FrameBody(1 / 60.0); swap->Present(0, 0); retired.clear(); if (!titleWorldOn || CurrentWorld() != made) bad += " its world didn't open;"; titleS.t = 0.1f;
+            for (; f < 3000 && loadingOn && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 120; f++) { titleS.t = 0.1f; FrameBody(1 / 30.0); swap->Present(0, 0); retired.clear(); }
+            if (loadingOn) bad += " it never finished loading;"; if (!titleKeeperOk || !titleLampId) bad += " no keeper or no light;";
+            auto at = [&](float sec, const char* name) {
+                titleS.t = sec - 0.5f; titleReady = 5; for (int q = 0; q < 30; q++) { FrameBody(1 / 60.0); if (q < 29) { swap->Present(0, 0); retired.clear(); } }
+                char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name); Pic p; p.name = name; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); double l = 0; for (size_t q = 0; q < p.px.size(); q += 4) l += p.px[q] + p.px[q + 1] + p.px[q + 2]; l /= std::max<size_t>(1, p.px.size() / 4 * 3); pics.push_back(std::move(p)); Log(path); return l;
+            };
+            const double dark = at(10.2f, "title_world_before"), lit = at(12.4f, "title_world_lantern"); at(18.6f, "title_world_burning"); at(24.f, "title_world_menu"); const double eyes = titleEyes(28.9f, game.titleNight); at(28.9f, "title_world_eyes");
+            OpenOptions(); at(33.f, "title_world_options"); CloseOptions();
+            if (lit < dark + 1) bad += " the lantern didn't light it;"; if (eyes < 0.9) bad += " no eyes;";
+            CloseTitle(); if (CurrentWorld() != home || length(player.feet - stood) > 0.01 || titleWorldOn || plainView != keepPlain || game.lastWorld != home) bad += " the map that was open didn't come back;";
+            { WorldInfo wi; wi.load(WorldsDir() + "/" + made); std::vector<WorldObject> ob; loadObjects(WorldsDir() + "/" + made + "/objects.txt", ob); if (ob.size() != 2 || wi.zones.size() != 1) bad += " its own map was changed;"; }
+            char b[200]; snprintf(b, sizeof b, "title over a world: %.1f before the lantern, %.1f lit, loaded in %d frames", dark, lit, f); Log(b + (bad.empty() ? std::string(" - all right") : " - FAILED:" + bad)); if (!bad.empty()) titleProblem = "over a world:" + bad;
+            settings = was; game.player.bodyModel = bodyWas; game.titleWorld = wantWas;
+        }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
         if (fogMissing) fails.push_back("the hill fog near the camera is missing");
@@ -1521,11 +1545,11 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             for (int e = 0; e < 2; e++) { vrEye = e; RenderWorld(vrRTV[e].Get()); }
             vrEye = -1;
         }
-        else if (screen == Screen::Game && rw > 0 && !titleOn) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());   // (the title screen covers it all: no world behind it)
+        else if (screen == Screen::Game && rw > 0 && (!titleOn || titleWorldOn)) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());   // (the title's fog covers it all: no world behind it, unless the title has one)
         if (ev) RenderViewer();
         RenderMenuHero((float)dt);   // (the hero in the Inventory tab)
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
-        if (screen != Screen::Game || ev || titleOn) ctx->ClearRenderTargetView(backRTV.Get(), bg);
+        if (screen != Screen::Game || ev || (titleOn && !titleWorldOn)) ctx->ClearRenderTargetView(backRTV.Get(), bg);
         else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
         D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
         GpuMark("editor and interface");

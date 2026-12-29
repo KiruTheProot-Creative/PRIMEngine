@@ -761,7 +761,7 @@ void App::BeginLoading() {
 void App::FinishLoading() { loadingOn = false; }
 
 void App::UpdateLoading(double dt) {
-        if (!playMode && !bench.loading) { loadingOn = false; return; }   // (the editor: only the benchmark loads)
+        if (!playMode && !bench.loading && !titleWorldOn) { loadingOn = false; return; }   // (the editor: only the benchmark loads)
         if (!loadingOn) return;
         loadT += dt; loadStepT += dt;
         I3 pc = chunkOf(ifloor(player.feet.x), ifloor(player.feet.y), ifloor(player.feet.z));

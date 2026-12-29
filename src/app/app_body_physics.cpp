@@ -621,7 +621,7 @@ bool App::HeroArmed(WeaponKind k) const {   // he carries that kind of weapon, a
     }
 
 void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the camera's own picture, else a shadow or a mirror - all of him either way)
-        (void)cameraView; if (!bodyReady || !playMode) return;
+        (void)cameraView; if (titleWorldOn && titleKeeperOk) DrawObject(titleKeeperAt, pass, cam, &titleKeeperGpu); if (!bodyReady || !playMode) return;
         DrawObject(bodyAt, pass, cam, &bodyFull);
         for (const WorldObject& w : heroWeapons) DrawObject(w, pass, cam);
         if (heroLanternOn) DrawObject(heroLantern, pass, cam);

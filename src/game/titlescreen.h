@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "titleworld.h"
 
 namespace mc {
 
@@ -33,6 +34,7 @@ struct TitleTexts {
     std::string splash1 = "Made by Kiru", splash2 = "Powered by Claude Code's ZS-Engine";
     std::string franchise = "LEGENDS OF TENERAM", title = "LIGHTKEEPER";
     std::vector<std::string> buttons = { "NEW GAME", "OPTIONS", "QUIT" };
+    bool left = false;   // over a world: the words on the left, silver turning to the lantern's gold
 };
 
 // the pictures the screen is made of; made once for a screen size (the text sharp at that size)
@@ -40,7 +42,7 @@ struct TitleArt {
     enum Pic { Noise, Vignette, Grain, Splash1, Splash2, Franchise, FranchiseGlow, Title, TitleGlow, Diamond, Dot, ButtonFirst, COUNT_FIXED = ButtonFirst };
     std::vector<Rgba> pics;            // by Pic; the buttons after ButtonFirst (each twice: plain, then its glow)
     int screenW = 0, screenH = 0; float scale = 1;   // made for this size (1: 1080 lines tall)
-    int buttons = 0;
+    int buttons = 0; bool left = false;
     static constexpr int FogPass = -2;   // a layer that is the moving fog and its light (a shader in the app; titleFogPixel here)
 };
 bool makeTitleArt(const TitleFont& font, const TitleTexts& texts, int screenW, int screenH, TitleArt& art);
@@ -57,6 +59,9 @@ struct TitleTimes {
     float burnOut = 1.6f, black = 0.4f;   // New Game: the screen burns away, then black
     // timed to the music: the series blooms in (the light breaks through with it), LIGHTKEEPER starts burning in, the menu appears
     void timeTo(float bloom, float burnIn, float menu) { franchiseIn = breakThrough = bloom; titleIn = burnIn; menuIn = menu; done = menu + menuLen; fogFrom = std::min(6.3f, bloom - 2.5f); }
+    void night(const TitleNight& n) {   // over a world (titleworld.h)
+        splash1In = 0.4f; splash1Out = 2.75f; splash2In = 3.7f; splash2Out = 6.25f; breakThrough = franchiseIn = n.series; franchiseLen = 1.5f; titleIn = n.burn; titleLen = 2.3f; menuIn = n.menu; menuLen = 1.2f; done = menuIn + menuLen;
+    }
 };
 
 // the screen's state: time, the menu, the burn out into a new game
@@ -74,6 +79,7 @@ struct TitleState {
     float burn() const;                // 0..1 how much of the screen has burned away (New Game)
     bool finished() const;             // the burn and the black are over: start the game
     TitleTimes times;
+    float night = 0;                   // over a world: how black it still is (0..1)
 };
 
 // one layer to draw: a picture on a four-cornered shape, its corners' picture places, a colour (multiplied; alpha too)

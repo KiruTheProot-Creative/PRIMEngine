@@ -141,6 +141,20 @@ bool makeTitleArt(const TitleFont& font, const TitleTexts& tx, int W, int H, Tit
     P[TitleArt::Splash1] = fit(tx.splash1, 30, 470, 4, 0.5f); P[TitleArt::Splash2] = fit(tx.splash2, 25, 800, 4, 0.4f);
     P[TitleArt::Franchise] = fit(tx.franchise, 33, 755, gpad, 0.42f); P[TitleArt::FranchiseGlow] = glowOf(P[TitleArt::Franchise], (int)std::ceil(7 * s));
     P[TitleArt::Title] = fit(tx.title, 90, 1100, gpad, 0.2f); P[TitleArt::TitleGlow] = glowOf(P[TitleArt::Title], (int)std::ceil(10 * s));
+    art.left = tx.left;
+    if (tx.left) {   // over a world: Lorey's sizes (the em), each word silver on its left turning gold; the glow pictures are its soft shadow
+        auto word = [&](const std::string& t, float px, float gap) {
+            Rgba w = font.text(t, px * s, gap / px, gpad); const float in = (float)std::max(1, w.w - 2 * gpad);
+            const int e = std::max(1, (int)std::lround(px * s / 64)); auto al = [&](int x, int y) { return x < 0 || y < 0 || x >= w.w || y >= w.h ? 0.f : w.at(x, y)[3] / 255.f; };
+            for (int y = 0; y < w.h; y++) for (int x = 0; x < w.w; x++) {   // (worn metal: spotted, its edges catching light from the upper left)
+                const float k = std::clamp((x - gpad) / in, 0.f, 1.f), lit = std::clamp(0.80f + 0.16f * fbm(x / (9 * s), y / (9 * s), 256, 21, 4) + 0.17f * (al(x + e, y + e) - al(x - e, y - e)), 0.55f, 1.f); uint8_t* o = w.at(x, y);
+                o[0] = (uint8_t)((214 + 41 * k) * lit); o[1] = (uint8_t)((216 - 2 * k) * lit); o[2] = (uint8_t)((220 - 70 * k) * lit);
+            }
+            return w;
+        };
+        P[TitleArt::Franchise] = word(tx.franchise, 44, 11); P[TitleArt::FranchiseGlow] = glowOf(P[TitleArt::Franchise], (int)std::ceil(5 * s));
+        P[TitleArt::Title] = word(tx.title, 128, 6); P[TitleArt::TitleGlow] = glowOf(P[TitleArt::Title], (int)std::ceil(9 * s));
+    }
     art.buttons = (int)tx.buttons.size();
     for (const std::string& b : tx.buttons) {   // (each about as wide, for its letters, as NEW GAME in the concept)
         float w = 237.f * (float)utf8(b).size() / 8.f; Rgba word = fit(b, 23, w, gpad / 2, 0.36f);
@@ -182,6 +196,17 @@ std::vector<TitleQuad> titleFrame(const TitleArt& art, const TitleState& st) {
     };
     auto fadeIO = [&](float in, float out) { return smooth01((t - in) / T.fade) * (1 - smooth01((t - out) / T.fade)); };
 
+    if (art.left) {   // over a world: black until the night fades in, the splash, the words on the left (the app draws the menu)
+        if (st.night > 0.002f) rect(TitleArt::Dot, 0, 0, W, H, rgba(0, 0, 0, st.night));
+        const float s1 = fadeIO(T.splash1In, T.splash1Out), s2 = fadeIO(T.splash2In, T.splash2Out);
+        if (s1 > 0) centred(TitleArt::Splash1, 960, 540, rgba(222, 222, 226, s1));
+        if (s2 > 0) centred(TitleArt::Splash2, 960, 540, rgba(205, 205, 210, s2));
+        const float pad = std::ceil(18 * s); auto placed = [&](int pic, float dx, float dy, uint32_t col) { const Rgba& p = art.pics[pic]; const float x = std::round(dx * s - pad), y = std::round(dy * s - pad); rect(pic, x, y, x + p.w, y + p.h, col); };
+        const float a = smooth01((t - T.franchiseIn) / T.franchiseLen), b = (t - T.titleIn) / T.titleLen;
+        if (a > 0) { placed(TitleArt::FranchiseGlow, 154, 160, rgba(0, 0, 0, 0.8f * a)); placed(TitleArt::Franchise, 154, 157, rgba(255, 255, 255, a)); }
+        if (b > 0) { placed(TitleArt::TitleGlow, 152, 238, rgba(0, 0, 0, 0.8f * smooth01(b))); placed(TitleArt::Title, 152, 233, 0xFFFFFFFF); }
+        return q;
+    }
     // the fog comes up before the music comes in; then the light breaks through
     float fog = smooth01((t - T.fogFrom) / 2.4f);
     float light = 0.32f * smooth01((t - T.fogFrom - 0.6f) / (T.breakThrough - T.fogFrom));
@@ -371,8 +396,8 @@ void burnIn(const Rgba& word, float p, const std::vector<float>& field, Rgba& ou
     for (int i = 0; i < word.w * word.h; i++) {
         const uint8_t* s = &word.px[(size_t)i * 4]; uint8_t* o = &out.px[(size_t)i * 4];
         float e = th - (i < (int)field.size() ? field[i] : 1.f);   // (catching left to right, raggedly)
-        if (e > 0.09f) { o[0] = o[1] = o[2] = 255; o[3] = s[3]; }
-        else if (e > 0) { float k = e / 0.09f; o[0] = 255; o[1] = (uint8_t)(110 + 145 * k); o[2] = (uint8_t)(30 + 225 * k * k); o[3] = s[3]; }   // (embers cooling to white)
+        if (e > 0.09f) { o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = s[3]; }
+        else if (e > 0) { float k = e / 0.09f; o[0] = (uint8_t)(255 + (s[0] - 255) * k); o[1] = (uint8_t)(110 + (s[1] - 110) * k); o[2] = (uint8_t)(30 + (s[2] - 30) * k * k); o[3] = s[3]; }   // (embers cooling to the word's own colour)
         else if (e > -0.025f && s[3] > 0) { float k = 1 + e / 0.025f; o[0] = 255; o[1] = 90; o[2] = 20; o[3] = (uint8_t)(s[3] * k * 0.6f); }   // (just catching)
         else o[3] = 0;
     }

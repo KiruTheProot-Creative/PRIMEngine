@@ -432,6 +432,11 @@ struct App {
     enum class TitleBtn { Continue, NewGame, Options, Quit };
     static constexpr int TITLE_BURN_W = 480, TITLE_BURN_H = 270;
     bool titleOn = false, titleFromEditor = false, titleFontOk = false, titleFontTold = false; float titleBlackIn = 0; double titleSizeAt = -10;
+    // a world behind the title (app_titleworld.cpp): a map of the project, seen from its spawn point, the keeper sitting where his model stands
+    bool titleWorldOn = false, titleWorldWant = false; std::string titleBack; Player titleBackCam; float titleBackHour = 0, titleReady = 0, titleBlack = 1, titleLampK = 1, titleSkyK = 1, titleDark = 0, titleSitT = 0, titleMusicFrom = 0; bool titleBackPlain = false;
+    uint32_t titleLampId = 0; std::string titleBody, titleSaveLine; WorldObject titleKeeperAt; ModelGpu titleKeeperGpu; bool titleKeeperOk = false;
+    std::string TitleWorldName() const { return titleWorldOf(game.titleWorld, worldList); } void TitleWorldOpen(); void TitleWorldClose(); void TitleWorldStep(float dt); void TitleKeeperPose(); void TitleWorldUnder(ImDrawList* dl); void TitleWorldMenu(ImDrawList* dl);
+    float TitleLampOf(uint32_t id) const { return titleWorldOn && id == titleLampId ? titleLampK : 1.f; }
     TitleState titleS; TitleArt titleArt; TitleFont titleFont; std::vector<TitleBtn> titleButtons;
     std::vector<ComPtr<ID3D11ShaderResourceView>> titleTex; ComPtr<ID3D11Texture2D> titleNowTx, titleBurnTx; ComPtr<ID3D11ShaderResourceView> titleNowSRV, titleBurnSRV;
     ComPtr<ID3D11BlendState> bsTitleAdd; IXAudio2SourceVoice* titleVoice = nullptr; std::shared_ptr<WavData> titleWav, titleBaked;
@@ -575,7 +580,7 @@ struct App {
     void DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* dsv, float x, float w, float h, const PictureCamera& cam, const std::vector<std::pair<WorldObject, const ModelGpu*>>& what);
     // the character creator (app_creator.cpp; keeperlook.h): the keeper's look now, his head in small pictures (hair styles, the journeys)
     KeeperLook keeper, flowLook; int flowRow = 0; bool flowClose = false, flowTurnDrag = false; float flowYaw = -0.42f, flowYawTo = -0.42f, flowNear = 0; int flowBagFor = -1;
-    bool gearShow = false; bool Dressed() const { return playMode || gearShow || flow == TitleStep::Creator; } const KeeperLook& KeeperNow() const { return flow == TitleStep::Creator ? flowLook : keeper; }
+    bool gearShow = false; bool Dressed() const { return playMode || gearShow || titleWorldOn || flow == TitleStep::Creator; } const KeeperLook& KeeperNow() const { return flow == TitleStep::Creator ? flowLook : keeper; }
     struct HeadShot { KeeperLook look; float yaw = 0; }; std::vector<HeadShot> headWant; std::string headKey; int headN = 0; bool headOn = false; std::vector<ModelGpu> headGpu; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> keeperSkins;
     ComPtr<ID3D11RenderTargetView> headRTV; ComPtr<ID3D11ShaderResourceView> headSRV; ComPtr<ID3D11DepthStencilView> headDSV;
     ComPtr<ID3D11ShaderResourceView> KeeperSkin(const KeeperLook& k); void RenderHeads(); void CreatorOpen(); void CreatorPick(int row, int v); int CreatorCount(int row) const; int CreatorAt(int row) const; void CreatorBegin(); void CreatorRandom(); bool CreatorKey(WPARAM k, bool repeat); void CreatorDraw(ImDrawList* dl, const uik::MenuSpace& m, float dt, float a, ImVec2 mouse, bool click, bool moved);
@@ -695,7 +700,7 @@ struct App {
     // ---- glow animations (src/game/glowanim.h): the clock (the block shader gets the same), objects, the arm cannon, lamp blocks
     double GlowTime() const { return std::fmod(animTime, 3600.0); }
     GlowAnimSettings ObjGlowAnim(const WorldObject& o) const { return o.ownGlow ? o.glowAnim : materials.of(ModelMatKey(o.model)).anim; }
-    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id) * SceneTorch(o.pos); }
+    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id) * SceneTorch(o.pos) * TitleLampOf(o.id); }
     double weapShotAt = -99;   // (animTime) the last shot: the cannon's glow flashes
     GlowAnimSettings BlockGlowAnim(const BlockDef& d) const;
     bool GlowAnimUI(const char* id, GlowAnimSettings& a);
@@ -932,7 +937,7 @@ struct App {
     std::set<uint32_t> evHidden, evOff, evLocked, evHeld, evKick, touchNow; bool evSolids = false;
     std::map<int, double> evFlash;   // Play mode: when each card last ran (the panel lights it up)
     bool Hid(uint32_t id) const { return evHidden.count(id) || brkGone.count(id); }   // hidden by an event card, broken, or still inside something breakable
-    bool Gone(const WorldObject& o) const { return playMode && Hid(o.id); }
+    bool Gone(const WorldObject& o) const { return (playMode || titleWorldOn) && Hid(o.id); }
     std::map<uint32_t, double> beaconLit; void BeaconsStep(double dt); void ZonesSave() { if (!worldDir.empty()) info.save(worldDir); }   // (lit in this world: how long ago, seconds) the dark zones tied to them lift
     bool BeaconField(EnvZone& z); void ZoneFromMap(const std::vector<MapPt>& pts); std::string BeaconName(uint32_t id) const; bool mapEdLink = false;
     bool SwitchedOff(const WorldObject& o) const { return playMode && (Hid(o.id) || evOff.count(o.id) || (o.kind == ObjKind::Beacon && !inv.has(o.id))); }   // (a beacon: until he lights it)
@@ -1422,7 +1427,7 @@ struct App {
     // the ambient lights, every lamp's baked shadow
     bool loadingOn = false; int loadStep = 0, loadStable = 0, lshStaticBaked = 0; size_t loadLastLoaded = 0;
     double loadT = 0, loadStepT = 0; std::string loadWhat; float loadFrac = 0, loadShown = 0; int loadLampsDone = 0, loadLampsAll = 0;
-    bool Frozen() const { return (playMode || bench.loading) && loadingOn; }
+    bool Frozen() const { return (playMode || bench.loading || titleWorldOn) && loadingOn; }
     void BeginLoading();
     void NextLoadStep() { loadStep++; loadStepT = 0; loadStable = 0; }
     void FinishLoading();

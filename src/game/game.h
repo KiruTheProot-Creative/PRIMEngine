@@ -1,5 +1,6 @@
 // game.h : creative-mode player, undo history, world info file and settings. No Windows code: testable anywhere.
 #pragma once
+#include "titleworld.h"
 #include "gamepad.h"
 #include <map>
 #include <set>
@@ -192,6 +193,7 @@ struct GameSettings {
     bool titleScreen = true;                          // the built game starts with the title screen (titlescreen.h)
     std::string titleFont, titleMusic;                // its font (in the project's fonts folder) and music (in sounds); empty: the first one there
     float titleLoop = 0;                              // where the title music starts again when it ends (seconds; 0: from the start)
+    std::string titleWorld; TitleNight titleNight;     // the world behind the title (titleworld.h; empty: one called "menu..." or "title...", "none": the fog) and its times
     float titleBloom = 8.86f, titleBurnIn = 13.1f, titleMenuIn = 17.65f;   // timed to the music: the series blooms in, LIGHTKEEPER starts burning in, the menu appears (seconds)
     std::string titleSplash1 = "Made by Kiru", titleSplash2 = "Powered by Claude Code's ZS-Engine", titleFranchise = "LEGENDS OF TENERAM", titleName = "LIGHTKEEPER";
     bool load(const std::string& path);

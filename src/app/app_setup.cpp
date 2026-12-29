@@ -946,7 +946,7 @@ void App::OpenWorld(const std::string& folder) {
 
 void App::SaveWorld() {
         g_where = "saving the world"; SlowTimer slow{ this, "saving the world" }; struct Said { std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now(); ~Said() { char b[64]; snprintf(b, sizeof b, "World saved in %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count()); LogD(b); } } said;
-        if (!world || gameOnly) return;   // (a built game: its worlds are read-only - progress goes into its saves)
+        if (!world || gameOnly || titleWorldOn) return;   // (a built game: its worlds are read-only - progress goes into its saves)
         info.player = playMode ? editCam : player; info.hotSel = hotSel; info.weather = weather.type().key; info.autoWeather = weather.autoChange; for (int i = 0; i < 9; i++) info.hotbar[i] = !reg.has(hotbar[i]) ? "" : reg.get(hotbar[i]).name + (shapeOf(hotbar[i]) ? "@" + Shapes::get().info(shapeOf(hotbar[i])).key : "");
         info.save(worldDir);
         { std::vector<Broken> keep = broken; RestoreBroken(); world->saveAll(); for (const Broken& b : keep) world->set(b.x, b.y, b.z, AIR); broken = keep; }   // Play mode: broken blocks are not saved broken

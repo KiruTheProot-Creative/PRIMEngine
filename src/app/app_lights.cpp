@@ -520,7 +520,7 @@ void App::CollectLights() {
             if (SwitchedOff(o)) continue;
             const bool lit = o.lit && o.kind != ObjKind::Light && o.kind != ObjKind::Particles && !isZoneKind(o.kind) && o.kind != ObjKind::Ambient && !(o.kind == ObjKind::Pickup && playMode && inv.has(o.id));
             if (o.kind == ObjKind::Light || lit) {
-                const LightSettings& s = o.light; double k = s.intensity * (s.matchGlow && !o.model.empty() && o.model[0] != '@' ? ObjGlow(o) : glowAt(s.anim, GlowTime(), o.id));   // (its animation, or its model's glow)
+                const LightSettings& s = o.light; double k = s.intensity * (s.matchGlow && !o.model.empty() && o.model[0] != '@' ? ObjGlow(o) : glowAt(s.anim, GlowTime(), o.id) * TitleLampOf(o.id));   // (its animation, or its model's glow)
                 V3 c = ColorOf(s.color); c = { std::pow(c.x, 2.2) * k, std::pow(c.y, 2.2) * k, std::pow(c.z, 2.2) * k };
                 V3 dx, dy, d; turnAxes(o.yaw, o.pitch - s.tilt, o.roll, dx, dy, d);   // (where it points: its own tilt on top of the object's turn)
                 V3 p = LightAt(o);
@@ -604,7 +604,7 @@ void App::CollectLights() {
         }
         // what moves (its lamps' maps are drawn again each frame): the hero, doors on the move, platforms, debris, tumbling objects, cables
         TrackEditorChanges();   // (the editor: what changed since the frame before)
-        lshMovers.clear();
+        lshMovers.clear(); if (titleWorldOn && titleKeeperOk) lshMovers.push_back({ titleKeeperAt.pos + V3{ 0, 0.8, 0 }, 1.3 });   // (the title's keeper breathes)
         if (playMode) {
             if (bodyReady && (length(player.vel) > 0.05 || !player.onGround || heroRollOn)) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });   // (his body moving: the lamps' shadows of him follow)
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });

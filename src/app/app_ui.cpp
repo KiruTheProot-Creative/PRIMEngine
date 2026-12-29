@@ -1401,10 +1401,27 @@ void App::Inspector() {
                 if (ml && ml->on) { Prop("Loops"); ImGui::Text("by its loop points: %.2f s to %s", ml->loopStart, ml->loopEnd > 0 ? (std::to_string(ml->loopEnd).substr(0, 6) + " s").c_str() : "the end"); }
                 else { Prop("Music loops back to"); ch_ |= ImGui::DragFloat("##tloop", &game.titleLoop, 0.01f, 0.f, 3600.f, "%.2f s");
                     Hint("Where the music starts again after its end (the theme's entry: 9.60 s). Or give it loop points:"); }
+                {   // the world behind it
+                    const std::string wNow = TitleWorldName(); Prop("World behind it");
+                    if (ImGui::BeginCombo("##tworld", wNow.empty() ? "(none: the fog)" : wNow.c_str())) {
+                        if (ImGui::Selectable("(none: the fog)", wNow.empty())) { game.titleWorld = "none"; ch_ = true; }
+                        for (auto& w : worldList) if (ImGui::Selectable(w.c_str(), w == wNow)) { game.titleWorld = w; ch_ = true; }
+                        ImGui::EndCombo();
+                    }
+                    if (!wNow.empty()) {
+                        Hint("Seen from that world's spawn point. The hero's model placed there becomes the keeper: he sits, dressed, before the nearest thing that gives light.");
+                        TitleNight& n = game.titleNight; bool m = false; auto at = [&](const char* name, const char* id, float& v) { Prop(name); m |= ImGui::DragFloat(id, &v, 0.02f, 0.f, 240.f, "%.2f s"); };
+                        at("The night fades in at", "##tn0", n.nightIn); at("The lantern lights at", "##tn1", n.lantern); at("The series comes at", "##tn2", n.series); at("The title burns in at", "##tn3", n.burn); at("The menu appears at", "##tn4", n.menu); at("The music's big entry", "##tn5", n.entry);
+                        if (ImGui::Button("Times as delivered")) { n = TitleNight{}; m = true; }
+                        if (m) { n.tidy(); ch_ = true; }
+                    }
+                }
+                if (TitleWorldName().empty()) {
                 Prop("Series blooms in at"); ch_ |= ImGui::DragFloat("##tbloom", &game.titleBloom, 0.01f, 7.f, 120.f, "%.2f s");
                 Prop("LIGHTKEEPER burns in at"); ch_ |= ImGui::DragFloat("##tburn", &game.titleBurnIn, 0.01f, game.titleBloom + 0.5f, 180.f, "%.2f s");
                 Prop("The menu appears at"); ch_ |= ImGui::DragFloat("##tmenu", &game.titleMenuIn, 0.01f, game.titleBurnIn + 1.f, 240.f, "%.2f s");
                 Hint("Timed to the music's hits. current_final_sound.wav: 8.86 / 13.10 / 17.65. The first theme (menu_theme_-_final.wav): 9.60 / 11.00 / 13.20.");
+                }
                 if (!mNow.empty() && ImGui::Button("Loop points in the Audio editor...")) { if (mNow.rfind("music/", 0) != 0 && !musicMarked.count(mNow)) MakeMusic(mNow, true); OpenAudioEditor(mNow); }
             }
             title("Player");
