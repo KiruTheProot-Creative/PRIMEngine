@@ -2038,33 +2038,47 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     if (front && r.y < 0.02) r.y = 0.02;
     float open = skyExposed(i.rel + float3(0, 0.3, 0));
     float wsv = skyVis(i.rel, float3(0, 1, 0)); deep *= wsv; refr = behind * absorb + deep * (1 - absorb);
-    float3 refl = skyColor(r) * lerp(0.25, 1, open) * wsv;
-    float2 huv; float travelled;
-    float3 vc; bool vhit = front && gRefl.x > 0.5 && voxelTrace(i.rel, n, r, i.pos.xy, vc);   // the blocks around (ray traced reflections on), off screen too
-    float vt = sVoxT; if (vhit) refl = vc;
-    bool ssr = front && gRefl.x > 0.5 && traceScreen(i.rel, n, r, dist, i.pos.xy, huv, travelled);   // the screen: where the blocks found nothing, or it found something nearer (objects)
-    if (ssr && vhit && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) ssr = false;
-    float wedge = 0; if (ssr) { float2 e = min(huv, 1 - huv); wedge = saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / gRefl.z); }
-    if (ssr) refl = lerp(refl, gHdr.SampleLevel(gClamp, huv, 0).rgb, wedge);
-    if (front && gRefl.w > 0.5 && gPlanar.x > 0.5 && abs(dot(i.rel, gMirror.xyz) + gMirror.w) < 0.2 && gMirror.y > 0.9)   // this water is the reflected floor: everything mirrored
+    float NdotV = saturate(abs(dot(n, v)));
+    float F = front ? 0.02 + 0.98 * pow(1 - NdotV, 5) : 0.08;
+    float3 refl;
+    [branch] if (front && gRefl.w > 0.5 && gPlanar.x > 0.5 && abs(dot(i.rel, gMirror.xyz) + gMirror.w) < 0.2 && gMirror.y > 0.9)   // this water is the reflected floor: everything mirrored (and no rays, which would only be thrown away)
     {
         float2 suvw = (i.pos.xy) / gDepth.zw + (n.xz - gMirror.xz) * float2(0.05, -0.05);
         refl = gMirrorView.SampleLevel(gClamp, min(saturate(suvw), 0.998) * (gPlanar.z > 0 ? gPlanar.z : 1), 0).rgb;
     }
-    float NdotV = saturate(abs(dot(n, v)));
-    float F = front ? 0.02 + 0.98 * pow(1 - NdotV, 5) : 0.08;
+    else
+    {
+        refl = skyColor(r) * lerp(0.25, 1, open) * wsv;
+        const float seen = saturate((F - 0.035) / 0.035);   // (looking down into it, water mirrors 2 to 3 percent: the sky's colour is enough there)
+        [branch] if (front && gRefl.x > 0.5 && seen > 0)
+        {
+            float3 vc, rr = refl; bool vhit = voxelTrace(i.rel, n, r, i.pos.xy, vc);   // the blocks around (ray traced reflections on), off screen too
+            float vt = sVoxT; if (vhit) rr = vc;
+            float2 huv; float travelled; bool ssr = traceScreen(i.rel, n, r, dist, i.pos.xy, huv, travelled);   // the screen: where the blocks found nothing, or it found something nearer (objects)
+            if (ssr && vhit && travelled >= vt - 0.4 + (sVoxSmooth ? 1.2 : 0)) ssr = false;
+            if (ssr) { float2 e = min(huv, 1 - huv); rr = lerp(rr, gHdr.SampleLevel(gClamp, huv, 0).rgb, saturate(min(e.x, e.y) * 12) * saturate(1 - travelled / gRefl.z)); }
+            refl = lerp(refl, rr, seen);
+        }
+    }
     float3 c = lerp(refr, refl, F);
-    if (front) c += gSunColor.rgb * pow(saturate(dot(r, gSunDir.xyz)), 600) * 12 * shadowAt(i.rel, float3(0, 1, 0), 1, i.pos.xy);   // sun glint
+    const float glint = front ? pow(saturate(dot(r, gSunDir.xyz)), 600) * 12 : 0;
+    [branch] if (glint > 0.0005) c += gSunColor.rgb * glint * shadowAt(i.rel, float3(0, 1, 0), 1, i.pos.xy);   // sun glint (its shadow only where there is one)
     if (front && gWater2.x > 0.5 && i.n.y > 0.5)   // the shore: foam where it gets shallow, lapping in and out; the very edge fades into what is under it
     {
-        float2 fp = wp.xz; if (gAA.w > 0.5) fp = (floor(fp * gAA.w) + 0.5) / gAA.w;   // (pixelated shadows: the foam in the same pixel grid)
-        float shore = saturate(1 - thick / 0.9);
-        float lap = 0.5 + 0.5 * sin(thick * 7 - t * 1.6 + causticCells(fp * 0.5, t * 0.3) * 5);
-        float bub = causticCells(fp * 2.3, t * 0.5);                                   // little cells: the foam's bubbles
-        float fm = saturate(shore * shore * (0.5 + 0.65 * lap) - (0.32 - bub) * 1.3);
-        fm = smoothstep(0.12, 0.5, fm) * saturate(1 - dist / 80);
-        float3 foamLit = gSunColor.rgb * saturate(gSunDir.y) * shadowAt(i.rel, float3(0, 1, 0), saturate(gSunDir.y), i.pos.xy) + gAmbient.rgb * wsv;
-        c = lerp(c, foamLit * 0.8, fm * 0.85);
+        [branch] if (dist < 80)
+        {
+            float2 fp = wp.xz; if (gAA.w > 0.5) fp = (floor(fp * gAA.w) + 0.5) / gAA.w;   // (pixelated shadows: the foam in the same pixel grid)
+            float shore = saturate(1 - thick / 0.9), lap = 0;
+            [branch] if (shore > 0) lap = 0.5 + 0.5 * sin(thick * 7 - t * 1.6 + causticCells(fp * 0.5, t * 0.3) * 5);
+            float bub = causticCells(fp * 2.3, t * 0.5);                                   // little cells: the foam's bubbles
+            float fm = saturate(shore * shore * (0.5 + 0.65 * lap) - (0.32 - bub) * 1.3);
+            fm = smoothstep(0.12, 0.5, fm) * saturate(1 - dist / 80);
+            [branch] if (fm > 0.002)   // (the sun's shadow only where there is foam)
+            {
+                float3 foamLit = gSunColor.rgb * saturate(gSunDir.y) * shadowAt(i.rel, float3(0, 1, 0), saturate(gSunDir.y), i.pos.xy) + gAmbient.rgb * wsv;
+                c = lerp(c, foamLit * 0.8, fm * 0.85);
+            }
+        }
         c = lerp(behind, c, saturate(thick * 6));
     }
     float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1));

@@ -231,6 +231,21 @@ int App::RunQuickLook() {
                     }
                     settings.showFps = keepFps; settings.grassDistance = keepG; grassAll = false; reg.put(G, g0); redo();
                 }
+                if (BlockId W = reg.find("water")) {   // a lake, with the whole mirror picture and with rays alone; what the water costs the card with each
+                    std::vector<std::pair<I3, BlockId>> was; auto put = [&](int x, int y, int z, BlockId b) { was.push_back({ I3{ x, y, z }, world->get(x, y, z) }); world->set(x, y, z, b); };
+                    for (int x = -13; x <= 13; x++) for (int z = -13; z <= 13; z++) {
+                        const bool shore = std::max(std::abs(x), std::abs(z)) > 11, step = std::max(std::abs(x), std::abs(z)) == 11;
+                        for (int y = gy - 4; y <= gy + 8; y++) put(px + x, y, pz + z, y > gy ? AIR : shore || y == gy - 4 || (step && y < gy) ? S : W);
+                    }
+                    for (int k = -1; k <= 1; k++) for (int y = 1; y <= 4 + k; y++) put(px + k * 5, gy + y, pz + 12, k ? C : S);   // (three pillars on the far shore: to mirror)
+                    DemoShot ls{ "lake", { px + 0.5, gy + 3.2, pz - 12.5 }, { px + 0.5, gy + 0.5, (double)pz + 4 }, 15.0f }; const bool keepP = settings.planarFloors, keepShow = settings.showFps; const int keepR = settings.reflections; settings.reflections = 1;
+                    for (int how = 0; how < 2; how++) {
+                        settings.planarFloors = how == 0; floorAge = 9; take(ls, how ? "lake_rays" : "lake_mirror", LightStyle::Classic, false);
+                        settings.showFps = true; gpuT.ms.clear(); for (int f = 0; f < 30; f++) { GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear(); CollectMeshes(); } settings.showFps = keepShow;
+                        Log(std::string("lake, ") + (how ? "with rays: " : "with the mirror picture: ") + std::to_string(gpuT.ms["water"]) + " ms, the mirror view " + std::to_string(gpuT.ms["mirror view"]) + " ms, mirror " + (lastMirror.valid ? "on" : "off"));
+                    }
+                    settings.planarFloors = keepP; settings.reflections = keepR; floorAge = 9; for (size_t k = was.size(); k-- > 0;) world->set(was[k].first.x, was[k].first.y, was[k].first.z, was[k].second);
+                }
             }
         }
         {   // the forest tool: "Mixed woods" painted on the left, "Tallon jungle" on the right, each one dab of a 9-block brush (as a click plants them)
