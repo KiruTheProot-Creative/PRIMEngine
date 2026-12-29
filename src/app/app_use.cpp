@@ -6,7 +6,7 @@
 using namespace uik;
 
 int App::UseInReach(const char** label) const {   // the chest, lever or thing on the ground he reaches and faces best (its object id), or -1
-        if (!playMode || zoneRun.stage || SceneOn() || heroUse.kind || heroLedge || heroSwim || heroResting || talk.on || !player.onGround || player.flying || play.dead() || heroSt.locked || heroCombat.busy || heroFin.which >= 0 || heroRollOn) return -1;
+        if (!playMode || zoneRun.stage || SceneOn() || heroUse.kind || heroLedge || heroSwim || heroResting || talk.on || !player.onGround || player.flying || play.dead() || heroSt.locked || heroCombat.busy || FinisherOn() || heroRollOn) return -1;
         V3 fwd{ std::sin(heroYaw), 0, std::cos(heroYaw) }; int best = -1; double bs = -1;
         for (const WorldObject& o : objects) {
             const bool chest = o.kind == ObjKind::Chest, lever = o.kind == ObjKind::Lever, pick = o.kind == ObjKind::Pickup && o.pickup.byHand, beacon = o.kind == ObjKind::Beacon, button = o.kind == ObjKind::Button, sign = o.kind == ObjKind::Sign && !o.use.says.empty(); if (!chest && !lever && !pick && !beacon && !button && !sign) continue; if (sign && HeroInFight()) continue; if (button && pressT.count(o.id)) continue;
@@ -124,7 +124,7 @@ void App::DoorWalkControls(Controls& c, V3& keys, V3 camFwd, V3 camRight, double
             if (!heroSt.locked && !zoneRun.stage && !SceneOn()) for (const WorldObject& o : objects) if (o.id == id) if (FrameRef f = ModelOf(o)) { doorWalk.begin(o, *f, player.feet); doorWalkT = 0; }
         }
         if (!doorWalk.on) return;
-        if (zoneRun.stage || SceneOn() || play.dead() || player.flying || heroLedge || heroSwim || heroSt.locked || heroUse.kind || heroRollOn || talk.on || heroResting || heroFin.which >= 0) { doorWalk = DoorWalk{}; return; }
+        if (zoneRun.stage || SceneOn() || play.dead() || player.flying || heroLedge || heroSwim || heroSt.locked || heroUse.kind || heroRollOn || talk.on || heroResting || FinisherOn()) { doorWalk = DoorWalk{}; return; }
         const V3 way = doorWalk.way(); doorWalkT += (float)dt; if (doorWalkT > 0.35f && dot(keys, way) < -0.5) { doorWalk = DoorWalk{}; return; }
         bool there = false, open = false;
         for (const WorldObject& o : objects) if (o.id == doorWalk.id) {

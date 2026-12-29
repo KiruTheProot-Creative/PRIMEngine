@@ -88,6 +88,7 @@
 #include "../src/game/enemy.h"
 #include "../src/game/titlescreen.h"
 #include "../src/game/titleworld.h"
+#include "../src/game/deathfin.h"
 #include "../src/game/optionsmenu.h"
 #include "../src/game/hud.h"
 #include "../src/game/events.h"
@@ -2460,6 +2461,27 @@ int main() {
         bool same = back.size() == pre.size(); for (size_t i = 0; same && i < pre.size(); i++) same = back[i].name == pre[i].name && back[i].kinds == pre[i].kinds && back[i].ground == pre[i].ground && back[i].logBlock == pre[i].logBlock
             && back[i].minHeight == pre[i].minHeight && back[i].maxHeight == pre[i].maxHeight && std::fabs(back[i].fullness - pre[i].fullness) < 1e-4 && std::fabs(back[i].density - pre[i].density) < 1e-4;
         CHECK(pre.size() >= 6 && same, "forest presets: %zu ready-made, saved and read back (names and blocks with spaces too)", pre.size());
+    }
+    {   // an enemy finishes the hero: the file, the roles, who can play what, the black, the lines
+        const std::string js = R"({"fps":24,"finishers":{
+          "the_look":{"enemy":"walker","attacker_clip":"w_fin_look","hero_clip":"die_look","frames":77,"attacker_px_to_hero_px":1.276,"hero_start":{"position":[0,0,-31.0],"yaw_deg":180},
+            "events":{"stab":9,"drop_weapons":9,"light_out":48,"killer_glows":60,"black":[60,74],"hit_stop":[[9,4]],"shake":[[9,14,0.45]],"blood":[{"frame":9,"body":"hero","bone":"torso","local_point":[0,20.6,2.4],"velocity_px_s":[0,6,46],"count":36,"spread":8}]},
+            "camera":[{"frame":0,"pos":[-70,30,-2],"target":[0,24,-14],"fov_v_deg":46},{"frame":10,"pos":[-60,30,-2],"target":[0,24,-14],"fov_v_deg":40}]},
+          "quick":{"enemy":"walker","attacker_clip":"w_fin_quick","hero_clip":"die_quick","frames":69,"attacker_px_to_hero_px":1.3,"hero_start":{"position":[0,0,-20.5]},"events":{"black":[61,61]}},
+          "own_kneel":{"enemy":"shifter","attacker_clip":"fin_kneel_hero","hero_clip":"fin_kneel_victim","frames":97,"use":"the entry kneel"},
+          "nobody":{"enemy":"shifter","attacker_clip":"fin_unknown_hero","hero_clip":"x","frames":9}}})";
+        std::vector<DeathFinisher> l; std::string err; const bool ok = loadDeathFinishers(js, finisherList(), l, &err); auto of = [&](const char* clip) -> const DeathFinisher* { for (auto& d : l) if (d.hero == clip) return &d; return nullptr; };
+        const DeathFinisher* a = of("w_fin_look"), * q = of("w_fin_quick"), * s = of("fin_kneel_hero");
+        CHECK(ok && l.size() == 3 && a && q && s, "death finishers: read (%zu; one nobody has is left out) %s", l.size(), err.c_str());
+        CHECK(a && a->victim == "die_look" && a->offPx == 31 && a->drop == 9 && a->lightOut == 48 && a->glows == 60 && a->hitStops.size() == 1 && a->blood.size() == 1 && a->camera.size() == 2 && a->marks.size() >= 4, "death finishers: the attacker stands at the origin, the hero 31 px before him, everything in its frame");
+        CHECK(a && a->blackAt(59) == 0 && a->blackAt(67) > 0.4f && a->blackAt(67) < 0.6f && a->blackAt(80) == 1 && q && q->blackAt(60.9f) == 0 && q->blackAt(61) == 1, "death finishers: fades to black, or black at once");
+        CHECK(s && s->victim == "fin_kneel_victim" && s->blackTo > 80 && s->offPx > 5, "death finishers: the Shifter's are the hero's own, the roles swapped");
+        const std::vector<std::string> hc{ "die_look", "die_quick", "fin_kneel_victim" }, fc{ "w_fin_look", "fin_kneel_hero" };
+        const auto w1 = deathFinishersFor(l, hc, fc, 1.276, false), w2 = deathFinishersFor(l, hc, fc, 1.6, false), w3 = deathFinishersFor(l, hc, fc, 1, true), w4 = deathFinishersFor(l, {}, fc, 1.276, false);
+        CHECK(w1.size() == 1 && l[w1[0]].hero == "w_fin_look" && w2.empty() && w3.size() == 1 && l[w3[0]].hero == "fin_kneel_hero" && w4.empty(), "death finishers: only with both clips, at his size, the Shifter his own");
+        std::vector<DeathFinisher> keep = l; CHECK(!loadDeathFinishers("{ no", finisherList(), keep) && !loadDeathFinishers("{}", finisherList(), keep) && keep.size() == 3, "death finishers: a broken file changes nothing");
+        CHECK(deathLine(0, 0) == 0 && deathLine(1.3, 0) == 1 && deathLine(1.3, 1) == 0 && deathLine(2.4, 1) == 1 && kDeathScreen > 3, "death screen: the big line, a second later the small one");
+        CHECK(titleWorldOf("", { "-0- GAMEPLAY", "-0- Menu map" }) == "-0- Menu map", "title world: found with a number before its name");
     }
     {   // the title over a living world: its times, the lantern, the eyes, which world, the layout
         TitleNight n; auto near2 = [](float a, float b, float e) { return std::fabs(a - b) <= e; };

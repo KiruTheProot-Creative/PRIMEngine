@@ -969,7 +969,7 @@ void App::RenameWorld(const std::string& from, const std::string& to) {
         fs::rename(WorldsDir() + "/" + from, WorldsDir() + "/" + folder, ec);
         if (ec) folder = from;
         else { WorldInfo wi; wi.load(WorldsDir() + "/" + folder); wi.name = to; wi.save(WorldsDir() + "/" + folder);
-               if (game.startWorld == from) game.startWorld = folder; if (game.lastWorld == from) game.lastWorld = folder; game.save(gamePath); }
+               if (game.startWorld == from) game.startWorld = folder; if (game.titleWorld == from) game.titleWorld = folder; if (game.lastWorld == from) game.lastWorld = folder; game.save(gamePath); }
         RefreshWorlds();
         if (wasOpen) OpenWorld(folder);
         Toast(ec ? "Could not rename the world (is a file in it open?)" : "Renamed to " + to);

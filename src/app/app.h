@@ -35,6 +35,7 @@
 #include "../game/loadzone.h"
 #include "../game/contraption.h"
 #include "../game/enemy.h"
+#include "../game/deathfin.h"
 #include "../game/enemypack.h"
 #include "../game/shifter.h"
 #include "../game/twin.h"
@@ -428,6 +429,11 @@ struct App {
     double HeroBodyScale() const;   // his body model's scale (as drawn)
     std::vector<FinisherDef> finishers; bool finishersLoaded = false; std::string finishersFile, finishersError;   // the built-in finishers, with Lorey's finishers*.json (project folder) on top
     void LoadFinisherData(); std::vector<int> finisherUsed; int ChooseFinisher(V3 victim, const std::vector<int>& fits); bool BeginFinisher(const WorldObject& who); std::vector<int> FinishersFor(const std::string& victimModel); bool FoeFinishable(const WorldObject& o) const; void EnemyFinished(uint32_t id);
+    // an enemy finishes the hero (app_deathfin.cpp; deathfin.h). deathFin: feet and yaw are the killer's mark, vPos where the hero stands, victim the killer's id
+    std::vector<DeathFinisher> deathFins; bool deathLoaded = false, deathDropped = false, deathDark = false, deathSkip = false, heroLanternOn0 = false; std::string deathFile; std::vector<int> deathUsed; FinisherRun deathFin; std::vector<double> deathFrom;
+    struct DeathArm { WorldObject at; RigidBody b; V3 mid{ 0, 0, 0 }; }; std::vector<DeathArm> deathArms; double deathArmAcc = 0, deathHeld = 0, deathBlackT = 0, deathShownT = 0; float deathBlack = 0, deathGlow = 0; V3 deathGlowAt{ 0, 0, 0 }; LumenLight deathLight;
+    bool FinisherOn() const { return heroFin.which >= 0 || deathFin.which >= 0; }   // (his hands and feet aren't his)
+    void LoadDeathFinishers(); bool BeginDeathFinisher(uint32_t killer, const std::string& cause); void DeathReset(); void DeathFinPose(const MeshModel& m, std::vector<double>& pose, double dt); void DeathArms(); void DeathStep(double dt); void DeathScreen(ImDrawList* dl); void heroHitClear() { heroSt.shot = HeroShot::None; heroSt.locked = false; }
     // the title screen (app_title.cpp): splash, fog and light, the title, the menu; New Game burns it away
     enum class TitleBtn { Continue, NewGame, Options, Quit };
     static constexpr int TITLE_BURN_W = 480, TITLE_BURN_H = 270;
@@ -627,7 +633,7 @@ struct App {
     void FinisherCamera(V3& eye, V3& fwd, float& fov);
     struct BloodDrop { V3 pos, vel; float life, size; bool stuck; };
     std::vector<BloodDrop> blood;   // blood from the finishers (Lorey's events): drops that fly, land and fade
-    void SpawnBlood(V3 at, V3 vel, int count, double spread); void FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at);
+    void SpawnBlood(V3 at, V3 vel, int count, double spread); void FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at, const FinisherRun& run);
     void UpdateDummies(double dt); void DrawDummy(const WorldObject& o, int pass); void DummyHud(ImDrawList* dl); bool StartFinisher();
     bool heroFinKeyPrev = false, bladeWarned = false, finisherNoDataSaid = false;
     bool placingDummy = false;   // placing a training dummy (the hero's body model as a Dummy object)
@@ -700,7 +706,7 @@ struct App {
     // ---- glow animations (src/game/glowanim.h): the clock (the block shader gets the same), objects, the arm cannon, lamp blocks
     double GlowTime() const { return std::fmod(animTime, 3600.0); }
     GlowAnimSettings ObjGlowAnim(const WorldObject& o) const { return o.ownGlow ? o.glowAnim : materials.of(ModelMatKey(o.model)).anim; }
-    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id) * SceneTorch(o.pos) * TitleLampOf(o.id); }
+    float ObjGlow(const WorldObject& o) const { return glowAt(ObjGlowAnim(o), GlowTime(), o.id) * SceneTorch(o.pos) * TitleLampOf(o.id) * (deathDark && &o == &heroLantern ? 0.f : 1.f); }
     double weapShotAt = -99;   // (animTime) the last shot: the cannon's glow flashes
     GlowAnimSettings BlockGlowAnim(const BlockDef& d) const;
     bool GlowAnimUI(const char* id, GlowAnimSettings& a);
@@ -1479,7 +1485,7 @@ struct App {
     bool SolidAt(int x, int y, int z) const;   // a solid block (not loaded yet: solid too, so nothing falls out of the world)
     std::set<std::string> goneForGood;   // "world#id": broken for good this play (breakables that never come back)
     static bool BoxesTouch(const Box3& a, const Box3& b) { return a.lo.x < b.hi.x && a.hi.x > b.lo.x && a.lo.y < b.hi.y && a.hi.y > b.lo.y && a.lo.z < b.hi.z && a.hi.z > b.lo.z; }
-    void HurtPlayer(float dmg, V3 from, const std::string& by);
+    void HurtPlayer(float dmg, V3 from, const std::string& by, uint32_t striker = 0);
     const WorldObject* ObjById(uint32_t id) const { for (const WorldObject& o : objects) if (o.id == id) return &o; return nullptr; }
     std::string GoneKey(uint32_t id) const { return CurrentWorld() + "#" + std::to_string(id); }
     // ---- the hero's body: the Player window's body model, posed by the hero animator (heroanim.h), shown whole (third person)

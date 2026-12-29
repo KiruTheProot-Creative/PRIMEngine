@@ -63,7 +63,7 @@ void App::SceneStep(double dt) {
         // the red room stays while he lives; beaten: slowly as it was. He is back at the start (the hero rested, fell): at once
         if (sceneLit.on && !scene.on) { auto it = enemyRt.find(sceneLit.id); if (it == enemyRt.end() || !it->second.introduced) sceneLit = SceneLit{}; else if (it->second.run.dead && !bossEnd.on && (sceneLit.k -= (float)dt / 3) <= 0) sceneLit = SceneLit{}; }
         if (!scene.on) {   // he comes near enough and sees him
-            if (Frozen() || play.dead() || player.flying || zoneRun.stage || bossEnd.on || heroFin.which >= 0 || heroLedge || heroSwim || !player.onGround || talk.on || heroResting) { SceneBladeFire(dt); return; }
+            if (Frozen() || play.dead() || player.flying || zoneRun.stage || bossEnd.on || FinisherOn() || heroLedge || heroSwim || !player.onGround || talk.on || heroResting) { SceneBladeFire(dt); return; }
             for (const WorldObject& o : objects) {
                 if (o.kind != ObjKind::Enemy || !SceneWaits(o.id)) continue; EnemyRt& r = enemyRt[o.id]; const EnemyDef* d = enemyBook.find(o.enemy.type); const Cutscene* c = d ? SceneOf(*d) : nullptr; if (!c) continue; const V3 to = player.feet - r.pos;
                 if (std::hypot(to.x, to.z) > (c->from - c->z) * HeroBodyScale() / 16 + 2 || std::fabs(to.y) > 5 || !SeesFrom(r.pos + V3{ 0, 1.5, 0 }, player.feet + V3{ 0, 1.3, 0 })) continue; SceneBegin(o.id, *c, r); break;

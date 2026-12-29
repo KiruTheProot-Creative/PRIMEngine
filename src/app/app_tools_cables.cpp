@@ -148,7 +148,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         }
         UseStep(c, cf, cr, dt);   // (his hands on something: it moves him)
         if (heroSt.over >= 0 && heroSt.overDrink) { c.targeting = true; c.targetMul = 1; c.sprint = false; c.jump = false; jumpEdge = false; dodgeDown = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; }   // (drinking: a slow walk, as in the Souls games)
-        if (m && act && player.onGround && !heroLedge && !lockedOn && !heroCrouch && !heroCombat.busy && !heroBow.busy() && heroFin.which < 0 && !heroSt.locked && !player.flying) {
+        if (m && act && player.onGround && !heroLedge && !lockedOn && !heroCrouch && !heroCombat.busy && !heroBow.busy() && !FinisherOn() && !heroSt.locked && !player.flying) {
             double sp = std::hypot(player.vel.x, player.vel.z);
             // turning on the spot: standing still, the keys ask for a turn past 60 degrees (past 135: turn_180)
             if (heroMoveHeld && !heroKeysPrev && sp < 0.3 && heroSt.wMove < 0.25f && heroSt.shot == HeroShot::None) {
@@ -168,9 +168,9 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroKeysPrev = heroMoveHeld;
         {   // Finisher (F) by a stunned training dummy: the paired clips; while one plays, the keys do nothing
             bool finKey = act && ActDown(Act::Finisher);
-            if (finKey && !heroFinKeyPrev && heroFin.which < 0) StartFinisher();
+            if (finKey && !heroFinKeyPrev && !FinisherOn()) StartFinisher();
             heroFinKeyPrev = finKey;
-            if (heroFin.which >= 0) { c = Controls{}; jumpEdge = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; heroDrawIdle = 0; }
+            if (FinisherOn()) { c = Controls{}; jumpEdge = false; heroKeyAttack = heroKeyBlock = heroKeyParry = heroKeyBash = false; heroDrawIdle = 0; }
         }
         {   // fighting: attacking or parrying he stands his ground; behind the shield he moves at the targeting pace; a swing goes where the keys point
             if (heroCombat.busy) { c.forward = c.back = c.left = c.right = false; c.stick = false; c.jump = false; c.sprint = false; jumpEdge = false; }   // (attacking or parrying: he stands his ground)
@@ -207,7 +207,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
         heroClimbDown = false;
         if (m && !heroSwim && !player.flying && (climbHasClips(*m, 1) || climbHasClips(*m, 2))) {
             const ClimbSize cz = HeroClimbSize(*m);
-            const bool hold = act && !heroRollOn && !play.dead() && heroFin.which < 0 && !heroResting && !talk.on && !heroSt.locked && !heroSt.diving;
+            const bool hold = act && !heroRollOn && !play.dead() && !FinisherOn() && !heroResting && !talk.on && !heroSt.locked && !heroSt.diving;
             if (!heroLedge) {
                 ClimbSpot sp; const bool to = hold && heroMoveHeld && !lockedOn && !heroCrouch && !heroCombat.busy && !heroCombat.blocking && !heroBow.busy() && !heroCast.busy() && heroLedgeCool <= 0 && (player.onGround || player.vel.y < 4.5);
                 if (to) sp = findClimb(*world, player.feet, keys, cz, player.onGround ? 0.12 : 0.3);
@@ -368,7 +368,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                 else { heroJump(*m, heroClipsNow, heroSt); stam.spend(playRules.costJump); if (heroSt.pushOffNow) { c.jump = true; heroSt.pushOffNow = false; } }
             }
             if (heroSt.diving && heroSt.pushed) { c.push = true; c.pushVel = heroDiveVel; if (player.onGround && heroSt.shot != HeroShot::DiveStart) heroSt.diving = false; }   // (through the air head-first; missed the water: just landed)
-            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && heroFin.which < 0 && stam.can(playRules.costRoll, playRules.staminaLimits)) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
+            if (dodgeDown && !heroDodgePrev && player.onGround && !heroRollOn && !play.dead() && heroCombat.canCancel && !FinisherOn() && stam.can(playRules.costRoll, playRules.staminaLimits)) {   // a roll: the way the keys point (or the way he faces); cuts a recover after its hold
                 combatCancel(heroCombat);
                 V3 d = keys; V3 hf{ std::sin(heroYaw), 0, std::cos(heroYaw) };
                 bool none = d.x == 0 && d.z == 0, backstep = false;

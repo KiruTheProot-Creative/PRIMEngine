@@ -226,7 +226,9 @@ bool FinisherDef::cameraAt(float f, V3& pos, V3& target, float& fov) const {
     pos = camera.back().pos; target = camera.back().target; fov = camera.back().fov; return true;
 }
 bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std::string* error) {
-    Json j; if (!parseJson(text, j, error)) return false;
+    Json j; return parseJson(text, j, error) && loadFinishers(j, list, error);
+}
+bool loadFinishers(const Json& j, std::vector<FinisherDef>& list, std::string* error) {
     const Json& fs = j["finishers"]; if (fs.type != Json::Object) { if (error) *error = "no \"finishers\" in it"; return false; }
     auto v3 = [](const Json& a, V3 d = { 0, 0, 0 }) { return a.size() >= 3 ? V3{ a[0].num(), a[1].num(), a[2].num() } : d; };
     auto ranges = [](const Json& a) { std::vector<FinisherDef::Range> r; for (const Json& x : a.a) if (x.size() >= 3) r.push_back({ (float)x[0].num(), (float)x[1].num(), (float)x[2].num() }); return r; };

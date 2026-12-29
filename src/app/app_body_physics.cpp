@@ -32,11 +32,12 @@ float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised 
         SkillUse("shield"); if (!clipSounds.clips.count(heroCombatClips.blockHit)) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);   // (else the block's own sound, on its clip)
         return dmg - kept;
     }
-void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
-        if (!playMode || play.dead() || playerInvuln > 0 || dmg <= 0) return;
+void App::HurtPlayer(float dmg, V3 from, const std::string& by, uint32_t striker) {
+        if (!playMode || play.dead() || deathFin.which >= 0 || playerInvuln > 0 || dmg <= 0) return;
         if (SceneOn()) return;
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
+        if (striker && play.health - dmg * playRules.damageTaken <= 0 && BeginDeathFinisher(striker, "defeated by " + by)) return;   // (sure to kill: past his roll, his parry and his shield)
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; ClipEvent("hero_is_cut", player.feet + V3{ 0, 1.1, 0 }); if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
         if (play.health > 0) HeroHitReact(dmg * playRules.damageTaken * difficultyFelt(journeyHard), from, true);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
@@ -121,7 +122,7 @@ void App::DrawHitbox(ImDrawList* dl) {   // F4: his hitbox (each part of him), a
     }
 
 void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero animator (heroanim.h), whole (third person)
-        bodyReady = false; heroAnimOn = false; heroLanternOn = false;
+        heroLanternOn0 = heroLanternOn; bodyReady = false; heroAnimOn = false; heroLanternOn = false;
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead()) return;
         GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
         {   // he faces the way he walks (turning quickly, the short way round); standing still, he keeps facing where he was
@@ -157,7 +158,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         bool weaponMoves = heroHasWeaponMoves(m, set); if (!weaponMoves) set.clear();
         heroClipsNow = heroClipSet(m, heroClips, set, heroLocked);
         {   // (v34) nothing drawn and nobody to fight: he looks around after a while; out of stamina and standing still: hands on his knees until some of it is back
-            hi.relaxed = playMode && set.empty() && heroDraw.stage == WeaponDraw::Away && !heroLocked && !heroResting && heroFin.which < 0 && !heroCast.busy() && !talk.on;
+            hi.relaxed = playMode && set.empty() && heroDraw.stage == WeaponDraw::Away && !heroLocked && !heroResting && !FinisherOn() && !heroCast.busy() && !talk.on;
             if (stam.value <= 1) heroWinded = true; else if (stam.value >= stam.max * 0.6f) heroWinded = false;
             hi.winded = playMode && heroWinded;
         }
@@ -183,7 +184,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
             bool caster = HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Wand);
-            if (caster && playMode && heroKeyAttack && !heroCastKeyPrev && heroFin.which < 0) CastReadied();   // (a staff or a wand: Attack casts the readied spell)
+            if (caster && playMode && heroKeyAttack && !heroCastKeyPrev && !FinisherOn()) CastReadied();   // (a staff or a wand: Attack casts the readied spell)
             heroCastKeyPrev = heroKeyAttack;
             ci.attack = heroKeyAttack && !HeroBowWeapon() && !caster; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
@@ -196,9 +197,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (two && HeroArmed(WeaponKind::Sword)) { ci.shield = true; ci.parry = ci.bash = false; }   // (a greatsword blocks with its blade)
             CombatClips cc = two ? greatswordClips(&m) : combatClips; HeroLearnedMoves(cc, two);   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
             if (weaponMoves && !set.empty() && m.findClip(set + "guard") >= 0) cc.guard = set + "guard";
-            heroCombatClips = cc; if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
+            heroCombatClips = cc; if (!heroLedge && !FinisherOn()) combatUpdate(m, cc, heroCombat, ci, pose);
             if (playMode && heroCombat.move == Move::Charge && heroCombat.piece == Piece::Hold) stam.spend((float)dt * playRules.costSprint * std::max(0.f, 1 + SkillFx("bash_stamina") / 100));
-            heroStepOn = playMode && heroCombat.move != Move::None && combatSteps(m) && !heroLedge && heroFin.which < 0;   // (v30: the attack's own steps - the clips play in place)
+            heroStepOn = playMode && heroCombat.move != Move::None && combatSteps(m) && !heroLedge && !FinisherOn();   // (v30: the attack's own steps - the clips play in place)
             heroStepVel = heroStepOn && dt > 1e-5 ? HeroStepLimit(heroCombat.stepPx * k / 16.0) / dt : 0;
             if (playMode && heroCombat.move != Move::None && heroCombat.swing != heroSwingSeen) HeroSwingBegins();
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
@@ -213,7 +214,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
-            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSwim && !heroSt.rolling && heroFin.which < 0; bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
+            BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSwim && !heroSt.rolling && !FinisherOn(); bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
             bi.guard = heroLocked && m.findClip("bow_guard") >= 0; bi.letDown = heroKeyLower;
             bi.canShoot = !HeroAmmo().empty() || !playMode; bi.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
@@ -252,6 +253,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
+        if (deathFin.which >= 0) DeathFinPose(m, pose, dt);   // (an enemy finishes him)
         HeroClipSounds(m, dt);
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
         heroAnimOn = true;
@@ -313,7 +315,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         HeroRoom(m, dt);
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
         UploadMeshVerts(bodyFull, m, v, HeroLook(m)); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
-        bodyAt = at; bodyReady = true;
+        bodyAt = at; bodyReady = true; if (deathFin.which >= 0) FinisherBlood(deathFins[deathFin.which], m, pose, at, deathFin);
         LanternStep(m, pose, at, &ikOn, &reach, dt);
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
         bool swordOut = false, shieldOut = false, bowOut = false;
@@ -328,7 +330,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 if (c.w->kind == WeaponKind::Bow) { bowGripNow = weaponPoint(*c.m, wo, c.w->grip); bowOut = true; }
             }
         }
-        bladeHas = swordOut; shieldHas = shieldOut; bowHas = bowOut;
+        bladeHas = swordOut; shieldHas = shieldOut; bowHas = bowOut; DeathArms();
         auto bp = [&](V3 q) { return objectPoint(at, m.frame(), V3{ (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
         if (bowTwistFor != r.bodyModel) {   // (which way his torso and his root turn in the world for a + turn of their bones: measured once on his own model)
             bowTwistFor = r.bodyModel;
@@ -379,9 +381,9 @@ void App::SpawnBlood(V3 at, V3 vel, int count, double spread) {
         }
     }
 
-void App::FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at) {   // on its frames (Lorey's events): from a bone's joint or a point on it, thrown in the hero's frame
-        const V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; const double pxb = HeroBodyScale() / 16.0;
-        auto heroDir = [&](V3 h) { return (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; }; auto now = [&](int f) { return heroFin.prevT * 24 < f && heroFin.t * 24 >= f; };
+void App::FinisherBlood(const FinisherDef& fd, const MeshModel& m, const std::vector<double>& pose, const WorldObject& at, const FinisherRun& run) {   // on its frames (Lorey's events): from a bone's joint or a point on it, thrown in the hero's frame
+        const V3 fw{ std::sin(run.yaw), 0, std::cos(run.yaw) }, rt{ fw.z, 0, -fw.x }; const double pxb = HeroBodyScale() / 16.0;
+        auto heroDir = [&](V3 h) { return (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; }; auto now = [&](int f) { return run.prevT * 24 < f && run.t * 24 >= f; };
         auto spill = [&](const FinisherDef::Blood& b) {
             int bone = -1; for (int pi = 0; pi < (int)m.parts.size(); pi++) if (m.parts[pi].name == b.bone) bone = pi; if (bone < 0 || pose.size() < (size_t)(bone + 1) * 9) return;
             std::vector<double> bp = pose; for (int k2 = 6; k2 < 9; k2++) bp[bone * 9 + k2] = std::max(bp[bone * 9 + k2], 1e-3);   // (where the part is, even cut off)
@@ -417,11 +419,11 @@ void App::LoadFinisherData() {   // the built-in finishers, then the newest fini
 
 void App::FinisherCamera(V3& eye, V3& fwd, float& fov) {   // during a finisher: Lorey's camera (keys in the hero's frame), blended in and back out
         double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1);
-        bool on = heroFin.which >= 0 && heroFin.which < (int)finishers.size() && !finishers[heroFin.which].camera.empty();
+        const FinisherRun& run = deathFin.which >= 0 ? deathFin : heroFin; const FinisherDef* def = deathFin.which >= 0 ? &deathFins[deathFin.which] : heroFin.which >= 0 && heroFin.which < (int)finishers.size() ? &finishers[heroFin.which] : nullptr; const bool on = def && !def->camera.empty();
         if (on) {
-            const FinisherDef& fd = finishers[heroFin.which]; V3 p, t; float fv = 46; fd.cameraAt(heroFin.t * 24, p, t, fv);
-            V3 fw{ std::sin(heroFin.yaw), 0, std::cos(heroFin.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;
-            auto W = [&](V3 h) { return heroFin.feet + (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; };
+            const FinisherDef& fd = *def; V3 p, t; float fv = 46; fd.cameraAt(run.t * 24, p, t, fv);
+            V3 fw{ std::sin(run.yaw), 0, std::cos(run.yaw) }, rt{ fw.z, 0, -fw.x }; double pxb = HeroBodyScale() / 16.0;
+            auto W = [&](V3 h) { return run.feet + (rt * h.x + V3{ 0, h.y, 0 } + fw * -h.z) * pxb; };
             V3 ce = W(p), tg = W(t), e = ce - tg; double L = length(e);
             if (L > 1e-3) { Hit h; V3 ed = e * (1 / L); if (world->raycast(tg, ed, L, h)) ce = tg + ed * std::max(0.25, h.t - 0.25); }   // (a wall in the way: in front of it)
             finCamEye = ce; finCamFwd = L > 1e-6 ? normalize(tg - ce) : fwd; finCamFov = fv;
@@ -449,7 +451,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             }
             V3 at = r.moved ? r.pos : o.pos; Box3 b = objectBounds(o, *f); double h = b.hi.y - b.lo.y, rad = std::clamp(h * 0.17, 0.2, 0.7);
             V3 feet{ at.x + ((b.lo.x + b.hi.x) * 0.5 - o.pos.x), b.lo.y - o.pos.y + at.y, at.z + ((b.lo.z + b.hi.z) * 0.5 - o.pos.z) };
-            if (heroCombat.active && heroCombat.move != Move::None && heroFin.which < 0) {
+            if (heroCombat.active && heroCombat.move != Move::None && !FinisherOn()) {
                 bool hit = false; V3 where = feet + V3{ 0, h * 0.6, 0 };
                 if (isShieldMove(heroCombat.move)) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
                 else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
@@ -489,7 +491,7 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
                     looseParts.push_back(lp);
                 }
             }
-            if (heroFin.victim == o.id && heroFin.which >= 0) { WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw; FinisherBlood(finishers[heroFin.which], m, pose, bodyAt); }
+            if (heroFin.victim == o.id && heroFin.which >= 0) { WorldObject bodyAt = o; bodyAt.pos = r.pos; bodyAt.yaw = r.yaw; FinisherBlood(finishers[heroFin.which], m, pose, bodyAt, heroFin); }
             for (size_t pi = 0; pi < r.cut.size(); pi++) if (r.cut[pi]) pose[pi * 9 + 6] = pose[pi * 9 + 7] = pose[pi * 9 + 8] = 0;   // (cut off: gone from the body at once, never shrinking)
             r.lastPose = pose;
             UploadMeshVerts(r.gpu, m, m.posedFrom(pose)); r.gpu.mesh = true; r.gpu.tex = GpuModel(o.model).tex; r.posed = true;
@@ -624,6 +626,7 @@ void App::DrawBody(int pass, V3 cam, bool cameraView) {   // (cameraView: the ca
         (void)cameraView; if (titleWorldOn && titleKeeperOk) DrawObject(titleKeeperAt, pass, cam, &titleKeeperGpu); if (!bodyReady || !playMode) return;
         DrawObject(bodyAt, pass, cam, &bodyFull);
         for (const WorldObject& w : heroWeapons) DrawObject(w, pass, cam);
+        for (const DeathArm& a : deathArms) DrawObject(a.at, pass, cam);
         if (heroLanternOn) DrawObject(heroLantern, pass, cam);
         if (!blood.empty() && meshModels.count("@part:blood")) for (const BloodDrop& b : blood) {   // (blood drops: tiny dark red cubes, shrinking as they fade)
             WorldObject d; d.model = "@part:blood"; d.pos = b.pos; d.scale = b.size * std::min(1.f, b.life / 1.5f) * 16; d.yaw = (double)((size_t)&b % 90);

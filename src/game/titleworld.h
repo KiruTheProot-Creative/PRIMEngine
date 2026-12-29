@@ -63,7 +63,8 @@ inline std::string titleWorldOf(const std::string& picked, std::vector<std::stri
     if (picked == "none") return "";
     if (!picked.empty() && std::find(worlds.begin(), worlds.end(), picked) != worlds.end()) return picked;
     std::sort(worlds.begin(), worlds.end());
-    for (const std::string& w : worlds) { std::string l; for (char c : w) l += (char)std::tolower((unsigned char)c); if (l.rfind("menu", 0) == 0 || l.rfind("title", 0) == 0) return w; }
+    for (const std::string& w : worlds) { std::string l; for (char c : w) l += (char)std::tolower((unsigned char)c); l.erase(0, std::min(l.size(), l.find_first_of("abcdefghijklmnopqrstuvwxyz")));   // ("-0- Menu map": numbered to stand first in the list)
+        if (l.rfind("menu", 0) == 0 || l.rfind("title", 0) == 0) return w; }
     return "";
 }
 

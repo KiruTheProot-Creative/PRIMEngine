@@ -115,6 +115,11 @@ void App::HeroClipSounds(const MeshModel& m, double dt) {   // after he is posed
         if (clipSounds.empty() || !playMode) return; if (paused) return;
         std::vector<ClipNow> now; std::vector<const ClipMark*> hits; auto one = [&](const std::string& clip, float t, bool loop = false) { const int i = m.findClip(clip); if (i >= 0) now.push_back({ clip, t, std::max(0.01f, m.clips[i].length), loop }); };
         const V3 at = player.feet + V3{ 0, 0.1, 0 };
+        if (deathFin.which >= 0) {   // (an enemy finishes him: the clip's sounds, by his own clip's name)
+            auto f = clipSounds.finishers.find(deathFins[deathFin.which].victim); if (f != clipSounds.finishers.end()) { clipMarks(f->second, clipSounds.fps, deathFin.prevT <= 0 ? -1.f : deathFin.prevT, deathFin.t, hits); for (const ClipMark* k : hits) PlayClipMark(*k, at + V3{ 0, 0.8, 0 }); }
+            else for (const auto& mk : deathFins[deathFin.which].marks) if (deathFin.prevT * 24 < mk.first && deathFin.t * 24 >= mk.first && (mk.second == "stab" || mk.second == "pin" || mk.second == "strike" || mk.second == "cut")) ClipEvent("hero_is_cut", at + V3{ 0, 1, 0 });
+            clipListen.clear(); return;
+        }
         if (heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
             auto f = clipSounds.finishers.find(finishers[heroFin.which].hero); if (f != clipSounds.finishers.end()) { clipMarks(f->second, clipSounds.fps, heroFin.prevT <= 0 ? -1.f : heroFin.prevT, heroFin.t, hits); const V3 v = heroFin.vPos + V3{ 0, 0.8, 0 }; for (const ClipMark* k : hits) PlayClipMark(*k, clipSounds.find(k->set) && clipSounds.find(k->set)->group == "movement" ? at : v); }
             clipListen.clear(); return;

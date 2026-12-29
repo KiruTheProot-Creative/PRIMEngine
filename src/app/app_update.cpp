@@ -22,7 +22,7 @@ void App::UpdateGame(double dt) {
             if (playMode && !paused && !Frozen()) playedSecs += std::min(dt, 0.25);   // (the journey's time played)
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
             if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
-            if (playMode && (heroLedge || heroFin.which >= 0)) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)
+            if (playMode && (heroLedge || FinisherOn())) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)
             else player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
             if (bench.replay && bench.on) ReplayPose();   // (a replay: exactly where it has her)
             if (playMode) hoverValid = false; else if (toolMode) ToolInteract(dt); else Interact(dt);
@@ -44,9 +44,11 @@ void App::UpdateGame(double dt) {
         if (playMode && !paused && !frozen) { UpdateDoors(std::min(dt, 0.05)); UpdateUsables(std::min(dt, 0.05)); } else if (frozen) {} else if (!playMode && !doorRt.empty()) { doorRt.clear(); doorGpu.clear(); RebuildSolids(); }
         if (playMode && !paused && !frozen) {   // health, lava, falling out of the world, respawning
             playerInvuln = std::max(0.f, playerInvuln - (float)std::min(dt, 0.05));   // (just hit: safe for a moment, only a moment)
-            PlayState::Event e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));
-            if (e == PlayState::Died) { Toast(std::string("You ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); JourneyFell(); ShifterHeroDied(); }
-            if (e == PlayState::Respawned) { if (journeyFell) JourneyOver(); else EnemiesReturn(); }
+            playRules.respawnDelay = std::max(playRules.respawnDelay, (float)kDeathScreen);   // (the death screen's time)
+            PlayState::Event e = PlayState::Nothing; if (deathFin.which < 0) e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));   // (while an enemy finishes him: after it)
+            DeathStep(std::min(dt, 0.05));
+            if (e == PlayState::Died) { LogI(std::string("He died: ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); JourneyFell(); ShifterHeroDied(); }
+            if (e == PlayState::Respawned) { DeathReset(); if (journeyFell) JourneyOver(); else EnemiesReturn(); }
         }
         mouseDX = mouseDY = 0;
         CpuMark("game: weather, liquids"); weather.update(dt, player.feet);

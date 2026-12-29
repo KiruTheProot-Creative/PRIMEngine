@@ -455,7 +455,7 @@ void App::StartPlay(bool grabMouse) {
         if (shotDir.empty()) SaveWorld();   // (while he plays there is no autosave: it was a hitch every minute)
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false; shifterMem.clear(); habits = Habits{}; shiftMore = 0; shiftRun = ShifterRun{}; shiftRun.rng = GetTickCount() | 1; shiftZone.clear(); shiftTries = -1; objects.reserve(objects.size() + 64); if (std::any_of(info.zones.begin(), info.zones.end(), [](const EnvZone& z) { return z.dark && z.shifter; })) ShifterReady();   // (made now, while it loads, not when it first appears)
         editClock = settings.timeOfDay; if (!info.keepClock) settings.timeOfDay = info.startHour;   // play starts at the world's start time
-        inv = PlayInventory{}; bag.startWith(items); journeySlot = -1; if (flowGo < 0 && GearTest()) bag.wear(items, game.playGear, true); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); codexHas = CodexKnown{}; codexNew.clear(); codexAt = 0; codexFor = "\x01"; signId = 0; signT = 0; npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
+        inv = PlayInventory{}; bag.startWith(items); journeySlot = -1; if (flowGo < 0 && GearTest()) bag.wear(items, game.playGear, true); menuOn = false; menuHeld = MenuHeld{}; journeySlot = -1; playedSecs = 0; npcMet.clear(); DeathReset(); deathBlack = 0; deathShownT = 0; deathSkip = false; LoadDeathFinishers(); codexHas = CodexKnown{}; codexNew.clear(); codexAt = 0; codexFor = "\x01"; signId = 0; signT = 0; npcFrozen.clear(); npcLastMinute = -1; npcLastSaid.clear(); talk = TalkState{};   // (a journey: set by the title flow right after)
         breakRt.clear(); brkGone.clear(); physRt.clear(); physHome.clear(); CablesReset(); cableDraft.clear();
         debris.clear(); goneForGood.clear(); playerInvuln = 0; camShake = 0; countdownT = -1;
         takenByWorld.clear(); insideNow.clear(); firedOnce.clear(); teleportLock = 0; bigMsgT = 0; playStartWorld = CurrentWorld(); startEditCam = editCam;
@@ -506,7 +506,7 @@ void App::PlayHud(ImDrawList* dl) {
             dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + e, vy + H), r, z, z, r);
             dl->AddRectFilledMultiColor(ImVec2(vx + W - e, vy), ImVec2(vx + W, vy + H), z, r, r, z);
         }
-        ShrineSays(dl); GameHud(dl);   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
+        if (deathFin.which < 0 && !play.dead()) { ShrineSays(dl); GameHud(dl); }   // (Lorey's HUD: health, stamina, mana, the minimap and quest, lock-on, the finisher prompt; app_hud.cpp)
         if (playMode && talk.fade > 0) TalkDraw(dl);   // (talking: the dialogue box; app_talk.cpp)
         SceneDraw(dl);   // (a boss's scene: his name, skipping it; app_cutscene.cpp)
         if (bigMsgT > 0 && !bigMsg.empty() && !dsMsg) {   // a trigger zone's message, big in the middle
@@ -515,14 +515,7 @@ void App::PlayHud(ImDrawList* dl) {
             dl->AddRectFilled(ImVec2(p.x - 18, p.y - 10), ImVec2(p.x + ts.x + 18, p.y + ts.y + 10), IM_COL32(0, 0, 0, (int)(130 * a)), 6.f);
             dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), p, IM_COL32(255, 255, 255, (int)(255 * a)), bigMsg.c_str()); ImGui::PopFont();
         }
-        if (play.dead()) {
-            dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(60, 0, 0, 140));
-            std::string a = "You died", b = std::string("You ") + play.cause + ". Back in " + std::to_string((int)std::ceil(std::max(0.0, game.player.respawnDelay - play.deadFor))) + " s";
-            if (journeyFell) b = std::string("You ") + play.cause + ". This journey is over.";
-            ImGui::PushFont(nullptr, ImGui::GetFontSize() * 2.5f); ImVec2 t1 = ImGui::CalcTextSize(a.c_str());
-            dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(vx + (W - t1.x) * 0.5f, vy + H * 0.38f), IM_COL32(255, 230, 230, 255), a.c_str()); ImGui::PopFont();
-            ImVec2 t2 = ImGui::CalcTextSize(b.c_str()); dl->AddText(ImVec2(vx + (W - t2.x) * 0.5f, vy + H * 0.38f + t1.y + 10), IM_COL32(255, 255, 255, 230), b.c_str());
-        }
+        DeathScreen(dl);
     }
 
 bool App::Tile(const char* id, ImVec2& p, float s, bool selected) {   // a square button; returns true when clicked

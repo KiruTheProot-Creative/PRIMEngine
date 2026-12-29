@@ -130,7 +130,7 @@ void App::ShifterStep(double dt) {
         if (z && key != shiftZone && shiftRun.st == ShifterRun::Away) { shiftZone = key; shiftRun.wait = 5 + shiftRun.rnd() * 6; }   // (just come in)
         WorldObject* o = ShifterObject(); if (shiftRun.st == ShifterRun::Watch && (!o || !enemyRt.count(kShifterId))) { if (!o || shiftRun.t > 1) { shifterFightOver(shiftRun); ShifterTake(false); o = nullptr; } }
         if (shiftZone.empty()) return; SaveGame::Shifted& q = shifterMem[shiftZone]; ShifterMemory m{ q.phase, q.looks, q.need, q.beaten, q.wave, q.rest }; if (m.beaten && shiftRun.st == ShifterRun::Away) return;
-        ShifterSenses s; s.inZone = z && key == shiftZone; s.heroOk = !play.dead() && !player.flying && !talk.on && !zoneRun.stage && heroFin.which < 0 && !heroSwim;
+        ShifterSenses s; s.inZone = z && key == shiftZone; s.heroOk = !play.dead() && !player.flying && !talk.on && !zoneRun.stage && !FinisherOn() && !heroSwim;
         auto it = enemyRt.find(kShifterId); const EnvZone* home = nullptr; for (const EnvZone& e : info.zones) if (CurrentWorld() + "|" + e.name == shiftZone) home = &e;
         if (shiftRun.st == ShifterRun::Fighting) { ShifterFighting(dt, home, s.inZone, s.heroOk); return; }
         if (shiftRun.st != ShifterRun::Away && it != enemyRt.end()) {

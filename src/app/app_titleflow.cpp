@@ -37,7 +37,7 @@ void App::FlowReadSlots() {
 std::string App::RegionName() const { return info.name.empty() ? CurrentWorld() : info.name; }
 void App::SaveJourney(const char* why) {   // the journey being played, into its slot (a picture of the map around him beside it)
         SlowTimer slow{ this, "saving the journey" }; LogI(std::string("Saving the journey") + (why ? std::string(": ") + why : std::string()));
-        if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
+        if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead() || deathFin.which >= 0) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
         LumenSettle(false);
         SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = skillWeb.on() ? webProg.count() : bag.level; g.world = CurrentWorld(); g.region = RegionName();

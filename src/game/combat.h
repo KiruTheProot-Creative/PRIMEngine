@@ -10,6 +10,7 @@
 #include <vector>
 
 namespace mc {
+struct Json;
 
 enum class Move { None, Light1, Light2, Light3, Heavy, Bash, Light4, Light5, RiseSlam, Spin, SprintCut, Counter, Charge, COUNT };   // (4 and 5: Lorey's v31, after the others so saved numbers keep their meaning)
 enum class Piece { Windup, Strike, Recover, Hold };   // (Hold: between the windup and the strike, for as long as the key is held: the spin, the shield charge)
@@ -124,6 +125,7 @@ struct FinisherDef {
 const std::vector<FinisherDef>& finisherList();   // the ones built in (from Lorey's notes; no camera or events)
 // read Lorey's finishers JSON ("finishers": { "kneel": {...}, ... }) into the list: a finisher with the same hero clip is replaced, a new one added
 bool loadFinishers(const std::string& json, std::vector<FinisherDef>& list, std::string* error = nullptr);
+bool loadFinishers(const Json& read, std::vector<FinisherDef>& list, std::string* error = nullptr);   // (already read)
 // a part cut off (a finisher's head): its own triangles as a model, flying, falling and bouncing on its own
 MeshModel partModel(const MeshModel& body, int part);   // just that part's triangles (same picture and size), as they are at rest
 // where that model sits so it covers the part as the body is posed (the body drawn as bodyAt)

@@ -31,7 +31,7 @@ bool App::HeroInFight() const {   // someone is after him
         return false;
     }
 void App::CodexStep(double dt) {   // a new page is told once it is quiet again
-        if (codexNew.empty() || !playMode) { codexCalm = 0; return; } codexCalm = HeroInFight() || SceneOn() || play.dead() || zoneRun.stage || heroFin.which >= 0 ? 0 : codexCalm + dt; if (codexCalm < 2.5) return;
+        if (codexNew.empty() || !playMode) { codexCalm = 0; return; } codexCalm = HeroInFight() || SceneOn() || play.dead() || zoneRun.stage || FinisherOn() ? 0 : codexCalm + dt; if (codexCalm < 2.5) return;
         std::vector<Found> got; for (const std::string& k : codexNew) if (const int i = codexBook.find(k); i >= 0) got.push_back({ "", codexBook.pages[i].name.empty() ? "A new page in the codex" : "Codex: " + codexBook.pages[i].name, 1, 4 }); codexNew.clear(); codexCalm = 0; FoundShow(got);
     }
 

@@ -328,7 +328,7 @@ void App::NpcHitBy(int i, V3 from) {   // hit (no fighting, no damage): they fli
         if (r.at.act != NpcActivity::Sit) r.shove = to * (-3.2 / l);
     }
 void App::NpcHits() {   // his blade (swept since the last frame) or shield bash against them, once a swing
-        if (!heroCombat.active || heroCombat.move == Move::None || heroFin.which >= 0) return;
+        if (!heroCombat.active || heroCombat.move == Move::None || FinisherOn()) return;
         for (size_t i = 0; i < npcRt.size(); i++) {
             NpcRt& r = npcRt[i]; if (!r.placed || !r.posed || r.at.lying || r.swing == heroCombat.swing) continue;
             V3 d = r.pos - player.feet; if (d.x * d.x + d.z * d.z > 16) continue;

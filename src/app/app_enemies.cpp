@@ -94,10 +94,11 @@ void App::LumenStep(double dt) {
             if (did & LumenLight::Over) it = lumenLights.erase(it); else ++it;
         }
         ParticleEmitter& em = lumenFx; em.ps.clear(); em.s.additive = true; em.s.shape = PShape::Dot; em.s.color0 = 0xFFFFFF; em.s.color1 = 0xFFA526; em.s.alpha0 = em.s.alpha1 = 1; em.s.size0 = em.s.size1 = 0.13f; em.s.glow = 1.5f; em.s.light = false; em.s.spin = 0;
-        for (const auto& kv : lumenLights) for (const LumenMote& m : kv.second.motes) {   // white as they leave him, gold on their way, a short tail behind the fast ones
+        auto draw = [&](const LumenLight& of) { for (const LumenMote& m : of.motes) {   // white as they leave him, gold on their way, a short tail behind the fast ones
             if (m.taken || m.age <= 0) continue; const double v = length(m.vel); const int tail = std::min(4, (int)(v * 0.6));
             for (int k = 0; k <= tail; k++) { Particle p; p.pos = m.pos - m.vel * (0.012 * k); p.life = 1; p.age = (float)std::clamp(0.1 + m.age * 0.9, 0.1, 0.98); p.size = m.size * (float)std::min(1.0, m.age / 0.12) * (1 - 0.18f * k); em.ps.push_back(p); }
-        }
+        } };
+        for (const auto& kv : lumenLights) draw(kv.second); if (deathLight.on) draw(deathLight);   // (the hero's own light, on its way to his killer)
     }
 void App::EnemiesReturn() {   // he rested, or came back to life: they all stand again
         LumenSettle(true);
@@ -113,7 +114,7 @@ void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundSe
 void App::EnemyHits() {   // his blade (swept since the last frame) or his shield bash against them, once a swing
         if (heroCombat.move == Move::Charge && (heroCombat.piece == Piece::Hold || heroCombat.piece == Piece::Windup) && shieldHas) for (const WorldObject& o : objects) if (IsFoe(o)) { const V3 p = FoePos(o); if (sphereHits(shieldNow, 0.55 * HeroBodyScale(), p, 1.8, 0.35)) heroCombat.touched = true; }   // (running him down)
         const bool impact = heroCombat.move == Move::RiseSlam && heroCombat.piece == Piece::Strike && heroCombat.t >= (heroCombatClips.move[(int)Move::RiseSlam].activeTo - 1) / 24.f; if (impact && heroSlamSeen != heroCombat.swing) { heroSlamSeen = heroCombat.swing; if (settings.screenShake > 0) camShake = std::max(camShake, 0.45f); if (bladeHas) { ParticleSettings ps; ps.rate = 0; ps.burst = 40; ps.life = 0.6f; ps.spread = 85; ps.speed = 3.5f; ps.gravity = -7; ps.size0 = 0.16f; ps.size1 = 0.05f; ps.additive = false; ps.glow = 0; SpawnFx(ps, bladeNow[1], { 0, 1, 0 }, 0x9A8B74); } }
-        if (!heroCombat.active || heroCombat.move == Move::None || heroFin.which >= 0) return;
+        if (!heroCombat.active || heroCombat.move == Move::None || FinisherOn()) return;
         for (const WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || !IsFoe(o)) continue; EnemyRt& r = enemyRt[o.id]; if (r.swingBy == heroCombat.swing) continue;
             V3 d = r.pos - player.feet; if (d.x * d.x + d.z * d.z > 25) continue; const double rad = 0.3; V3 where = r.pos + V3{ 0, r.tall * 0.6, 0 };
@@ -140,7 +141,7 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
             ParticleSettings ps; ps.rate = 0; ps.burst = 34; ps.life = 0.35f; ps.spread = 180; ps.speed = 5; ps.gravity = -8; ps.size0 = 0.06f; ps.size1 = 0.01f; ps.glow = 4; ps.shape = PShape::Spark; SpawnFx(ps, at, { 0, 1, 0 }, 0xFFD890);
             EnemySound(d, r, EnemyDef::Stagger); ClipEvent("parry_works", at); SkillUse("shield"); return;
         }
-        (void)o; HurtPlayer(!r.own.empty() && r.twin ? shiftSet.trueDamage * twinDamage(r.twin->cut.move) : r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name);
+        HurtPlayer(!r.own.empty() && r.twin ? shiftSet.trueDamage * twinDamage(r.twin->cut.move) : r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name, o.id);
     }
 
 void App::EnemiesStep(double dt) {
@@ -168,6 +169,10 @@ void App::EnemiesStep(double dt) {
             r.scale = k; r.tall = std::max(0.8, m.sy * k * 0.92);
             if (ShifterWatches(o)) { r.run.st = EnemyState::Idle; r.run.clip = shiftClip; r.run.ct = shiftPoseAt + (o.id - kShifterId) * 0.9; EnemyPose(o, r, *d, m, dt); continue; }   // (the Shifter: not a move while it watches)
             if (const Cutscene* sc = SceneOf(*d); sc && SceneWaits(o.id)) { ScenePose(o, r, *d, *sc, m, dt); continue; }   // (before his fight: the scene has him)
+            if (deathFin.which >= 0 && deathFin.victim == o.id) {   // he finishes the hero: to his mark, his clip
+                double q = std::min(1.0, deathFin.t / 0.2); q = q * q * (3 - 2 * q); r.pos = deathFin.vFrom + (deathFin.feet - deathFin.vFrom) * q; r.heading = deathFin.vYawFrom + std::remainder(deathFin.yaw / D - deathFin.vYawFrom, 360.0) * q; r.off = 0;
+                r.run.st = EnemyState::Idle; r.run.active = false; r.run.clip = deathFins[deathFin.which].hero; r.run.ct = deathFin.t; r.own.clear(); r.pops.clear(); EnemyPose(o, r, *d, m, dt); continue;
+            }
             if (r.run.st == EnemyState::Finished) {   // a finisher on him: where and how its clip has him
                 if (heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
                     const FinisherDef& fd = finishers[heroFin.which]; double q = std::min(1.0, heroFin.t / 0.2); q = q * q * (3 - 2 * q); r.pos = heroFin.vFrom + (heroFin.vPos - heroFin.vFrom) * q; r.heading = heroFin.vYawFrom + std::remainder(heroFin.vYaw - heroFin.vYawFrom, 360.0) * q - 180; r.run.ct = heroFin.t;
@@ -175,12 +180,12 @@ void App::EnemiesStep(double dt) {
                     if (!clipSounds.finishers.count(fd.hero)) for (const auto& mk : fd.marks) if (heroFin.prevT * 24 < mk.first && f >= mk.first) { const std::string& w = mk.second; const int k = w == "break_apart" || w == "lands" || w == "skull_lands" || w == "victim_lands" ? EnemyDef::Fall : w == "chop" || w == "stab" || w == "cut" || w == "plunge" || w == "skull_kicked" || w == "shield_contact" || w == "kick_contact" ? EnemyDef::Hurt : -1; if (k >= 0) EnemySound(*d, r, k); }
                 }
                 for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
-                EnemyPose(o, r, *d, m, dt); if (d->blood && heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) FinisherBlood(finishers[heroFin.which], m, r.lastPose, r.at); continue;
+                EnemyPose(o, r, *d, m, dt); if (d->blood && heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) FinisherBlood(finishers[heroFin.which], m, r.lastPose, r.at, heroFin); continue;
             }
             V3 th = player.feet - r.pos; const double away = std::hypot(th.x, th.z); if (away > 72 && r.posed && r.run.st != EnemyState::Collapse) continue;   // (far away: he waits)
-            EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead(); s.bodyR = player.halfW;
+            EnemySenses s; s.dist = away; s.up = th.y; s.angle = std::remainder(std::atan2(th.x, th.z) / D - r.heading, 360.0); s.heroAlive = !play.dead() && deathFin.which < 0; s.bodyR = player.halfW;
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
-            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage && !scene.on; s.mayAttack = !talk.on && heroFin.which < 0; s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay; s.noise = std::max(0.f, 1 + SkillFx("noise") / 100); s.swung = began; s.moves = MovesOf(*d); s.mayAttack = s.mayAttack && !SceneOn();
+            s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage && !scene.on; s.mayAttack = !talk.on && !FinisherOn(); s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay; s.noise = std::max(0.f, 1 + SkillFx("noise") / 100); s.swung = began; s.moves = MovesOf(*d); s.mayAttack = s.mayAttack && !SceneOn();
             V3 goal = player.feet; if (auto w = orders.find(o.id); w != orders.end()) { const PackOrder& q = w->second; goal = q.goal; s.mayAttack = s.mayAttack && q.may; s.start = q.start; s.together = q.together; s.called = q.called && !player.flying; s.arc = q.arc; s.ring = enemyRing(*d, px); s.drift = q.drift; s.mood = q.mood; s.open = open; if (q.warn) EnemySound(*d, r, EnemyDef::Notice); }
             const EnemyState stWas = r.run.st; const double edt = dt * (stWas == EnemyState::Stagger || stWas == EnemyState::Collapse || stWas == EnemyState::Pile || stWas == EnemyState::Rise || stWas == EnemyState::Down ? 1.0 : (double)difficulty(journeyHard).speed);   // (faster or slower altogether; down on his knee: always as long)
             double angle = s.angle; const bool twin = TwinOn(o, r, m); if (twin) TwinStep(o, r, *d, s, goal, angle, px, edt); else enemyStep(*d, m, r.run, s, px, edt);
@@ -198,10 +203,10 @@ void App::EnemiesStep(double dt) {
             for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
             EnemyPose(o, r, *d, m, dt);
             // his blade against the hero
-            if (twin && r.twin->cut.move == Move::Bash) { if (r.run.active && r.struck != r.run.swing && !play.dead() && heroFin.which < 0) TwinBash(r); continue; }
+            if (twin && r.twin->cut.move == Move::Bash) { if (r.run.active && r.struck != r.run.swing && !play.dead() && !FinisherOn()) TwinBash(r); continue; }
             const bool bodyHits = r.run.active && r.run.part == 0 && r.run.atk >= 0 && r.run.atk < (int)d->attacks.size() && !d->attacks[r.run.atk].body.empty();   // (with his shoulder)
-            if (bodyHits && r.struck != r.run.swing && !play.dead() && heroFin.which < 0) { int bone = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == d->attacks[r.run.atk].body) bone = i; for (const BodyBox& b : r.body) if (b.part == bone && r.struck != r.run.swing && sphereHits(b.c, 0.15 + std::max({ length(b.x), length(b.y), length(b.z) }), player.feet, player.height, player.halfW)) EnemyStrike(o, r, *d); }
-            else if (r.run.active && !bodyHits && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && heroFin.which < 0 && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
+            if (bodyHits && r.struck != r.run.swing && !play.dead() && !FinisherOn()) { int bone = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == d->attacks[r.run.atk].body) bone = i; for (const BodyBox& b : r.body) if (b.part == bone && r.struck != r.run.swing && sphereHits(b.c, 0.15 + std::max({ length(b.x), length(b.y), length(b.z) }), player.feet, player.height, player.halfW)) EnemyStrike(o, r, *d); }
+            else if (r.run.active && !bodyHits && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && !FinisherOn() && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
         }
         for (auto it = enemyRt.begin(); it != enemyRt.end();) { if (seen.count(it->first)) { ++it; continue; } enemyEyesFx.erase(it->first); it = enemyRt.erase(it); }
         LumenStep(dt); BossStep(dt);
@@ -210,7 +215,7 @@ void App::EnemiesStep(double dt) {
 void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt) {   // his body as it is now, his sword, his eyes
         const int c = m.findClip(r.run.clip); std::vector<double> pose = m.pose(c, 0);
         if (c >= 0) { const double L = std::max(0.02, (double)m.clips[c].length); const EnemyState st = r.run.st; const bool loop = st == EnemyState::Idle ? r.run.clip != d.prefix + "idle_skull" : st == EnemyState::Chase || st == EnemyState::Guard || st == EnemyState::Pile || st == EnemyState::Home || (st == EnemyState::Down && r.run.part == 1) || (st == EnemyState::Stagger && r.run.clip == d.prefix + "stunned");
-            if (st == EnemyState::Finished) pose = poseBetween(m, c, (float)std::clamp(r.run.ct, 0.0, L)); else pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
+            if (st == EnemyState::Finished || (deathFin.which >= 0 && deathFin.victim == o.id)) pose = poseBetween(m, c, (float)std::clamp(r.run.ct, 0.0, L)); else pose = m.pose(c, (float)(loop ? std::fmod(std::max(0.0, r.run.ct), L) : std::clamp(r.run.ct, 0.0, L))); }
         if (r.run.st != EnemyState::Guard) r.own.clear(); if (r.own.size() == pose.size()) pose = r.own;   // (its own hand)
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
@@ -252,7 +257,7 @@ void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, 
             }
             const bool kneels = r.run.st == EnemyState::Stagger; if (d->boss || !r.run.fair() || !(o.id == heroLockId || r.run.sinceHit < 6 || kneels)) continue;
             auto mi = meshModels.find(d->model); const double stand = mi == meshModels.end() ? 2.5 : enemyKneels(*d, mi->second);
-            if (kneels && heroFin.which < 0 && length(V3{ r.pos.x - player.feet.x, 0, r.pos.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5 && FoeFinishable(o) && !FinishersFor(d->model).empty()) hudFinisherNow = true;
+            if (kneels && !FinisherOn() && length(V3{ r.pos.x - player.feet.x, 0, r.pos.z - player.feet.z }) < 3.0 * HeroBodyScale() + 0.5 && FoeFinishable(o) && !FinishersFor(d->model).empty()) hudFinisherNow = true;
             ImVec2 sp; if (!Project(r.pos + V3{ 0, r.tall + 0.4, 0 }, sp)) continue;
             HudTargetBar(dl, sp, r.run.hp / enemyHealth(*d, r.run), kneels ? (float)std::max(0.0, 1 - r.run.t / stand) : r.run.poise / enemyPoise(*d, r.run), kneels);
         }
