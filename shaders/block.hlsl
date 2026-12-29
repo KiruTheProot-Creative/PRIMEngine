@@ -2065,14 +2065,14 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
     [branch] if (glint > 0.0005) c += gSunColor.rgb * glint * shadowAt(i.rel, float3(0, 1, 0), 1, i.pos.xy);   // sun glint (its shadow only where there is one)
     if (front && gWater2.x > 0.5 && i.n.y > 0.5)   // the shore: foam where it gets shallow, lapping in and out; the very edge fades into what is under it
     {
-        [branch] if (dist < 80)
+        const float shore = saturate(1 - thick / 0.9);
+        [branch] if (dist < 80 && shore > 0)   // (only at the shore: the bubbles alone made white flecks all over deep water)
         {
             float2 fp = wp.xz; if (gAA.w > 0.5) fp = (floor(fp * gAA.w) + 0.5) / gAA.w;   // (pixelated shadows: the foam in the same pixel grid)
-            float shore = saturate(1 - thick / 0.9), lap = 0;
-            [branch] if (shore > 0) lap = 0.5 + 0.5 * sin(thick * 7 - t * 1.6 + causticCells(fp * 0.5, t * 0.3) * 5);
+            float lap = 0.5 + 0.5 * sin(thick * 7 - t * 1.6 + causticCells(fp * 0.5, t * 0.3) * 5);
             float bub = causticCells(fp * 2.3, t * 0.5);                                   // little cells: the foam's bubbles
             float fm = saturate(shore * shore * (0.5 + 0.65 * lap) - (0.32 - bub) * 1.3);
-            fm = smoothstep(0.12, 0.5, fm) * saturate(1 - dist / 80);
+            fm = smoothstep(0.12, 0.5, fm) * saturate(shore * 2.5) * saturate(1 - dist / 80);
             [branch] if (fm > 0.002)   // (the sun's shadow only where there is foam)
             {
                 float3 foamLit = gSunColor.rgb * saturate(gSunDir.y) * shadowAt(i.rel, float3(0, 1, 0), saturate(gSunDir.y), i.pos.xy) + gAmbient.rgb * wsv;
