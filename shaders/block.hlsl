@@ -2015,10 +2015,10 @@ float shoreAt(float3 rel, float thick, float3 dir, float dist)
             float2 v1 = 0, v2 = 0; const float z = w.z + 0.35 / 699;   // (lower than this: no water here, or it falls)
             [loop] for (int k = 0; k < 8; k++)
             {
-                float2 d; sincos((k + 0.5) * 0.78539816, d.y, d.x);
-                v1 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 0.7, z); v2 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 1.4, z);
+                float2 d; sincos((k + 0.25) * 0.78539816, d.y, d.x);   // (a quarter turn off: along the blocks' sides each look counts at another distance - no steps)
+                v1 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 0.5, z); v2 += d * gWaterMap.SampleCmpLevelZero(gShadowSamp, uv + d * px * 1.4, z);
             }
-            float2 m = saturate(float2(length(v1), length(v2)) / 2.55), e = 1 - sqrt(1 - m * m);   // (a straight shore r x away: m = sqrt(1 - x x))
+            float2 m = saturate(float2(length(v1), length(v2)) / 2.6), e = 1 - sqrt(1 - m * m);   // (a straight shore r x away: m = sqrt(1 - x x))
             s = max(s, (e.x + e.y) * 0.5 * saturate((60 - dist) / 15));
         }
     }
@@ -2028,9 +2028,9 @@ float shoreAt(float3 rel, float thick, float3 dir, float dist)
 float shoreFoam(float2 p, float shore, float t, float dist, out float dens)
 {
     float n = gNoise.SampleLevel(gLinear, float3(p.x * 0.03 + t * 0.004, p.y * 0.03, 0.61), 0).x, n2 = gNoise.SampleLevel(gLinear, float3(p.x * 0.06 + 3.1, p.y * 0.06 - t * 0.006, 0.23), 0).x;
-    float lap = 0.5 + 0.5 * sin(t * 1.1 + n * 14), edge = smoothstep(0.80 - 0.10 * lap, 1, shore), lace = smoothstep(0.05, 0.9, shore) * (0.30 + 0.12 * lap);
+    float lap = 0.5 + 0.5 * sin(t * 1.1 + n * 14), edge = smoothstep(0.80 - 0.10 * lap, 1, shore), lace = smoothstep(0, 0.7, shore) * (0.42 + 0.14 * lap);
     float ph = frac(t * 0.10 + n * 2.2), b = (shore - ph) * 7, wave = exp(-b * b) * saturate(ph * 4) * saturate((1 - ph) * 5);
-    dens = (edge * 0.85 + lace + wave * 0.38) * (0.55 + 0.9 * n2) * saturate(shore * 4);
+    dens = (edge * 0.7 + lace + wave * 0.38) * (0.55 + 0.9 * n2) * saturate(shore * 4);
     float c = causticCells(p * 1.5, t * 0.45) * 0.6, fine = saturate(1.5 - dist / 24);   // (far away the small web would only flicker)
     float c2 = 0.3; [branch] if (fine > 0) c2 = lerp(0.3, causticCells(p * 3.7 + 3.7, t * 0.6), fine);
     return smoothstep(0, 0.30, dens - c - c2 * 0.4);
@@ -2112,7 +2112,7 @@ float4 PS_Water(VSOut i, bool front : SV_IsFrontFace) : SV_Target
                 [branch] if (fm > 0.002)   // (the sun's shadow only where there is foam)
                 {
                     float3 foamLit = gSunColor.rgb * saturate(gSunDir.y) * shadowAt(i.rel, float3(0, 1, 0), saturate(gSunDir.y), i.pos.xy) + gAmbient.rgb * wsv;
-                    c = lerp(c, foamLit * 0.8, fm * 0.88);
+                    c = lerp(c, foamLit * 0.72, fm * 0.82);
                 }
             }
         }
