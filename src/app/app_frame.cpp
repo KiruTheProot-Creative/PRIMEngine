@@ -898,7 +898,7 @@ int App::RunQuickLook() {
             for (; f < 3000 && loadingOn && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 120; f++) { titleS.t = 0.1f; FrameBody(1 / 30.0); swap->Present(0, 0); retired.clear(); }
             if (loadingOn) bad += " it never finished loading;"; if (!titleKeeperOk || !titleLampId) bad += " no keeper or no light;";
             auto at = [&](float sec, const char* name) {
-                titleS.t = sec - 0.5f; titleReady = 5; for (int q = 0; q < 30; q++) { FrameBody(1 / 60.0); if (q < 29) { swap->Present(0, 0); retired.clear(); } }
+                titleS.t = sec - 0.6f; titleReady = 5; for (int q = 0; q < 6; q++) { FrameBody(0.1); if (q < 5) { swap->Present(0, 0); retired.clear(); } }
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, name); Pic p; p.name = name; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); double l = 0; for (size_t q = 0; q < p.px.size(); q += 4) l += p.px[q] + p.px[q + 1] + p.px[q + 2]; l /= std::max<size_t>(1, p.px.size() / 4 * 3); pics.push_back(std::move(p)); Log(path); return l;
             };
             const double dark = at(10.2f, "title_world_before"), lit = at(12.4f, "title_world_lantern"); at(18.6f, "title_world_burning"); at(24.f, "title_world_menu"); const double eyes = titleEyes(28.9f, game.titleNight); at(28.9f, "title_world_eyes");
