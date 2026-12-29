@@ -221,7 +221,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (playMode && !stam.can(1, playRules.staminaLimits) && heroBow.stage == BowState::Idle) bi.attack = false;   // (out of stamina: no new draw)
             if (heroBow.stage == BowState::Draw || heroBow.stage == BowState::Nock) bi.dt *= 1 + SkillFx("draw_speed") / 100;
             bowUpdate(m, bowClips, heroBow, bi, pose);
-            if (heroBow.started && playMode) { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); stam.spend(wi && wi->st.swingStamina > 0 ? wi->st.swingStamina : playRules.costLight); }
+            if (heroBow.started && playMode) { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); stam.spend((wi && wi->st.swingStamina > 0 ? wi->st.swingStamina : playRules.costLight) * std::max(0.f, 1 + SkillFx("draw_hold_stamina") / 100)); }
             if (!bowHasClips(m, bowClips) && heroKeyAttack && !bladeWarned) { bladeWarned = true; Toast("The hero's model has no bow clips (bow_draw, bow_aim, bow_release): they come with Lorey's animation file"); }
         } else heroBow = BowState{};
         {   // casting (Lorey's v27): the cast over his upper body (only the torso, head and casting arm with a weapon in the other hand); the spell goes on its frame

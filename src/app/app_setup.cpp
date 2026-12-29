@@ -1077,7 +1077,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             else if (brushMenu) { brushMenu = false; Capture(true); }
             else if (inventory) { inventory = false; Capture(true); }
             else if (showSettings) showSettings = false;
-            else if (playMode) { if (!ImGui::GetTopMostPopupModal()) OpenGameMenu(4, true); }   // (the game menu, on its System tab; Esc there: back)
+            else if (playMode) { if (!ImGui::GetTopMostPopupModal()) { if (signId) signId = 0; else OpenGameMenu(kSystemTab, true); } }   // (the game menu, on its System tab; Esc there: back)
             else if (captured) Capture(false);            // editor: the mouse goes back to the panels
             else if (editorOpen && !EditorView()) editorOpen = false;
             return;

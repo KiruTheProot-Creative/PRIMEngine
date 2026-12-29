@@ -18,6 +18,7 @@ void App::ApplyPreset(WorldObject& o) {
         else if (m == "@chest" || ChestModel(m)) { o.kind = ObjKind::Chest; o.folder = "Chests"; o.use = UseSettings{}; if (auto it = meshModels.find(m); it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (const ItemDef* d = items.find("health_draught")) o.use.items.push_back({ 0, d->id, 1 }); }
         else if (m == "@lever") { o.kind = ObjKind::Lever; o.folder = "Levers"; o.use = UseSettings{}; }
         else if (m == "@button" || m == "@button-wall") { o.kind = ObjKind::Button; o.folder = "Buttons"; o.use = UseSettings{}; }
+        else if (m == "@sign") { o.kind = ObjKind::Sign; o.folder = "Signs"; o.use = UseSettings{}; o.use.says = "What is written here"; }
         else if (m == "@plate") { o.kind = ObjKind::Plate; o.folder = "Buttons"; o.use = UseSettings{}; }
         else if (m == "@beacon") MakeBeacon(o);
         else if (m == "@teleporter") { o.kind = ObjKind::Teleporter; o.folder = "Teleporters"; }
@@ -37,7 +38,7 @@ std::string App::PresetName(const WorldObject& o) const {
         switch (o.kind) {
         case ObjKind::Pickup: return o.pickup.type == PickupType::Health ? "Health" : o.pickup.name;
         case ObjKind::Checkpoint: return "Shrine"; case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles"; case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy";
-        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon";
+        case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::Sign: return "Sign"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon";
         default: return o.model;
         }
     }
@@ -138,7 +139,7 @@ void App::UpdateHelpers(double dt) {
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
         { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
-        { SlowTimer st{ this, "enemies (EnemiesStep)" }; ShifterStep(dt); EnemiesStep(dt); }
+        { SlowTimer st{ this, "enemies (EnemiesStep)" }; ShifterStep(dt); EnemiesStep(dt); } CodexStep(dt); SignStep(dt);
         inv.tick((float)dt); bigMsgT = std::max(0.f, bigMsgT - (float)dt);
         camShake = std::max(0.f, camShake - (float)dt * 1.4f);
         if (countdownT > 0) { countdownT -= (float)dt; if (countdownT <= 0) { countdownT = -1; Signal(When::CountdownOver, ""); } }
@@ -304,7 +305,7 @@ void App::HelperInspector(WorldObject& o) {
             if (o.pickup.type == PickupType::Key) Hint("Doors that need \"%s\" open once you have it (Door > Needs key).", o.pickup.name.c_str());
             Prop("Comes back after"); ImGui::SliderFloat("##presp", &o.pickup.respawn, 0, 120, o.pickup.respawn <= 0 ? "never" : "%.0f s");
             break; }
-        case ObjKind::Chest: case ObjKind::Lever: case ObjKind::Beacon: case ObjKind::Button: case ObjKind::Plate: UseInspector(o); break;
+        case ObjKind::Chest: case ObjKind::Lever: case ObjKind::Beacon: case ObjKind::Button: case ObjKind::Plate: case ObjKind::Sign: UseInspector(o); break;
         case ObjKind::LoadZone: ZoneInspector(o); break;
         case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Enemy: EnemyInspector(o); break;
@@ -980,11 +981,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon, ObjKind::Button, ObjKind::Plate };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Shrine (E: rest there, save)", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)" };
-          int k = 0; for (int i = 0; i < 21; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon, ObjKind::Button, ObjKind::Plate, ObjKind::Sign };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Shrine (E: rest there, save)", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)", "Sign (E reads it)" };
+          int k = 0; for (int i = 0; i < 22; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 21)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else if (nk == ObjKind::Checkpoint) MakeShrine(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 22)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else if (nk == ObjKind::Checkpoint) MakeShrine(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");

@@ -13,7 +13,8 @@ void App::IronLoad() {   // the project's pictures (again when the project chang
         ironFor = projectDir; flowShapes.clear(); ironTex.assign(ironDefs().size(), UiTex{}); int own = 0;
         for (size_t i = 0; i < ironDefs().size(); i++) {
             const IronDef& d = ironDefs()[i]; int w = 0, h = 0; std::vector<uint8_t> px; bool got = false;
-            if (!projectDir.empty()) for (const char* dir : { "/ui/iron/", "/stone_iron_ui_kit/ui/iron/", "/ui/stone_iron_ui_kit/ui/iron/" }) if (!got) got = readImage(projectDir + dir + d.name + ".png", w, h, px) && w > 0 && h > 0;
+            if (!projectDir.empty()) for (const char* dir : { "/ui/iron/", "/stone_iron_ui_kit/ui/iron/", "/ui/stone_iron_ui_kit/ui/iron/", "/ui/codex/" }) if (!got) got = readImage(projectDir + dir + d.name + ".png", w, h, px) && w > 0 && h > 0;
+            if (got && w == d.w * 3 && h == d.h * 3) { for (int y = 0; y < d.h; y++) for (int x = 0; x < d.w; x++) std::memcpy(&px[((size_t)y * d.w + x) * 4], &px[((size_t)(y * 3 + 1) * w + x * 3 + 1) * 4], 4); w = d.w; h = d.h; }   // (saved at screen size: back to its own dots)
             own += got; if (!got) { px = ironPlain(d); w = d.w; h = d.h; }
             D3D11_TEXTURE2D_DESC t{}; t.Width = (UINT)w; t.Height = (UINT)h; t.MipLevels = 1; t.ArraySize = 1; t.Format = DXGI_FORMAT_R8G8B8A8_UNORM; t.SampleDesc.Count = 1; t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             D3D11_SUBRESOURCE_DATA sd{ px.data(), (UINT)w * 4, 0 }; ComPtr<ID3D11Texture2D> tx;

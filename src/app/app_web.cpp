@@ -68,7 +68,7 @@ void App::HeroHitLands(Move mv, const WorldObject* o, V3 at) {   // his blade ha
     }
 void App::SpellTouch(const SpellDef& sd, const WorldObject& o, V3 at) {   // a blade or an arrow that carries a spell's element: a third of the spell, in its colour
         ParticleSettings ps; ps.rate = 0; ps.burst = 34; ps.life = 0.5f; ps.spread = 180; ps.speed = 4; ps.drag = 1.5f; ps.size0 = 0.14f; ps.size1 = 0.02f; ps.color0 = 0xFFFFFF; ps.glow = 3; SpawnFx(ps, at, { 0, 1, 0 }, sd.tint);
-        FoeHit(o, sd.power * (1 + SkillFx("spell_power") / 100) * 0.33f, sd.stun * 0.33f, at, player.feet);
+        FoeHit(o, sd.power * (1 + SkillFx("spell_power") / 100) * 0.33f, sd.stun * 0.33f, at, player.feet); if (auto er = enemyRt.find(o.id); er != enemyRt.end()) er->second.spellT = 5;
     }
 void App::HeroFinished() {   // a finisher is over
         if (!skillWeb.on()) return; stam.value = std::min(stam.max, stam.value + SkillFx("finisher_stamina")); play.health = std::min(playRules.maxHealth, play.health + playRules.maxHealth * SkillFx("finisher_health") / 100);

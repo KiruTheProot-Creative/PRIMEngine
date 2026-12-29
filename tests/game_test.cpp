@@ -36,6 +36,7 @@
 #include "../src/game/skillweb.h"
 #include "../src/game/nineslice.h"
 #include "../src/game/ironkit.h"
+#include "../src/game/codex.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -95,6 +96,21 @@ int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } else { printf("ok:   " __VA_ARGS__); printf("\n"); } } while (0)
 
 static double wrapTest(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
+static void testCodex() {   // the book of enemies: pages, which enemy gives which, what is kept, how a page bends
+    CodexBook b; const bool read = b.load("{\"categories\":[\"Bones\",\"Beasts\",\"Kings\"],\"pages\":[{\"c\":0,\"pic\":\"p_bones\",\"pap\":\"r_1\",\"n\":\"Bone Men\",\"s\":\"Bones\",\"t\":[\"One.\",\"Two.\"],\"m\":\"note\"},{\"c\":0,\"pic\":\"p_rattlers\",\"n\":\"Rattlers\"},{\"c\":2,\"pic\":\"p_king\",\"n\":\"Red King\"},{\"c\":2,\"pic\":\"p_nobody\",\"n\":\"\"}]}");
+    CHECK(read && b.pages.size() == 4 && b.pages[0].text.size() == 2 && !CodexBook().load("{}"), "codex: its pages are read");
+    CHECK(b.pageOf("", "Rattler", "rattler_v2", "a") == 1 && b.pageOf("", "Bone Men's Red King", "x", "y") == 2 + 0 * 1 - (b.pages[0].name.size() >= b.pages[2].name.size() ? 2 : 0) && b.pageOf("", "A thing", "@nobody", "z") == 3 && b.pageOf("", "Wolf", "wolf", "wolf") == -1 && b.pageOf("p_king", "Rattler", "", "") == 2 && b.pageOf("none", "Rattler", "", "") == -1, "codex: an enemy's page by what it is called, or the one set for it");
+    CodexKnown k; auto v = codexSpreads(b, k); CHECK(v.size() == 3 && v[0].page == -1 && v[1].cat == 1 && v[2].page == -1, "codex: nothing met yet, each category one page of ink");
+    const bool first = k.meet("p_rattlers"), again = k.meet("p_rattlers"); k.beat("p_rattlers"); k.beat("p_rattlers"); k.pages["p_rattlers"].seen = true; k.meet("p_king"); k.meet("p_nobody"); v = codexSpreads(b, k);
+    CHECK(first && !again && !k.meet("") && v.size() == 5 && v[0].page == 1 && v[1].page == -1 && v[2].page == -1 && v[3].page == 2 && v[4].page == 3, "codex: met ones first, the ink goes when a category is full");
+    CodexKnown q; q.parse(k.text()); CHECK(q.pages.size() == 3 && q.pages["p_rattlers"].beaten == 2 && q.pages["p_rattlers"].seen && !q.pages["p_king"].seen, "codex: kept as text");
+    SaveGame g; g.used = true; g.codex = k.text(); const std::string f = (std::filesystem::temp_directory_path() / "codex_slot.txt").string(); SaveGame h; CHECK(writeSave(f, g) && readSave(f, h) && h.codex == g.codex, "codex: in the save"); std::filesystem::remove(f);
+    { EnemyBook e, h2; EnemyDef d; d.id = "a"; d.codex = "p_king"; e.list.push_back(d); d.id = "b"; d.codex = "none"; e.list.push_back(d); const std::string p = (std::filesystem::temp_directory_path() / "codex_enemies.txt").string(); e.save(p); h2.load(p); CHECK(h2.list.size() == 2 && h2.list[0].codex == "p_king" && h2.list[1].codex == "none", "codex: an enemy's own page is kept"); std::filesystem::remove(p); }
+    { std::vector<WorldObject> a(1), c; a[0].id = 7; a[0].model = "@sign"; a[0].kind = ObjKind::Sign; a[0].use.says = "To the harbour:\n100% goats - and more"; a[0].use.faceYaw = 30; const std::string p = (std::filesystem::temp_directory_path() / "sign_objects.txt").string(); saveObjects(p, a); loadObjects(p, c); CHECK(c.size() == 1 && c[0].kind == ObjKind::Sign && c[0].use.says == a[0].use.says && c[0].use.faceYaw == 30, "a sign: what is written on it is kept"); std::filesystem::remove(p); }
+    { ClipSounds c; CHECK(c.read("{\"sets\":{\"bark\":{\"files\":[\"a.wav\"]}},\"clips\":{},\"enemy_slots\":{\"dog\":{\"Swings\":\"bark\",\"Is hit\":[\"cut\",\"bark\"]}}}") && c.enemySlots["dog"]["Swings"].size() == 1 && c.enemySlots["dog"]["Is hit"].size() == 2, "sounds by an enemy's model, two at once too"); }
+    bool ok = true; for (bool fw : { true, false }) { const CodexBend r = codexBend(0, 744, fw), l = codexBend(1, 744, fw), m = codexBend(0.5f, 744, fw); ok &= std::fabs(r.x[12] - 744) < 0.5f && std::fabs(r.z[12]) < 0.5f && std::fabs(l.x[12] + 744) < 0.5f && std::fabs(l.z[12]) < 0.5f && m.z[12] > 300 && (fw ? m.a[0] > m.a[11] : m.a[0] < m.a[11]); }
+    CHECK(ok, "codex: a sheet lies flat at both ends and bends between them");
+}
 static void testNineSlice() {   // the stone and iron UI's boxes: corners keep their size, edges and the middle repeat, whole pixels
     CHECK(bigPixel(1) == 3 && bigPixel(720 / 1080.f) == 2 && bigPixel(1440 / 1080.f) == 4 && bigPixel(2) == 6 && bigPixel(0.05f) == 1, "stone and iron: whole screen pixels to a picture pixel");
     auto area = [](const std::vector<SliceQuad>& q) { double a = 0; for (const SliceQuad& r : q) a += (double)(r.x1 - r.x0) * (r.y1 - r.y0); return a; };
@@ -113,6 +129,7 @@ static void testNineSlice() {   // the stone and iron UI's boxes: corners keep t
 
 int main() {
     testNineSlice();
+    testCodex();
     setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: if a test ever crashes, the last line printed is the one before it)
     BlockRegistry reg; registerBuiltinBlocks(reg);
     World w(reg); WorldInfo info; info.applyGenerator(w.gen, reg); w.stream({ 0, 0, 0 }, 4, 2, 100000);

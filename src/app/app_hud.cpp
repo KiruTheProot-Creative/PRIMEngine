@@ -182,7 +182,7 @@ void App::HudCombat(ImDrawList* dl) {
         } else if (const char* what = nullptr; UseInReach(&what) >= 0) {   // a chest, a lever, something to pick up
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), what);
+            if (!signId) HudFinisherPrompt(dl, key.c_str(), what);
         } else if (playMode && !talk.on && !heroResting && player.onGround && HeroDoorInReach() >= 0) {   // a door in front of him: Use opens it
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
@@ -204,7 +204,7 @@ void App::HudCombat(ImDrawList* dl) {
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
             HudFinisherPrompt(dl, key.c_str(), "Climb down");
         }
-        hudFinisherNow = false; HudFound(dl);
+        hudFinisherNow = false; SignDraw(dl); HudFound(dl);
     }
 
 // the lock-on: one iron corner, turned four ways

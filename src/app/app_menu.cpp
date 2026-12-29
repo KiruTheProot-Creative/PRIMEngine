@@ -1,5 +1,5 @@
 // app_menu.cpp : part of App (app.h) - the game menu in stone and iron (Lorey, 2026-12-29): Tab opens it, Q / E switch the tabs
-// (Inventory, Skills, Map, Quests, System) hanging from an iron beam. Inventory: the equipment around the hero, the stats, the pack grid
+// (Inventory, Skills, Map, Quests, Codex, System) hanging from an iron beam. Inventory: the equipment around the hero, the stats, the pack grid
 // (Path of Exile: items take the spaces of their shape, R turns the held one), what an item does beside it, the quick items.
 #include "app.h"
 #include "uikit.h"
@@ -8,8 +8,8 @@
 #include <filesystem>
 using namespace uik;
 
-static const int kTabCount = 5;
-static const char* kTabs[kTabCount] = { "Inventory", "Skills", "Map", "Quests", "System" };
+static const int kTabCount = 6;
+static const char* kTabs[kTabCount] = { "Inventory", "Skills", "Map", "Quests", "Codex", "System" };
 
 static MenuSpace menuSpace(int rw, int rh, float vx, float vy) { MenuSpace m; m.s = rh / 1080.f; m.ox = vx + (rw - 1920 * m.s) * 0.5f; m.oy = vy; return m; }
 static bool inRect(ImVec2 p, float x, float y, float w, float h) { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
@@ -31,11 +31,15 @@ static void slotBox(EquipSlot sl, float& x, float& y, float& w, float& h) {
 static const float kGridX = 894, kGridY = 234, kCell = 72, kQuick = 84;   // the pack grid (12 x 6), the quick items' boxes
 static float quickX(int q) { return 840 + q * 90.f; }
 static const float kQuickY = 786;
-static const float kTabX = 621, kTabStep = 168;   // the tabs' middles, under their medallions on the beam
+static const float kTabX = 540, kTabStep = 168;   // the tabs' middles, under their medallions on the beam
 
 // ---------------------------------------------------------------- the item icons (Lorey's drawings), fitted into a box
 void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha) {
         if (!d.picture.empty()) { int iw = 0, ih = 0; if (ID3D11ShaderResourceView* im = PictureAt(d.picture, uiClock, true, &iw, &ih)) { float k = std::min((b.x - a.x) / std::max(1, iw), (b.y - a.y) / std::max(1, ih)); ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); dl->AddImage((ImTextureID)(intptr_t)im, ImVec2(c.x - iw * k * 0.5f, c.y - ih * k * 0.5f), ImVec2(c.x + iw * k * 0.5f, c.y + ih * k * 0.5f), ImVec2(0, 0), ImVec2(1, 1), col(0xFFFFFF, alpha)); return; } }
+        if (const UiTex& t = ItemTex(d); t.srv) {   // the pixel picture: whole dots, as big as the panels' where there is room, in the middle
+            const float s = rh / 1080.f, bw = b.x - a.x + 12 * s, bh = b.y - a.y + 12 * s; float px = bigPixel(s); while (px > 1 && (t.w * px > bw || t.h * px > bh)) px -= 1; if (t.w * px > bw || t.h * px > bh) px = std::min(bw / t.w, bh / t.h);
+            const float x = std::round((a.x + b.x - t.w * px) * 0.5f), y = std::round((a.y + b.y - t.h * px) * 0.5f); dl->AddCallback(PointSampling, nullptr); dl->AddImage((ImTextureID)(intptr_t)t.srv.Get(), ImVec2(x, y), ImVec2(x + t.w * px, y + t.h * px), ImVec2(0, 0), ImVec2(1, 1), col(0xFFFFFF, alpha)); dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); return;
+        }
         float vw = 100, vh = 100;   // the drawing's own box
         switch (d.icon) { case ItemIcon::Sword: case ItemIcon::Arrows: vh = 300; break; case ItemIcon::Bow: vh = 400; break; case ItemIcon::Torch: case ItemIcon::Knife: case ItemIcon::Focus: vh = 200; break;
                           case ItemIcon::Shield: case ItemIcon::Helmet: vw = vh = 200; break; default: break; }
@@ -87,7 +91,7 @@ void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, flo
 void App::OpenGameMenu(int tab, bool always) {   // always: also in a scene or on his way through a loading zone (Esc: the game must always be able to stop)
         if (!always && (zoneRun.stage || SceneOn())) return;
         if (!playMode || menuOn) return;
-        menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; if (menuTab == 4) menuSys = 0; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
+        menuOn = true; menuTab = std::clamp(tab, 0, kTabCount - 1); menuTabWas = -1; menuSysAsk = -1; if (menuTab == kSystemTab) menuSys = 0; codexTurn = CodexTurning{}; menuFade = 0; menuDropAsk = -1; menuHeld = MenuHeld{}; menuHeroYaw = 0.35f; menuHeroDrag = false;
         paused = true; Capture(false); if (GetForegroundWindow() == hwnd || gameOnly) GameSnd(&PlayerSounds::menuOpen);
     }
 void App::CloseGameMenu() {
@@ -119,7 +123,7 @@ bool App::GameMenuKey(WPARAM k, bool repeat) {
         if (k == 'Q' || k == VK_PRIOR) { MenuReturnHeld(); menuTab = (menuTab + kTabCount - 1) % kTabCount; menuDropAsk = -1; tabSnd(); return true; }
         if (k == 'E' || k == VK_NEXT) { MenuReturnHeld(); menuTab = (menuTab + 1) % kTabCount; menuDropAsk = -1; tabSnd(); return true; }
         if (menuTab == 1) return MenuSkillsKey(k, repeat);
-        if (menuTab == 4) return MenuSystemKey(k, repeat);   // System: up / down, Enter   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
+        if (menuTab == 4) return MenuCodexKey(k); if (menuTab == kSystemTab) return MenuSystemKey(k, repeat);   // System: up / down, Enter   // Skills: the arrows pick, 1 - 6 the tree, F adds a point, X takes it back, Enter confirms
         if (menuTab == 3) {   // Quests: up / down picks, F tracks, M shows it on the map
             std::vector<std::string> order = MenuQuestOrder(); int n = (int)order.size();
             if ((k == VK_UP || k == 'W') && n) { menuQuest = (menuQuest + n - 1) % n; tabSnd(); }
@@ -245,11 +249,11 @@ void App::GameMenu(float dt) {
         const ImU32 all = col(0xFFFFFF, fa);
         UiWall(dl, vx, vy, (float)rw, (float)rh, menuTab == 1, fa);
         // ---- the beam with the tabs hanging from it, Q and E; what he has on the right
-        { char b[8]; std::snprintf(b, sizeof b, "tabs_%d", menuTab); IronPic(dl, b, m.P(0, 0), m.P(1920, 147), all);
+        { char b[8]; std::snprintf(b, sizeof b, "tabs6_%d", menuTab); IronPic(dl, b, m.P(0, 0), m.P(1920, 147), all);
           for (float x = 0; m.P(x, 0).x > vx + 0.5f; x -= 480) IronBeam(dl, m.P(x - 480, 0), m.P(x, 147), all);   // (a wider screen: the beam goes on)
           for (float x = 1920; m.P(x, 0).x < vx + rw - 0.5f; x += 480) IronBeam(dl, m.P(x, 0), m.P(x + 480, 147), all); }
         if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = 0; i < kTabCount; i++) if (inRect(mouse, kTabX - 60 + i * kTabStep, 0, 120, 147) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
-        if (!optOn) { UiKeyCap(dl, m.P(504, 58), "Q", s, fa); UiKeyCap(dl, m.P(1386, 58), "E", s, fa); }
+        if (!optOn) { UiKeyCap(dl, m.P(420, 58), "Q", s, fa); UiKeyCap(dl, m.P(1470, 58), "E", s, fa); }
         for (int i = 0; i < kTabCount; i++) {
             const float cx = kTabX + i * kTabStep; const bool open = i == menuTab;
             UiCaps(dl, (open ? 23 : 20) * s, m.P(cx, 132), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i]);
@@ -261,14 +265,18 @@ void App::GameMenu(float dt) {
         }
         // ---- the tab
         if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
+        if (menuTab == 4 && menuTabWas != 4) {   // (the codex opens at a page he hasn't seen, if there is one)
+            CodexLoad(); codexTurn = CodexTurning{}; const std::vector<CodexSpread> sp = codexSpreads(codexBook, codexHas); for (int i = (int)sp.size() - 1; i >= 0; i--) if (sp[i].page >= 0 && !codexHas.pages[codexBook.pages[sp[i].page].key].seen) codexAt = i;
+        }
         menuTabWas = menuTab;
         std::vector<std::pair<std::string, std::string>> keys = { { "Tab", "Close" } }; if (!optOn) keys.push_back({ "Q / E", "Switch tab" });
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "Click", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "Shift", "Compare" }); keys.push_back({ "Drag", "Turn the hero" }); }
         else if (menuTab == 3) { MenuQuests(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); }
         else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); if (skillWeb.on()) { keys.push_back({ "Wheel", "Zoom" }); keys.push_back({ "Drag", "Move" }); } else keys.push_back({ "1 - 6", "Switch tree" }); }
-        else if (menuTab == 4) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "Enter", "Select" }); } if (!menuOn) return; if (optOn) keys.clear(); }
+        else if (menuTab == 4) { MenuCodex(dl, m, mouse, click, dt); keys = { { "Tab", "Close" }, { "Q / E", "Switch tab" }, { "A / D", "Turn the page" }, { "W / S", "Next chapter" } }; }
+        else if (menuTab == kSystemTab) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "Enter", "Select" }); } if (!menuOn) return; if (optOn) keys.clear(); }
         else { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "Drag", "Move" }); keys.push_back({ "Wheel", "Zoom" }); keys.push_back({ "Right click", "Set your own marker" }); }
-        UiKeyHints(dl, m.P(72, 1045), keys, s, 0, fa);
+        UiKeyHints(dl, m.P(menuTab == 4 ? 336.f : 72.f, 1045), keys, s, 0, fa);
     }
 
 void App::IronBeam(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 tint) { IronLoad(); IronQuads(dl, ironFind("tabs_0"), { { std::round(a.x), std::round(a.y), std::round(b.x), std::round(b.y), 8 / 640.f, 0, 168 / 640.f, 1 } }, tint); }   // a plain piece of it

@@ -4,6 +4,7 @@
 // App is the window, the renderer, the editor and the menus. main.cpp: the window's start (WinMain) and messages.
 #include "../world/mesher.h"
 #include "../world/lod.h"
+#include "../game/codex.h"
 #include "../game/game.h"
 #include "../world/library.h"
 #include "../world/shapes.h"
@@ -536,6 +537,13 @@ struct App {
     QuestBook questBook; QuestLog questLog; bool questsWin = false, mapFocusQuest = false; int questsSel = 0, menuQuest = 0; float menuQuestScroll = 0;
     void LoadQuests(); void SaveQuests(); void QuestSync(); void QuestReward(const QuestDef& d); void QuestsWindow();
     void MenuQuests(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
+    static constexpr int kSystemTab = 5;
+    // the codex, the pack's pixel pictures, the signs (app_codex.cpp)
+    CodexBook codexBook; CodexKnown codexHas; std::string codexFor = "\x01"; int codexAt = 0; std::vector<std::string> codexNew; double codexCalm = 0;
+    struct CodexTurning { bool on = false, forward = true; float t = 0; std::vector<int> p; } codexTurn; struct CodexPic { UiTex t; int forH = 0; }; std::map<std::string, CodexPic> codexPics;
+    void CodexLoad(); std::string CodexKeyOf(const EnemyDef& d); void CodexMeet(const EnemyDef& d); void CodexStep(double dt); bool HeroInFight() const; const UiTex& CodexTex(const std::string& name, float s); void CodexPageDraw(ImDrawList* dl, const CodexSpread& sp, int number, bool right, float s);
+    void CodexGo(int to); void CodexGoCat(int c); bool MenuCodexKey(WPARAM k); void MenuCodex(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, float dt); bool MakeTex(const std::vector<uint8_t>& px, int w, int h, UiTex& t);
+    std::map<std::string, UiTex> itemPics; std::string itemPicsFor = "\x01"; const UiTex& ItemTex(const ItemDef& d); uint32_t signId = 0; float signT = 0; std::string signText; void SignStep(double dt); void SignDraw(ImDrawList* dl);
     std::vector<std::string> MenuQuestOrder();   // the Quests tab's rows: main, side, done
     // the world map (app_map.cpp): what he has seen of each world, its parchment picture, the Map tab's view, his own marker, the places found
     std::map<std::string, WorldMapData> worldMaps; Parchment mapPic; UiTex mapTex; bool mapDirty = true, mapDragging = false, mapOpenedFresh = true, ownMarkerOn = false; double mapBuiltAt = -10, mapZoom = 4;
@@ -938,7 +946,7 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
-        float markT = 0; std::vector<std::string> arrows;   // hit by an arrow a moment ago (Know the Prey); the arrows in him
+        float markT = 0, spellT = 0; std::vector<std::string> arrows;   // hit by an arrow a moment ago (Know the Prey); the arrows in him
         int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false, introduced = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; std::shared_ptr<Twin> twin; std::vector<double> own; V3 twinAt{ 0, 0, 0 }; bool shield = false; WorldObject shieldAt; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)
@@ -980,7 +988,7 @@ struct App {
     EnemyPack enemyPack; EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
     void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
     bool IsFoe(const WorldObject& o) const; bool FoeUp(const WorldObject& o) const; V3 FoePos(const WorldObject& o) const; void FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from);
-    void EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from); void EnemyDied(const WorldObject& o, const EnemyDef& d, bool now = false); void EnemySound(const EnemyDef& d, const EnemyRt& r, int k); void EnemyHits(); void EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d);
+    void EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from); void EnemyDied(const WorldObject& o, const EnemyDef& d, bool now = false); bool EnemySlotSound(const EnemyDef& d, int k, V3 at); void EnemySound(const EnemyDef& d, const EnemyRt& r, int k); void EnemyHits(); void EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d);
     bool HeroCutBy(const V3 a[2], const V3 b[2]) const; void EnemiesStep(double dt); void EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt); void DrawEnemies(int pass, V3 cam); void EnemyHud(ImDrawList* dl);
     // contraptions (app_contraption.cpp): blocks turning around a pivot
     std::map<uint32_t, TurnRun> turnRun; std::map<uint32_t, double> turnShadowAt; struct TurnSound { IXAudio2SourceVoice* v = nullptr; SoundUse use; }; std::map<uint32_t, TurnSound> turnSounds;

@@ -32,6 +32,7 @@ bool writeSave(const std::string& path, const SaveGame& g) {
     for (auto& kv : g.shifter) f << "shifter " << kv.second.phase << " " << kv.second.looks << " " << kv.second.need << " " << (kv.second.beaten ? 1 : 0) << " " << oneLine(kv.first) << "\n";
     for (auto& kv : g.frozen) f << "frozen " << kv.second.minute << " " << kv.second.pos.x << " " << kv.second.pos.y << " " << kv.second.pos.z << " " << kv.second.yaw << " " << oneLine(kv.first) << "\n";
     for (auto& q : g.shrines) f << "shrine " << q.id << " " << q.off.x << " " << q.off.y << " " << q.off.z << " " << q.yaw << " " << oneLine(q.world + "|" + q.region + "|" + q.name) << "\n";
+    if (!g.codex.empty()) f << "codex " << oneLine(g.codex) << "\n";
     for (const std::string& k : g.met) f << "met " << oneLine(k) << "\n";
     for (auto& c : g.counts) f << "count " << c.second << " " << oneLine(c.first) << "\n";
     if (g.hour >= 0) f << "hour " << g.hour << "\n";
@@ -73,6 +74,7 @@ bool readSave(const std::string& path, SaveGame& g) {
         else if (k == "shifterwave") { int n = 1; f >> n; g.shifter[fromLine(rest())].wave = n < 1 ? 1 : n > 2 ? 2 : n; } else if (k == "shifterrest") { double n = 0; f >> n; g.shifter[fromLine(rest())].rest = n > 0 && n < 7200 ? n : 0; } else if (k == "habits") g.habits = fromLine(rest());
         else if (k == "frozen") { SaveGame::Frozen z; f >> z.minute >> z.pos.x >> z.pos.y >> z.pos.z >> z.yaw; g.frozen[fromLine(rest())] = z; }
         else if (k == "shrine") { SaveGame::Shrine q; f >> q.id >> q.off.x >> q.off.y >> q.off.z >> q.yaw; const std::string v = rest(); const size_t a = v.find('|'), b = a == std::string::npos ? a : v.find('|', a + 1); if (b != std::string::npos) { q.world = v.substr(0, a); q.region = v.substr(a + 1, b - a - 1); q.name = v.substr(b + 1); g.shrines.push_back(q); } }
+        else if (k == "codex") g.codex = fromLine(rest());
         else if (k == "met") g.met.insert(fromLine(rest()));
         else if (k == "count") { int n = 0; f >> n; g.counts[fromLine(rest())] = n; }
         else if (k == "hour") f >> g.hour; else if (k == "flag") g.flags.insert(fromLine(rest())); else if (k == "gone") g.gone.insert(fromLine(rest()));

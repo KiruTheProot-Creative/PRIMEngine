@@ -88,7 +88,7 @@ void App::SpellFire(const SpellDef& sd, float power) {   // the spell's effect, 
             else ps.dir = normalize(player.forward());
             SpawnFx(ps, hand, ps.dir, d->tint);
             if (best) {
-                for (const WorldObject& o : objects) if (o.id == best) { FoeHit(o, power, d->stun, bestAt, player.feet); break; }
+                for (const WorldObject& o : objects) if (o.id == best) { FoeHit(o, power, d->stun, bestAt, player.feet); if (auto er = enemyRt.find(o.id); er != enemyRt.end()) er->second.spellT = 5; break; }
                 ParticleSettings hit = ps; hit.burst = 40; hit.spread = 180; hit.speed = 4; hit.life = 0.5f; SpawnFx(hit, bestAt, { 0, 1, 0 }, d->tint);
             }
             break; }
@@ -155,17 +155,10 @@ void App::MagicWheel(ImDrawList* dl) {
         dl->AddCallback(PointSampling, nullptr);
         dl->AddImage(id, ImVec2(C.x - R, C.y - R), ImVec2(C.x + R, C.y + R), ImVec2(0, 0), ImVec2(1, 1), tint);
         dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-        // (a field between two spokes, from the inner ring to the outer one, laid with the panels' stone; lit: lighter)
-        const int st = ironFind("stone"); const float up = -1.5707963f, tile = 192 * bigPixel(s); auto field = [&](float at, bool lit) {
-            const int N = 14; const float r0 = 198, r1 = 414; const ImVec2 c = P(at, 306); const ImTextureID sid = (ImTextureID)(intptr_t)ironTex[st].srv.Get();
-            auto A2 = [&](float r, int i) { const float h = 0.3926991f - 14 / r; return at - h + 2 * h * i / N; }; auto uv = [&](ImVec2 p) { return ImVec2(0.5f + (p.x - c.x) / tile, 0.5f + (p.y - c.y) / tile); };
-            dl->AddCallback(PointSampling, nullptr); for (int i = 0; i < N; i++) { const ImVec2 a = P(A2(r0, i), r0), b = P(A2(r0, i + 1), r0), d = P(A2(r1, i + 1), r1), e = P(A2(r1, i), r1); dl->AddImageQuad(sid, a, b, d, e, uv(a), uv(b), uv(d), uv(e), tint); } dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-            if (!lit) return; const ImDrawListFlags was = dl->Flags; dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;   // (no soft edges: they would show as rays)
-            for (int i = 0; i < N; i++) dl->AddQuadFilled(P(A2(r0, i), r0), P(A2(r0, i + 1), r0), P(A2(r1, i + 1), r1), P(A2(r1, i), r1), cl(0xF4EFE2, 0.2f)); dl->Flags = was;
-        };
-        if (wheelSel != 0) field(up, false); if (wheelSel > 0) field(up + wheelSel * 0.78539816f, true);
+        if (wheelSel >= 0 && wheelSel < 8) { char b[16]; std::snprintf(b, sizeof b, "wheel_lit_%d", wheelSel); IronPic(dl, b, ImVec2(C.x - R, C.y - R), ImVec2(C.x + R, C.y + R), tint); }   // (the field under the pointer, lit)
+        const float up = -1.5707963f;
         for (int i = 0; i < 8; i++) {   // the sockets, the spells' names and what they cost
-            const bool sel = i == wheelSel; const SpellDef* d = spellBook.find(spellsKnown.wheel[i]); const ImVec2 b = P(up + i * 0.78539816f, 302), sc(b.x, b.y - 29 * k); dl->AddCircleFilled(sc, 54 * k, cl(0x3E4148), 40); dl->AddCircleFilled(sc, 50 * k, cl(0x0D0D0F), 40);
+            const bool sel = i == wheelSel; const SpellDef* d = spellBook.find(spellsKnown.wheel[i]); const ImVec2 b = P(up + i * 0.78539816f, 302), sc(b.x, b.y - 28 * k); dl->AddCircleFilled(sc, 48 * k, cl(0x0D0D0F), 40);   // (over the picture's own socket)
             if (d) SpellGlyph(dl, (int)d->icon, sc, 26 * k, cl(d->tint), 3 * s); else SpellGlyph(dl, -1, sc, 18 * k, cl(0x5A5D66), 3 * s);
             const std::string nm = d ? d->name : "Empty"; const float w = SpacedWidth(23 * s, nm.c_str(), 0), room = 210 * k; SpacedText(dl, 23 * s * std::min(1.f, room / std::max(1.f, w)), ImVec2(b.x, b.y + 44 * k), cl(sel ? pal::textBright : d ? pal::text : 0x7D786E), nm.c_str(), 0);
             if (d) SpacedText(dl, 19 * s, ImVec2(b.x, b.y + 70 * k), cl(sel ? pal::text : pal::textMuted), (std::to_string(d->cost) + " mana").c_str(), 0);

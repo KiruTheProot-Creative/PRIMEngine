@@ -29,6 +29,7 @@ bool ClipSounds::read(const std::string& text, std::string* err) {
     for (const auto& kv : j["clips"].o) clips[kv.first] = marksFrom(kv.second);
     for (const auto& kv : j["finishers"].o) if (!kv.second["hero_clip"].str().empty()) finishers[kv.second["hero_clip"].str()] = marksFrom(kv.second["sounds"]);
     words(j["events"], events); words(j["player_slots"], playerSlots); words(j["skeleton_slots"], skeletonSlots); words(j["surface_to_ground"], grounds);
+    for (const auto& m : j["enemy_slots"].o) for (const auto& kv : m.second.o) { std::vector<std::string> v; if (!kv.second.str().empty()) v.push_back(kv.second.str()); for (const Json& q : kv.second.a) if (!q.str().empty()) v.push_back(q.str()); if (!v.empty()) enemySlots[m.first][kv.first] = v; }
     if (!j["ground_if_none"].str().empty()) groundIfNone = j["ground_if_none"].str();
     return true;
 }

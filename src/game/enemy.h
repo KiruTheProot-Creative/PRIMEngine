@@ -39,6 +39,7 @@ struct EnemyDef {
     bool boss = false;                               // a boss: no finisher on him, hits don't stop his attacks, a big health bar; he does not turn into light when he falls (lumenlight.h)
     SoundUse music;                                  // plays while he fights
     SoundUse talkMusic;                              // a boss with a scene before the fight (cutscene.h): plays while he talks
+    std::string codex;                               // its page in the codex by the page's drawing ("": found by its name, "none": it has none)
     std::string cape;                                // a cape model on his back (cape.h)
     std::string leaves;                              // a boss: the item he leaves behind; his sword stays in the floor, the hero pulls it out
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)

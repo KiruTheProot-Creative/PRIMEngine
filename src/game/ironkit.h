@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 
-struct IronDef { const char* name; int w, h, bx, by; bool middle; uint32_t fill, rim; int look; };   // look: 0 box, 1 edges only, 2 solid, 3 diamond, 4 octagon, 5 round, 6 lantern, 7 corner, 8 beam, 9 arrow, 10 wheel
+struct IronDef { const char* name; int w, h, bx, by; bool middle; uint32_t fill, rim; int look; };   // look: 0 box, 1 edges only, 2 solid, 3 diamond, 4 octagon, 5 round, 6 lantern, 7 corner, 8 beam, 9 arrow, 10 wheel, 11 a lit field of it
 inline const std::vector<IronDef>& ironDefs() {
     static const std::vector<IronDef> v = {
         { "frame", 100, 100, 20, 20, false, 0x3E4148, 0x6A6F7A, 1 }, { "frame_thin", 40, 40, 4, 4, false, 0x3E4148, 0x6A6F7A, 1 },
@@ -27,6 +27,9 @@ inline const std::vector<IronDef>& ironDefs() {
         { "paper", 200, 120, 0, 0, true, 0xBFA777, 0x8A7048, 0 }, { "sign", 300, 110, 0, 0, true, 0x6E4F31, 0x4A331E, 0 }, { "wheel", 316, 316, 0, 0, true, 0x1C1B1C, 0x44474E, 10 },
         { "lock_corner", 16, 16, 0, 0, true, 0xDCD6C8, 0, 7 },
         { "mark_done", 13, 13, 0, 0, true, 0x7D7A70, 0, 3 }, { "mark_light", 13, 13, 0, 0, true, 0xFFFFFF, 0, 5 }, { "mark_quest", 13, 13, 0, 0, true, 0xE8D6B0, 0x8A7048, 3 }, { "mark_todo", 13, 13, 0, 0, true, 0x2A2A2C, 0xE8DCC8, 0 }, { "mark_you", 13, 13, 0, 0, true, 0xB02A1E, 0, 9 },
+        { "book", 520, 282, 0, 0, true, 0x2B2622, 0x6A6F7A, 0 }, { "mark", 64, 30, 12, 12, true, 0x4A2E22, 0x6A4634, 0 }, { "mark_on", 64, 30, 12, 12, true, 0xBFA777, 0xE8D6B0, 0 },
+        { "tabs6_0", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 }, { "tabs6_1", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 }, { "tabs6_2", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 }, { "tabs6_3", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 }, { "tabs6_4", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 }, { "tabs6_5", 640, 49, 0, 0, true, 0x3A3D45, 0x6A6F7A, 8 },
+        { "wheel_lit_0", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_1", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_2", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_3", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_4", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_5", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_6", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 }, { "wheel_lit_7", 316, 316, 0, 0, true, 0x4A4648, 0x44474E, 11 },
         { "item_mana", 32, 36, 0, 0, true, 0x3F6FB4, 0x1C2C48, 0 },
     };
     return v;
@@ -37,7 +40,7 @@ inline int ironFind(const char* name) { const auto& v = ironDefs(); for (int i =
 inline std::vector<uint8_t> ironPlain(const IronDef& d) {
     std::vector<uint8_t> px((size_t)d.w * d.h * 4, 0); const float cx = (d.w - 1) * 0.5f, cy = (d.h - 1) * 0.5f;
     auto put = [&](int x, int y, uint32_t c) { uint8_t* p = &px[((size_t)y * d.w + x) * 4]; p[0] = (uint8_t)(c >> 16); p[1] = (uint8_t)(c >> 8); p[2] = (uint8_t)c; p[3] = 255; };
-    const bool thin = d.w == 100, bar = d.h <= 10; const int wide = thin ? 9 : bar ? 2 : 3, open = d.name[0] == 't' ? d.name[5] - '0' : -1;
+    const bool thin = d.w == 100, bar = d.h <= 10; const int wide = thin ? 9 : bar ? 2 : 3, six = d.look == 8 && d.name[4] == '6', open = d.look == 8 ? d.name[six ? 6 : 5] - '0' : d.look == 11 ? d.name[10] - '0' : -1;
     for (int y = 0; y < d.h; y++) for (int x = 0; x < d.w; x++) {
         const int e = std::min(std::min(x, y), std::min(d.w - 1 - x, d.h - 1 - y)); const float dx = std::fabs(x - cx), dy = std::fabs(y - cy), R = std::min(cx, cy); const bool lit = x == 1 || y == 1;
         switch (d.look) {
@@ -49,9 +52,10 @@ inline std::vector<uint8_t> ironPlain(const IronDef& d) {
         case 5: { const float q = std::sqrt(dx * dx + dy * dy); if (q <= R + 0.2f) put(x, y, q > R - 1 ? 0x0B0B0C : d.rim && q > R - 2.2f ? d.rim : d.fill); break; }
         case 6: { const float u = dx / d.w, t = (float)y / d.h; const bool body = u < 0.11f && t > 0.38f && t < 0.86f, horn = t < 0.5f && std::fabs(u - (0.42f - t * 0.62f)) < 0.028f; if (body || horn) put(x, y, d.fill); break; }
         case 7: if ((x < 3 && y < 14) || (y < 3 && x < 14)) put(x, y, d.fill); break;
-        case 8: { const int t = (x - 191) / 56, in = (x - 191) % 56; const bool box = x >= 191 && t < 5 && in < 32 && y >= 5 && y < 38; if (y >= 29 && y < 39 && !box) put(x, y, y == 29 ? d.rim : y == 38 ? 0x0B0B0C : d.fill); if (box) put(x, y, in < 1 || in > 30 || y == 5 || y == 37 ? 0x0B0B0C : in < 3 || in > 28 || y < 8 || y > 34 ? (t == open ? 0xF4EFE2 : d.rim) : t == open ? 0x474B55 : 0x26272B); break; }
+        case 8: { const int x0 = six ? 164 : 191, t = (x - x0) / 56, in = (x - x0) % 56; const bool box = x >= x0 && t < (six ? 6 : 5) && in < 32 && y >= 5 && y < 38; if (y >= 29 && y < 39 && !box) put(x, y, y == 29 ? d.rim : y == 38 ? 0x0B0B0C : d.fill); if (box) put(x, y, in < 1 || in > 30 || y == 5 || y == 37 ? 0x0B0B0C : in < 3 || in > 28 || y < 8 || y > 34 ? (t == open ? 0xF4EFE2 : d.rim) : t == open ? 0x474B55 : 0x26272B); break; }
         case 9: { const float t = (float)y / (d.h - 1); if (dx <= t * 5.2f + 0.3f && !(y > 8 && dx < (y - 8) * 0.9f)) put(x, y, d.fill); break; }
-        default: { const float q = std::sqrt(dx * dx + dy * dy); if (q > cx) break; uint32_t c = d.fill; if (q > cx - 15 || (q > 57 && q < 66)) c = d.rim; else if (q >= 66) { const float a = std::atan2(y - cy, x - cx), k = (a - 0.3926991f) / 0.78539816f, off = std::fabs(k - std::round(k)) * 0.78539816f * q; if (off < 3) c = 0x33353B; else if (dy > dx * 2.41f && y < cy) c = 0x4A4648; } put(x, y, c); }
+        case 11: { const float q = std::sqrt(dx * dx + dy * dy); if (q < 66 || q > cx - 15) break; const float a = std::atan2(y - cy, x - cx) + 1.5707963f - open * 0.78539816f, k = std::fabs(std::remainder(a, 6.2831853f)); if ((0.3926991f - k) * q > 3) put(x, y, d.fill); break; }
+        default: { const float q = std::sqrt(dx * dx + dy * dy); if (q > cx) break; uint32_t c = d.fill; if (q > cx - 15 || (q > 57 && q < 66)) c = d.rim; else if (q >= 66) { const float a = std::atan2(y - cy, x - cx), k = (a - 0.3926991f) / 0.78539816f, off = std::fabs(k - std::round(k)) * 0.78539816f * q; if (off < 3) c = 0x33353B; } put(x, y, c); }
         }
     }
     return px;

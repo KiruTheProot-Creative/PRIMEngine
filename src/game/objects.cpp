@@ -91,7 +91,7 @@ const char* collideName(Collide c) { return c == Collide::Exact ? "Exact (from i
 const char* kindName(ObjKind k) {
     switch (k) { case ObjKind::Door: return "Door"; case ObjKind::Platform: return "Platform"; case ObjKind::Pickup: return "Pickup"; case ObjKind::Checkpoint: return "Checkpoint";
     case ObjKind::Teleporter: return "Teleporter"; case ObjKind::Trigger: return "Trigger zone"; case ObjKind::Light: return "Light"; case ObjKind::Particles: return "Particles";
-    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; default: return "Prop"; }
+    case ObjKind::Ambient: return "Ambient light"; case ObjKind::Dummy: return "Training dummy"; case ObjKind::Sign: return "Sign"; case ObjKind::Bed: return "Bed"; case ObjKind::Spot: return "NPC spot"; case ObjKind::Chest: return "Chest"; case ObjKind::Lever: return "Lever"; case ObjKind::LoadZone: return "Loading zone"; case ObjKind::Contraption: return "Contraption"; case ObjKind::Enemy: return "Enemy"; case ObjKind::Beacon: return "Beacon"; case ObjKind::Button: return "Button"; case ObjKind::Plate: return "Floor plate"; default: return "Prop"; }
 }
 const char* pickupName(PickupType t) { return t == PickupType::Key ? "Key" : t == PickupType::Collectible ? "Collectible (counted)" : t == PickupType::Item ? "An item (into the pack)" : "Health"; }
 const char* triggerName(TriggerAction a) { return a == TriggerAction::RoomEdge ? "Room edge (closes a room)" : a == TriggerAction::Kill ? "Kill (traps, acid ...)" : a == TriggerAction::Heal ? "Heal" : a == TriggerAction::Checkpoint ? "Checkpoint" : "Show a message"; }
@@ -340,6 +340,7 @@ bool saveObjects(const std::string& path, const std::vector<WorldObject>& objs) 
             f << " use " << U.faceYaw << " " << escText(U.key) << " " << escText(U.opens) << " " << (U.stays ? 1 : 0) << " " << escText(soundUseText(U.sound)) << " " << U.items.size();
             for (const ChestItem& c : U.items) f << " " << c.what << " " << escText(c.name) << " " << c.amount;
             if (U.opensPlace || !U.hold || !U.also.empty()) { f << " works " << U.opensPlace << " " << (U.hold ? 1 : 0) << " " << U.also.size(); for (const UseLink& k : U.also) f << " " << escText(k.name) << " " << k.place; } }
+        if (o.kind == ObjKind::Sign) f << " says " << o.use.faceYaw << " " << escText(o.use.says) << " " << escText(soundUseText(o.use.sound));
         if (!o.door.walk) f << " nowalk";
         if (o.door.hand || o.door.heavy || o.door.keep) f << " hand " << o.door.hand << " " << (o.door.heavy ? 1 : 0) << " " << (o.door.keep ? 1 : 0);
         if (o.pickup.byHand) f << " byhand";
@@ -413,6 +414,7 @@ bool loadObjects(const std::string& path, std::vector<WorldObject>& objs) {
                 if (l >> U.faceYaw >> ky >> op >> st >> sn >> n) { U.key = unescText(ky); U.opens = unescText(op); U.stays = st != 0; soundUseFrom(unescText(sn), U.sound); U.items.clear();
                     for (size_t i = 0; i < n && i < 64; i++) { ChestItem c; std::string nm; if (l >> c.what >> nm >> c.amount) { c.what = std::clamp(c.what, 0, 3); c.name = unescText(nm); U.items.push_back(c); } } }
                 continue; }
+            if (t == "says") { std::string w, sn; if (l >> o.use.faceYaw >> w >> sn) { o.use.says = unescText(w); soundUseFrom(unescText(sn), o.use.sound); } continue; }
             if (t == "tilt") { l >> o.pitch >> o.roll; continue; }
             if (t == "phys") { PhysSettings& P = o.phys; std::string hs;
                 if (l >> P.mode >> P.mass >> P.bounce >> P.friction >> P.water >> P.breakSpeed >> hs) { P.mode = std::clamp(P.mode, 0, 1); P.mass = std::clamp(P.mass, 0.05f, 1000.f); P.bounce = std::clamp(P.bounce, 0.f, 1.f); P.friction = std::clamp(P.friction, 0.f, 2.f); P.water = std::clamp(P.water, 0, 1); soundUseFrom(unescText(hs), P.hitSound); }

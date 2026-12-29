@@ -914,7 +914,7 @@ std::vector<Box3> meshBoxes(const MeshModel& m, int maxCells, bool stillOnly) {
 }
 
 // ------------------------------------------------------------------ built-in looks for helper objects
-std::vector<std::string> builtinShapeNames() { return { "@chest", "@lever", "@button", "@button-wall", "@plate", "@beacon", "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@loadzone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
+std::vector<std::string> builtinShapeNames() { return { "@chest", "@lever", "@sign", "@button", "@button-wall", "@plate", "@beacon", "@health", "@key", "@gem", "@checkpoint", "@teleporter", "@zone", "@loadzone", "@light", "@emitter", "@map-camera", "@map-station", "@enemy-crawler", "@enemy-hopper", "@enemy-flyer", "@enemy-walker", "@enemy-skree", "@enemy-turret", "@save-station", "@ambient", "@grapple-point" }; }
 bool builtinShape(const std::string& name, MeshModel& m) {
     Builder B;
     auto colour = [&](uint32_t c) { Img im = solid(((c >> 16) & 255) / 255.f, ((c >> 8) & 255) / 255.f, (c & 255) / 255.f, 1); int id = (int)B.imgs.size(); B.imgs.push_back(im); return id; };
@@ -970,6 +970,11 @@ bool builtinShape(const std::string& name, MeshModel& m) {
         const double a = 29 * 3.14159265358979 / 180, c = std::cos(a), sn = std::sin(a);   // (it leans from the start)
         for (size_t q = moves; q < B.v.size(); q++) { float* p = B.v[q].p; float* n = B.v[q].n; double y = p[1] - turnAt.y, z = p[2]; p[1] = (float)(turnAt.y + y * c - z * sn); p[2] = (float)(y * sn + z * c);
             double ny = n[1], nz = n[2]; n[1] = (float)(ny * c - nz * sn); n[2] = (float)(ny * sn + nz * c); }
+    }
+    else if (name == "@sign") {   // a wooden sign on a post, its front to +Z
+        int w = colour(0x6B4A2C), d = colour(0x4A321D), i = colour(0x55585E);
+        slab({ -0.06, 0.0, -0.06 }, { 0.06, 1.28, 0.06 }, d); slab({ -0.52, 0.72, 0.06 }, { 0.52, 0.94, 0.12 }, w); slab({ -0.55, 0.95, 0.06 }, { 0.49, 1.17, 0.12 }, w); slab({ -0.55, 0.94, 0.07 }, { 0.52, 0.95, 0.11 }, d);
+        for (double x : { -0.02, -0.02 }) for (double y : { 0.8, 1.03 }) slab({ x, y, 0.12 }, { x + 0.04, y + 0.04, 0.135 }, i);
     }
     else if (name == "@button") {   // a button on a stone post: it goes down under his hand (turned a hair about a far axle: straight, to the eye)
         int s = colour(0x54565A), d = colour(0x3A3C40), g = colour(0xB08A3E);

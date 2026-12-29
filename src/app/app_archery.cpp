@@ -48,6 +48,7 @@ void App::UpdateArrows(double dt) {
                     V3 p = FoePos(o); V3 on; double d = segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, 1.7, 0 }, &on);
                     if (d < 0.4) {
                         if (on.y > p.y + 1.45 && o.kind == ObjKind::Enemy) a.dmg *= 1 + SkillFx("damage_weak_spot") / 100;   // (his head)
+                        if (auto er = enemyRt.find(o.id); er != enemyRt.end() && er->second.spellT > 0) a.dmg *= 1 + SkillFx("damage_bow_afflicted") / 100;   // (a spell hit him a moment ago)
                         FoeHit(o, a.dmg, a.stun, on, p - a.vel); if (a.full) mana = std::min(playRules.maxMana, mana + SkillFx("mana_on_full_draw")); if (auto er = enemyRt.find(o.id); er != enemyRt.end()) { er->second.markT = 5; if (!a.ammo.empty()) er->second.arrows.push_back(a.ammo); }
                         if (!a.spell.empty()) if (const SpellDef* sd = spellBook.find(a.spell); sd && sd->effect == SpellEffect::Bolt && FoeUp(o)) SpellTouch(*sd, o, on);
                         { const EnemyDef* ed = o.kind == ObjKind::Enemy ? enemyBook.find(o.enemy.type) : nullptr; ClipEvent(!ed || ed->blood ? "sword_on_flesh" : "sword_on_bone", on, 0.7f); }

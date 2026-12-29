@@ -21,6 +21,7 @@ static_assert(sizeof(kIcons) / sizeof(*kIcons) == (int)ItemIcon::Count, "icons")
 const char* itemKindName(ItemKind k) { int i = (int)k; return i >= 0 && i < (int)ItemKind::Count ? kKinds[i] : "misc"; }
 const char* itemKindLabel(ItemKind k) { int i = (int)k; return i >= 0 && i < (int)ItemKind::Count ? kKindLabels[i] : "Other"; }
 const char* equipSlotName(EquipSlot s) { int i = (int)s; return i >= 0 && i < (int)EquipSlot::Count ? kSlots[i] : ""; }
+uint32_t itemIconColour(ItemIcon c) { static const uint32_t v[] = { 0xCFD3DA, 0x9A6B43, 0xA88A62, 0x6B4730, 0x7C8088, 0x9E2F2B, 0x9E2F2B, 0xBCA86E, 0x5D5F66, 0xCBBF9E, 0xB07A42, 0xD98A3A, 0xD9CCB0, 0xE6E2D6, 0x33496B, 0x4A4D58, 0x6B4A30, 0x4A3526, 0xD98A3A, 0xC8CCD2, 0xC98D3A, 0x8A6A48, 0x8A6440, 0xB4B4B4, 0x6A8A4A, 0x8A5A3A, 0x9A9CA4, 0x7A5638, 0x8A6440 }; int i = (int)c; return i >= 0 && i < (int)(sizeof v / sizeof *v) ? v[i] : 0xB0B0B0; }
 const char* itemIconName(ItemIcon c) { int i = (int)c; return i >= 0 && i < (int)ItemIcon::Count ? kIcons[i] : "bag"; }
 const char* attrName(int a) { return a >= 0 && a < AttrCount ? kAttrs[a] : ""; }
 bool itemKindWorn(ItemKind k) { return k <= ItemKind::Ring; }

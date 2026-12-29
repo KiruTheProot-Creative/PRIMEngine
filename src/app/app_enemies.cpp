@@ -45,7 +45,7 @@ void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 fr
         auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || SceneWaits(o.id)) return; EnemyRt& r = it->second; if (r.markT > 0) dmg *= 1 + SkillFx("mark_damage") / 100;
         V3 to{ from.x - r.pos.x, 0, from.z - r.pos.z }; const double l = std::max(1e-6, std::hypot(to.x, to.z)), h = r.heading * 3.14159265358979 / 180;
         const double fw = (to.x * std::sin(h) + to.z * std::cos(h)) / l, rt = (to.x * std::cos(h) - to.z * std::sin(h)) / l;
-        const unsigned keep = r.run.sounds; const EnemyState was = r.run.st; const float took = enemyHit(*d, r.run, dmg, stagger, std::fabs(fw) >= std::fabs(rt) ? (fw >= 0 ? 0 : 1) : (rt > 0 ? 3 : 2)); if (took < 0) return;
+        const unsigned keep = r.run.sounds; const EnemyState was = r.run.st; const float took = enemyHit(*d, r.run, dmg, stagger, std::fabs(fw) >= std::fabs(rt) ? (fw >= 0 ? 0 : 1) : (rt > 0 ? 3 : 2)); if (took < 0) return; CodexMeet(*d);
         if (was != EnemyState::Stagger && r.run.st == EnemyState::Stagger) r.run.kneelMul = 1 + SkillFx("stun_time") / 100;
         r.run.sounds |= keep; r.pops.push_back({ took, 0, at }); r.shove = to * (-(r.run.st == EnemyState::Hit || r.run.st == EnemyState::Stagger ? 2.6 : 1.0) / l);
         if (d->blood) SpawnBlood(at, normalize(V3{ -to.x, l * 0.7, -to.z }) * 1.7, r.run.down() ? 40 : 18, 0.9);
@@ -58,7 +58,7 @@ void App::EnemyDied(const WorldObject& o, const EnemyDef& d, bool now) {   // fo
         evSlain.insert(o.id); if (heroLockId == o.id) heroLockId = 0; if (!now && BossFalls(o, d)) return;   // (a boss: his last scene first)
         if (d.boss) evHeld.insert(o.id);   // (a boss stays beaten, also after a rest)
         { LumenLight l; l.lumen = d.lumen; if (LumenTurns(o.id, d) && enemyRt.count(o.id)) lumenLights[o.id] = l; else LumenPay(l); }   // (his light brings them; a boss, the Shifter: at once)
-        Signal(When::Defeated, o.name, d.name);
+        codexHas.beat(CodexKeyOf(d)); Signal(When::Defeated, o.name, d.name);
         for (const WorldObject& z : objects) {   // (a zone whose last enemy this was)
             if (z.kind != ObjKind::Trigger) continue; FrameRef f = ModelOf(z); if (!f) continue; const Box3 b = objectBounds(z, *f); bool mine = false, left = false;
             for (const WorldObject& e : objects) if (e.kind == ObjKind::Enemy && !Gone(e) && e.pos.x >= b.lo.x && e.pos.x <= b.hi.x && e.pos.y >= b.lo.y - 0.5 && e.pos.y <= b.hi.y && e.pos.z >= b.lo.z && e.pos.z <= b.hi.z) { mine |= e.id == o.id; left |= !evSlain.count(e.id); }
@@ -103,7 +103,12 @@ void App::EnemiesReturn() {   // he rested, or came back to life: they all stand
         LumenSettle(true);
         for (auto& kv : worldMem) kv.second.slain.clear(); evSlain.clear(); enemyRt.clear(); enemyEyesFx.clear(); if (heroLockId) heroLockId = 0;
     }
-void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundSet& s = d.sounds[k]; V3 at = r.pos + V3{ 0, 1, 0 }; if (s.empty()) { if (k == EnemyDef::Step) NpcStepSound(r.pos); return; } PlaySoundIn(SND_ENEMIES, s, 1, &at); }
+bool App::EnemySlotSound(const EnemyDef& d, int k, V3 at) {   // no sound of his own set: the timing file's for his model (its name, or how it begins), all of them at once
+        const std::map<std::string, std::vector<std::string>>* m = nullptr; size_t n = 0; for (const auto& kv : clipSounds.enemySlots) if (kv.first.size() > n && d.model.rfind(kv.first, 0) == 0) { m = &kv.second; n = kv.first.size(); }
+        if (!m) return false; auto i = m->find(enemySoundName(k)); if (i == m->end()) return false; bool any = false;
+        for (const std::string& set : i->second) { if (k == EnemyDef::Hurt && set.rfind("sword_hit", 0) == 0) continue; if (const ClipSoundKind* q = clipSounds.find(set)) { PlaySoundIn(SND_ENEMIES, q->sounds, 1, &at); any = true; } } return any;   // (the blade's own sound is played by the blade)
+    }
+void App::EnemySound(const EnemyDef& d, const EnemyRt& r, int k) { const SoundSet& s = d.sounds[k]; V3 at = r.pos + V3{ 0, 1, 0 }; if (s.empty()) { if (EnemySlotSound(d, k, at)) return; if (k == EnemyDef::Step) NpcStepSound(r.pos); return; } PlaySoundIn(SND_ENEMIES, s, 1, &at); }
 
 void App::EnemyHits() {   // his blade (swept since the last frame) or his shield bash against them, once a swing
         if (heroCombat.move == Move::Charge && (heroCombat.piece == Piece::Hold || heroCombat.piece == Piece::Windup) && shieldHas) for (const WorldObject& o : objects) if (IsFoe(o)) { const V3 p = FoePos(o); if (sphereHits(shieldNow, 0.55 * HeroBodyScale(), p, 1.8, 0.35)) heroCombat.touched = true; }   // (running him down)
@@ -128,7 +133,7 @@ bool App::HeroCutBy(const V3 a[2], const V3 b[2]) const {   // the blade touches
     }
 void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   // his blade is on the hero: rolled through, parried, blocked, or it cuts
         if (heroSt.invulnerable || playerInvuln > 0) return;   // (the same swing may still catch him after)
-        r.struck = r.run.swing; const EnemyAttack& a = d.attacks[std::clamp(r.run.atk, 0, (int)d.attacks.size() - 1)];
+        CodexMeet(d); r.struck = r.run.swing; const EnemyAttack& a = d.attacks[std::clamp(r.run.atk, 0, (int)d.attacks.size() - 1)];
         V3 to{ r.pos.x - player.feet.x, 0, r.pos.z - player.feet.z }; const double l = std::max(1e-6, std::hypot(to.x, to.z)); const bool ahead = (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l > 0.2;
         if (heroCombat.parryWindow && ahead) {
             enemyParried(r.run); r.run.kneelMul = (1 + (SkillFx("parry_stun") + SkillFx("stun_time")) / 100) * (Learned("vow_cold_steel") ? 2.f : 1.f); combatParried(heroCombat); webParryMet = true; afterParryT = 4; r.shove = to * (2.2 / l); V3 at = player.feet + to * (0.5 / l) + V3{ 0, 1.2, 0 };
@@ -153,7 +158,7 @@ void App::EnemiesStep(double dt) {
         for (WorldObject& o : objects) {
             if (o.kind != ObjKind::Enemy || Gone(o)) continue; const EnemyDef* d = enemyBook.find(o.enemy.type); if (!d) continue;
             auto mi = meshModels.find(d->model); if (mi == meshModels.end() || !world->loaded(ifloor(o.pos.x), ifloor(o.pos.y), ifloor(o.pos.z))) continue; const MeshModel& m = mi->second;
-            seen.insert(o.id); EnemyRt& r = enemyRt[o.id]; r.markT = std::max(0.f, r.markT - (float)dt); const double k = HeroBodyScale() * d->size, px = pxb * d->size;
+            seen.insert(o.id); EnemyRt& r = enemyRt[o.id]; r.markT = std::max(0.f, r.markT - (float)dt); r.spellT = std::max(0.f, r.spellT - (float)dt); const double k = HeroBodyScale() * d->size, px = pxb * d->size;
             if (!r.run.set) {
                 enemyStart(*d, r.run, o.enemy.heap, evSlain.count(o.id) > 0 || (d->boss && BossBeaten(o.id)), o.id); r.pos = o.pos; r.home = o.pos; r.heading = r.homeHeading = o.yaw - 180; r.gone = r.run.dead && LumenTurns(o.id, *d);   // (beaten before he left: nothing lies there any more)
                 auto e = enemyEyesOf.find(d->model); if (e == enemyEyesOf.end()) enemyEyesOf[d->model] = mc::enemyEyes(m);
@@ -291,6 +296,7 @@ void App::EnemiesWindow() {
             Prop("Name"); ImGui::InputText("##enn", &d.name); done();
             Prop("Model"); if (ImGui::BeginCombo("##enm", d.model.empty() ? "(none)" : d.model.c_str())) { for (const auto& kv : meshModels) if (!kv.second.clips.empty() && ImGui::Selectable(kv.first.c_str(), kv.first == d.model)) { d.model = kv.first; looksLikeEnemy(kv.second, &d.prefix); if (d.attacks.empty()) d.attacks = enemyFromModel(kv.second, d.name).attacks; for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy && o.enemy.type == d.id) o.model = d.model; save = true; } ImGui::EndCombo(); }
             Prop("Sword"); if (ImGui::BeginCombo("##enw", d.weapon.empty() ? "(none: he still cuts)" : d.weapon.c_str())) { if (ImGui::Selectable("(none)", d.weapon.empty())) { d.weapon.clear(); save = true; } for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && ImGui::Selectable(w.name.c_str(), w.name == d.weapon)) { d.weapon = w.name; save = true; } ImGui::SeparatorText("Any model, as his own sword"); for (const auto& kv : meshModels) if (kv.second.clips.empty() && kv.second.sy > 0.8 && kv.second.sx < kv.second.sy && ImGui::Selectable((kv.first + "##m").c_str(), "model:" + kv.first == d.weapon)) { d.weapon = "model:" + kv.first; save = true; } ImGui::EndCombo(); }
+            CodexLoad(); if (codexBook.on()) { const int pg = codexBook.find(d.codex), by = codexBook.pageOf("", d.name, d.model, d.id); auto nm = [&](int q) { return q < 0 ? std::string("none") : codexBook.pages[q].name.empty() ? codexBook.pages[q].key : codexBook.pages[q].name; }; Prop("Codex page"); if (ImGui::BeginCombo("##encx", (d.codex == "none" ? std::string("(none)") : pg >= 0 ? nm(pg) : "By its name: " + nm(by)).c_str())) { if (ImGui::Selectable("By its name", d.codex.empty())) { d.codex.clear(); save = true; } if (ImGui::Selectable("(none)", d.codex == "none")) { d.codex = "none"; save = true; } for (int q = 0; q < (int)codexBook.pages.size(); q++) if (ImGui::Selectable(nm(q).c_str(), pg == q)) { d.codex = codexBook.pages[q].key; save = true; } ImGui::EndCombo(); } }
             Prop("Cape"); if (ImGui::BeginCombo("##encp", d.cape.empty() ? "(none)" : d.cape.c_str())) { if (ImGui::Selectable("(none)", d.cape.empty())) { d.cape.clear(); save = true; } for (const auto& kv : meshModels) if (CapeOf(kv.first) && ImGui::Selectable(kv.first.c_str(), kv.first == d.cape)) { d.cape = kv.first; save = true; } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("A cape model: a grid hanging down, its outside in the left half of its picture, its inside in the right half.\nIt moves by itself (Options > World > Cape physics).");
             if (d.boss) { const ItemDef* it = items.find(d.leaves); Prop("Leaves behind"); if (ImGui::BeginCombo("##enlv", it ? it->name.c_str() : d.leaves.empty() ? "(nothing)" : d.leaves.c_str())) { if (ImGui::Selectable("(nothing)", d.leaves.empty())) { d.leaves.clear(); save = true; } for (const ItemDef& q : items.defs) if (q.kind == ItemKind::Weapon) { ImGui::PushID(q.id.c_str()); if (ImGui::Selectable(q.name.c_str(), q.id == d.leaves)) { d.leaves = q.id; save = true; } ImGui::PopID(); } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("After his end his sword stands in the floor; the hero pulls it out and gets this item."); if (!it && !d.weapon.empty() && ImGui::Button("Make his sword an item")) { BossItem(d); save = true; } }
             if (d.weapon.empty()) Hint("Pick your Basic Sword here so it shows in his hand (the swords come from the Item maker).");

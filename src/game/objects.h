@@ -39,9 +39,9 @@ enum class Collide { Exact, OneBox, None };
 const char* collideName(Collide c);
 
 // (the numbers are saved in the worlds' objects.txt: 9 .. 12 and 14 were the Metroid kinds - map cameras, Map Stations, enemies, Save Stations, grapple points - and load as props)
-enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, Beacon = 23, Button = 24, Plate = 25, COUNT = 26 };
+enum class ObjKind { Prop = 0, Door = 1, Platform = 2, Pickup = 3, Checkpoint = 4, Teleporter = 5, Trigger = 6, Light = 7, Particles = 8, Ambient = 13, Dummy = 15, Bed = 16, Spot = 17, Chest = 18, Lever = 19, LoadZone = 20, Contraption = 21, Enemy = 22, Beacon = 23, Button = 24, Plate = 25, Sign = 26, COUNT = 27 };
 inline bool isZoneKind(ObjKind k) { return k == ObjKind::Trigger || k == ObjKind::LoadZone; }   // a box, not a model: its own size, nothing to bump into
-inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 25); }
+inline bool objKindUsed(int k) { return (k >= 0 && k <= 8) || k == 13 || (k >= 15 && k <= 26); }
 // a bed: where its sleeper lies (an offset from the bed, turned with it, and which way the body points); a spot: an NPC's "stand here and
 // do this" (act: an NpcActivity as a number, npcs.h), facing faceYaw (degrees)
 struct BedSettings { V3 lie{ 0, 0.55, 0 }; float lieYaw = 0; };
@@ -59,6 +59,7 @@ struct UseSettings {
     int opensPlace = 0; std::vector<UseLink> also;    // where to (as UseLink's), and what else it works
     bool hold = true;                                 // a floor plate: only while something stands on it (else: each step onto it is a press)
     SoundUse sound;                                   // its own sound (none: the game's)
+    std::string says;                                 // a sign: what is written on it (its first line the biggest, when there are more)
 };
 // an ambient light (like Skyrim's lighting templates): it fills the room it stands in (through the air, up to the walls and doors) with its
 // own base light - a colour from each direction - its own fog, and its own colour look while you are in it

@@ -19,6 +19,7 @@ struct ClipSounds {
     std::map<std::string, ClipSoundKind> sets;
     std::map<std::string, std::vector<ClipMark>> clips, finishers;     // finishers: by the hero's clip
     std::map<std::string, std::string> events, playerSlots, skeletonSlots, grounds;   // what happens -> a set; grounds: a surface's name -> the ground's
+    std::map<std::string, std::map<std::string, std::vector<std::string>>> enemySlots;   // by model: what happens -> its sets (several: all of them at once)
     std::string groundIfNone = "rock";
     bool empty() const { return sets.empty(); }
     bool read(const std::string& json, std::string* err = nullptr);    // adds a file to what is here (a set or a clip in both: the later one)

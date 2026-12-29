@@ -32,6 +32,7 @@ struct SaveGame {
     struct Shifted { int phase = 1, looks = 0, need = 0; bool beaten = false; int wave = 1; double rest = 0; };
     std::map<std::string, Shifted> shifter;           // how far the Shifter of each dark zone is ("world|zone"; shifter.h)
     std::string habits;                               // what the finished Shifter has learned about how he fights (twin.h, Habits::text())
+    std::string codex;                                // CodexKnown::text()
     std::set<std::string> met;                        // the NPCs the keeper has talked to (their ids)
     std::map<std::string, WorldMemory> worlds;        // what happened in each world (events that ran, locks, doors, broken blocks)
     std::map<std::string, std::map<uint32_t, float>> taken;   // the pickups taken in each world (< 0: gone for good, else seconds until it is back)
