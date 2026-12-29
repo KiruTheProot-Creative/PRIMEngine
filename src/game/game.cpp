@@ -179,7 +179,7 @@ void Player::update(const World& w, const Controls& c, double dt, const PlayerRu
     if (c.left) mv = mv - rt;
     double stickAmt = 1;
     if (c.stick) { mv = fw * (double)c.stickY + rt * (double)c.stickX; stickAmt = std::min(1.0, length(mv)); }
-    double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : c.targeting ? std::max(0.05f, r.targetSpeed) * c.targetMul : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed);   // blocks per second
+    double speed = flying ? (c.sprint ? 21.6 : 10.9) : c.crouch ? std::max(0.05f, r.crouchSpeed) : c.targeting ? std::max(0.05f, r.targetSpeed) * c.targetMul : (c.sneak ? r.walkSpeed * 0.3 : (c.sprint && r.canSprint) ? r.sprintSpeed : r.walkSpeed) * std::clamp(c.groundMul, 0.1, 2.0);   // blocks per second
     bool jumpEdge = c.jump && !jumpPrev; jumpPrev = c.jump;
     jumpedOut = false;
     if (length(mv) > 0) mv = normalize(mv) * speed * (c.stick ? std::clamp(stickAmt * 1.25, 0.3, 1.0) : 1.0);   // (a stick pushed a little: slower)
@@ -279,7 +279,7 @@ bool GameSettings::save(const std::string& path) const {
       ;
     f << "\nstamina " << p.maxStamina << " " << p.staminaRegen << " " << p.staminaDelay << " " << (p.staminaLimits ? 1 : 0) << " " << p.costRoll << " " << p.costBackstep << " " << p.costLight << " " << p.costHeavy << " " << p.costBash << " " << p.costJump << " " << p.costSprint
       << "\nmana " << p.maxMana;
-    f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\nhair_style " << (p.hairStyle.empty() ? "-" : p.hairStyle) << "\n";
+    f << "\nbody " << p.bodyScale << " " << 0 << " " << p.bodyTurn << "\nhead_follow " << p.headFollow << "\nbody_model " << (p.bodyModel.empty() ? "-" : p.bodyModel) << "\nhair_style " << (p.hairStyle.empty() ? "-" : p.hairStyle) << "\n";
     for (const WeaponDef& w : weapons) f << "weapon " << weaponLine(w) << "\n";
     f << "equip " << escText(equipSword.empty() ? "-" : equipSword) << " " << escText(equipShield.empty() ? "-" : equipShield) << "\n";
     f << "hip_lantern " << escText(lantern.model.empty() ? "-" : lantern.model) << " " << lantern.size << " " << lantern.at[0] << " " << lantern.at[1] << " " << lantern.at[2] << " " << lantern.light << " " << lantern.color << "\n";
@@ -311,6 +311,7 @@ bool GameSettings::load(const std::string& path) {
         else if (k == "target_speed") { f >> p.targetSpeed; p.targetSpeed = std::clamp(p.targetSpeed, 0.05f, 20.f); }
         else if (k == "crouch") { f >> p.crouchHeight >> p.crouchSpeed; p.crouchHeight = std::clamp(p.crouchHeight, 0.3f, 1.f); p.crouchSpeed = std::clamp(p.crouchSpeed, 0.05f, 20.f); }
         else if (k == "move_feel") { f >> p.accelTime >> p.stopTime >> p.airControl; p.accelTime = std::clamp(p.accelTime, 0.f, 2.f); p.stopTime = std::clamp(p.stopTime, 0.f, 2.f); p.airControl = std::clamp(p.airControl, 0.f, 1.f); }
+        else if (k == "head_follow") { f >> p.headFollow; p.headFollow = std::clamp(p.headFollow, 0.f, 1.f); }
         else if (k == "body") { float back; f >> p.bodyScale >> back >> p.bodyTurn; }
         else if (k == "weapon") { std::string rest; std::getline(f, rest); WeaponDef w; if (weaponFromLine(rest, w)) weapons.push_back(w); }
         else if (k == "title_screen") { int on = 1; std::string a, b; f >> on >> titleLoop >> a >> b; titleScreen = on != 0; titleLoop = std::clamp(titleLoop, 0.f, 3600.f); titleFont = unescText(a); titleMusic = unescText(b); if (titleFont == "-") titleFont.clear(); if (titleMusic == "-") titleMusic.clear(); }

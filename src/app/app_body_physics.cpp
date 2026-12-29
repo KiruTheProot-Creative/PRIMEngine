@@ -162,8 +162,11 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (stam.value <= 1) heroWinded = true; else if (stam.value >= stam.max * 0.6f) heroWinded = false;
             hi.winded = playMode && heroWinded;
         }
+        if (heroClipsNow.guardJumps != heroGuardJumps) { heroGuardJumps = heroClipsNow.guardJumps; if (heroSt.wAir > 0.01f) { heroSetFrom = heroPoseLast; heroSetXf = 0; } }   // (locking on or letting go in mid-air: a short blend)
         if (set != heroSetNow) { heroSetFrom = heroPoseLast; heroSetXf = 0; heroSetNow = set; }
         if (heroLedge) { heroSetXf = 1; heroGuardW = 0; }   // (on a ledge or climbing: his hands are free at once - those clips stand elsewhere, a change of set mustn't blend into them)
+        heroStair = player.onGround && !heroLedge && !heroSwim && !stairClips.clips.empty() ? stairsAt(*world, player.feet) : StairSpot{};
+        hi.stairs = stairClips.clips.empty() ? nullptr : &stairClips; hi.stair = heroStair.kind; hi.stairWay = stairWay(heroStair, player.vel); hi.stairU = heroStair.s * hi.stairWay;
         std::vector<double> pose = heroPose(m, heroClipsNow, heroSt, hi);
         if (heroSetXf < 1 && heroSetFrom.size() == pose.size()) {
             heroSetXf = std::min(1.f, heroSetXf + (float)dt / 0.25f); float k = heroSetXf * heroSetXf * (3 - 2 * heroSetXf);
@@ -187,7 +190,9 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             if (caster && playMode && heroKeyAttack && !heroCastKeyPrev && !FinisherOn()) CastReadied();   // (a staff or a wand: Attack casts the readied spell)
             heroCastKeyPrev = heroKeyAttack;
             ci.attack = heroKeyAttack && !HeroBowWeapon() && !caster; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
-            ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
+            const bool guardJump = heroClipsNow.guardJumps && (heroSt.wAir > 0.01f || heroSt.shot == HeroShot::JumpStart || heroSt.shot == HeroShot::Land);   // (v49: the jump out of the stance has its own guard, legs and all)
+            if (guardJump) { heroCombat.wGuard = std::max(0.f, heroCombat.wGuard - (float)dt * 12); heroCombat.tGuard = 0; }
+            ci.stance = (!weaponMoves || heroLocked) && !guardJump;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSwim || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge && !heroSwim; }
             if (heroSt.rolling && heroSt.rollDir != 2 && heroKeyAttack && !heroRollAtk) heroRollCut = Learned(two ? "gs_rise_slam" : "rise_slam") && HeroArmed(WeaponKind::Sword) && !heroLedge && !heroSwim; heroRollAtk = heroKeyAttack;   // (Attack in a roll: the slam, once he is round)
             if (heroSt.rolling && heroSt.rollDir != 2) { heroSinceRoll = 0; afterRollT = 1.5f; const float L = heroSt.shotClip >= 0 && heroSt.shotClip < (int)m.clips.size() ? m.clips[heroSt.shotClip].length : 16 / 24.f; if (heroRollCut && heroSt.shotT >= L * 0.75f) { heroSt.shot = HeroShot::None; heroSt.shotW = 0; heroSt.rolling = heroSt.invulnerable = false; heroSt.rollMove = 0; ci.attack = true; heroRollCut = false; } } else heroRollCut = false;
@@ -253,6 +258,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
+        HeroLooks(m, pose, dt);
         if (deathFin.which >= 0) DeathFinPose(m, pose, dt);   // (an enemy finishes him)
         HeroClipSounds(m, dt);
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
@@ -282,6 +288,11 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 double drop = player.feet.y - gh.py, ny = hitNormal(gh).y; if (drop > 0 && drop <= (ny > 0.4 && ny < 0.999 ? player.halfW * 2.1 : player.halfW * 1.1) + 0.02) want = drop;
             }
             heroSink += (want - heroSink) * std::min(1.0, dt * 20); at.pos.y -= heroSink;
+            if (heroStair.kind && heroSt.wStair > 0) at.pos.y += (heroStair.line - at.pos.y) * heroSt.wStair;   // on stairs he glides along the line through the middles of the treads (his clip lifts each foot onto its step)
+            // a step up or down (a slab, the edge of a flight): his box jumps onto it in one frame, he himself is lifted softly
+            const double moved = at.pos.y - heroDrawnY, most = std::hypot(player.vel.x, player.vel.z) * dt * 1.1 + std::fabs(player.vel.y) * dt + 0.12; heroDrawnY = at.pos.y;
+            if (heroLedge || heroSwim || std::fabs(moved) > 0.75) heroLift = 0; else if (std::fabs(moved) > most) heroLift = std::clamp(heroLift - moved, -0.65, 0.65);
+            at.pos.y += heroLift; heroLift *= std::exp(-dt / 0.045);
         }
         if (heroLedge == 4) { at.pos = heroClimb.drawAt; at.yaw = heroClimb.drawYaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (climbing)
         else if (heroLedge) { at.pos = heroLedgeAt.edge; at.yaw = heroLedgeAt.yaw * 180 / 3.14159265358979 + r.bodyTurn; }   // (the ledge clips are posed from the edge)
@@ -363,6 +374,25 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         }
         UpdateDummies(dt);
         UpdateArrows(dt);
+    }
+
+V3 App::FoeFace(const WorldObject& o) const {   // a foe's face (his model's head; none: near the top of him)
+        if (auto it = enemyRt.find(o.id); o.kind == ObjKind::Enemy && it != enemyRt.end()) {
+            if (auto mi = meshModels.find(o.model); mi != meshModels.end() && !it->second.run.hidden) for (const BodyBox& b : it->second.body) if (b.part >= 0 && b.part < (int)mi->second.parts.size() && mi->second.parts[b.part].name == "head") return b.c;
+            return FoePos(o) + V3{ 0, it->second.tall * 0.85, 0 };
+        }
+        return FoePos(o) + V3{ 0, 1.5, 0 };
+    }
+void App::HeroLooks(const MeshModel& m, std::vector<double>& pose, double dt) {   // locked on: his face stays on the enemy; else his head turns a little after the camera
+        HeadWant w; const double PI = 3.14159265358979; const HeroShot sh = heroSt.shot;
+        w.allowed = playMode && !FinisherOn() && !heroLedge && !heroSwim && !heroResting && !scene.on && !talk.on && !play.dead() && !heroSt.rolling
+            && (sh == HeroShot::None || sh == HeroShot::JumpStart || sh == HeroShot::Land || sh == HeroShot::RunStop || sh == HeroShot::LandRun || sh == HeroShot::CrouchEnter || sh == HeroShot::CrouchExit || sh == HeroShot::Turn);
+        if (heroLocked && heroLockId) for (const WorldObject& o : objects) if (o.id == heroLockId) {
+            const V3 d = FoeFace(o) - (player.feet + V3{ 0, playRules.height * 0.9, 0 }); const double l = std::hypot(d.x, d.z);
+            if (l > 0.25) { w.foe = true; w.foeYaw = (std::atan2(d.x, d.z) - heroYaw) * 180 / PI; w.foePitch = std::atan2(d.y, l) * 180 / PI; } break; }
+        const bool busy = heroBow.aiming() || heroBow.stage == BowState::Release || heroCombat.move != Move::None;   // (aiming, swinging: his clip looks where it goes)
+        w.follow = busy || heroLocked ? 0 : game.player.headFollow; w.camYaw = (player.yaw - heroYaw) * 180 / PI; w.camPitch = (player.pitch + 0.2) * 180 / PI;   // (the camera hangs a little above him: that much down is straight ahead)
+        headLook(m, pose, heroHead, w, game.player.bodyTurn, dt);
     }
 
 double App::HeroBodyScale() const {

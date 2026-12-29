@@ -1,5 +1,6 @@
 // heroanim.cpp : ZS-Engine's hero animator (heroanim.h).
 #include "heroanim.h"
+#include "stairs.h"
 #include <algorithm>
 #include <cmath>
 
@@ -33,7 +34,7 @@ static std::vector<double> at(const MeshModel& m, int c, float t, bool loop) {
 
 bool heroJump(const MeshModel& m, const HeroClips& c, HeroState& s) {
     if (s.shot == HeroShot::Roll || s.shot == HeroShot::JumpStart || s.air > 0.1f) return false;
-    s.runJump = s.speedPx > c.runPx * 0.75f && m.findClip(c.runJumpStart) >= 0;   // (taken at a jog or faster: the running jump)
+    s.runJump = !c.guardJumps && s.speedPx > c.runPx * 0.75f && m.findClip(c.runJumpStart) >= 0;   // (taken at a jog or faster: the running jump)
     int cj = m.findClip(s.runJump ? c.runJumpStart : c.jumpStart);
     if (cj < 0 || c.pushOff <= 0) { s.pushOffNow = true; s.pushed = true; if (cj < 0) return true; }   // (no wind-up: up at once)
     else s.pushed = false;
@@ -182,7 +183,25 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
     s.phase = std::fmod(s.phase + sp * dt / cyc, 1.f);
     auto stride = [&](float& ph, int ci, float px) { if (ci >= 0) ph = std::fmod(ph + sp * dt / std::max(1.f, px * lenOf(m, ci)), 1.f); };   // (each loops whole at its own speed)
     stride(s.phaseCrouch, ccw, c.crouchPx); stride(s.phaseBack, cb, c.backPx); stride(s.phaseSide, csl >= 0 ? csl : csr, c.strafePx);
-    s.tIdle += dt;
+    s.tIdle += dt; if (c.guardJumps && in.lockedOn && s.shot == HeroShot::Land) s.tIdle = 0;   // (the stance goes on from its first frame: that is where the landing ends)
+    int stW = -1, stR = -1;   // on stairs: the clip's place comes from his place on them, so every foot stands on its step
+    {
+        const bool on = in.stairs && in.stair && in.stairWay && in.onGround && !in.crouch && !in.lockedOn && !in.swim && !in.ledge && m.findClip(StairClips::name(in.stair, in.stairWay, false)) >= 0 && in.stairs->find(StairClips::name(in.stair, in.stairWay, false));
+        const bool fresh = on && (s.wStair <= 0.01f || in.stair != s.stairKind || in.stairWay != s.stairWay);
+        if (on) { s.stairKind = in.stair; s.stairWay = in.stairWay; s.stairU = in.stairU; } else s.stairU += sp * px * dt;   // (just off them: the stride goes on while it fades)
+        s.wStair = approach(s.wStair, on ? 1.f : 0.f, 1 / 0.15f, dt);
+        const std::string nw = StairClips::name(s.stairKind, s.stairWay, false), nr = StairClips::name(s.stairKind, s.stairWay, true);
+        const StairClips::One* w = in.stairs && s.wStair > 0 ? in.stairs->find(nw) : nullptr, *r = in.stairs && s.wStair > 0 ? in.stairs->find(nr) : nullptr;
+        if (w) stW = m.findClip(nw); if (r) stR = m.findClip(nr);
+        if (stW >= 0) {
+            if (stR >= 0) { const double mid = std::sqrt((double)w->speed * r->speed), v = sp * px; if (fresh && s.wStair < 0.2f) { s.stairJog = v > mid; s.wStairRun = s.stairJog ? 1.f : 0.f; } else if (v > mid * 1.08) s.stairJog = true; else if (v < mid * 0.92) s.stairJog = false; } else s.stairJog = false;
+            s.wStairRun = approach(s.wStairRun, s.stairJog ? 1.f : 0.f, 6, dt);
+            const StairClips::One& g = s.stairJog ? *r : *w; const int treads = s.stairKind == 5 ? 1 : s.stairKind; auto step = [&](const StairClips::One& q, int off) { const float f = stairPhase(q, s.stairU + (double)off / treads) * q.falls * 0.5f; return f - std::floor(f); };
+            if (fresh) { float best = 9; for (int o = 0, n = std::max(1, (int)std::lround(g.stride * treads)); o < n; o++) { const float d = std::fabs(std::remainder(step(g, o) - s.phase, 1.f)); if (d < best - 1e-4f) { best = d; s.stairOff = o; } } }   // (the tread his foot is nearest to coming down on)
+            s.stairWalkPh = stairPhase(*w, s.stairU + (double)s.stairOff / treads); if (stR >= 0) s.stairRunPh = stairPhase(*r, s.stairU + (double)s.stairOff / treads);
+            if (s.wStair > 0.5f) s.phase = step(g, s.stairOff);   // (his arms, and the stride he goes on with after them)
+        }
+    }
     // locked on: backwards and sideways have their own clips (otherwise he always faces where he goes)
     float wantB = 0, wantL = 0, wantR = 0;
     const bool eight = c.eight && in.lockedOn; const float eightPx = eight ? eightWays(c, s, in, sp, dt) : c.guardPx;
@@ -206,6 +225,11 @@ std::vector<double> heroPose(const MeshModel& m, const HeroClips& c, HeroState& 
         std::vector<double> mv = cw >= 0 ? at(m, cw, s.phase * lenOf(m, cw), true) : at(m, cr, s.phase * lenOf(m, cr), true);
         if (cr >= 0 && cw >= 0) mixPose(m, mv, at(m, cr, s.phase * lenOf(m, cr), true), s.wRun);
         if (s.wSprint > 0) mixPose(m, mv, at(m, cs, s.phase * lenOf(m, cs), true), s.wSprint);
+        if (s.wStair > 0 && stW >= 0) {   // stairs: all of him; with a weapon out only his hips and legs, the rest is the weapon's own walk at the same foot
+            std::vector<double> q = at(m, stW, s.stairWalkPh * lenOf(m, stW), true); if (stR >= 0) mixPose(m, q, at(m, stR, s.stairRunPh * lenOf(m, stR), true), s.wStairRun);
+            int torso = -1; if (c.walk != HeroClips().walk) for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == "torso") { torso = i; break; }
+            for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < mv.size(); i++) { bool up = false; if (torso >= 0) for (int k = (int)i, g = 0; k >= 0 && g < 64; k = m.parts[k].parentPart, g++) if (k == torso) { up = true; break; } if (!up) partMix(&mv[i * 9], &q[i * 9], s.wStair, m.parts[i].order); }
+        }
         // backwards and sideways: their own strides (their own speeds)
         float sideK = 0;
         if (s.wBack > 0) mixPose(m, mv, at(m, cb, s.phaseBack * lenOf(m, cb), true), s.wBack);
@@ -422,6 +446,9 @@ HeroClips heroClipSet(const MeshModel& m, const HeroClips& base, const std::stri
                              &c.hitFront, &c.hitBack, &c.hitLeft, &c.hitRight };
     for (std::string* n : names) if (m.findClip(prefix + *n) >= 0) *n = prefix + *n;
     if (lockedOn) {
+        std::string* jumps[] = { &c.jumpStart, &c.jumpRise, &c.jumpFall, &c.jumpLand }; const std::string* plain[] = { &base.jumpStart, &base.jumpRise, &base.jumpFall, &base.jumpLand };   // (v49: jumps out of the fighting stance)
+        c.guardJumps = true; for (const std::string* n : plain) c.guardJumps = c.guardJumps && m.findClip(prefix + "guard_" + *n) >= 0;
+        if (c.guardJumps) for (int i = 0; i < 4; i++) *jumps[i] = prefix + "guard_" + *plain[i];
         if (m.findClip(prefix + "guard") >= 0) c.idle = prefix + "guard"; else if (m.findClip("ss_guard") >= 0) c.idle = "ss_guard";
         if (m.findClip(prefix + "walk_guard") >= 0) c.walk = prefix + "walk_guard";
     }

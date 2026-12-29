@@ -88,6 +88,11 @@ void App::LoadClipSounds() {   // every *sounds*.json in the project's folder or
             auto it = best.find(base); if (it == best.end() || v >= it->second.first) best[base] = { v, dir + "/" + n };
         }
         for (const auto& kv : best) { std::string t, err; const std::string n = fs::u8path(kv.second.second).filename().u8string(); if (vfsRead(kv.second.second, t) && clipSounds.read(t, &err)) clipSoundFiles.push_back(n); else clipSoundsError += n + ": " + (err.empty() ? "can't be read" : err) + "\n"; }
+        {   // Lorey's stair clips (stairs_v2.json): how each lies on the steps, and its footsteps
+            stairClips = StairClips{}; int v = -1; std::string file; for (const VfsEntry& e : vfsList(projectDir)) { const std::string n = fs::u8path(e.name).filename().u8string(), l = Lower(n); if (e.dir || l.rfind("stairs_v", 0) != 0 || l.size() < 14 || l.compare(l.size() - 5, 5, ".json") != 0) continue; if (const int q = std::atoi(l.c_str() + 8); q > v) { v = q; file = n; } }
+            std::string t, err; if (!file.empty()) { if (!vfsRead(projectDir + "/" + file, t) || !stairClips.read(t, &err)) { stairClips = StairClips{}; LogW("The stairs file can't be read: " + file + " " + err); } }
+            for (const auto& kv : stairClips.sounds) if (!clipSounds.clips.count(kv.first)) clipSounds.clips[kv.first] = kv.second;
+        }
     }
 
 void App::PlayClipSet(const std::string& set, float vol, float pitch, const V3* at) {

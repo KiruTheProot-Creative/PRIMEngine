@@ -41,6 +41,7 @@ struct ClipListener {   // remembers where each clip was; tells what sounds now
     void step(const ClipSounds& c, const std::vector<ClipNow>& now, float dt, std::vector<const ClipMark*>& out);
 };
 // what a clip (or a finisher) sounds between two moments (seconds): marks after `from`, up to `to`
+std::vector<ClipMark> clipMarksFrom(const struct Json& list);   // a clip's sounds as the files have them
 void clipMarks(const std::vector<ClipMark>& marks, float fps, float from, float to, std::vector<const ClipMark*>& out);
 
 }

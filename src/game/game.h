@@ -132,6 +132,7 @@ struct Controls { bool forward = false, back = false, left = false, right = fals
                   bool crouch = false;                              // crouched: the crouch speed (the body's size: Player::crouched)
                   bool targeting = false;                           // the target button held (Zelda style): the targeting speed
                   bool orbit = false; V3 orbitAround{ 0, 0, 0 };   // lock-on: strafing alone circles this point at the same distance
+                  double groundMul = 1;                             // on foot, walking or sprinting: his speed times this (stairs)
                   double targetMul = 1;                             // ... times this (Lorey's v34 locked-on clips are made for a quicker step)
                   bool push = false; V3 pushVel{ 0, 0, 0 };         // moved by something else this frame (a roll): this sideways speed, nothing from the keys
                   bool stick = false; float stickX = 0, stickY = 0;   // a controller's stick: which way (x right, y ahead) and how far (a little: slower)
@@ -165,6 +166,7 @@ struct PlayerRules {
     std::string bodyModel;                            // "": none
     std::string hairStyle;                            // the body model's hair style by name (hair_<style>_... in Blockbench); "": the one the file shows
     float bodyScale = 0;                              // 0: as tall as the hero
+    float headFollow = 0.5f;                          // his head turns after the camera (0 not at all .. 1 all the way a neck goes)
     float bodyTurn = 180;                             // added to where he faces (degrees): 180 for a model whose front is its own -z
     // set while playing (armour, gear - from the hero's things later); not saved with the rules
     float damageTaken = 1;                            // how much of the damage gets through

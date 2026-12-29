@@ -48,6 +48,8 @@
 #include "../src/core/logfile.h"
 #include <thread>
 #include "../src/game/hiplantern.h"
+#include "../src/game/stairs.h"
+#include "../src/game/headlook.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -3568,6 +3570,55 @@ int main() {
         // a zip: one file stored, one packed
         const char* z64 = "UEsDBBQAAAAAAIm0l12GphA2BQAAAAUAAAAMAAAAc291bmRzL2EudHh0aGVsbG9QSwMEFAAAAAgAibSXXVHOsgoIAAAA9AEAAAwAAABzb3VuZHMvYi50eHSrqBgFIw0AAFBLAQIUAxQAAAAAAIm0l12GphA2BQAAAAUAAAAMAAAAAAAAAAAAAACAAQAAAABzb3VuZHMvYS50eHRQSwECFAMUAAAACACJtJddUc6yCggAAAD0AQAADAAAAAAAAAAAAAAAgAEvAAAAc291bmRzL2IudHh0UEsFBgAAAAACAAIAdAAAAGEAAAAAAA=="; std::string zb; { const auto v = base64Decode(z64); zb.assign(v.begin(), v.end()); } std::vector<ZipItem> zi; std::string ze; const bool zok = unzip(zb, zi, ze); CHECK(zok && zi.size() == 2 && zi[0].name == "sounds/a.txt" && zi[0].data == "hello" && zi[1].data == std::string(500, 'x'), "zip: read"); if (zb.size() > 60) zb[45] ^= 1; CHECK(!unzip(zb, zi, ze) && !unzip("nonsense", zi, ze) && !unzip("", zi, ze), "zip: a damaged one is refused");
     }
+    {   // his head: on the enemy whatever his chest does, else a little after the camera
+        MeshModel m; for (const char* n : { "torso", "head" }) { MeshPart q{}; q.name = n; for (int k = 0; k < 4; k++) q.parent[k * 5] = 1; for (int k = 0; k < 3; k++) q.s[k] = 1; q.parentPart = m.parts.empty() ? -1 : 0; m.parts.push_back(q); } m.update();
+        double worst = 0, y = 0, p = 0; for (double twist : { 0.0, 40.0, -35.0 }) for (double lean : { 0.0, 15.0 }) for (double want : { -30.0, 0.0, 25.0 }) { HeadLook s; HeadWant w; w.foe = true; w.foeYaw = want; w.foePitch = 8; std::vector<double> q; for (int f = 0; f < 90; f++) { q = m.pose(-1, 0); q[4] = twist; q[3] = lean; headLook(m, q, s, w, 180, 1 / 60.0); } headFaces(m, q, 180, y, p); worst = std::max({ worst, std::fabs(y - want), std::fabs(p - 8) }); }
+        CHECK(worst < 1.5, "locked on, his face stays on the enemy while his chest turns and leans (off by %.2f degrees at most)", worst);
+        auto cam = [&](double yaw, double follow, bool allowed) { HeadLook s; HeadWant w; w.camYaw = yaw; w.follow = follow; w.allowed = allowed; std::vector<double> q; for (int f = 0; f < 120; f++) { q = m.pose(-1, 0); headLook(m, q, s, w, 180, 1 / 60.0); } headFaces(m, q, 180, y, p); return y; };
+        const double half = cam(40, 0.5, true), none = cam(40, 0, true), back = cam(178, 0.5, true), off = cam(40, 0.5, false); CHECK(std::fabs(half - 20) < 1 && std::fabs(none) < 0.1 && std::fabs(back) < 0.1 && std::fabs(off) < 0.5, "else half way after the camera; not when it looks at his face, and not in a roll (%.1f %.1f %.1f %.1f)", half, none, back, off);
+        HeadLook s; HeadWant w; w.foe = true; double most = 0, last = 0; for (int f = 0; f < 120; f++) { w.foeYaw = f < 60 ? -50 : 50; std::vector<double> q = m.pose(-1, 0); headLook(m, q, s, w, 180, 1 / 60.0); headFaces(m, q, 180, y, p); if (f) most = std::max(most, std::fabs(y - last)); last = y; } CHECK(most < 25, "another enemy: his head turns over, it doesn't jump (%.1f degrees a frame at most)", most);
+    }
+    {   // the hero on stairs: which flight is under him, the line he glides along, the clip's place from his place
+        BlockRegistry r; registerBuiltinBlocks(r); World w(r); w.stream({ 0, 0, 0 }, 3, 2, 100000); const Shapes& Q = Shapes::get(); const BlockId st = r.find("stone");
+        for (int x = -20; x < 20; x++) for (int z = -20; z < 20; z++) for (int y = -3; y < 20; y++) w.set(x, y, z, y < 0 ? st : AIR);
+        auto rotUp = [&](int sh, int dx, int dz) { for (int q = 0; q < 24; q++) { World t(r); t.stream({ 0, 0, 0 }, 1, 1, 1000); for (int x = -2; x < 3; x++) for (int z = -2; z < 3; z++) for (int y = -2; y < 5; y++) t.set(x, y, z, AIR); t.set(0, 0, 0, makeBlock(st, sh, q)); const StairSpot s = stairsAt(t, { 0.5 - dx * 0.1, 0.5, 0.5 - dz * 0.1 }); if (s.kind && s.up.x == dx && s.up.z == dz) return q; } return -1; };
+        int seen = 0, lineBad = 0, jumps = 0, ends = 0, wrongWay = 0; const char* names[] = { "stairs", "stairs3", "stairs4" };
+        for (int k = 0; k < 3; k++) for (const auto& d : { std::pair<int, int>{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) {
+            const int sh = Q.find(names[k]), q = rotUp(sh, d.first, d.second), n = k + 2; if (q < 0) { wrongWay++; continue; } const int cx = 0, cz = 0;
+            for (int i = 0; i < 6; i++) for (int l = -1; l <= 1; l++) for (int y = 0; y <= i; y++) w.set(cx + d.first * i + (d.first ? 0 : l), y, cz + d.second * i + (d.second ? 0 : l), y == i ? makeBlock(st, sh, q) : st);
+            for (int i = 6; i < 10; i++) for (int l = -1; l <= 1; l++) for (int y = 0; y < 6; y++) w.set(d.first * i + (d.first ? 0 : l), y, d.second * i + (d.second ? 0 : l), st);
+            Player p; p.feet = { 0.5 - d.first * 2, 0, 0.5 - d.second * 2 }; p.vel = { 0, 0, 0 }; p.flying = false; p.yaw = std::atan2((double)d.first, (double)d.second); Controls c; c.forward = true; PlayerRules pr; pr.walkSpeed = 2.1f; double was = -1, wasS = 0, top = 0;
+            for (int f = 0; f < 60 * 9; f++) {
+                p.update(w, c, 1 / 60.0, pr); top = std::max(top, p.feet.y); const StairSpot s = stairsAt(w, p.feet); const double at = p.feet.x * d.first + p.feet.z * d.second - (d.first + d.second > 0 ? 0 : -1);   // (0: where the first step begins)
+                const double want = at + 0.5 / n; const bool in = want > 0.01 && want < 5.99 && p.onGround;
+                if (in) { seen++; if (s.kind != n || std::fabs(s.line - want) > 1e-6 || s.up.x != d.first || s.up.z != d.second) lineBad++; else { if (stairWay(s, p.vel) != 1) wrongWay++; if (was >= 0 && std::fabs(s.line - was) > 2.2 / 60) jumps++; if (was >= 0 && s.s < wasS) jumps++; } was = s.line; wasS = s.s; } else if (s.kind && (want < -0.01 || want > 6.01)) ends++;
+            }
+            if (top < 5.9) ends++;
+            for (int x = -12; x < 13; x++) for (int z = -12; z < 13; z++) for (int y = 0; y < 8; y++) w.set(x, y, z, AIR);
+        }
+        CHECK(seen > 1500 && lineBad == 0 && jumps == 0 && ends == 0 && wrongWay == 0, "stairs of 2, 3 and 4 steps are known under him in all four directions, and he glides up one straight line (%d frames, %d wrong, %d jumps, %d beside them, %d ways wrong)", seen, lineBad, jumps, ends, wrongWay);
+        // slab stairs: slab, block, slab, block
+        const int half = Q.find("half"); for (int i = 0; i < 8; i++) for (int l = -1; l <= 1; l++) for (int y = 0; y <= i / 2; y++) w.set(i, y, l, y < i / 2 || i % 2 ? st : makeBlock(st, half, 0)); for (int i = 8; i < 11; i++) for (int l = -1; l <= 1; l++) for (int y = 0; y < 4; y++) w.set(i, y, l, st);
+        Player p; p.feet = { -2.5, 0, 0.5 }; p.vel = { 0, 0, 0 }; p.flying = false; p.yaw = 3.14159265358979 / 2; Controls c; c.forward = true; PlayerRules pr; pr.walkSpeed = 2.1f; int on = 0, off = 0, bad = 0; double was = -1; int gap = 0;
+        for (int f = 0; f < 60 * 7; f++) { p.update(w, c, 1 / 60.0, pr); const StairSpot s = stairsAt(w, p.feet); const double want = (p.feet.x + 0.5) * 0.5; if (p.feet.x > -0.45 && p.feet.x < 7.4) { (s.kind == 5 ? on : off)++; if (s.kind == 5) { if (std::fabs(s.line - want) > 1e-6) bad++; if (was >= 0 && std::fabs(s.line - was) > 0.03) gap++; was = s.line; } } else if (s.kind && (p.feet.x < -0.51 || p.feet.x > 7.51)) bad++; }
+        CHECK(on > 150 && off == 0 && bad == 0 && gap == 0, "slab stairs too: half a block up for each block (%d frames on, %d missed, %d wrong, %d jumps)", on, off, bad, gap);
+        w.set(-6, 0, 0, makeBlock(st, half, 0)); w.set(-9, 0, 0, st); w.set(-9, 1, 0, makeBlock(st, Q.find("ramp"), 0)); CHECK(!stairsAt(w, { -5.5, 0.5, 0.5 }).kind && !stairsAt(w, { -8.5, 1.5, 0.5 }).kind && !stairsAt(w, { -15, 0, 0.5 }).kind, "a single slab, a ramp and flat ground aren't stairs");
+        CHECK(stairWay({ 2, { 1, 0, 0 }, 0, 0 }, { -1, 0, 0.3 }) == -1 && !stairWay({ 2, { 1, 0, 0 }, 0, 0 }, { 1, 0, 1 }) && !stairWay({ 2, { 1, 0, 0 }, 0, 0 }, { 0, 0, 0 }), "down them, at an angle, standing");
+
+        StairClips sc; std::string e; CHECK(sc.read("{\"clips\":{\"stairs_up_2\":{\"stride_blocks\":1,\"start_blocks\":0.25,\"blocks_per_s\":1},\"stairs_up_run_2\":{\"stride_blocks\":1,\"start_blocks\":0.1,\"blocks_per_s\":1.7},\"stairs_down_slab\":{\"stride_blocks\":4,\"start_blocks\":0.5,\"blocks_per_s\":0.96,\"footfalls\":10}},\"sounds\":{\"stairs_up_2\":[{\"frame\":12,\"set\":\"step\",\"ground\":true}]}}", &e) && sc.find("stairs_down_slab")->falls == 10 && sc.sounds["stairs_up_2"].size() == 1 && std::fabs(stairPhase(*sc.find("stairs_up_2"), -0.5) - 0.75f) < 1e-5f, "the stairs file: strides, starts, footsteps");
+        // the animator: the stair clip on his legs, its place from his place; the weapon's own arms; back to the walk after them
+        MeshModel m; for (const char* n : { "hips", "torso", "leg" }) { MeshPart q{}; q.name = n; for (int k = 0; k < 4; k++) q.parent[k * 5] = 1; for (int k = 0; k < 3; k++) q.s[k] = 1; q.parentPart = m.parts.empty() ? -1 : 0; m.parts.push_back(q); }
+        auto clip = [&](const char* n, float len, float torso, float leg0, float leg1) { AnimClip a; a.name = n; a.length = len; for (int part : { 1, 2 }) { AnimTrack t; t.part = part; t.prop = 1; t.time = { 0, len }; t.value = { part == 1 ? torso : leg0, part == 1 ? torso : leg1 }; a.tracks.push_back(t); } m.clips.push_back(a); };
+        clip("idle", 1, 0, 0, 0); clip("walk", 1, 5, 0, 0); clip("run", 1, 5, 0, 0); clip("sw_idle", 1, 9, 0, 0); clip("sw_walk", 1, 30, 0, 0); clip("sw_run", 1, 30, 0, 0); clip("stairs_up_2", 1, -20, 0, 100); clip("stairs_up_run_2", 1, -20, 0, 100); clip("sw_guard", 1, 0, 0, 0);
+        for (const char* n : { "jump_start", "jump_rise", "jump_fall", "jump_land" }) { clip(n, 0.3f, 0, 0, 0); clip((std::string("sw_guard_") + n).c_str(), 0.3f, 0, 0, 0); } m.update();
+        auto legAt = [&](bool sword, double u, double& torso, HeroState& s) { const HeroClips hc = heroClipSet(m, HeroClips{}, sword ? "sw_" : "", false); std::vector<double> pose; for (int f = 0; f < 60; f++) { HeroInput in; in.fwd = 1.0; in.dt = 1 / 60.f; in.pxBlocks = 1 / 20.4; in.stairs = &sc; in.stair = 2; in.stairWay = 1; in.stairU = u; pose = heroPose(m, hc, s, in); } torso = pose[9 + 3]; return pose[18 + 3]; };
+        HeroState a, b, g; double ta = 0, tb = 0, tg = 0; const double la = legAt(false, 0.1, ta, a), lb = legAt(false, 0.2, tb, b), lg = legAt(true, 0.1, tg, g); const double tread = std::fabs(std::remainder(la - 35, 50.0)), diff = std::remainder(lb - la - 10, 50.0);
+        CHECK(tread < 0.5 && std::fabs(diff) < 0.5 && std::fabs(ta + 20) < 0.5 && std::fabs(tg - 30) < 0.5 && std::fabs(std::remainder(lg - 35, 50.0)) < 0.5, "his feet go by his place on the stairs, not by time; with a sword out his arms stay the sword's (%.1f %.1f %.1f; %.1f %.1f)", la, lb, lg, ta, tg);
+        const std::vector<ClipNow> pl = heroPlaying(m, HeroClips{}, a); float stairs = 0, walk = 0; for (const ClipNow& c2 : pl) (c2.clip.find("stairs") == 0 ? stairs : walk) += c2.weight; CHECK(stairs > 0.95f && walk < 0.05f, "the stairs' own footsteps sound, not the walk's (%.2f, %.2f)", stairs, walk);
+        HeroClips lk = heroClipSet(m, HeroClips{}, "sw_", true), fr = heroClipSet(m, HeroClips{}, "sw_", false); CHECK(lk.guardJumps && lk.jumpStart == "sw_guard_jump_start" && lk.jumpRise == "sw_guard_jump_rise" && lk.jumpFall == "sw_guard_jump_fall" && lk.jumpLand == "sw_guard_jump_land" && !fr.guardJumps && fr.jumpStart == "jump_start", "locked on he jumps out of the fighting stance; else as before");
+        HeroState js; js.speedPx = 60; heroJump(m, lk, js); CHECK(!js.runJump && js.shotClip == m.findClip("sw_guard_jump_start"), "locked on: never the running jump");
+    }
+
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

@@ -9,6 +9,7 @@
 
 namespace mc {
 
+struct StairClips;   // stairs.h
 struct HeroClips {   // which clip plays what (names in the model), and how fast each moving clip's feet go (model pixels a second)
     std::string idle = "idle", walk = "walk", run = "run", sprint = "sprint", walkBack = "walk_back", strafeLeft = "strafe_left", strafeRight = "strafe_right";
     std::string crouchIdle = "crouch_idle", crouchWalk = "crouch_walk", crouchEnter = "crouch_enter", crouchExit = "crouch_exit";
@@ -29,6 +30,7 @@ struct HeroClips {   // which clip plays what (names in the model), and how fast
     std::string diveDown = "swim_dive_down", surfaceUp = "swim_surface", diveStart = "dive_start", diveFall = "dive_fall", diveEnter = "dive_enter", waterLand = "water_land", waterExit = "water_exit";
     // v34 (Lorey): locked on in eight directions (all 18 frames, their feet in step), livelier standing, out of breath
     std::string walkFL = "walk_fl", walkFR = "walk_fr", walkBL = "walk_bl", walkBR = "walk_br", walkGuard = "walk_guard";
+    bool guardJumps = false;          // (v49) locked on, his weapon has jumps of its own out of the fighting stance (and back into it)
     bool eight = false;               // the model has them (heroClipSet finds out): the two nearest are blended by the stick's angle
     float guardPx = 36, guardBackPx = 28;   // how fast their feet go: ahead and sideways, the three backward ones
     std::string idleLook = "idle_look", idleShoulder = "idle_shoulder"; float idleAfter = 10;   // standing this long: one of them now and then
@@ -69,6 +71,7 @@ struct HeroInput {
     double fallBlocks = 0;            // in the air: how far he has come down from the top of the fall
     double pxBlocks = 1 / 16.0;       // one model pixel, in blocks (the model's scale)
     bool relaxed = false;             // nothing in his hands, nobody to fight: he may look around after a while (idle_look, idle_shoulder)
+    const StairClips* stairs = nullptr; int stair = 0, stairWay = 0; double stairU = 0;   // on stairs (stairs.h): which kind, up (1) or down (-1) them, how far along the way he goes (blocks)
     bool winded = false;              // out of stamina: standing still he bends over to breathe (winded_*) until this goes off or a key is pressed
     float dt = 0;
 };
@@ -78,6 +81,7 @@ struct HeroState {
     float phase = 0;                  // where in their stride the walk and run are (0..1: both start on the same foot)
     float phaseCrouch = 0, phaseBack = 0, phaseSide = 0;   // the same for crouch_walk, walk_back and the strafes: each by its own stride (0..1)
     float w8[8] = {}, wEight = 0, phase8 = 0;   // locked on in eight directions (ahead, then round to his right): each clip's share, how much they show, their stride
+    float wStair = 0, wStairRun = 0; int stairKind = 0, stairWay = 0, stairOff = 0; double stairU = 0; float stairWalkPh = 0, stairRunPh = 0; bool stairJog = false;   // on stairs: how much the stair clips show, the jogging one's share; stairOff: the tread his stride began on
     float tStill = 0; int idleActs = 0;   // standing still for this long; how many times he looked around
     float tIdle = 0, tCrouch = 0, tAir = 0;
     float wMove = 0, wRun = 0, wSprint = 0, wCrouch = 0, wAir = 0, wFall = 0, wBack = 0, wSideL = 0, wSideR = 0;

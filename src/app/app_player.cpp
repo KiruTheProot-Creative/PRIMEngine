@@ -134,6 +134,8 @@ void App::BodyTab() {
             sl("Size", &r.bodyScale, 0, 3, r.bodyScale <= 0 ? "as tall as the hero" : "%.2f");
             sl("Faces", &r.bodyTurn, -180, 180, "%.0f degrees");
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("180 for a model whose front is its own -z (as most imported characters).");
+            sl("Head follows", &r.headFollow, 0, 1, r.headFollow <= 0 ? "not at all" : "%.2f");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much his head turns to where the camera looks. Locked on he always watches the enemy.");
             if (mi != meshModels.end() && !mi->second.looks.empty()) {   // Lorey's hair styles (hair_<style>_... cubes in the head)
                 const MeshModel& hm = mi->second; std::string own = hm.lookOn ? hm.looks[hm.lookOn - 1] : "none";
                 Prop("Hair"); if (ImGui::BeginCombo("##hair", r.hairStyle.empty() ? ("as the file shows it (" + own + ")").c_str() : r.hairStyle.c_str())) {

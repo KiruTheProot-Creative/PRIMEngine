@@ -112,7 +112,7 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
             heroLockKeyPrev = lockKey;
             if (heroTargetOn && !heroLedge && !heroSwim && !player.flying) lockedOn = true;
         }
-        heroLocked = lockedOn;
+        heroLocked = lockedOn; if (heroAnimOn && heroSt.wStair > 0.3f && !lockedOn) c.groundMul = stairSlower(heroStair.kind, heroSt.stairWay);   // (stairs take a little longer)
         if (lockedOn) {   // (no sprinting while targeting)
             c.targeting = true; c.sprint = false;
             if (heroClipsNow.eight && heroAnimOn) {   // (v34: 36 px a second ahead and sideways, 28 backward, at the usual targeting speed of 1.3)

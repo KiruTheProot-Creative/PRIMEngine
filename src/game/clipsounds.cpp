@@ -1,5 +1,6 @@
 // clipsounds.cpp : see clipsounds.h
 #include "clipsounds.h"
+#include "stairs.h"
 #include "../core/json.h"
 #include <algorithm>
 #include <cctype>
@@ -10,7 +11,7 @@ namespace mc {
 static std::string low(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 bool looksLikeClipSounds(const std::string& n) { const std::string l = low(n); return l.size() > 5 && l.compare(l.size() - 5, 5, ".json") == 0 && l.find("sounds") != std::string::npos; }
 
-static std::vector<ClipMark> marksFrom(const Json& a) {
+std::vector<ClipMark> clipMarksFrom(const Json& a) {
     std::vector<ClipMark> v;
     for (size_t i = 0; i < a.size(); i++) { const Json& q = a[i]; ClipMark m; m.frame = (float)q["frame"].num(); m.set = q["set"].str(); m.volume = (float)q["volume"].num(1); m.pitch = (float)q["pitch"].num(1); m.chance = (float)q["chance"].num(1); m.ground = q["ground"].num() != 0; if (!m.set.empty()) v.push_back(m); }
     return v;
@@ -26,8 +27,8 @@ bool ClipSounds::read(const std::string& text, std::string* err) {
         for (size_t i = 0; i < s["files"].size(); i++) { SoundUse u; u.file = s["files"][i].str(); u.volume = (float)s["volume"].num(1); u.pitchVar = (float)s["pitch_var"].num(0.05); if (!u.empty()) k.sounds.sounds.push_back(u); }
         if (!k.sounds.empty()) sets[kv.first] = k;
     }
-    for (const auto& kv : j["clips"].o) clips[kv.first] = marksFrom(kv.second);
-    for (const auto& kv : j["finishers"].o) if (!kv.second["hero_clip"].str().empty()) finishers[kv.second["hero_clip"].str()] = marksFrom(kv.second["sounds"]);
+    for (const auto& kv : j["clips"].o) clips[kv.first] = clipMarksFrom(kv.second);
+    for (const auto& kv : j["finishers"].o) if (!kv.second["hero_clip"].str().empty()) finishers[kv.second["hero_clip"].str()] = clipMarksFrom(kv.second["sounds"]);
     words(j["events"], events); words(j["player_slots"], playerSlots); words(j["skeleton_slots"], skeletonSlots); words(j["surface_to_ground"], grounds);
     for (const auto& m : j["enemy_slots"].o) for (const auto& kv : m.second.o) { std::vector<std::string> v; if (!kv.second.str().empty()) v.push_back(kv.second.str()); for (const Json& q : kv.second.a) if (!q.str().empty()) v.push_back(q.str()); if (!v.empty()) enemySlots[m.first][kv.first] = v; }
     if (!j["ground_if_none"].str().empty()) groundIfNone = j["ground_if_none"].str();
@@ -60,8 +61,9 @@ std::vector<ClipNow> heroPlaying(const MeshModel& m, const HeroClips& c, const H
         const float L = std::max(0.01f, m.clips[s.shotClip].length); const bool round = s.shot == HeroShot::Rest || s.shot == HeroShot::Winded;
         v.push_back({ m.clips[s.shotClip].name, round ? std::fmod(s.shotT, L) : s.shotT, L, round, s.shotW });
     }
-    const float up = ground * (1 - s.wCrouch) * s.wMove, side = std::min(1.f, s.wBack + s.wSideL + s.wSideR), gait = up * (1 - side) * (1 - s.wEight);
+    const float up = ground * (1 - s.wCrouch) * s.wMove, side = std::min(1.f, s.wBack + s.wSideL + s.wSideR), onStairs = up * (1 - side) * (1 - s.wEight) * s.wStair, gait = up * (1 - side) * (1 - s.wEight) * (1 - s.wStair);
     auto phase = [&](const std::string& n, float ph, float w) { loop(n, ph * len(n), w, true); };
+    if (s.wStair > 0) { phase(StairClips::name(s.stairKind, s.stairWay, false), s.stairWalkPh, onStairs * (1 - s.wStairRun)); phase(StairClips::name(s.stairKind, s.stairWay, true), s.stairRunPh, onStairs * s.wStairRun); }
     phase(c.walk, s.phase, gait * (1 - s.wRun) * (1 - s.wSprint)); phase(c.run, s.phase, gait * s.wRun * (1 - s.wSprint)); phase(c.sprint, s.phase, gait * s.wSprint);
     if (s.wEight > 0 && c.eight) { const std::string* n8[8] = { &c.walkGuard, &c.walkFR, &c.strafeRight, &c.walkBR, &c.walkBack, &c.walkBL, &c.strafeLeft, &c.walkFL };
         for (int i = 0; i < 8; i++) phase(*n8[i], s.phase8, up * s.wEight * s.w8[i]); }
@@ -76,7 +78,8 @@ void ClipListener::step(const ClipSounds& c, const std::vector<ClipNow>& now, fl
     sinceStep += dt; const ClipNow* best = nullptr; for (const ClipNow& n : now) if (n.stride && (!best || n.weight > best->weight)) best = &n;
     std::map<std::string, float> next; bool stepped = false;
     for (const ClipNow& n : now) {
-        next[n.clip] = n.t; auto cl = c.clips.find(n.clip); if (cl == c.clips.end()) continue; auto w = was.find(n.clip); const float fps = c.fps;
+        next[n.clip] = n.t; auto cl = c.clips.find(n.clip); if (cl == c.clips.end()) for (const char* q : { "jump_start", "jump_land" }) if (n.clip.size() > 10 && n.clip.compare(n.clip.size() - std::char_traits<char>::length(q), std::string::npos, q) == 0) cl = c.clips.find(q);   // (ss_guard_jump_land sounds like jump_land)
+        if (cl == c.clips.end()) continue; auto w = was.find(n.clip); const float fps = c.fps;
         if (n.loop) {
             if (w == was.end() || (n.stride && (&n != best || n.weight < 0.25f))) continue;
             const float L = std::max(0.01f, n.length); float go = std::fmod(n.t - w->second + L, L); if (go <= 0 || go > L * 0.5f) continue;   // (standing, or jumped to another place)
