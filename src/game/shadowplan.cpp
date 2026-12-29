@@ -10,8 +10,9 @@ std::vector<LshPlan> planLampShadows(const std::vector<LshNeed>& needs, int budg
     for (size_t i = 0; i < needs.size(); i++) if (!needs[i].baked) bake(i);                        // never baked: first
     for (size_t i = 0; i < needs.size(); i++) if (needs[i].baked && needs[i].changed) bake(i);     // its blocks changed
     if (loading) return p;
-    for (size_t i = 0; i < needs.size(); i++)                                                     // something moves near it: its copy
-        if (!p[i].render && (needs[i].moving || needs[i].lastLook) && budget >= needs[i].faces) { budget -= needs[i].faces; p[i].render = true; }
+    std::vector<size_t> by; for (size_t i = 0; i < needs.size(); i++) if (!p[i].render && (needs[i].moving || needs[i].lastLook)) by.push_back(i);   // something moves near it: its copy
+    if (by.size() > 2) std::stable_sort(by.begin() + 1, by.end(), [&](size_t a, size_t b) { return needs[a].waited > needs[b].waited; });
+    for (size_t i : by) if (budget >= needs[i].faces) { budget -= needs[i].faces; p[i].render = true; }
     return p;
 }
 

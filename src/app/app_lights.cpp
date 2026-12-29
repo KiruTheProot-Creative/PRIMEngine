@@ -606,7 +606,13 @@ void App::CollectLights() {
         TrackEditorChanges();   // (the editor: what changed since the frame before)
         lshMovers.clear(); if (titleWorldOn && titleKeeperOk) lshMovers.push_back({ titleKeeperAt.pos + V3{ 0, 0.8, 0 }, 1.3 });   // (the title's keeper breathes)
         if (playMode) {
-            if (bodyReady && (length(player.vel) > 0.05 || !player.onGround || heroRollOn)) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });   // (his body moving: the lamps' shadows of him follow)
+            if (!paused) {   // whoever breathes: standing still they move too (only a step used to count: their shadows froze the moment he stopped, and an enemy's or an NPC's never followed at all)
+                if (bodyReady) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });
+                auto body = [&](V3 at, double tall) { if (length(at - camPos) < 48) lshMovers.push_back({ at + V3{ 0, tall * 0.5, 0 }, tall * 0.75 }); };   // (farther off nobody sees it)
+                for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (r.posed && !r.gone && !r.run.hidden && !(r.run.dead && r.run.t > 5)) body(r.pos, std::max(1.0, r.tall)); }
+                for (const NpcRt& r : npcRt) if (r.placed && r.posed) body(r.pos + r.off, std::max(1.0, r.tall));
+                for (const auto& kv : dummyRt) if (kv.second.posed) body(kv.second.pos, 1.8);
+            }
             for (const Debris& d : debris) lshMovers.push_back({ d.pos, 1.0 });
             for (auto& kv : physRt) if (!kv.second.b.asleep) lshMovers.push_back({ kv.second.b.pos, length(kv.second.b.half) });   // (tumbling objects)
             for (auto& kv : cableSim) if (!kv.second.asleep) { Box3 b = kv.second.bounds(); lshMovers.push_back({ (b.lo + b.hi) * 0.5, length(b.hi - b.lo) * 0.5 + 0.5 }); }   // (swaying cables)
@@ -630,7 +636,7 @@ void App::CollectLights() {
             if (!playMode) for (const auto& ch : edChanged) { V3 d = ch.first - l.p; if (d.x * d.x + d.y * d.y + d.z * d.z < (reach + ch.second) * (reach + ch.second)) { slot.staticOk = false; n.baked = false; break; } }   // (the editor: an object changed near it - baked again)
             if (info.lightStyle == LightStyle::Prime) { n.moving = false; planOf[li] = (int)needs.size(); needs.push_back(n); continue; }   // PRIME: lamp shadows baked once, from the blocks - never a moving copy
             for (const auto& mv : lshMovers) if (!n.moving) { V3 d = mv.first - l.p; n.moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
-            n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
+            n.waited = slot.waited; n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
             planOf[li] = (int)needs.size(); needs.push_back(n);
         }
         std::vector<LshPlan> plan = planLampShadows(needs, faceBudget, loadingOn);
@@ -649,6 +655,7 @@ void App::CollectLights() {
                 // its blocks are baked once (again only when blocks near it change); what moves near it is added on a copy of that - cheap
                 LshSlot& slot = lshSlots[sI]; double reach = l.range + hl; int pi = planOf[li];
                 bool render = pi >= 0 && plan[pi].render, redo = pi >= 0 && plan[pi].bake;
+                if (pi >= 0) slot.waited = !render && (needs[pi].moving || needs[pi].lastLook) ? slot.waited + 1 : 0;
                 if (render) { slot.valid = true; if (redo) slot.staticOk = true; slot.hadMover = needs[pi].moving; }
                 if (slot.valid) { g.ext[3] = (float)sI + 0.05f + 0.9f * keepOf[li]; ShadowCaster sc{ l.type == 3 ? eyeR : r, reach, l.type, l.dir, l.cosCone, sI, l.lamp ? l.nearZ : 0.05f, render }; sc.redoStatic = render && redo; sc.owner = l.owner; sc.at = l.p; casters.push_back(sc); }
             }

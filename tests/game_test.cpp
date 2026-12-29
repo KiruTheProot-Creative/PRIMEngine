@@ -1129,6 +1129,12 @@ int main() {
         CHECK(done == 60 && frames <= 16, "60 lamps, 20 of them beside moving things: all baked in %d frames (%d)", frames, done);
         auto p = planLampShadows(n, 48, false); int moved = 0; for (auto& q : p) moved += q.render && !q.bake;
         CHECK(moved == 8, "once baked, the lamps by moving things get their moving copy (%d a frame on this budget)", moved);
+        {   // more of them than fit a frame, all moving all the time (everybody breathes): the nearest every frame, the others in turn - none is left standing
+            std::vector<LshNeed> w(7); for (auto& x : w) x.moving = true; std::vector<int> drawn(7, 0), longest(7, 0);
+            for (int f = 0; f < 120; f++) { auto q = planLampShadows(w, 18, false); for (size_t i = 0; i < w.size(); i++) { if (q[i].render) { drawn[i]++; w[i].waited = 0; } else longest[i] = std::max(longest[i], ++w[i].waited); } }
+            int worst = 0; for (int i = 1; i < 7; i++) worst = std::max(worst, longest[i]);
+            CHECK(drawn[0] == 120 && worst <= 3, "lamp shadows of what moves: the nearest lamp every frame, the others wait %d frames at most", worst);
+        }
         n[50].changed = true; p = planLampShadows(n, 12, false);
         CHECK(p[50].bake && !p[0].render, "a lamp whose blocks changed goes before the moving copies");
         for (auto& x : n) x.baked = false; p = planLampShadows(n, 96, true); int b = 0; for (auto& q : p) b += q.bake;
