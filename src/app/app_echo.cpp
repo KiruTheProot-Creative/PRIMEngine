@@ -123,7 +123,8 @@ void App::HeroClipSounds(const MeshModel& m, double dt) {   // after he is posed
         if (heroLedge == 1 && heroShimmy) { const int g = m.findClip(heroClipsNow.ledgeGrab); if (g < 0 || heroSt.ledgeT >= m.clips[g].length) { const std::string& c = heroShimmy < 0 ? heroClipsNow.shimmyLeft : heroClipsNow.shimmyRight; const int i = m.findClip(c); if (i >= 0) { now.clear(); one(c, std::fmod(heroSt.ledgeT, std::max(0.01f, m.clips[i].length)), true); } } }
         if (heroLedge == 4 && heroClimb.on()) one(heroClimb.clip, heroClimb.clipT, heroClimb.stage == Climber::On);
         const CombatClips& cc = heroCombatClips;
-        if (heroCombat.move != Move::None) { const MoveClips& mc2 = cc.move[(int)heroCombat.move]; one(heroCombat.piece == Piece::Windup ? mc2.windup : heroCombat.piece == Piece::Strike ? mc2.strike : mc2.recover, heroCombat.t); }
+        if (heroCombat.move != Move::None) { const MoveClips& mc2 = cc.move[(int)heroCombat.move]; const bool strike = heroCombat.piece == Piece::Strike; const std::string& heavy = cc.move[(int)Move::Heavy].strike;
+            one(heroCombat.piece == Piece::Windup ? mc2.windup : strike ? (clipSounds.clips.count(mc2.strike) || isShieldMove(heroCombat.move) ? mc2.strike : heavy) : heroCombat.piece == Piece::Hold ? mc2.hold : mc2.recover, heroCombat.t, heroCombat.piece == Piece::Hold); }   // (a move without sounds of its own swings like the heavy)
         else if (heroCombat.guard == CombatState::BlockHit) one(cc.blockHit, heroCombat.gt); else if (heroCombat.guard == CombatState::Parry) one(cc.parry, heroCombat.gt);
         if (HeroBowWeapon()) switch (heroBow.stage) {
             case BowState::Draw: one(heroBow.quick ? bowClips.quick : heroBow.fromGuard ? bowClips.drawGuard : bowClips.draw, heroBow.t); break;
