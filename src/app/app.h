@@ -73,6 +73,7 @@
 #include "../game/clipsounds.h"
 #include "../game/stairs.h"
 #include "../game/headlook.h"
+#include "../game/packs.h"
 #include "../game/roomsound.h"
 #include "../game/buildmodes.h"
 #include "../game/physics.h"
@@ -1012,6 +1013,10 @@ struct App {
     int shiftHair = 0; double shiftForm = -1, shiftDist = 99, shiftLieT = 0, shiftPoseAt = 0; std::string shiftClip; ArmorPicture heroSkinPic; bool shiftSwordShows = false, shiftDark = false;
     void ShifterLoad(); void ShifterKeep(); bool ShifterReady(); void ShifterStep(double dt); void ShifterTake(bool smoke); void ShifterFights(); bool ShifterMayHit(const WorldObject& o); void ShifterHeroDied(); void ShifterRested(); bool ShifterSeen(V3 feet, bool* middle = nullptr) const; bool ShifterShows(const ShifterSpot& s, double out, bool* middle = nullptr) const; void ShifterShape(double form); void ShifterUI(); WorldObject* ShifterObject(); const EnvZone* ShifterZoneNow() const;
     bool ShifterWatches(const WorldObject& o) const { return isShifter(o.id) && shiftRun.st != ShifterRun::Fighting; }
+    // enemies that turn up by themselves (app_packs.cpp; packs.h)
+    PackRun packRun; std::map<uint32_t, PackHunt> packHunt; std::string packWorld; NpcWay packWay; V3 packLook{ 0, 0, 0 }; int packTries = 0, packSel = -1; uint32_t packNext = 0;
+    void PacksStep(double dt); void PacksClear(); void PackGone(uint32_t id); bool PackComes(const PackRule& q); void PackSound(const EnemyDef& d, V3 at); bool PackSees(V3 p) const; bool PackCalm() const; bool PackIn(const std::string& where, V3 p) const; std::string PackWhere(const std::string& where) const;
+    bool PackFields(PackRule& r); void PacksUI(); void PackAdd(const std::string& where); void PackLink(const std::string& where);
     EnemyPack enemyPack; EnemyBook enemyBook; int enemySel = -1; bool enemyWin = false; std::string placingEnemy, enemyWorld; std::map<uint32_t, EnemyRt> enemyRt; std::map<uint32_t, ParticleEmitter> enemyEyesFx; std::map<std::string, EnemyEyes> enemyEyesOf; std::set<uint32_t> evSlain; double enemyLookBudget = 0;
     void LoadEnemies(); void EnemiesSave(); void EnemiesWindow(); void EnemyInspector(WorldObject& o); void PlaceEnemy(const std::string& type); void EnemiesReturn();
     bool IsFoe(const WorldObject& o) const; bool FoeUp(const WorldObject& o) const; V3 FoePos(const WorldObject& o) const; void FoeHit(const WorldObject& o, float dmg, float stun, V3 at, V3 from);

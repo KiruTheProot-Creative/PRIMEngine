@@ -50,6 +50,7 @@
 #include "../src/game/hiplantern.h"
 #include "../src/game/stairs.h"
 #include "../src/game/headlook.h"
+#include "../src/game/packs.h"
 #include "../src/world/shapes.h"
 #include "../src/game/weapons.h"
 #include "../src/game/combat.h"
@@ -3569,6 +3570,32 @@ int main() {
         hits.clear(); clipMarks(cs.finishers["fin"], 24, 9 / 24.f, 9.4f / 24, hits); const bool no = hits.empty(); clipMarks(cs.finishers["fin"], 24, 9.4f / 24, 10 / 24.f, hits); CHECK(no && hits.size() == 1, "clip sounds: a finisher's, on fractions of a frame");
         // a zip: one file stored, one packed
         const char* z64 = "UEsDBBQAAAAAAIm0l12GphA2BQAAAAUAAAAMAAAAc291bmRzL2EudHh0aGVsbG9QSwMEFAAAAAgAibSXXVHOsgoIAAAA9AEAAAwAAABzb3VuZHMvYi50eHSrqBgFIw0AAFBLAQIUAxQAAAAAAIm0l12GphA2BQAAAAUAAAAMAAAAAAAAAAAAAACAAQAAAABzb3VuZHMvYS50eHRQSwECFAMUAAAACACJtJddUc6yCggAAAD0AQAADAAAAAAAAAAAAAAAgAEvAAAAc291bmRzL2IudHh0UEsFBgAAAAACAAIAdAAAAGEAAAAAAA=="; std::string zb; { const auto v = base64Decode(z64); zb.assign(v.begin(), v.end()); } std::vector<ZipItem> zi; std::string ze; const bool zok = unzip(zb, zi, ze); CHECK(zok && zi.size() == 2 && zi[0].name == "sounds/a.txt" && zi[0].data == "hello" && zi[1].data == std::string(500, 'x'), "zip: read"); if (zb.size() > 60) zb[45] ^= 1; CHECK(!unzip(zb, zi, ze) && !unzip("nonsense", zi, ze) && !unzip("", zi, ze), "zip: a damaged one is refused");
+    }
+    {   // enemies that turn up by themselves
+        PackRule a; a.name = "Grey ones"; a.kinds = { "wolf", "white wolf" }; a.minutes = 4; PackRule b; b.name = "Bones"; b.where = "z:Dark zone 1"; b.kinds = { "bone_wolf" }; b.from = 2; b.to = 2; b.when = PackRule::Night; b.call = false; PackRule c; c.where = "a:7"; c.kinds = { "x" }; c.on = false;
+        WorldInfo wi; wi.packs = { a, b, c }; const std::string dir = "packs_test_dir"; std::filesystem::create_directories(dir); wi.save(dir); WorldInfo wj; wj.load(dir); std::filesystem::remove_all(dir);
+        CHECK(wj.packs.size() == 3 && wj.packs[0].name == "Grey ones" && wj.packs[0].where.empty() && wj.packs[0].kinds == a.kinds && wj.packs[0].minutes == 4 && wj.packs[1].where == "z:Dark zone 1" && wj.packs[1].when == PackRule::Night && !wj.packs[1].call && wj.packs[1].to == 2 && !wj.packs[2].on, "packs are kept with the world");
+        PackRule bad; CHECK(!packRuleLine("only a name", bad) && packRuleLine("- 1 - 900 -4 nan 9 1 1 wolf", bad) == false, "broken lines are left out");
+        const std::vector<PackRule> v = { a, b, c }; auto in = [&](const char* where) { return [where](const std::string& w) { return w == where; }; };
+        CHECK(packRuleAt(v, 12, false, in("")) == 0 && packRuleAt(v, 12, true, in("")) == -1 && packRuleAt(v, 23, true, in("z:Dark zone 1")) == 1 && packRuleAt(v, 12, true, in("z:Dark zone 1")) == -1 && packRuleAt(v, 12, false, in("a:7")) == 0, "a zone's own pack before the world's; none of the world's in the dark; by night only by night; switched off: not there");
+
+        // the clock: peace first, a howl, 4.5 seconds, there they are; beaten: a long pause; never while he isn't free
+        PackRun r; r.rng = 5; PackNow n; n.rule = 0; double t = 0, howl = -1, came = -1; const V3 spot{ 30, 0, 0 }; int size = 0; auto run = [&](double secs) { for (double e = t + secs; t < e; t += 1 / 30.0) { const PackDo w = packStep(r, v, n, 1 / 30.0); if (w == PackDo::Look) { packFound(r, &spot); if (howl < 0) howl = t; } if (w == PackDo::Come) { packCame(r, true); came = t; size = n.alive = n.there = packSize(r, v[0]); return; } } };
+        n.calm = false; run(600); const bool held = howl < 0; n.calm = true; run(600); const double first = howl - 600;
+        CHECK(held && first > 30 && first < 125 && came - howl > 4.4 && came - howl < 4.7 && size >= 3 && size <= 4, "nobody comes while he isn't free; then a howl after %.0f seconds and %d of them %.1f seconds later", first, size, came - howl);
+        const double over = t; n.alive = 0; n.there = 0; howl = came = -1; run(1200); CHECK(howl - over > 170 && howl - over < 310, "after a pack a long pause (%.0f seconds)", howl - over);
+        PackRun q; q.rng = 9; q.rule = 0; q.wait = 0; packStep(q, v, n = PackNow{ 0, true, 0, 0 }, 0.03); packFound(q, &spot); n.rule = -1; bool none = true; for (int k = 0; k < 900; k++) none &= packStep(q, v, n, 1 / 30.0) != PackDo::Come; CHECK(none && q.st == PackRun::Waiting, "he left the place after the howl: they don't come");
+        q = PackRun{}; q.rule = 0; q.wait = 0; packStep(q, v, n = PackNow{ 0, true, 0, 0 }, 0.03); packFound(q, &spot); for (int k = 0; k < 200 && packStep(q, v, n, 1 / 30.0) != PackDo::Come; k++) {} packCame(q, false); const bool again = packStep(q, v, n, 0.03) == PackDo::Look; packFound(q, &spot); CHECK(again && packStep(q, v, n, 0.03) == PackDo::Come, "he would have seen them: another place, no second howl");
+
+        // the place: hills and trunks; out of his sight, on the ground, apart from each other
+        BlockRegistry reg; registerBuiltinBlocks(reg); World w(reg); w.stream({ 0, 0, 0 }, 4, 2, 100000); const BlockId st = reg.find("stone"); auto top = [](int x, int z) { return (int)std::floor(3 * std::sin(x * 0.13) + 3 * std::cos(z * 0.11)); };
+        for (int x = -56; x < 56; x++) for (int z = -56; z < 56; z++) { const int h = top(x, z); for (int y = -10; y < 14; y++) w.set(x, y, z, y <= h || ((x * 7 + z * 13) % 41 == 0 && y < h + 7) ? st : AIR); }
+        const V3 hero{ 0.5, top(0, 0) + 1.0, 0.5 }, eye = hero + V3{ 0, 1.6, 0 }; auto seen = [&](V3 p) { const V3 d = p + V3{ 0, 1, 0 } - eye; Hit h; const double l = length(d); return !w.raycast(eye, d * (1 / l), l, h); };
+        int got = 0, wrong = 0, crowd = 0, many = 0; PackRun pr; pr.rng = 77; for (int k = 0; k < 4000; k++) { V3 at; if (!packSpot(w, hero, pr, seen, [](V3 p) { return p.x > 0; }, at)) continue; got++; const double d = std::hypot(at.x - hero.x, at.z - hero.z); wrong += d < 24 || d > 44 || seen(at) || at.x <= 0 || !enemyCell(w, ifloor(at.x), ifloor(at.y + 0.01), ifloor(at.z)).ok;
+            if (got % 10 == 0) { const std::vector<V3> pl = packPlaces(w, at, hero, 4, seen); many += pl.size() >= 3; for (size_t i = 0; i < pl.size(); i++) { crowd += seen(pl[i]); for (size_t j = 0; j < i; j++) crowd += length(pl[i] - pl[j]) < 1.5; } } }
+        CHECK(got > 200 && wrong == 0 && crowd == 0 && many * 10 > got / 10 * 6, "a place behind the hills, out of his sight, room for all (%d places, %d wrong, %d crowded, %d of %d for three or four)", got, wrong, crowd, many, got / 10);
+
+        PackHunt h1, h2, h3, h4; bool on1 = true, on2 = true; for (int k = 0; k < 20 * 30; k++) on1 &= packHunts(h1, 35, false, true, true, 1 / 30.0); for (int k = 0; k < 30 * 5; k++) on2 &= packHunts(h2, 60, true, true, true, 1 / 30.0); CHECK(on1 && !on2 && !packHunts(h3, 10, true, false, true, 0.03) && !packHunts(h4, 25, true, true, false, 0.03), "they follow him out of sight for a while; far away, dead or out of their woods: they give up");
     }
     {   // his head: on the enemy whatever his chest does, else a little after the camera
         MeshModel m; for (const char* n : { "torso", "head" }) { MeshPart q{}; q.name = n; for (int k = 0; k < 4; k++) q.parent[k * 5] = 1; for (int k = 0; k < 3; k++) q.s[k] = 1; q.parentPart = m.parts.empty() ? -1 : 0; m.parts.push_back(q); } m.update();

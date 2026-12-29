@@ -1026,7 +1026,7 @@ void App::DrawDebris(int pass, V3 cam) {
 
 
 std::vector<WorldObject> App::SavedObjects() const {
-    std::vector<WorldObject> v = objects; v.erase(std::remove_if(v.begin(), v.end(), [](const WorldObject& o) { return isShifter(o.id); }), v.end());   // (the Shifter is only there while playing)
+    std::vector<WorldObject> v = objects; v.erase(std::remove_if(v.begin(), v.end(), [](const WorldObject& o) { return isShifter(o.id) || isPackFoe(o.id); }), v.end());   // (the Shifter is only there while playing)
     for (WorldObject& o : v) { auto h = physHome.find(o.id); if (h != physHome.end()) { o.pos = h->second.pos; o.yaw = h->second.yaw; o.pitch = h->second.pitch; o.roll = h->second.roll; } }   // (physics moved it: saved where it was put)
     return v;
 }

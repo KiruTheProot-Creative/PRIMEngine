@@ -65,8 +65,8 @@ void App::EnemyDied(const WorldObject& o, const EnemyDef& d, bool now) {   // fo
         { LumenLight l; l.lumen = d.lumen; if (LumenTurns(o.id, d) && enemyRt.count(o.id)) lumenLights[o.id] = l; else LumenPay(l); }   // (his light brings them; a boss, the Shifter: at once)
         codexHas.beat(CodexKeyOf(d)); Signal(When::Defeated, o.name, d.name);
         for (const WorldObject& z : objects) {   // (a zone whose last enemy this was)
-            if (z.kind != ObjKind::Trigger) continue; FrameRef f = ModelOf(z); if (!f) continue; const Box3 b = objectBounds(z, *f); bool mine = false, left = false;
-            for (const WorldObject& e : objects) if (e.kind == ObjKind::Enemy && !Gone(e) && e.pos.x >= b.lo.x && e.pos.x <= b.hi.x && e.pos.y >= b.lo.y - 0.5 && e.pos.y <= b.hi.y && e.pos.z >= b.lo.z && e.pos.z <= b.hi.z) { mine |= e.id == o.id; left |= !evSlain.count(e.id); }
+            if (z.kind != ObjKind::Trigger || isPackFoe(o.id)) continue; FrameRef f = ModelOf(z); if (!f) continue; const Box3 b = objectBounds(z, *f); bool mine = false, left = false;
+            for (const WorldObject& e : objects) if (e.kind == ObjKind::Enemy && !Gone(e) && !isPackFoe(e.id) && e.pos.x >= b.lo.x && e.pos.x <= b.hi.x && e.pos.y >= b.lo.y - 0.5 && e.pos.y <= b.hi.y && e.pos.z >= b.lo.z && e.pos.z <= b.hi.z) { mine |= e.id == o.id; left |= !evSlain.count(e.id); }
             if (mine && !left) Signal(When::ZoneCleared, z.name);
         }
     }
@@ -106,7 +106,7 @@ void App::LumenStep(double dt) {
         for (const auto& kv : lumenLights) draw(kv.second); if (deathLight.on) draw(deathLight);   // (the hero's own light, on its way to his killer)
     }
 void App::EnemiesReturn() {   // he rested, or came back to life: they all stand again
-        LumenSettle(true);
+        LumenSettle(true); PacksClear();
         for (auto& kv : worldMem) kv.second.slain.clear(); evSlain.clear(); enemyRt.clear(); enemyEyesFx.clear(); if (heroLockId) heroLockId = 0;
     }
 bool App::EnemySlotSound(const EnemyDef& d, int k, V3 at) {   // no sound of his own set: the timing file's for his model (its name, or how it begins), all of them at once
@@ -194,6 +194,7 @@ void App::EnemiesStep(double dt) {
             if ((r.lookT -= dt) <= 0) { r.lookT = 0.12; r.sees = away < std::max(d->sight, d->lose) + 4 && SeesFrom(r.pos + V3{ 0, r.run.down() ? 0.5 : r.tall * 0.9, 0 }, player.feet + V3{ 0, player.height * 0.7, 0 }); }
             s.sees = r.sees && !player.flying && !talk.on && !zoneRun.stage && !scene.on; s.mayAttack = !talk.on && !FinisherOn(); s.home = std::hypot(r.home.x - r.pos.x, r.home.z - r.pos.z); s.homeTurn = std::remainder(r.homeHeading - r.heading, 360.0); s.stuck = r.noWay; s.noise = std::max(0.f, 1 + SkillFx("noise") / 100); s.swung = began; s.moves = MovesOf(*d); s.mayAttack = s.mayAttack && !SceneOn();
             V3 goal = player.feet; if (auto w = orders.find(o.id); w != orders.end()) { const PackOrder& q = w->second; goal = q.goal; s.mayAttack = s.mayAttack && q.may; s.start = q.start; s.together = q.together; s.called = q.called && !player.flying; s.arc = q.arc; s.ring = enemyRing(*d, px); s.drift = q.drift; s.mood = q.mood; s.open = open; if (q.warn) EnemySound(*d, r, EnemyDef::Notice); }
+            if (auto h = packHunt.find(o.id); h != packHunt.end() && !h->second.off && s.heroAlive && !player.flying) s.called = true;   // (one of a pack: it came for him)
             const EnemyState stWas = r.run.st; const double edt = dt * (stWas == EnemyState::Stagger || stWas == EnemyState::Collapse || stWas == EnemyState::Pile || stWas == EnemyState::Rise || stWas == EnemyState::Down ? 1.0 : (double)difficulty(journeyHard).speed);   // (faster or slower altogether; down on his knee: always as long)
             double angle = s.angle; const bool twin = TwinOn(o, r, m); if (twin) TwinStep(o, r, *d, s, goal, angle, px, edt); else enemyStep(*d, m, r.run, s, px, edt);
             for (int q = 0; q < EnemyDef::SOUNDS; q++) if (r.run.sounds & (1u << q)) EnemySound(*d, r, q); r.run.sounds = 0;
@@ -321,6 +322,7 @@ void App::EnemiesWindow() {
         ImGui::BeginChild("##enl", ImVec2(200 * ui, 0), true);
         for (int i = 0; i < (int)enemyBook.list.size(); i++) { ImGui::PushID(i); if (ImGui::Selectable(enemyBook.list[i].name.empty() ? "(no name)" : enemyBook.list[i].name.c_str(), i == enemySel)) enemySel = i; ImGui::PopID(); }
         ImGui::Separator(); if (ImGui::Selectable("The Shifter", enemySel == -2)) enemySel = -2; if (ImGui::IsItemHovered()) ImGui::SetTooltip("The creature of the dark zones that turns into the hero.");
+        if (ImGui::Selectable("They turn up by themselves", enemySel == -3)) enemySel = -3; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Wolf packs and others that come on their own: where, which ones, how often.");
         ImGui::Separator(); bool any = false;
         for (const auto& kv : meshModels) {   // models made for it: one click
             if (kv.first.empty() || kv.first[0] == '@' || !looksLikeEnemy(kv.second)) continue; bool used = false; for (const EnemyDef& e : enemyBook.list) used |= e.model == kv.first; if (used) continue; any = true;
@@ -333,7 +335,7 @@ void App::EnemiesWindow() {
             ImGui::PopID();
         }
         if (!any && enemyBook.list.empty()) Hint("Import an enemy's model first (Assets > Import): one with idle, run, guard and attack clips, like Lorey's skeleton. Then it shows up here.");
-        ImGui::EndChild(); ImGui::SameLine(); ImGui::BeginChild("##enr", ImVec2(0, 0)); if (enemySel == -2) ShifterUI();
+        ImGui::EndChild(); ImGui::SameLine(); ImGui::BeginChild("##enr", ImVec2(0, 0)); if (enemySel == -2) ShifterUI(); if (enemySel == -3) PacksUI();
         if (enemySel >= 0 && enemySel < (int)enemyBook.list.size()) {
             EnemyDef& d = enemyBook.list[enemySel]; auto mi = meshModels.find(d.model); const MeshModel* m = mi == meshModels.end() ? nullptr : &mi->second;
             if (const char* pr = d.problem(m); *pr) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Not ready: %s", pr);

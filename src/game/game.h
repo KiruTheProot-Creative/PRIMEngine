@@ -7,6 +7,7 @@
 #include <array>
 #include "../world/world.h"
 #include "environment.h"
+#include "packrule.h"
 #include "items.h"
 #include "weapons.h"
 #include <cmath>
@@ -278,6 +279,7 @@ struct WorldInfo {
     float startHour = 10; bool keepClock = false;   // the clock when the world opens (and play starts): this hour, or (keepClock) where it was left
     bool hasSpawn = false; V3 spawn{ 0.5, 0, 0.5 }; double spawnYaw = 0;   // where the player starts when playing
     std::vector<EnvZone> zones;
+    std::vector<PackRule> packs;                    // enemies that turn up by themselves
     HillFog hillFog;
     bool load(const std::string& dir);
     bool save(const std::string& dir) const;
