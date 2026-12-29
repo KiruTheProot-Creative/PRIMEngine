@@ -17,7 +17,7 @@ void App::DrawFocus() {
         }
         const float R = std::clamp(settings.focusBlur, 0.f, 1.f) * 0.0085f * focusLv[0].h * 2;   // the widest blur, in pixels of the half size (at full strength 9 of 540)
         ChunkCB cc{ { farFrom, std::max(nearTo, 1e-3f), R, playMode ? 0.0021f : 0.f } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
-        { ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, cbs); }
+        BindFrame(false);
         ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf()); ctx->OMSetDepthStencilState(dsOff.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         ctx->RSSetState(rsNoCull.Get()); ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsSky.Get(), nullptr, 0);
         auto pass = [&](ID3D11PixelShader* ps, ID3D11RenderTargetView* to, int w, int h, ID3D11ShaderResourceView* t0, ID3D11ShaderResourceView* t1, ID3D11ShaderResourceView* t2) {

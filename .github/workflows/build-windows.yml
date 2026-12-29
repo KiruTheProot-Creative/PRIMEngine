@@ -67,12 +67,6 @@ jobs:
             if ($sw.Elapsed.TotalSeconds -gt 6 -or $_[0] -eq "PS_HillFog") { "SHADER TIME $($_[0]): $([int]$sw.Elapsed.TotalSeconds) s" | Out-Host }
           }
           if ($bad) { throw "Shaders failed: $bad" }
-          (Get-Content shaders/block.hlsl -Raw).Replace("cbuffer Frame : register(b0)", "tbuffer Frame : register(t120)") | Set-Content shaders/block_tb.hlsl   # (the driver test's other way)
-          foreach ($e in @(@("VS_Block","vs_5_0"), @("PS_Opaque","ps_5_0"), @("PS_Volume","ps_5_0"))) {
-            & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/block_tb.hlsl
-            if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) with the frame in a buffer failed" }
-          }
-          Remove-Item shaders/block_tb.hlsl
           foreach ($e in @(@("VS_TitleFog","vs_5_0"), @("PS_TitleFog","ps_5_0"))) {
             & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/title.hlsl
             if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) (title.hlsl) failed" }

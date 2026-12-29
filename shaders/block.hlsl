@@ -2,69 +2,78 @@
 // Milestone 4 look (towards "Complementary"): linear-light HDR, sunlight with soft shadows, sky light + corner
 // shading, an atmospheric sky with a sun disc and glow, fog that takes the sky's colour, filmic tonemapping.
 
-cbuffer Frame : register(b0)
+// The frame's numbers in three blocks, sorted by how often they change (src/core/framesplit.h says why; the same order there)
+cbuffer Frame : register(b0)   // the camera, the drawing pass
 {
-    row_major float4x4 gViewProj;   // camera at the origin (positions are relative to the camera)
-    row_major float4x4 gShadowVP;   // camera-relative position -> shadow map
-    float4 gSunDir;                 // xyz: towards the sun (or the moon at night), w: shadows on (1) / off (0)
-    float4 gSunColor;               // rgb: direct light
-    float4 gAmbient;                // rgb: light from the sky
-    float4 gFogRange;               // x start, y end (blocks), z exposure
-    float4 gSkyTop;                 // rgb
-    float4 gSkyHorizon;             // rgb
-    float4 gSunGlow;                // rgb: colour of the glow around the sun, w: sun disc brightness
-    float4 gCamF, gCamR, gCamU;     // camera basis (sky)
-    float4 gProj;                   // x tan(fov/2), y aspect
-    float4 gShadowInfo;             // x 1/size, y range (blocks), z normal offset, w filter radius (texels)
-    float4 gCamPos;                 // camera position (x and z wrapped every 14400 blocks, so the numbers stay small)
-    float4 gVolume;                 // x cloud cover (0 = no clouds), y ground fog density, z time (s), w cloud shadows on
-    float4 gDepth;                  // x near, y far plane, z/w picture size in pixels
-    float4 gExtra;                  // x night (0..1, stars), y bloom amount, z wind (sway), w lamp brightness
-    row_major float4x4 gSkyVP;      // camera-relative position -> "what is above" map (seen from straight above)
-    float4 gWeather;                // x rain, y snow, z storm clouds (dark), w wet surfaces
-    float4 gWeather2;               // x snow cover, y lightning flash, z wind, w "what is above" map ready (1)
-    float4 gEnv;                    // x air (1) / vacuum (0), y heat shimmer, z -, w haze (dust everywhere)
-    float4 gEnvPart;                // things floating in the air: x kind (2 dust, 3 embers/spores, 4 ice sparkles), y amount
-    float4 gEnvPartColor;           // rgb
-    float4 gRefl;                   // reflections: x on (1) / off (0), y ray steps, z how far rays go (blocks)
-    float4 gClipPlane;              // geometry with dot(rel, xyz) + w < 0 is cut away (only while drawing a mirror's view)
-    float4 gMirror;                 // the mirror drawn this frame: plane (xyz normal, w); gRefl.w = 1 when there is one
-    float4 gAOSet;                  // ambient occlusion: x on (1) / off (0), y radius (blocks), z strength, w samples
-    float4 gShadow2;                // shadow edges: x 0 sharp / 1 smooth / 2 soft like sunlight, y softness
-    float4 gSurf;                   // x generated normals (0 off), y coated textures (0 off), z texture materials on (1)
-    row_major float4x4 gCascVP[4];  // the four sun shadow maps (cascades): camera-relative position -> that map, nearest first
-    float4 gCascR;                  // how far each reaches (blocks)
-    float4 gCascTexel;              // one shadow pixel in blocks, per cascade
-    float4 gPrecip;                 // falling things: x their own clock (s, steady), yz how far the wind has carried them so far (blocks), w -
-    row_major float4x4 gOccVP;      // camera-relative position -> the "roofs" map (opaque things seen from straight above)
-    float4 gOcc;                    // x true darkness on (sky light only where the sky is), y how open the sky is around the camera (0..1), z the light shafts' strength (god rays)
-    float4 gLookFog;                // the look's air: x fog thickness, y height (world Y) it thins above, z over how many blocks (0: everywhere), w lights in the air
-    float4 gLookFogCol;             // rgb its colour (linear), w how much it glows by itself
-    float4 gGI;                     // bounce light: x strength (0: off), y how far it reaches (blocks)
-    float4 gSkyVolO;                // the sky light around you (96 x 64 x 96 blocks): xyz its corner relative to the camera, w 1 = ready
-    float4 gVoxO;                   // the blocks around you for reflection rays (256 x 96 x 256): xyz its corner relative to the camera, w most steps
-    float4 gVoxM;                   // xyz where that corner sits in the (wrapping) 3D texture, w 1 = ready
-    float4 gSplash[8];              // splashes on water: xyz where (relative to the camera), w how long ago (s; < 0: none)
-    float4 gPlanar;                 // x 1: the mirror view is a shiny floor / water (every shiny pixel on that plane uses it), 0: only mirror blocks; y objects for reflection rays; z how much of its picture the mirror view filled (1, or 0.5 in the rain)
-    float4 gMinLight;               // rgb: the least light in closed spaces (true darkness); w: the reflection rays' resolution (1 full .. 0.25)
-    float4 gAA;                     // anti-aliasing: x how far along an edge it looks (pixels), y how strong; z a frame number (0..63: noise that changes each frame)
-    row_major float4x4 gHistVP;     // the frame before: camera-relative (then) -> its screen (bounce light's memory)
-    float4 gHistCam;                // xyz how far the camera moved since (now - then); w 1 = the memory is usable
-    float4 gProbeO;                 // light probes: xyz the grid's corner (camera-relative), w blocks between two probes
-    float4 gProbeB;                 // xyz the grid's corner in probe steps (world)
-    float4 gProbeM;                 // xyz where that corner sits in the (wrapping) atlas, w this frame's turn
-    float4 gProbeP;                 // x 1 on, y rays per side, z frames for a full round, w how far a ray looks (blocks)
-    row_major float4x4 gWaterVP;    // camera-relative position -> the water map (the water's surfaces seen from straight above)
-    float4 gWater;                  // x caustics (0 off, 1 low, 2 high), y reflected caustics, z the water map is ready, w light shafts under water
-    float4 gWater2;                 // x shore foam and soft edges, y drops on the visor (0..1: how wet), z caustics brightness, w rain drops on the visor
-    float4 gRainX;                  // xyz the camera's speed (blocks/s: rain slants toward you when you run), w gusts (multiplies the wind)
-    float4 gWet2;                   // x puddles (0..1: how far they have spread), y drips off edges (0..1), zw -
-    float4 gVisFx;                  // the visor: x fogged up (steam), y frost, z a splat (0..1), w static (electric)
-    float4 gVisFx2;                 // x how far up you look (-1..1), y how fast the view turns sideways (signed), z the face in the glass (0..1), w the splat's clock (s)
-    float4 gVisSplat;               // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
-    float4 gHill;                   // fog in the hills: x how thick (a block), y from, z to which height (world Y), w how much of it is closed (0..1)
-    float4 gHill2;                  // x 1 / the size of its pattern, yz how far it has crept (in patterns), w a low layer (fog on the ground): billows in one pattern (0: a tall band)
-    float4 gBlocks;                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z the fading clock (s, see fadeOf), w glow animations' clock (s)
+    row_major float4x4 gViewProj;                   // camera at the origin (positions are relative to the camera)
+    row_major float4x4 gShadowVP;                   // camera-relative position -> shadow map
+    float4 gCamF;                                   // camera basis (sky)
+    float4 gCamR;                                   // camera basis (sky)
+    float4 gCamU;                                   // camera basis (sky)
+    float4 gCamPos;                                 // camera position (x and z wrapped every 14400 blocks, so the numbers stay small)
+    float4 gClipPlane;                              // geometry with dot(rel, xyz) + w < 0 is cut away (only while drawing a mirror's view)
+    float4 gMirror;                                 // the mirror drawn this frame: plane (xyz normal, w); gRefl.w = 1 when there is one
+    row_major float4x4 gSkyVP;                      // camera-relative position -> "what is above" map (seen from straight above)
+    row_major float4x4 gOccVP;                      // camera-relative position -> the "roofs" map (opaque things seen from straight above)
+    row_major float4x4 gWaterVP;                    // camera-relative position -> the water map (the water's surfaces seen from straight above)
+    row_major float4x4 gHistVP;                     // the frame before: camera-relative (then) -> its screen (bounce light's memory)
+    float4 gHistCam;                                // xyz how far the camera moved since (now - then); w 1 = the memory is usable
+    float4 gSkyVolO;                                // the sky light around you (96 x 64 x 96 blocks): xyz its corner relative to the camera, w 1 = ready
+    float4 gVoxO;                                   // the blocks around you for reflection rays (256 x 96 x 256): xyz its corner relative to the camera, w most steps
+    float4 gVoxM;                                   // xyz where that corner sits in the (wrapping) 3D texture, w 1 = ready
+    float4 gPlanar;                                 // x 1: the mirror view is a shiny floor / water (every shiny pixel on that plane uses it), 0: only mirror blocks; y objects for reflection rays; z how much of its picture the mirror view filled (1, or 0.5 in the rain)
+    float4 gProbeO;                                 // light probes: xyz the grid's corner (camera-relative), w blocks between two probes
+    float4 gProbeB;                                 // xyz the grid's corner in probe steps (world)
+    float4 gProbeM;                                 // xyz where that corner sits in the (wrapping) atlas, w this frame's turn
+    float4 gAA;                                     // anti-aliasing: x how far along an edge it looks (pixels), y how strong; z a frame number (0..63: noise that changes each frame)
+    float4 gLookFog;                                // the look's air: x fog thickness, y height (world Y) it thins above, z over how many blocks (0: everywhere), w lights in the air
+};
+cbuffer FrameRare : register(b3)   // settings, the look of a place
+{
+    float4 gProj;                                   // x tan(fov/2), y aspect
+    float4 gDepth;                                  // x near, y far plane, z/w picture size in pixels
+    float4 gRefl;                                   // reflections: x on (1) / off (0), y ray steps, z how far rays go (blocks)
+    float4 gAOSet;                                  // ambient occlusion: x on (1) / off (0), y radius (blocks), z strength, w samples
+    float4 gShadow2;                                // shadow edges: x 0 sharp / 1 smooth / 2 soft like sunlight, y softness
+    float4 gSurf;                                   // x generated normals (0 off), y coated textures (0 off), z texture materials on (1)
+    float4 gGI;                                     // bounce light: x strength (0: off), y how far it reaches (blocks)
+    float4 gProbeP;                                 // x 1 on, y rays per side, z frames for a full round, w how far a ray looks (blocks)
+    float4 gWater;                                  // x caustics (0 off, 1 low, 2 high), y reflected caustics, z the water map is ready, w light shafts under water
+    float4 gEnv;                                    // x air (1) / vacuum (0), y heat shimmer, z -, w haze (dust everywhere)
+    float4 gEnvPart;                                // things floating in the air: x kind (2 dust, 3 embers/spores, 4 ice sparkles), y amount
+    float4 gEnvPartColor;                           // rgb
+    float4 gLookFogCol;                             // rgb its colour (linear), w how much it glows by itself
+};
+tbuffer FrameWorld : register(t120)   // sun, sky, weather, clocks: a buffer, not constants
+{
+    float4 gSunDir;                                 // xyz: towards the sun (or the moon at night), w: shadows on (1) / off (0)
+    float4 gSunColor;                               // rgb: direct light
+    float4 gAmbient;                                // rgb: light from the sky
+    float4 gFogRange;                               // x start, y end (blocks), z exposure
+    float4 gSkyTop;                                 // rgb
+    float4 gSkyHorizon;                             // rgb
+    float4 gSunGlow;                                // rgb: colour of the glow around the sun, w: sun disc brightness
+    float4 gShadowInfo;                             // x 1/size, y range (blocks), z normal offset, w filter radius (texels)
+    float4 gVolume;                                 // x cloud cover (0 = no clouds), y ground fog density, z time (s), w cloud shadows on
+    float4 gExtra;                                  // x night (0..1, stars), y bloom amount, z wind (sway), w lamp brightness
+    float4 gWeather;                                // x rain, y snow, z storm clouds (dark), w wet surfaces
+    float4 gWeather2;                               // x snow cover, y lightning flash, z wind, w "what is above" map ready (1)
+    row_major float4x4 gCascVP[4];                  // the four sun shadow maps (cascades): camera-relative position -> that map, nearest first
+    float4 gCascR;                                  // how far each reaches (blocks)
+    float4 gCascTexel;                              // one shadow pixel in blocks, per cascade
+    float4 gPrecip;                                 // falling things: x their own clock (s, steady), yz how far the wind has carried them so far (blocks), w -
+    float4 gOcc;                                    // x true darkness on (sky light only where the sky is), y how open the sky is around the camera (0..1), z the light shafts' strength (god rays)
+    float4 gSplash[8];                              // splashes on water: xyz where (relative to the camera), w how long ago (s; < 0: none)
+    float4 gMinLight;                               // rgb: the least light in closed spaces (true darkness); w: the reflection rays' resolution (1 full .. 0.25)
+    float4 gWater2;                                 // x shore foam and soft edges, y drops on the visor (0..1: how wet), z caustics brightness, w rain drops on the visor
+    float4 gRainX;                                  // xyz the camera's speed (blocks/s: rain slants toward you when you run), w gusts (multiplies the wind)
+    float4 gWet2;                                   // x puddles (0..1: how far they have spread), y drips off edges (0..1), zw -
+    float4 gVisFx;                                  // the visor: x fogged up (steam), y frost, z a splat (0..1), w static (electric)
+    float4 gVisFx2;                                 // x how far up you look (-1..1), y how fast the view turns sideways (signed), z the face in the glass (0..1), w the splat's clock (s)
+    float4 gVisSplat;                               // rgb the splat's colour (linear), w its seed (+ 1000: it glows)
+    float4 gHill;                                   // fog in the hills: x how thick (a block), y from, z to which height (world Y), w how much of it is closed (0..1)
+    float4 gHill2;                                  // x 1 / the size of its pattern, yz how far it has crept (in patterns), w a low layer (fog on the ground): billows in one pattern (0: a tall band)
+    float4 gBlocks;                                 // x connected textures on, y grass blades: how far from you (blocks, 0 off), z the fading clock (s, see fadeOf), w glow animations' clock (s)
 };
 // pixelated shadows (gAA.w: 16 or 32 a block): the spot a shadow is looked up at snapped to a grid on the surface, like the textures' pixels
 float3 pixSnap(float3 rel, float3 n)

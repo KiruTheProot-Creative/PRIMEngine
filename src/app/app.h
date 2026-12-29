@@ -4,6 +4,7 @@
 // App is the window, the renderer, the editor and the menus. main.cpp: the window's start (WinMain) and messages.
 #include "../world/mesher.h"
 #include "../world/lod.h"
+#include "../core/framesplit.h"
 #include "../game/codex.h"
 #include "../game/game.h"
 #include "../world/library.h"
@@ -262,6 +263,17 @@ struct alignas(16) FrameCB {
     float hill2[4];         // x 1 / the size of its pattern, yz how far it has crept (in patterns)
     float blocks[4];        // x connected textures on, y grass blades: how far (blocks, 0 off), z grass sway
 };
+// (what goes where for the shaders: framesplit.h)
+struct FramePiece { size_t at, size; };
+#define PIECE(member, name, n) FramePiece{ offsetof(FrameCB, member), (n) * 16 },
+inline const std::vector<FramePiece>& framePieces(int block) { static const std::vector<FramePiece> v[3] = { { FRAME_VIEW(PIECE) }, { FRAME_RARE(PIECE) }, { FRAME_WORLD(PIECE) } }; return v[block]; }
+#undef PIECE
+#define PIECE(member, name, n) static_assert(sizeof(FrameCB::member) == (n) * 16, #member ": another size than framesplit.h says");
+FRAME_VIEW(PIECE) FRAME_RARE(PIECE) FRAME_WORLD(PIECE)
+#undef PIECE
+#define PIECE(member, name, n) + (n) * 16
+static_assert(sizeof(FrameCB) == 0 FRAME_VIEW(PIECE) FRAME_RARE(PIECE) FRAME_WORLD(PIECE), "FrameCB has a member that framesplit.h doesn't sort");
+#undef PIECE
 struct alignas(16) ChunkCB { float offset[4]; float ax[4] = { 1, 0, 0, 0 }, ay[4] = { 0, 1, 0, 0 }, az[4] = { 0, 0, 1, 0 }; };   // axes: objects are turned and sized
 
 struct GpuChunk { ComPtr<ID3D11Buffer> vbO, ibO, vbC, ibC, vbW, ibW; UINT nO = 0, nC = 0, nW = 0; FaceSort sortO, sortC; DXGI_FORMAT ixO = DXGI_FORMAT_R32_UINT, ixC = DXGI_FORMAT_R32_UINT; UINT inst = 0; std::vector<GrassTop> grass; uint32_t ver = 0;   // ver: its blocks' version when this mesh was made (a new mesh, same version: only light or a neighbour changed)
@@ -1946,8 +1958,10 @@ struct App {
                    std::map<std::string, std::pair<int, double>> slow; bool driver = false; } bench;   // slow: single things that took long (a hitch's name): how often, the longest
     // the driver test (app_drivertest.cpp)
     struct DriverTest { int variant = 0, phase = -1, frames = 0; bool quick = false, away = false, shot = false; double t = 0, sun = 0, stepT = 99, driver0 = 0, all0 = 0; float hour = 12, light = 12, maps = 12; std::chrono::steady_clock::time_point at0; } drv;
-    int driverVariant = -1; std::string drvDir; std::wstring nextStart; bool frameBuffer = false; ComPtr<ID3D11Buffer> tbFrame; ComPtr<ID3D11ShaderResourceView> tbFrameSRV;   // frameBuffer: the shaders read the frame's numbers from a buffer, not from constants
-    void SetFrame(const FrameCB& f) { ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &f, 0, 0); if (tbFrame) ctx->UpdateSubresource(tbFrame.Get(), 0, nullptr, &f, 0, 0); }
+    int driverVariant = -1; std::string drvDir; std::wstring nextStart;
+    // the frame's numbers to the card: three blocks (framesplit.h), each only when something in it changed
+    ComPtr<ID3D11Buffer> cbRare, tbWorld; ComPtr<ID3D11ShaderResourceView> tbWorldSRV; std::vector<uint8_t> frameWas[3];
+    void MakeFrameBlocks(); void SetFrame(const FrameCB& f); void BindFrame(bool vertex = true);   // (app_render.cpp)
     void DriverTestStart(int variant, bool quick = false); void DriverTestStep(double dt); void DriverTestNext(int variant); void DriverTestResume(); void DriverTestDraw(ImDrawList* dl);
     void SlowNote(const std::string& what, double ms) { if (ms >= 60) LogW(what + ": " + std::to_string((int)ms) + " ms"); if (ms < 8 || !bench.on) return; auto& s = bench.slow[what]; s.first++; s.second = std::max(s.second, ms); }
     struct SlowTimer { App* a; std::string what; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();   // (times its scope: a hitch gets a name in the benchmark's report)

@@ -16,6 +16,23 @@ float App::BloomNorm() const {   // a wider glow (the look's size) weighs the bl
         float s = std::clamp(lookState.now.bloomSize, 0.3f, 2.5f), sum = 0, w = 1; for (int k = 0; k < 6; k++, w *= s) sum += w; return 6 / std::max(sum, 0.1f);
     }
 
+// ---------------------------------------------------------------- the frame's numbers (framesplit.h)
+static size_t blockSize(int b) { size_t n = 0; for (const FramePiece& p : framePieces(b)) n += p.size; return n; }
+void App::MakeFrameBlocks() {
+        for (int b = 0; b < 3; b++) { D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)blockSize(b); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = b == 2 ? D3D11_BIND_SHADER_RESOURCE : D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, (b == 0 ? cbFrame : b == 1 ? cbRare : tbWorld).ReleaseAndGetAddressOf())); frameWas[b].clear(); }
+        D3D11_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; v.Buffer.FirstElement = 0; v.Buffer.NumElements = (UINT)(blockSize(2) / 16); HR(dev->CreateShaderResourceView(tbWorld.Get(), &v, &tbWorldSRV));
+    }
+void App::SetFrame(const FrameCB& f) {
+        ID3D11Buffer* to[3] = { cbFrame.Get(), cbRare.Get(), tbWorld.Get() };
+        for (int b = 0; b < 3; b++) {
+            static thread_local std::vector<uint8_t> now; now.resize(blockSize(b)); size_t at = 0; for (const FramePiece& p : framePieces(b)) { std::memcpy(&now[at], (const uint8_t*)&f + p.at, p.size); at += p.size; }
+            if (now == frameWas[b]) continue; frameWas[b] = now; ctx->UpdateSubresource(to[b], 0, nullptr, now.data(), 0, 0);
+        }
+    }
+void App::BindFrame(bool vertex) {
+        ID3D11Buffer* a[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, a); ctx->PSSetConstantBuffers(3, 1, cbRare.GetAddressOf()); ctx->PSSetShaderResources(120, 1, tbWorldSRV.GetAddressOf());
+        if (vertex) { ctx->VSSetConstantBuffers(0, 2, a); ctx->VSSetConstantBuffers(3, 1, cbRare.GetAddressOf()); ctx->VSSetShaderResources(120, 1, tbWorldSRV.GetAddressOf()); }
+    }
 void App::SkyParams(FrameCB& fc, float hour) {
         auto mix = [](const float a[3], const float b[3], float t, float o[3]) { for (int i = 0; i < 3; i++) o[i] = a[i] + (b[i] - a[i]) * t; };
         auto sstep = [](float a, float b, float x) { float t = std::min(1.f, std::max(0.f, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -592,8 +609,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere * settings.flashes; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
         SetFrame(fc); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
-        ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
-        if (tbFrameSRV) { ctx->VSSetShaderResources(120, 1, tbFrameSRV.GetAddressOf()); ctx->PSSetShaderResources(120, 1, tbFrameSRV.GetAddressOf()); }
+        BindFrame();
         { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx);
           ID3D11ShaderResourceView* ve = voxReady ? voxEmptySRV.Get() : nullptr; ctx->PSSetShaderResources(57, 1, &ve); }   // reflection rays' blocks and objects (57: where they are all empty)
         CpuMark("setup: choosing far copies");
@@ -1108,7 +1124,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             // without it, so water in front never hides them (inside the water or behind it, from above or from under the water)
             ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), waterNow ? depthCopyDSV.Get() : dsv.Get()); ctx->RSSetState(rsCull.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0);
             ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0); ctx->PSSetShaderResources(0, 5, srvs);
-            { ID3D11Buffer* cbs2[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs2); ctx->PSSetConstantBuffers(0, 2, cbs2); }
+            BindFrame();
             if (bStage > 0 && !bGhost.empty() && !playMode && Playing()) {   // build modes: the whole shape, see-through (red: what breaks)
                 ctx->OMSetBlendState(bsAlpha.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->PSSetShader(psGhost.Get(), nullptr, 0); ctx->RSSetState(rsGhostBias.Get());
                 for (const GhostChunk& g : bGhost) {
@@ -1202,7 +1218,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->OMSetRenderTargets(1, volRTV.GetAddressOf(), waterNow ? depthCopyDSV.Get() : dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());   // (water in front never hides them)
         ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
         ctx->PSSetShaderResources(0, 5, srvs); ctx->PSSetSamplers(0, 3, samps);
-        { ID3D11Buffer* cbs2[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs2); ctx->PSSetConstantBuffers(0, 2, cbs2); }
+        BindFrame();
         DrawParticles();
         if (E.particleKind > 0.5f && E.particleAmount > 0.01f) {   // dust, embers, spores or ice sparkles floating in the air
             ctx->OMSetBlendState(bsAlpha.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0); ctx->RSSetState(rsNoCull.Get());
@@ -1227,7 +1243,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             if (settings.motionBlur > 0.01f && !jumped && !paused && vrEye < 0 && !inCut) {   // (never in VR: it makes people feel sick)
                 float k = (float)std::clamp(settings.motionBlur * (1.0 / 60) / std::max(frameDt, 1e-3), 0.0, 4.0);   // (the same smear at any frame rate: a sixtieth of a second at most)
                 ChunkCB cc{ { k, playMode ? 0.0021f : 0.f, 0.06f, 0 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
-                { ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, cbs); }
+                BindFrame(false);
                 ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), nullptr); ctx->OMSetDepthStencilState(dsOff.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
                 ctx->RSSetState(rsNoCull.Get()); ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psMotionBlur.Get(), nullptr, 0);
                 { ID3D11ShaderResourceView* s3[3] = { volSRV.Get(), nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, s3); }
@@ -1379,7 +1395,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ChunkCB cc{ { jitX, jitY, primeOk ? 0.f : 1.f, std::clamp(settings.upSharp + lowK * 0.6f, 0.f, 1.f) }, { (float)rw, (float)rh, (float)sceneW, (float)sceneH },
                             { playMode ? 0.0021f : 0.f, sceneW < rw ? 14.f + lowK * 30.f : 9.f, primePrevZOk && primeOk ? 1.f : 0.f, 0 } };
                 ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
-                { ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, cbs); }
+                BindFrame(false);
                 ctx->OMSetRenderTargets(1, primeHist[nx].rtv.GetAddressOf(), nullptr); ctx->PSSetShader(psPrimeScale.Get(), nullptr, 0);
                 { ID3D11ShaderResourceView* d1 = depthSRV.Get(); ctx->PSSetShaderResources(2, 1, &d1); ctx->PSSetShaderResources(40, 1, upSrc.srv.GetAddressOf()); ctx->PSSetShaderResources(42, 1, primeHist[primeCur].srv.GetAddressOf());
                   ID3D11ShaderResourceView* pz = primePrevZOk ? primePrevZSRV.Get() : nullptr; ctx->PSSetShaderResources(52, 1, &pz); }

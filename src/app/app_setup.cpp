@@ -229,7 +229,7 @@ void App::Init() {
         MakeBackbuffer(); rw = cw; rh = ch; MakeTargets();
 
         LogI("Memory before the shaders: " + MemoryLine());
-        std::string src = ReadShader("block.hlsl"); if (driverVariant == 2) { const std::string was = "cbuffer Frame : register(b0)"; if (const size_t at = src.find(was); at != std::string::npos) { src.replace(at, was.size(), "tbuffer Frame : register(t120)"); frameBuffer = true; } }
+        std::string src = ReadShader("block.hlsl");
         PrecompileShaders(src);   // (all at once on every core; after the first start they come from the cache)
         auto vb = Compile(src, "VS_Block", "vs_5_0"); HR(dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &vsBlock));
         auto b = Compile(src, "PS_Opaque", "ps_5_0"); HR(dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &psOpaque));
@@ -318,8 +318,7 @@ void App::Init() {
             { "TEXCOORD", 6, DXGI_FORMAT_R32_UINT, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 } };      // (an overlay texture)
         HR(dev->CreateInputLayout(el, 8, vb->GetBufferPointer(), vb->GetBufferSize(), &layout));
         auto cb = [&](UINT size, ComPtr<ID3D11Buffer>& out) { D3D11_BUFFER_DESC d{}; d.ByteWidth = size; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &out)); };
-        if (frameBuffer) { D3D11_BUFFER_DESC d{}; d.ByteWidth = sizeof(FrameCB); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE; HR(dev->CreateBuffer(&d, nullptr, &tbFrame)); D3D11_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; v.Buffer.NumElements = sizeof(FrameCB) / 16; HR(dev->CreateShaderResourceView(tbFrame.Get(), &v, &tbFrameSRV)); }
-        cb(sizeof(FrameCB), cbFrame); cb(sizeof(ChunkCB), cbChunk); cb(sizeof(PreviewCB), cbPreview); cb(sizeof(MeshMatCB), cbMeshMat); cb(sizeof(VisorCB), cbVisor); cb(sizeof(LookCB), cbLook);
+        MakeFrameBlocks(); cb(sizeof(ChunkCB), cbChunk); cb(sizeof(PreviewCB), cbPreview); cb(sizeof(MeshMatCB), cbMeshMat); cb(sizeof(VisorCB), cbVisor); cb(sizeof(LookCB), cbLook);
 
         D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_BACK; rd.FrontCounterClockwise = FALSE; rd.DepthClipEnable = TRUE; HR(dev->CreateRasterizerState(&rd, &rsCull));
         rd.CullMode = D3D11_CULL_FRONT; HR(dev->CreateRasterizerState(&rd, &rsCullFront));   // mirrored views turn every triangle around

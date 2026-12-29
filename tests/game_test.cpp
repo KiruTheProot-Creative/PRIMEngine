@@ -37,6 +37,7 @@
 #include "../src/game/nineslice.h"
 #include "../src/game/ironkit.h"
 #include "../src/game/codex.h"
+#include "../src/core/framesplit.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -96,6 +97,18 @@ int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } else { printf("ok:   " __VA_ARGS__); printf("\n"); } } while (0)
 
 static double wrapTest(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
+static void testFrameSplit() {   // the frame's numbers: the shader's three blocks list the same names, sizes and order as framesplit.h
+    std::ifstream f(std::string(SOURCE_DIR) + "/shaders/block.hlsl"); std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+#define NAMED(member, name, n) { #name, n },
+    const std::vector<std::pair<std::string, int>> want[3] = { { FRAME_VIEW(NAMED) }, { FRAME_RARE(NAMED) }, { FRAME_WORLD(NAMED) } };
+#undef NAMED
+    const char* heads[3] = { "cbuffer Frame : register(b0)", "cbuffer FrameRare : register(b3)", "tbuffer FrameWorld : register(t120)" };
+    for (int b = 0; b < 3; b++) {
+        const size_t i = s.find(heads[b]), j = s.find("};", i); std::vector<std::pair<std::string, int>> got; std::istringstream ls(i == std::string::npos ? "" : s.substr(i, j - i)); std::string l;
+        while (std::getline(ls, l)) { l = l.substr(0, l.find("//")); const size_t k = l.find("float4"), e = l.find(';'); if (k == std::string::npos || e == std::string::npos) continue; int n = l.compare(k, 8, "float4x4") == 0 ? 4 : 1; std::string nm = l.substr(l.find(' ', k) + 1, e - l.find(' ', k) - 1); if (const size_t q = nm.find('['); q != std::string::npos) { n *= std::atoi(nm.c_str() + q + 1); nm.resize(q); } got.push_back({ nm, n }); }
+        CHECK(got == want[b], "shader numbers: the block %s is as the program fills it", heads[b]);
+    }
+}
 static void testSmoothKept() {   // smooth ground's surface is remembered: it must always be what working it out afresh gives
     BlockRegistry r; registerBuiltinBlocks(r); const BlockId di = r.find("dirt"), st = r.find("stone"); { BlockDef d = r.get(di); d.smooth = true; r.put(di, d); }
     World w(r); w.gen.layers = { { st, 2 }, { di, 3 } }; w.stream({ 0, 0, 0 }, 2, 2, 100000); uint32_t q = 7; auto rnd = [&](int n) { q = q * 1664525u + 1013904223u; return (int)((q >> 10) % n); };
@@ -143,6 +156,7 @@ int main() {
     testNineSlice();
     testCodex();
     testSmoothKept();
+    testFrameSplit();
     setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: if a test ever crashes, the last line printed is the one before it)
     BlockRegistry reg; registerBuiltinBlocks(reg);
     World w(reg); WorldInfo info; info.applyGenerator(w.gen, reg); w.stream({ 0, 0, 0 }, 4, 2, 100000);
