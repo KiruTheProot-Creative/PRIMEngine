@@ -1590,7 +1590,7 @@ float4 PS_AOApply(SkyOut i) : SV_Target
 // ---------------------------------------------------------------- voxel ray tracing: reflection rays step through the blocks around you
 // block by block (a copy of them on the graphics card), so they find what is off screen and behind you too - any graphics card
 Texture3D<uint> gVox : register(t30);              // palette number per block (0: nothing), wrapping (only changed chunks are sent)
-struct VoxType { uint4 faces; uint4 info; };      // faces: texture layer per face, two per number (16 bits each); info: x 1 solid / 2 cut-out, y lamp level, z lamp colour, w 1: smooth ground
+struct VoxType { uint4 faces; uint4 info; uint4 form[4]; };      // faces: texture layer per face, two per number (16 bits each); info: x 1 solid / 2 cut-out, y lamp level, z lamp colour, w 1: smooth ground
 StructuredBuffer<VoxType> gVoxPal : register(t31);
 Texture2DArray gVoxTex : register(t29);            // the block textures (the same array as t0 in the world pass)
 static const int3 VOXN = int3(256, 96, 256);   // (main.cpp VCX, VCY, VCZ x 16: the same)
@@ -1681,6 +1681,22 @@ bool objectTrace(float3 P, float3 r, float maxT, out float tHit, out float3 nHit
 }
 // a lamp block's shadow: from the point toward the lamp, block by block through the copy of the world; any solid block in between
 // shades it (the lamp's own block does not). The point is already snapped to the texture pixels when shadows are pixelated.
+// a slope, slab or stair on a light ray's way: is it stopped by its real form (8 x 8 x 8 cells; world/shapes.cpp shapeCellsStop: the same)?
+bool shapeStops(uint id, float3 o, float3 r, float t0, float t1, bool start)   // o: from the block's corner; t0..t1: where the ray is inside; start: it begins here, on the surface
+{
+    int3 c = clamp(int3(floor((o + r * (t0 + 1e-4)) * 8)), 0, 7), st = r >= 0 ? int3(1, 1, 1) : int3(-1, -1, -1);
+    float3 inv = 1 / max(abs(r), 1e-6), tm = (float3(c + (st > 0 ? int3(1, 1, 1) : int3(0, 0, 0))) / 8 - o) * inv * st, td = inv / 8;
+    [loop] for (int k = 0; k < 24; k++)
+    {
+        uint i = (uint)((c.y * 8 + c.z) * 8 + c.x); bool solid = ((gVoxPal[id].form[i >> 7][(i >> 5) & 3] >> (i & 31)) & 1u) != 0;
+        if (solid && !start) return true;
+        if (!solid) start = false;
+        if (min(tm.x, min(tm.y, tm.z)) >= t1) return false;
+        if (tm.x < tm.y && tm.x < tm.z) { c.x += st.x; tm.x += td.x; } else if (tm.y < tm.z) { c.y += st.y; tm.y += td.y; } else { c.z += st.z; tm.z += td.z; }
+        if (any(c < 0) || any(c > 7)) return false;
+    }
+    return false;
+}
 float voxShadow(float3 P, float3 lp, bool face, bool far)
 {
     if ((((uint)gVoxM.w) & 1u) == 0 || (!far && (((uint)gVoxM.w) & 4u) == 0)) return 1;   // (no blocks on the card; near: ray traced lamp shadows off. Far lamps without a map always use it)
@@ -1693,17 +1709,27 @@ float voxShadow(float3 P, float3 lp, bool face, bool far)
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float stopAt = len - 0.05;   // (a lamp's light sits in front of its open faces, so every block on the way counts: no light leaking through walls)
     VoxSkip vsk = voxSkipNew();
+    float tIn = 0;   // where the ray came into this block
     [loop] for (int k = 0; k < 64; k++)
     {
-        if (any(cell < 0) || any(cell >= VOXN) || all(cell == goal)) return 1;
+        if (any(cell < 0) || any(cell >= VOXN)) return 1;
+        float t = min(tMax.x, min(tMax.y, tMax.z));
         uint id = voxAtSkip(cell, vsk);
+        if (all(cell == goal))   // the light's own block: only a slope, slab or stair in it can still be in the way (not if the light sits inside its form)
+        {
+            if (id == 0 || gVoxPal[id].info.x != 3) return 1;
+            float3 inside = e - float3(cell); int3 ec = clamp(int3(floor(inside * 8)), 0, 7); uint ei = (uint)((ec.y * 8 + ec.z) * 8 + ec.x);
+            if (((gVoxPal[id].form[ei >> 7][(ei >> 5) & 3] >> (ei & 31)) & 1u) != 0) return 1;
+            return shapeStops(id, o - float3(cell), r, tIn, stopAt, k == 0) ? 0 : 1;
+        }
         if (id != 0)
         {
             uint kind = gVoxPal[id].info.x;
             if (kind == 1 && k == 0) return 0;          // the point itself is inside a solid block (a corner): no light leaks through the edge
-            if (k > 0 && (kind == 1 || kind == 3)) return 0;   // (see-through blocks let it through)
+            if (k > 0 && kind == 1) return 0;           // (see-through blocks let it through)
+            if (kind == 3 && shapeStops(id, o - float3(cell), r, tIn, min(t, stopAt), k == 0)) return 0;   // (stairs used to count as whole blocks: dark patches the size of a block all over a flight of them)
         }
-        float t = min(tMax.x, min(tMax.y, tMax.z)); if (t > stopAt) return 1;
+        if (t > stopAt) return 1;
         {   // through an edge or a corner (two sides crossed at almost the same moment): the blocks on both sides of it count, so no light slips between two blocks that only touch at an edge
             const float tie = 0.02;
             #define VSOLID(c) (any((c) != goal) && voxAt(c) != 0 && gVoxPal[voxAt(c)].info.x == 1)
@@ -1712,6 +1738,7 @@ float voxShadow(float3 P, float3 lp, bool face, bool far)
             if (abs(tMax.y - t) < tie && abs(tMax.z - t) < tie) { if (VSOLID(cell + int3(0, stp.y, 0)) || VSOLID(cell + int3(0, 0, stp.z))) return 0; }
             #undef VSOLID
         }
+        tIn = t;
         if (tMax.x < tMax.y && tMax.x < tMax.z) { tMax.x += tDelta.x; cell.x += stp.x; }
         else if (tMax.y < tMax.z) { tMax.y += tDelta.y; cell.y += stp.y; }
         else { tMax.z += tDelta.z; cell.z += stp.z; }

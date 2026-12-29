@@ -33,6 +33,12 @@ struct ShapeVariant {
     SBox bounds{};                 // around all boxes (block outline)
 };
 
+// its form for light that steps through the blocks (a lamp without a shadow map, the lantern in a hand): 8 x 8 x 8 cells, a bit each
+// (cell (y * 8 + z) * 8 + x). Slopes and round things count only where they are solid through and through, so their own surface never shades itself
+struct ShapeCells { uint32_t w[16] = {}; bool at(int x, int y, int z) const { const int i = (y * 8 + z) * 8 + x; return (w[i >> 5] >> (i & 31)) & 1u; } };
+ShapeCells shapeCells(const ShapeVariant& v);
+bool shapeCellsStop(const ShapeCells& c, const float o[3], const float r[3], float t0, float t1, bool start);   // is a ray stopped inside this block (o: from the block's corner; t0..t1: where it is inside)? start: it begins here, on the surface (block.hlsl shapeStops: the same)
+
 struct Rot { int m[3][3]; };       // a 90-degree rotation (columns: where +X, +Y, +Z go)
 
 class Shapes {

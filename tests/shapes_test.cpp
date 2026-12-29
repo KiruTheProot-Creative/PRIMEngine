@@ -497,6 +497,16 @@ int main() {
         delete w;
     }
 
+    {   // light that steps through the blocks: their real form
+        const Shapes& Q = Shapes::get(); auto cellsOf = [&](const char* k) { return shapeCells(Q.variant(Q.find(k), 0)); }; auto count = [](const ShapeCells& c) { int n = 0; for (int y = 0; y < 8; y++) for (int z = 0; z < 8; z++) for (int x = 0; x < 8; x++) n += c.at(x, y, z); return n; };
+        const ShapeCells st = cellsOf("stairs"), half = cellsOf("half"); auto ray = [](const ShapeCells& c, float ax, float ay, float az, float bx, float by, float bz, bool start) { const float d[3] = { bx - ax, by - ay, bz - az }, L = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), o[3] = { ax, ay, az }, r[3] = { d[0] / L, d[1] / L, d[2] / L }; return shapeCellsStop(c, o, r, 0, L, start); };
+        CHECK(count(half) == 256 && count(st) == 384, "a half block is half solid to the light, a stair three quarters (%d, %d of 512)", count(half), count(st));
+        CHECK(!ray(st, 0.f, 0.95f, 0.2f, 1.f, 0.9f, 0.2f, false) && ray(st, 0.f, 0.95f, 0.8f, 1.f, 0.9f, 0.8f, false), "light passes over a stair's low half, its high half stops it");
+        CHECK(!ray(st, 0.5f, 0.54f, 0.25f, 0.5f, 1.f, 0.f, true) && ray(st, 0.5f, 0.54f, 0.25f, 0.5f, 0.7f, 1.f, true), "a stair's low step sees a light in front of it, not one behind its high half");
+        int bad = 0; for (int k = 1; k < 20; k++) { const float x = k / 20.f; bad += ray(cellsOf("ramp"), 0.5f, x + 0.04f, x, 0.6f, 0.99f, 0.02f, true); } CHECK(Q.find("ramp") > 0 && bad == 0, "a slope never shades its own surface (%d of 19)", bad);
+        int thin = 0; for (int i = 1; i < Q.count(); i++) thin += count(shapeCells(Q.variant(i, 0))) == 0 && !Q.variant(i, 0).boxes.empty(); CHECK(thin == 0, "no shape is gone for the light (%d)", thin);
+    }
+
     printf(fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

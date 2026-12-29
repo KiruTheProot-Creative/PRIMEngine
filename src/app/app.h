@@ -858,7 +858,7 @@ struct App {
     // ---- the blocks around you on the graphics card, for reflection rays (voxel ray tracing): 256 x 96 x 256 blocks, a
     // wrapping 3D texture of palette numbers (only chunks that changed or came into range are sent, nearest first)
     static constexpr int VCX = 16, VCY = 6, VCZ = 16;   // (shaders/block.hlsl VOXN: the same)
-    struct VoxGpuType { uint32_t faces[4]; uint32_t info[4]; };
+    struct VoxGpuType { uint32_t faces[4]; uint32_t info[4]; uint32_t form[16]; };   // form: slopes, slabs, stairs: their real form (ShapeCells)
     ComPtr<ID3D11Texture3D> voxTex; ComPtr<ID3D11ShaderResourceView> voxSRV; ComPtr<ID3D11Buffer> voxPalBuf; ComPtr<ID3D11ShaderResourceView> voxPalSRV; size_t voxPalCap = 0; bool voxPalDirty = true;
     std::unordered_map<BlockId, uint16_t> voxIdx; std::vector<VoxGpuType> voxPal;
     struct VoxSlot { I3 key{ INT32_MIN, 0, 0 }; uint32_t ver = 0xFFFFFFFFu; };

@@ -454,6 +454,31 @@ Shapes::Shapes() {
     }
 }
 
+ShapeCells shapeCells(const ShapeVariant& v) {
+    bool g[8][8][8] = {}; int all = 0, kept = 0;
+    for (const SBox& b : v.boxes) for (int x = (int)std::lround(b.lo[0] * 8); x < (int)std::lround(b.hi[0] * 8); x++) for (int y = (int)std::lround(b.lo[1] * 8); y < (int)std::lround(b.hi[1] * 8); y++) for (int z = (int)std::lround(b.lo[2] * 8); z < (int)std::lround(b.hi[2] * 8); z++) if (x >= 0 && y >= 0 && z >= 0 && x < 8 && y < 8 && z < 8) { all += !g[x][y][z]; g[x][y][z] = true; }
+    auto is = [&](int x, int y, int z) { return x < 0 || y < 0 || z < 0 || x > 7 || y > 7 || z > 7 || g[x][y][z]; };
+    ShapeCells whole, inner;
+    for (int y = 0; y < 8; y++) for (int z = 0; z < 8; z++) for (int x = 0; x < 8; x++) if (g[x][y][z]) {
+        const int i = (y * 8 + z) * 8 + x; whole.w[i >> 5] |= 1u << (i & 31);
+        if (is(x - 1, y, z) && is(x + 1, y, z) && is(x, y - 1, z) && is(x, y + 1, z) && is(x, y, z - 1) && is(x, y, z + 1)) { inner.w[i >> 5] |= 1u << (i & 31); kept++; }
+    }
+    return v.hull.empty() || !v.closed || kept * 4 < all ? whole : inner;   // (a thin thing would be gone: it stays as it is)
+}
+bool shapeCellsStop(const ShapeCells& cells, const float o[3], const float r[3], float t0, float t1, bool start) {
+    int c[3], st[3]; float tm[3], td[3];
+    for (int i = 0; i < 3; i++) {
+        c[i] = std::clamp((int)std::floor((o[i] + r[i] * (t0 + 1e-4f)) * 8), 0, 7); st[i] = r[i] >= 0 ? 1 : -1;
+        const float inv = 1 / std::max(std::fabs(r[i]), 1e-6f); tm[i] = ((c[i] + (st[i] > 0)) / 8.f - o[i]) * inv * st[i]; td[i] = inv / 8;
+    }
+    for (int k = 0; k < 24; k++) {
+        const bool solid = cells.at(c[0], c[1], c[2]); if (solid && !start) return true; if (!solid) start = false;
+        const int a = tm[0] < tm[1] && tm[0] < tm[2] ? 0 : tm[1] < tm[2] ? 1 : 2; if (tm[a] >= t1) return false;
+        c[a] += st[a]; tm[a] += td[a]; if (c[a] < 0 || c[a] > 7) return false;
+    }
+    return false;
+}
+
 const Shapes& Shapes::get() { static const Shapes s; return s; }
 int Shapes::find(const std::string& key) const { for (size_t i = 1; i < infos.size(); i++) if (infos[i].key == key) return (int)i; return 0; }
 std::vector<std::string> Shapes::categories() const {
