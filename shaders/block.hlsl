@@ -1016,7 +1016,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
 
 // lava: plates of cooled, dark crust drifting on it, glowing where they break apart - white hot in the wide cracks, dull red beside them - and
 // open where it wells up. In the blocks' pixel grid; falls run down in streaks; hot where it meets blocks
-float3 lavaHeat(float h) { h = clamp(h, 0, 1.25); return float3(4.6 * pow(h, 1.6), 3.0 * pow(h, 3.6), 1.1 * pow(h, 7)); }   // how something glows: red, orange, yellow, nearly white
+float3 lavaHeat(float h) { h = clamp(h, 0, 1.25); return float3(2.5 * pow(h, 2.0), 1.35 * pow(h, 4.2), 0.42 * pow(h, 8)); }   // how something glows: red, orange, yellow, nearly white
 float3 lavaColor(float3 rel, float3 n, float rim)
 {
     float3 wp = gCamPos.xyz + rel; float t = gVolume.z, d = length(rel);
@@ -1029,13 +1029,13 @@ float3 lavaColor(float3 rel, float3 n, float rim)
     float2 c = q + w * 2.2 + f * 0.55;                                                // (bent: no neat honeycomb)
     float dim = saturate((d - 20) / 70);                                              // (far away the fine cracks would only flicker: they melt into a dull glow)
     float big = causticCells(c * 0.42, t * 0.12), fine = causticCells(c * 1.25 + float2(5, 0), t * 0.16);   // 0 on the lines between the plates
-    float flow = smoothstep(0.42, 0.78, gNoise.SampleLevel(gLinear, float3(q * 0.028 + float2(t * 0.0015, 0), 0.2 + t * 0.003), 0).x);   // where it wells up
+    float flow = smoothstep(0.5, 0.85, gNoise.SampleLevel(gLinear, float3(q * 0.028 + float2(t * 0.0015, 0), 0.2 + t * 0.003), 0).x);   // where it wells up
     if (side) flow = 0.35 + 0.65 * flow;
-    float crack = exp(-big / (0.045 + 0.13 * flow + dim * 0.05)), vein = exp(-fine / (0.035 + 0.10 * flow)) * (0.42 + 0.5 * flow) * (1 - dim);
+    float crack = exp(-big / (0.035 + 0.12 * flow + dim * 0.05)), vein = exp(-fine / (0.035 + 0.10 * flow)) * (0.42 + 0.5 * flow) * (1 - dim);
     float rock = gNoise.SampleLevel(gLinear, float3(p * 0.33, 0.9), 0).x * 0.6 + gNoise.SampleLevel(gLinear, float3(q * 0.11, 0.45), 0).x * 0.4;
-    float h = max(crack, vein) * (0.9 + 0.1 * sin(t * 0.8 + w.x * 20)) + flow * 0.30;
+    float h = max(crack, vein) * (0.9 + 0.1 * sin(t * 0.8 + w.x * 20)) + flow * 0.24;
     h *= 1 - 0.25 * (rock - 0.4);
-    h = max(h, exp(-min(big, fine * 1.6) / 0.22) * 0.15 + 0.05 + dim * 0.06);         // beside a crack the crust still glows a dull red
+    h = max(h, exp(-min(big, fine * 1.6) / 0.16) * 0.16 + 0.03 + dim * 0.08);         // beside a crack the crust still glows a dull red
     h = max(h, saturate(rim) * 0.95);                                                 // where it meets blocks
     float3 crust = float3(1, 0.88, 0.82) * (0.02 + 0.06 * smoothstep(0.3, 0.75, rock)) * (0.25 + gAmbient.rgb * 0.6 + gSunColor.rgb * saturate(gSunDir.y) * 0.15);
     return lavaHeat(h) + crust * (1 - saturate(h * 1.6));
