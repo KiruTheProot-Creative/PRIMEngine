@@ -160,7 +160,8 @@ void App::MagicWheel(ImDrawList* dl) {
             const int N = 14; const float r0 = 198, r1 = 414; const ImVec2 c = P(at, 306); const ImTextureID sid = (ImTextureID)(intptr_t)ironTex[st].srv.Get();
             auto A2 = [&](float r, int i) { const float h = 0.3926991f - 14 / r; return at - h + 2 * h * i / N; }; auto uv = [&](ImVec2 p) { return ImVec2(0.5f + (p.x - c.x) / tile, 0.5f + (p.y - c.y) / tile); };
             dl->AddCallback(PointSampling, nullptr); for (int i = 0; i < N; i++) { const ImVec2 a = P(A2(r0, i), r0), b = P(A2(r0, i + 1), r0), d = P(A2(r1, i + 1), r1), e = P(A2(r1, i), r1); dl->AddImageQuad(sid, a, b, d, e, uv(a), uv(b), uv(d), uv(e), tint); } dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-            if (lit) for (int i = 0; i < N; i++) dl->AddQuadFilled(P(A2(r0, i), r0), P(A2(r0, i + 1), r0), P(A2(r1, i + 1), r1), P(A2(r1, i), r1), cl(0xF4EFE2, 0.2f));
+            if (!lit) return; const ImDrawListFlags was = dl->Flags; dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;   // (no soft edges: they would show as rays)
+            for (int i = 0; i < N; i++) dl->AddQuadFilled(P(A2(r0, i), r0), P(A2(r0, i + 1), r0), P(A2(r1, i + 1), r1), P(A2(r1, i), r1), cl(0xF4EFE2, 0.2f)); dl->Flags = was;
         };
         if (wheelSel != 0) field(up, false); if (wheelSel > 0) field(up + wheelSel * 0.78539816f, true);
         for (int i = 0; i < 8; i++) {   // the sockets, the spells' names and what they cost
