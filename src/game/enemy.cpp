@@ -76,8 +76,8 @@ EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
         else if (n == "reap") { a.damage = 18; a.later = 22; a.nearPx = 14; a.farPx = 42; a.weight = 2; }
         else if (n == "ram") { a.damage = 20; a.later = 26; a.nearPx = 20; a.farPx = 62; a.weight = 1.4f; a.from = 3; a.to = 8; a.body = "l_shoulder"; }
         auto set = [&](float dmg, float later, float lo, float hi, int f0, int f1, int g0, int g1, float w) { a.damage = dmg; a.later = later; a.nearPx = lo; a.farPx = hi; a.from = f0; a.to = f1; a.from2 = g0; a.to2 = g1; a.weight = w; };
-        if (shield) { if (n == "slash") set(13, 0, 17, 44, 3, 5, 2, 5, 3); else if (n == "double") set(11, 0, 17, 44, 3, 5, 2, 5, 2); else if (n == "thrust") set(16, 0, 28, 52, 2, 4, 2, 4, 1.6f); else if (n == "bash") { set(8, 0, 12, 26, 2, 4, 2, 4, 3); a.feel = 3; a.body = "r_lower_arm"; } }
-        if (great) { if (n == "sweep") set(24, 0, 19, 44, 3, 5, 3, 5, 2.5f); else if (n == "slam") { set(38, 0, 18, 51, 2, 4, 2, 4, 1.5f); a.heavy = true; } else if (n == "reap") set(20, 24, 19, 48, 3, 5, 3, 6, 2); }
+        if (shield) { if (n == "slash") set(13, 0, 17, 44, 3, 5, 2, 5, 3); else if (n == "double") set(11, 0, 17, 44, 3, 5, 2, 5, 2); else if (n == "thrust") set(16, 0, 28, 52, 2, 5, 2, 5, 1.6f); else if (n == "bash") { set(8, 0, 12, 26, 2, 4, 2, 4, 3); a.feel = 3; a.body = "r_lower_arm"; } }
+        if (great) { if (n == "sweep") set(24, 0, 19, 44, 3, 5, 3, 5, 2.5f); else if (n == "slam") { set(38, 0, 18, 51, 2, 6, 2, 6, 1.5f); a.heavy = true; } else if (n == "reap") set(20, 24, 19, 48, 3, 5, 3, 6, 2); }
         if (wolf) { if (n == "bite") set(12, 0, 12, 30, 3, 5, 3, 5, 3); else if (n == "snap") set(8, 0, 8, 22, 2, 4, 2, 4, 2); else if (n == "leap") set(18, 0, 34, 56, 4, 9, 4, 9, 1.5f); a.body = "head+jaw"; a.bodyAll = true; }
         if (!enemyPieces(m, d, a).empty()) d.attacks.push_back(a);
     }
