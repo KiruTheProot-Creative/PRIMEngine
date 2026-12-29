@@ -1014,21 +1014,31 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     return lerp(c, skyColor(normalize(i.rel)) * max(skyV, gOcc.y), f * f);   // in a cave the distance fades to dark, not to the sky
 }
 
-// lava: bright and molten, darker crust drifting on it in cells, in the blocks' pixel grid; falls run down; a hot rim where it meets blocks
+// lava: plates of cooled, dark crust drifting on it, glowing where they break apart - white hot in the wide cracks, dull red beside them - and
+// open where it wells up. In the blocks' pixel grid; falls run down in streaks; hot where it meets blocks
+float3 lavaHeat(float h) { h = clamp(h, 0, 1.25); return float3(4.6 * pow(h, 1.6), 3.0 * pow(h, 3.6), 1.1 * pow(h, 7)); }   // how something glows: red, orange, yellow, nearly white
 float3 lavaColor(float3 rel, float3 n, float rim)
 {
-    float3 wp = gCamPos.xyz + rel; float t = gVolume.z;
+    float3 wp = gCamPos.xyz + rel; float t = gVolume.z, d = length(rel);
     bool side = abs(n.y) < 0.5;
-    float2 p = side ? float2(abs(n.x) > 0.5 ? wp.z : wp.x, wp.y + t * 1.3) : wp.xz;   // (lava falls: running down)
+    float2 p = side ? float2(abs(n.x) > 0.5 ? wp.z : wp.x, wp.y) : wp.xz;
     p = (floor(p * 16) + 0.5) / 16;                                                   // the blocks' pixel grid: sharp, like the textures
-    float cells = causticCells(p * 0.8 + float2(t * 0.04, t * 0.025), t * 0.3);       // 0 on the lines between cells
-    float n1 = gNoise.SampleLevel(gLinear, float3(p * 0.09 + t * 0.004, t * 0.006), 0).x;
-    float crust = smoothstep(0.5, 0.8, n1 + (side ? -0.3 : 0)) * smoothstep(0.1, 0.4, cells);   // dark patches, cell-shaped
-    float hotLine = 1 - smoothstep(0.0, 0.18, cells);                                 // the lines between cells: hottest
-    float3 hot = lerp(float3(1.0, 0.30, 0.035), float3(1.0, 0.66, 0.2), saturate(n1 * 1.1 + hotLine * 0.7));
-    float3 c = lerp(hot * 3.4, float3(0.32, 0.055, 0.012), crust * 0.8);
-    c += float3(1.0, 0.6, 0.18) * saturate(rim) * 3.5;                                // where it meets blocks
-    return side ? c * 1.2 : c;
+    float2 q = side ? float2(p.x * 1.5, p.y * 0.4 + t * 0.5) : p + float2(t * 0.035, t * 0.022);
+    float2 w = float2(gNoise.SampleLevel(gLinear, float3(q * 0.05 + float2(0.3, 0), 0.13), 0).x, gNoise.SampleLevel(gLinear, float3(q * 0.05 + float2(0, 0.4), 0.57), 0).x) - 0.5;
+    float2 f = float2(gNoise.SampleLevel(gLinear, float3(q * 0.21, 0.31), 0).x, gNoise.SampleLevel(gLinear, float3(q * 0.21 + float2(0.5, 0), 0.77), 0).x) - 0.5;
+    float2 c = q + w * 2.2 + f * 0.55;                                                // (bent: no neat honeycomb)
+    float dim = saturate((d - 20) / 70);                                              // (far away the fine cracks would only flicker: they melt into a dull glow)
+    float big = causticCells(c * 0.42, t * 0.12), fine = causticCells(c * 1.25 + float2(5, 0), t * 0.16);   // 0 on the lines between the plates
+    float flow = smoothstep(0.42, 0.78, gNoise.SampleLevel(gLinear, float3(q * 0.028 + float2(t * 0.0015, 0), 0.2 + t * 0.003), 0).x);   // where it wells up
+    if (side) flow = 0.35 + 0.65 * flow;
+    float crack = exp(-big / (0.045 + 0.13 * flow + dim * 0.05)), vein = exp(-fine / (0.035 + 0.10 * flow)) * (0.42 + 0.5 * flow) * (1 - dim);
+    float rock = gNoise.SampleLevel(gLinear, float3(p * 0.33, 0.9), 0).x * 0.6 + gNoise.SampleLevel(gLinear, float3(q * 0.11, 0.45), 0).x * 0.4;
+    float h = max(crack, vein) * (0.9 + 0.1 * sin(t * 0.8 + w.x * 20)) + flow * 0.30;
+    h *= 1 - 0.25 * (rock - 0.4);
+    h = max(h, exp(-min(big, fine * 1.6) / 0.22) * 0.15 + 0.05 + dim * 0.06);         // beside a crack the crust still glows a dull red
+    h = max(h, saturate(rim) * 0.95);                                                 // where it meets blocks
+    float3 crust = float3(1, 0.88, 0.82) * (0.02 + 0.06 * smoothstep(0.3, 0.75, rock)) * (0.25 + gAmbient.rgb * 0.6 + gSunColor.rgb * saturate(gSunDir.y) * 0.15);
+    return lavaHeat(h) + crust * (1 - saturate(h * 1.6));
 }
 
 // ---------------------------------------------------------------- connected textures: near an edge, a face takes its neighbour's texture

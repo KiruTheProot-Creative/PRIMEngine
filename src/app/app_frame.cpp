@@ -248,6 +248,12 @@ int App::RunQuickLook() {
                     put(px - 7, gy, pz - 8, S); put(px - 7, gy + 1, pz - 8, S); put(px - 6, gy, pz - 8, S);
                     take(DemoShot{ "shore", { px - 11.5, gy + 2.7, pz - 12.5 }, { px - 6.5, gy + 0.5, pz - 7.0 }, 13.0f }, "lake_foam", LightStyle::Classic, false);
                     take(DemoShot{ "shore", { px + 0.5, gy + 14.0, pz - 9.0 }, { px + 0.5, gy + 0.5, pz + 0.5 }, 13.0f }, "lake_foam_above", LightStyle::Classic, false);
+                    if (BlockId L = reg.find("lava")) {   // the same as a pool of lava, with a fall
+                        for (int x = -11; x <= 11; x++) for (int z = -11; z <= 11; z++) for (int y = gy - 3; y <= gy; y++) if (world->get(px + x, y, pz + z) == W) put(px + x, y, pz + z, L);
+                        for (int k = 0; k < 3; k++) { for (int y = 1; y <= 5; y++) put(px - 1 + k, gy + y, pz + 12, S); for (int y = 1; y <= 5; y++) put(px - 1 + k, gy + y, pz + 11, L); }
+                        take(DemoShot{ "lava", { px + 0.5, gy + 4.2, pz - 11.5 }, { px + 0.5, gy + 0.5, pz + 2.0 }, 17.0f }, "lake_lava", LightStyle::Classic, false);
+                        take(DemoShot{ "lava", { px + 4.5, gy + 3.2, pz + 3.0 }, { px + 0.5, gy + 1.5, pz + 11.0 }, 23.0f }, "lake_lava_night", LightStyle::Classic, true);
+                    }
                     settings.planarFloors = keepP; settings.reflections = keepR; floorAge = 9; for (size_t k = was.size(); k-- > 0;) world->set(was[k].first.x, was[k].first.y, was[k].first.z, was[k].second);
                 }
             }
