@@ -69,8 +69,8 @@ std::vector<V3> packPlaces(const World& w, V3 at, V3 hero, int n, const std::fun
     return v;
 }
 bool packHunts(PackHunt& h, double dist, bool sees, bool alive, bool inside, double dt) {
-    if (h.off) return false; if (sees && dist < 30) h.blind = 0; else h.blind += dt; h.far = dist > 52 ? h.far + dt : 0;
-    h.off = !alive || h.far > 2 || h.blind > 28 || (!inside && dist > 22); return !h.off;   // (they know where he is for a while without seeing him; out of their woods they don't follow him far)
+    if (h.off) return false; if (sees && dist < 30) h.blind = 0; else h.blind += dt; h.awayT = dist > 52 ? h.awayT + dt : 0;
+    h.off = !alive || h.awayT > 2 || h.blind > 28 || (!inside && dist > 22); return !h.off;   // (they know where he is for a while without seeing him; out of their woods they don't follow him far)
 }
 
 } // namespace mc

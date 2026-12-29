@@ -32,7 +32,7 @@ bool packSpot(const World& w, V3 hero, PackRun& r, const std::function<bool(V3)>
 std::vector<V3> packPlaces(const World& w, V3 at, V3 hero, int n, const std::function<bool(V3)>& seen);   // where each one stands, round it (fewer: no more room)
 
 // one of them, as it hunts: it follows him wherever he goes for a while, though it lost sight of him; false: it gives up now
-struct PackHunt { double far = 0, blind = 0; bool off = false; };
+struct PackHunt { double awayT = 0, blind = 0; bool off = false; };
 bool packHunts(PackHunt& h, double dist, bool sees, bool heroAlive, bool inside, double dt);
 
 } // namespace mc
