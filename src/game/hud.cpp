@@ -9,14 +9,14 @@ void StaminaPool::spend(float cost) {
     if (cost <= 0) return;
     value = std::max(0.f, value - cost); sinceSpent = 0;
 }
-void StaminaPool::update(float dt, bool sprinting, bool blocking, float drain, float regen, float delay) {
+void StaminaPool::update(float dt, bool sprinting, bool blocking, float drain, float regen, float delay, float blockRegen) {
     dt = std::max(0.f, dt);
     if (sprinting) {
         value = std::max(0.f, value - drain * dt); sinceSpent = 0;
         if (value <= 0) winded = true;
     } else {
         sinceSpent += dt;
-        if (sinceSpent >= delay) value = std::min(max, value + regen * (blocking ? 0.4f : 1.f) * dt);
+        if (sinceSpent >= delay) value = std::min(max, value + regen * (blocking ? blockRegen : 1.f) * dt);
     }
     if (winded && value >= max * 0.2f) winded = false;
 }

@@ -50,6 +50,7 @@ int bowTorso(const MeshModel& m);                           // the part his uppe
 struct Arrow {
     V3 pos{ 0, 0, 0 }, vel{ 0, 0, 0 };
     float age = 0, dmg = 0, stun = 0; bool stuck = false;
+    bool full = false; std::string spell;   // loosed at full draw; the spell whose element it carries (Charged Arrow)
     std::string ammo;                 // the item it was (picked up again from where it stuck)
 };
 // one step: it falls (gravity, blocks/s²) and flies; solid(from, to, hit) finds the first solid point between two points.

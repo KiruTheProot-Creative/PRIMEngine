@@ -16,16 +16,22 @@ CombatClips::CombatClips() {
     set(Move::Light1, "ss_light_1", 1, 4); set(Move::Light2, "ss_light_2", 1, 4); set(Move::Light3, "ss_light_3", 2, 4);
     set(Move::Heavy, "ss_heavy", 1, 4); set(Move::Bash, "ss_bash", 1, 3);
     set(Move::Light4, "ss_light_4", 2, 4); set(Move::Light5, "ss_light_5", 1, 5);   // (v31: the thrust; the spin, cutting all the way round)
+    set(Move::RiseSlam, "ss_rise_slam", 2, 4); set(Move::Spin, "ss_spin", 1, 8); set(Move::SprintCut, "ss_sprint_attack", 1, 4); set(Move::Counter, "ss_counter", 1, 3); set(Move::Charge, "ss_shield_charge", 2, 4);   // (v39, v40)
+    move[(int)Move::Spin].windup = "ss_spin_charge"; move[(int)Move::Spin].hold = "ss_spin_hold"; move[(int)Move::Charge].windup = "ss_shield_charge_start"; move[(int)Move::Charge].hold = "ss_shield_charge_loop";
+    move[(int)Move::RiseSlam].cancel = 10 / 24.f; move[(int)Move::SprintCut].cancel = move[(int)Move::Charge].cancel = 8 / 24.f; move[(int)Move::Counter].cancel = 5 / 24.f;
 }
-CombatClips greatswordClips() {
+CombatClips greatswordClips(const MeshModel* m) {
+    const int first = m ? m->findClip("gs_light_1_windup") : -1; const bool slow = first >= 0 && m->clips[first].length > 0.5f;   // (v41)
     CombatClips c; for (MoveClips& k : c.move) k = MoveClips{};
     auto set = [&](Move mv, const std::string& s, int a, int b) { MoveClips& k = c.move[(int)mv]; k.windup = s + "_windup"; k.strike = s + "_strike"; k.recover = s + "_recover"; k.activeFrom = a; k.activeTo = b; };
     set(Move::Light1, "gs_light_1", 2, 5); set(Move::Light2, "gs_light_2", 2, 5); set(Move::Light3, "gs_light_3", 2, 5); set(Move::Heavy, "gs_heavy", 2, 6);   // (contact on frames 3, 3, 3 to 4, 4)
+    if (slow) { for (Move q : { Move::Light1, Move::Light2, Move::Light3 }) { c.move[(int)q].activeFrom = 3; c.move[(int)q].activeTo = 7; } c.move[(int)Move::Heavy].activeFrom = 4; c.move[(int)Move::Heavy].activeTo = 8; c.cancelAfter = 10 / 24.f; }
+    set(Move::RiseSlam, "gs_rise_slam", 3, 5); set(Move::Spin, "gs_spin", 2, 12); set(Move::SprintCut, "gs_sprint_attack", 2, 5); c.move[(int)Move::Spin].windup = "gs_spin_charge"; c.move[(int)Move::Spin].hold = "gs_spin_hold";
     c.guard = "gs_guard"; c.block = "gs_block"; c.blockHit = "gs_block_hit"; c.parry = c.parryRecover = "";
     return c;
 }
 const char* moveName(Move m) {
-    static const char* n[] = { "-", "Light 1", "Light 2", "Light 3", "Heavy", "Shield bash", "Light 4", "Light 5" };
+    static const char* n[] = { "-", "Light 1", "Light 2", "Light 3", "Heavy", "Shield bash", "Light 4", "Light 5", "Rising Slam", "Spin", "Long Stride", "Answering Cut", "Shield Charge" };
     int i = (int)m; return i >= 0 && i < (int)Move::COUNT ? n[i] : "?";
 }
 
@@ -64,44 +70,55 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
     if (!in.attack) s.holding = false;
     s.active = false; s.busy = false; s.blocking = false; s.parryWindow = false; s.stepPx = 0;
 
-    auto clipOf = [&](Move mv, Piece pc) { const MoveClips& k = c.move[(int)mv]; return m.findClip(pc == Piece::Windup ? k.windup : pc == Piece::Strike ? k.strike : k.recover); };
-    auto has = [&](Move mv) { return mv != Move::None && clipOf(mv, Piece::Windup) >= 0 && clipOf(mv, Piece::Strike) >= 0 && clipOf(mv, Piece::Recover) >= 0; };
+    if (s.parried > 0) s.parried -= dt;
+    auto clipOf = [&](Move mv, Piece pc) { const MoveClips& k = c.move[(int)mv]; return m.findClip(pc == Piece::Hold ? k.hold : pc == Piece::Windup ? k.windup : pc == Piece::Strike ? k.strike : k.recover); };
+    auto has = [&](Move mv) { return mv != Move::None && !(c.locked & (1u << (int)mv)) && (c.move[(int)mv].hold.empty() || clipOf(mv, Piece::Hold) >= 0) && clipOf(mv, Piece::Windup) >= 0 && clipOf(mv, Piece::Strike) >= 0 && clipOf(mv, Piece::Recover) >= 0; };
     auto cut = [&]() { if (!s.last.empty()) { s.from = s.last; s.xf = 0; } };   // (a sudden change: crossfade from what was shown)
-    auto start = [&](Move mv) { if (!has(mv)) return false; s.move = mv; s.piece = Piece::Windup; s.t = 0; s.next = Move::None; return true; };
+    auto start = [&](Move mv) { if (!has(mv)) return false; s.move = mv; s.piece = Piece::Windup; s.t = 0; s.next = Move::None; s.holdT = 0; s.full = s.touched = false; return true; };
     auto after = [&](Move mv) { Move n = mv == Move::Light1 ? Move::Light2 : mv == Move::Light2 ? Move::Light3 : mv == Move::Light3 ? Move::Light4 : mv == Move::Light4 ? Move::Light5 : Move::None; return has(n) ? n : Move::None; };   // (None: the combo ends here)
     auto chain = [&](Move mv) { Move n = after(mv); return n == Move::None ? Move::Light1 : n; };
     bool parrying = s.guard == CombatState::Parry || s.guard == CombatState::ParryRecover;
-    bool light = s.move == Move::Light1 || s.move == Move::Light2 || s.move == Move::Light3 || s.move == Move::Light4 || s.move == Move::Light5;
-    s.canCancel = s.move == Move::None ? !parrying : s.piece == Piece::Recover && s.t >= c.cancelAfter;
+    bool light = isLight(s.move); auto hold0 = [&](Move mv) { const float own = c.move[(int)mv].cancel; return own >= 0 ? own : c.cancelAfter; };   // (when its recover can be cut)
+    const Move opens = in.afterRoll && has(Move::RiseSlam) ? Move::RiseSlam : s.parried > 0 && has(Move::Counter) ? Move::Counter : in.sprinting && has(Move::SprintCut) ? Move::SprintCut : Move::Light1;   // (what Attack begins with now)
+    s.canCancel = s.move == Move::None ? !parrying : (s.piece == Piece::Recover && s.t >= hold0(s.move)) || (s.move == Move::Spin && s.piece == Piece::Hold);
 
     // the keys
     if (s.nextLife > 0) s.nextLife -= dt;
     if (aPress) {
         if (!in.armed) { s.next = Move::Light1; s.nextLife = 0.9f; s.holding = true; }   // (not drawn yet: it starts once the sword is in his hand)
-        else if (s.move == Move::None && !parrying) { if (s.guard != CombatState::Off) { s.guard = CombatState::Off; cut(); } start(Move::Light1); s.holding = true; }
+        else if (s.move == Move::None && (!parrying || opens == Move::Counter)) { if (s.guard != CombatState::Off || opens != Move::Light1) { s.guard = CombatState::Off; cut(); } parrying = false; start(opens); s.holding = opens == Move::Light1; if (opens == Move::Counter) s.parried = 0; }
         else if (s.move != Move::None) {
             float lr = lenOf(m, clipOf(s.move, Piece::Recover));
             if (after(s.move) != Move::None && (s.piece == Piece::Strike || (s.piece == Piece::Recover && s.t < c.queueUntil * lr))) s.next = chain(s.move);   // (chained: starts where the strike ends)
-            else if (s.piece == Piece::Recover && s.t >= c.cancelAfter) { Move n = light ? chain(s.move) : Move::Light1; cut(); start(n); s.holding = true; }   // (later: cuts the recover)
+            else if (s.piece == Piece::Recover && s.t >= hold0(s.move)) { Move n = light ? chain(s.move) : Move::Light1; cut(); start(n); s.holding = true; }   // (later: cuts the recover)
         }
     }
     if (in.armed && s.move == Move::None && !parrying && s.next != Move::None && s.nextLife > 0) { Move n = s.next; cut(); start(n); }
     if (s.nextLife <= 0 && s.move == Move::None) s.next = Move::None;
-    if (bPress && in.shield && s.canCancel && !parrying) { cut(); s.guard = CombatState::Off; start(Move::Bash); }
+    if (bPress && in.shield && s.canCancel && !parrying) { cut(); s.guard = CombatState::Off; start(in.sprinting && has(Move::Charge) ? Move::Charge : Move::Bash); }
+    if (s.move == Move::Spin && s.piece == Piece::Hold && in.block && in.shield) { cut(); s.move = Move::None; }   // (the shield up: the gathered light is gone)
     if (pPress && in.shield && s.canCancel && !parrying) { cut(); s.move = Move::None; s.next = Move::None; s.guard = CombatState::Parry; s.gt = 0; }
 
     // the attack plays on, piece after piece
     std::vector<double> act;
     if (s.move != Move::None) {
-        const bool steps = combatSteps(m); float from = s.t; s.t += dt;
-        auto pieceName = [&]() -> const std::string& { const MoveClips& k = c.move[(int)s.move]; return s.piece == Piece::Windup ? k.windup : s.piece == Piece::Strike ? k.strike : k.recover; };
-        auto carry = [&](float to) { if (steps) s.stepPx += combatTravel(pieceName(), to) - combatTravel(pieceName(), from); from = 0; };   // (how far this piece took him since `from`)
+        const bool steps = combatSteps(m); float from = s.t; s.t += dt * (isShieldMove(s.move) || s.piece == Piece::Hold ? 1.f : std::clamp(in.speed, 0.5f, 2.f));
+        auto pieceName = [&]() -> const std::string& { const MoveClips& k = c.move[(int)s.move]; return s.piece == Piece::Windup ? k.windup : s.piece == Piece::Strike ? k.strike : s.piece == Piece::Hold ? k.hold : k.recover; };
+        auto carry = [&](float to) { const float L = lenOf(m, clipOf(s.move, s.piece)); if (steps) s.stepPx += (combatTravel(pieceName(), to, L) - combatTravel(pieceName(), from, L)) * ((s.move == Move::SprintCut || s.move == Move::Charge) && s.piece != Piece::Recover ? std::clamp(in.pace, 0.5f, 3.f) : 1.f); from = 0; };   // (how far this piece took him since `from`)
         for (int guard = 0; guard < 4 && s.move != Move::None; guard++) {
+            const bool key = s.move == Move::Charge ? in.bash && !s.touched : in.attack;
+            if (s.piece == Piece::Hold) {   // (held: the spin gathers light, the shield charge runs on)
+                s.holdT += dt; if (s.move == Move::Spin && s.holdT >= 1) s.full = true;
+                if (key && !(s.move == Move::Charge && s.holdT > 1.5f)) break;
+                carry(s.t); cut(); s.piece = Piece::Strike; s.t = 0; s.swing++; break;
+            }
             float L = lenOf(m, clipOf(s.move, s.piece));
             if (s.t < L) break;
             carry(L);
             if (s.piece == Piece::Windup) {
-                if (s.holding && s.move != Move::Heavy && s.move != Move::Bash && s.move != Move::Light5 && has(Move::Heavy)) { cut(); start(Move::Heavy); s.holding = false; }   // (held through the windup: the heavy attack)
+                const Move big = has(Move::Spin) ? Move::Spin : Move::Heavy;   // (learned, the spin takes the heavy's place)
+                if (s.holding && light && s.move != Move::Light5 && has(big)) { cut(); start(big); light = false; s.holding = false; }   // (held through the windup: the heavy attack)
+                else if (key && !c.move[(int)s.move].hold.empty()) { s.piece = Piece::Hold; s.t -= L; s.holdT = 0; break; }
                 else { s.piece = Piece::Strike; s.t -= L; s.swing++; }
             } else if (s.piece == Piece::Strike) {
                 if (s.next != Move::None && has(s.next)) { Move n = s.next; float over = s.t - L; start(n); s.t = over; }   // (the next windup begins where this strike ends)
@@ -112,10 +129,10 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
             carry(s.t);
             const MoveClips& k = c.move[(int)s.move];
             int cl = clipOf(s.move, s.piece);
-            act = at(m, cl, s.t, false);
+            act = at(m, cl, s.t, s.piece == Piece::Hold);
             s.busy = true;
             s.active = s.piece == Piece::Strike && s.t >= (k.activeFrom - 1) / 24.f && s.t < k.activeTo / 24.f + 1e-4f;
-            s.canCancel = s.piece == Piece::Recover && s.t >= c.cancelAfter;
+            s.canCancel = (s.piece == Piece::Recover && s.t >= hold0(s.move)) || (s.move == Move::Spin && s.piece == Piece::Hold);
         } else s.canCancel = true;
     }
 
@@ -131,7 +148,7 @@ void combatUpdate(const MeshModel& m, const CombatClips& c, CombatState& s, cons
             if (cParry < 0 || s.gt >= lenOf(m, cParry)) { s.guard = CombatState::ParryRecover; s.gt = 0; }
             else s.parryWindow = s.gt >= (c.parryFrom - 1) / 24.f && s.gt < c.parryTo / 24.f + 1e-4f;
             break;
-        case CombatState::ParryRecover: if (cParryR < 0 || s.gt >= lenOf(m, cParryR)) s.guard = CombatState::Off; break;
+        case CombatState::ParryRecover: s.parryWindow = lenOf(m, cParry) + s.gt < c.parryTo / 24.f + 1e-4f; if (cParryR < 0 || s.gt >= lenOf(m, cParryR)) s.guard = CombatState::Off; break;
     }
     parrying = s.guard == CombatState::Parry || s.guard == CombatState::ParryRecover;
     if (parrying) { s.busy = true; s.canCancel = false; act = at(m, s.guard == CombatState::Parry ? cParry : cParryR, s.gt, false); if (cParry < 0) act.clear(); }
@@ -220,6 +237,7 @@ bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std:
         if (same != list.end()) d = *same;   // (the built-in one's name and numbers, then the file's on top)
         else { d.name = kv.first; for (char& c : d.name) if (c == '_') c = ' '; if (!d.name.empty()) d.name[0] = (char)std::toupper((unsigned char)d.name[0]); }
         d.hero = f["hero_clip"].str(); d.victim = f["victim_clip"].str();
+        d.weapon = f["weapon"].str(); d.split = f.has("split"); if (d.hero == "fin_pole_hero") { d.behind = 8; d.room = { 2, 0.8, 3.5 }; } if (d.hero == "fin_headsman_hero") { d.behind = 0.7f; d.room = { 1.6, 1.3, 2 }; }
         const Json& vs = f["victim_start"]; if (vs.has("position")) d.offPx = (float)-v3(vs["position"]).z;
         const Json& ev = f["events"];
         if (ev.has("end_offset_hero")) d.endPx = v3(ev["end_offset_hero"]);
@@ -245,8 +263,40 @@ bool loadFinishers(const std::string& text, std::vector<FinisherDef>& list, std:
     }
     return true;
 }
-double combatTravel(const std::string& clip, float t) {
+double combatTravel(const std::string& clip, float t, float length) {
+    if (clip == "ss_shield_charge_start" || clip == "ss_shield_charge_loop") return 90.0 * t;   // (running behind his shield: like the sprint)
+    static const std::unordered_map<std::string, std::vector<float>> slow = {   // (v41: the greatsword, a lot slower)
+        { "gs_light_1_windup", { 0, 0, 0, 0, 0, 0, 0, 0, 0.29f, 1.52f, 3.17f, 4.45f, 5.1f, 5.65f, 6.03f, 6.18f } },
+        { "gs_light_1_strike", { 0, 0.46f, 1.21f, 2.12f, 3.17f, 3.57f, 3.62f, 3.62f } },
+        { "gs_light_1_recover", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.05f, -0.17f, -0.35f, -0.59f, -0.88f, -1.2f, -1.53f, -1.84f, -2.11f, -2.31f, -2.4f } },
+        { "gs_light_2_windup", { 0, 0, 0, 0, 0, 0, 0.37f, 1.6f, 3.38f, 4.96f, 5.79f, 6.3f, 6.67f, 6.81f } },
+        { "gs_light_2_strike", { 0, 0.37f, 0.95f, 1.62f, 2.25f, 2.39f } },
+        { "gs_light_3_windup", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.01f, 0.56f, 1.81f, 3.23f, 4.36f, 4.97f, 5.46f, 5.86f, 6.14f, 6.24f } },
+        { "gs_light_3_strike", { 0, 0.36f, 0.94f, 1.64f, 2.43f, 2.73f, 2.76f } },
+        { "gs_light_3_recover", { 0, 0.22f, 0.43f, 0.58f, 0.6f } },
+        { "gs_heavy_windup", { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.02f, 0.45f, 0.92f, 1.51f, 2.1f, 2.66f, 3.15f, 3.49f, 3.61f } },
+        { "gs_heavy_strike", { 0, 0.57f, 1.55f, 2.8f, 4.69f, 6.51f, 7.48f, 7.79f } },
+        { "gs_heavy_recover", { 0, 0.07f, 0.16f, 0.25f, 0.34f, 0.48f, 0.58f, 0.6f } },
+    };
     static const std::unordered_map<std::string, std::vector<float>> k = {   // (cumulative, a number a frame at 24 fps; past the end: the last)
+        { "ss_sprint_attack_windup", { 0, 3.7f, 7.75f, 11.96f, 16, 19.87f } },
+        { "ss_sprint_attack_strike", { 0, 3.72f, 6.93f, 9.73f, 11.73f } },
+        { "ss_sprint_attack_recover", { 0, 1.06f, 1.82f, 2.4f, 2.84f, 3.19f, 3.6f, 4.17f, 4.84f, 5.54f, 6.2f, 6.86f, 7.56f, 8.22f, 8.76f, 9.1f, 9.31f, 9.5f, 9.67f, 9.81f, 9.91f, 9.98f, 10 } },
+        { "ss_counter_windup", { 0, 0, 0, 1.2f } },
+        { "ss_counter_strike", { 0, 2.59f, 4.89f, 6.4f } },
+        { "ss_counter_recover", { 0, 0.51f, 0.84f, 1, 1.06f, 1.12f, 1.18f, 1.22f, 1.26f, 1.3f, 1.32f, 1.35f, 1.37f, 1.38f, 1.39f, 1.4f, 1.4f } },
+        { "ss_shield_charge_strike", { 0, 3.72f, 7.14f, 10.2f, 12.6f } },
+        { "ss_shield_charge_recover", { 0, 1.08f, 1.83f, 2.2f, 2.35f, 2.46f, 2.55f, 2.62f, 2.68f, 2.74f, 2.8f, 2.87f, 2.94f, 3.01f, 3.07f, 3.13f, 3.19f, 3.25f, 3.3f, 3.35f, 3.4f } },
+        { "ss_rise_slam_windup", { 0, 1.38f, 3, 4.93f, 7, 9.03f, 11.06f, 13, 14.72f, 16.5f } },
+        { "ss_rise_slam_strike", { 0, 2.29f, 4.5f, 6.42f, 7.5f } },
+        { "ss_rise_slam_recover", { 0, 0.11f, 0.18f, 0.22f, 0.25f, 0.28f, 0.33f, 0.4f, 0.53f, 0.72f, 0.96f, 1.23f, 1.5f, 1.77f, 2, 2.24f, 2.51f, 2.75f, 2.93f, 3 } },
+        { "gs_sprint_attack_windup", { 0, 3.7f, 7.68f, 11.8f, 15.68f, 19.01f, 22.1f } },
+        { "gs_sprint_attack_strike", { 0, 2.82f, 5.26f, 7.29f, 9.07f, 10.3f } },
+        { "gs_sprint_attack_recover", { 0, 0.78f, 1.42f, 1.9f, 2.2f, 2.37f, 2.49f, 2.58f, 2.65f, 2.74f, 2.85f, 3, 3.26f, 3.65f, 4.13f, 4.64f, 5.14f, 5.6f, 6.04f, 6.51f, 7, 7.47f, 7.91f, 8.29f, 8.6f, 8.8f, 8.94f, 9.08f, 9.2f, 9.32f, 9.41f, 9.49f, 9.55f, 9.59f, 9.6f } },
+        { "gs_rise_slam_windup", { 0, 1.01f, 2.17f, 3.45f, 4.93f, 6.49f, 8.01f, 9.54f, 11.06f, 12.53f, 13.88f, 15.13f, 16.5f } },
+        { "gs_rise_slam_strike", { 0, 1.79f, 3.69f, 5.27f, 6.76f, 7.5f } },
+        { "gs_rise_slam_recover", { 0, 0.07f, 0.12f, 0.16f, 0.19f, 0.21f, 0.23f, 0.24f, 0.26f, 0.27f, 0.29f, 0.32f, 0.35f, 0.4f, 0.48f, 0.6f, 0.75f, 0.93f, 1.13f, 1.34f, 1.54f, 1.74f, 1.92f, 2.09f, 2.27f, 2.47f, 2.66f, 2.82f, 2.94f, 3 } },
+        { "gs_spin_recover", { 0, 0.09f, 0.2f, 0.31f, 0.47f, 0.59f, 0.6f } },
         { "ss_light_1_windup", { 0, 0, 0, 0.57f, 2.02f, 3.97f } },
         { "ss_light_1_strike", { 0, 2.07f, 3.87f, 5.01f, 5.23f } },
         { "ss_light_1_recover", { 0, 0, 0, 0, 0, 0, -0.17f, -0.59f, -1.18f, -1.82f, -2.41f, -2.83f, -3, -3, -3 } },
@@ -278,7 +328,9 @@ double combatTravel(const std::string& clip, float t) {
         { "gs_heavy_strike", { 0, 2.09f, 4.19f, 6.01f, 7.3f, 7.79f, 7.79f } },
         { "gs_heavy_recover", { 0, 0.3f, 0.6f } },
     };
-    auto it = k.find(clip); if (it == k.end()) return 0;
+    static const std::unordered_map<std::string, int> now = { { "gs_light_1_windup", 15 }, { "gs_light_1_strike", 7 }, { "gs_light_1_recover", 30 }, { "gs_light_2_windup", 13 }, { "gs_light_2_strike", 7 }, { "gs_light_2_recover", 30 },
+        { "gs_light_3_windup", 18 }, { "gs_light_3_strike", 7 }, { "gs_light_3_recover", 36 }, { "gs_heavy_windup", 26 }, { "gs_heavy_strike", 8 }, { "gs_heavy_recover", 42 } };   // (their frames since v41)
+    auto n = now.find(clip); const bool late = n != now.end() && std::fabs(length * 24 - n->second) < 0.6f; auto it = (late ? slow : k).find(clip); if (it == (late ? slow : k).end()) return 0;
     const std::vector<float>& v = it->second; float f = std::max(0.f, t) * 24; size_t i = (size_t)f; if (i + 1 >= v.size()) return v.back();
     return v[i] + (v[i + 1] - v[i]) * (f - (float)i);
 }
@@ -301,8 +353,8 @@ std::vector<SwingPt> smoothSwing(const std::vector<SwingPt>& p, int steps) {
     return out;
 }
 bool combatSteps(const MeshModel& m) { return m.findClip("ss_light_4_windup") >= 0; }
-float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; case Move::Light4: return 10; case Move::Light5: return 22; default: return 0; } }
-float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; case Move::Light4: return 25; case Move::Light5: return 50; default: return 0; } }
+float moveDamage(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 8; case Move::Light3: return 12; case Move::Heavy: return 25; case Move::Bash: return 4; case Move::Light4: return 10; case Move::Light5: return 22; case Move::RiseSlam: case Move::Spin: return 25; case Move::SprintCut: return 16; case Move::Counter: return 14; case Move::Charge: return 6; default: return 0; } }
+float moveStun(Move m) { switch (m) { case Move::Light1: case Move::Light2: return 20; case Move::Light3: return 30; case Move::Heavy: return 45; case Move::Bash: return 60; case Move::Light4: return 25; case Move::Light5: return 50; case Move::RiseSlam: case Move::Spin: return 45; case Move::SprintCut: case Move::Counter: return 30; case Move::Charge: return 70; default: return 0; } }
 
 bool TrainingDummy::hit(Move m, int swing, V3 at, double fromYawDeg, float dmgMul, float stunMul) {
     if (swing == lastSwing || down > 0) return false;

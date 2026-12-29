@@ -57,7 +57,7 @@ void App::MenuSystem(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         UiCrest(dl, m.P(352, 910), 90 * s, col(pal::crest, 0.10f));
         SpacedText(dl, 34 * s, m.P(102, 262), col(pal::textBright), heroName.empty() ? "The keeper" : heroName.c_str(), 0.02f, 0);
         { std::string t = (heroTalentName.empty() ? std::string("Keeper") : heroTalentName); float x = 102; SpacedText(dl, 20 * s, m.P(x, 302), col(pal::textMuted), t.c_str(), 0.02f, 0); x += SpacedWidth(20 * s, t.c_str(), 0.02f) / s + 10;
-          dl->AddCircleFilled(m.P(x, 302), 1.8f * s, col(pal::textMuted)); std::string lv = "Level " + std::to_string(bag.level); SpacedText(dl, 20 * s, m.P(x + 10, 302), col(pal::textMuted), lv.c_str(), 0.02f, 0); }
+          dl->AddCircleFilled(m.P(x, 302), 1.8f * s, col(pal::textMuted)); std::string lv = skillWeb.on() ? std::to_string(webProg.count()) + " skills lit" : "Level " + std::to_string(bag.level); SpacedText(dl, 20 * s, m.P(x + 10, 302), col(pal::textMuted), lv.c_str(), 0.02f, 0); }
         float y = 350; dl->AddLine(m.P(102, y), m.P(602, y), col(0xA9A9A9, 0.25f), 1); y += 36;
         auto row = [&](const char* label, const std::string& v) { SpacedText(dl, 20 * s, m.P(102, y), col(pal::textMuted), label, 0.02f, 0); SpacedText(dl, 20 * s, m.P(602, y), col(pal::text), v.c_str(), 0.01f, 1); y += 42; };
         row("Region", RegionName());
@@ -65,11 +65,11 @@ void App::MenuSystem(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         row("Save slot", journeySlot >= 0 ? "Slot " + std::to_string(journeySlot + 1) : std::string("None (a play test)"));
         row("Last saved", journeySlot < 0 ? std::string("Never") : journeySavedAt > 0 ? [&] { std::string w = localWhen(journeySavedAt).substr(std::string("Saved ").size()); if (!w.empty()) w[0] = (char)std::toupper((unsigned char)w[0]); return w; }() : std::string("At the last checkpoint"));
         y += 6; dl->AddLine(m.P(102, y - 20), m.P(602, y - 20), col(0xA9A9A9, 0.25f), 1); y += 16;
-        row("Gold", std::to_string(bag.gold));
+        row(skillWeb.on() ? "Lumen" : "Gold", std::to_string(bag.gold));
         { int done = 0, open = 0; for (const QuestState& q : questLog.quests) (q.done ? done : open)++; row("Quests", std::to_string(open) + " open, " + std::to_string(done) + " done"); }
         row("Places found", std::to_string(placesFound.size()));
         row("Spells known", std::to_string(spellsKnown.learned.size()));
-        row("Skill points", std::to_string(skillProg.available(skillTrees)));
+        if (!skillWeb.on()) row("Skill points", std::to_string(skillProg.available(skillTrees)));
         // ---- the buttons
         UiPanel(dl, m.P(664, 148), m.P(1848, 1008), s);
         if (optOn) { UiPlate(dl, m.P(1256, 186), "OPTIONS", s, 0.5f); OptionsFrame(ImGui::GetIO().DeltaTime, dl, &m); return; }   // (the options, in place of the buttons)

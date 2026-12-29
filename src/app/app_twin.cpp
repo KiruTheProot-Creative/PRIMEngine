@@ -29,7 +29,7 @@ void App::TwinsWatch(double dt) {   // once a frame: what he just began, and at 
         habits.saw(own ? by->twin->moment(best) : d ? enemyMoment(*d, by->run, best) : Moment::Far, a, w); if (heroWatch.waited >= 0 && foe) habits.rhythm(heroWatch.waited, w);
     }
 void App::TwinStep(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const EnemySenses& s, V3& goal, double& angle, double px, double dt) {
-        const MeshModel& hm = meshModels.at(game.player.bodyModel); const TwinRules R = TwinsRules(px); static const CombatClips great = greatswordClips(); static const double LATE[kDifficulties] = { 0.34, 0.28, 0.22, 0.19, 0.16, 0.13 }, WITS[kDifficulties] = { 0.5, 0.7, 0.9, 1, 1, 1 }; const int lv = std::clamp(journeyHard, 0, kDifficulties - 1);
+        const MeshModel& hm = meshModels.at(game.player.bodyModel); const TwinRules R = TwinsRules(px); const CombatClips great = R.two ? greatswordClips(&hm) : CombatClips{}; static const double LATE[kDifficulties] = { 0.34, 0.28, 0.22, 0.19, 0.16, 0.13 }, WITS[kDifficulties] = { 0.5, 0.7, 0.9, 1, 1, 1 }; const int lv = std::clamp(journeyHard, 0, kDifficulties - 1);
         if (!r.twin) { r.twin = std::make_shared<Twin>(); r.twin->start(hm, heroClips, R.two ? great : combatClips, R, o.id * 31 + (uint32_t)(shiftRun.rnd() * 65536)); } Twin& t = *r.twin;
         EnemyRun& q = r.run; q.t += dt; q.sinceHit += dt; q.calm = std::max(0.0, q.calm - dt); if (q.calm <= 0 && q.sinceHit > 2.5) q.flinches = 0; if (q.sinceHit > 3) q.poise = std::max(0.f, q.poise - (float)dt * enemyPoise(d, q) * 0.25f);   // (as enemyStep does)
         q.sounds = 0; q.died = q.leap = q.back = false; q.st = EnemyState::Guard; q.clip = d.prefix + "guard"; q.atk = 0; q.part = 0;
@@ -43,8 +43,9 @@ bool App::TwinTakes(EnemyRt& r, Move by, float& dmg, float& stagger, V3 from) { 
         if (r.own.empty() || !r.twin) return true; Twin& t = *r.twin; if (t.body.invulnerable) return false;
         V3 to{ from.x - r.pos.x, 0, from.z - r.pos.z }; const double l = std::max(1e-6, std::hypot(to.x, to.z)), h = r.heading * 3.14159265358979 / 180; const bool ahead = (to.x * std::sin(h) + to.z * std::cos(h)) / l > 0.2; const V3 at = r.pos + to * (0.5 / l) + V3{ 0, 1.2, 0 };
         auto sparks = [&](int n, uint32_t col) { ParticleSettings ps; ps.rate = 0; ps.burst = n; ps.life = 0.35f; ps.spread = 180; ps.speed = 5; ps.gravity = -8; ps.size0 = 0.06f; ps.size1 = 0.01f; ps.glow = 4; ps.shape = PShape::Spark; SpawnFx(ps, at, { 0, 1, 0 }, col); };
-        if (t.cut.parryWindow && ahead && by != Move::None && by != Move::Bash) { sparks(34, 0xB08CFF); ClipEvent("parry_works", at); HeroHitReact(std::max(1.f, playRules.maxHealth) * 0.2f, r.pos, true); twinParries++; return false; }   // (his blade knocked away: he staggers, as it would)
+        if (t.cut.parryWindow && ahead && by != Move::None && !isShieldMove(by)) { sparks(34, 0xB08CFF); ClipEvent("parry_works", at); HeroHitReact(std::max(1.f, playRules.maxHealth) * 0.2f, r.pos, true); twinParries++; return false; }   // (his blade knocked away: he staggers, as it would)
         if (!t.cut.blocking || !ahead) return true;
+        if (by == Move::RiseSlam || by == Move::Counter || by == Move::Charge) { sparks(26, 0xFFD890); t.stam.spend(t.stam.value * 0.6f); combatCancel(t.cut); t.cut.guard = CombatState::Off; t.blockT = 0; t.plan = Twin::Look; return true; }   // (no guard stops these)
         const float cost = by == Move::Bash ? 45.f : stagger * 0.55f + 6; sparks(12, 0xFFD890); twinBlocks++;
         if (by == Move::Bash || t.stam.value < cost) { t.stam.spend(std::min(cost, t.stam.value)); if (t.stam.value <= 0.5f) { enemyParried(r.run); return false; } combatCancel(t.cut); t.cut.guard = CombatState::Off; t.blockT = 0; t.plan = Twin::Look; dmg *= 0.5f; return true; }   // (pushed aside; out of breath: down on its knee)
         t.stam.spend(cost); combatBlockHit(t.cut); return false;

@@ -386,7 +386,8 @@ void App::HeroControls(Controls& c, bool lockedOn) {   // what the keys make the
                     else if (lockedOn && !none) heroYaw = std::atan2(d.x, d.z);   // (no such clip: turn and roll away, as before; no direction: roll forward)
                 }
                 if (heroCrouch) { Player t = player; t.crouched = false; t.applySize(game.player); if (world->boxFree(player.feet, t.halfW, t.height)) { heroCrouchOn = false; player.crouched = false; player.applySize(game.player); heroCrouch = false; } }   // (a roll from crouching stands him up - where there is room)
-                if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; bowCancel(heroBow); stam.spend(dir == 2 ? playRules.costBackstep : playRules.costRoll); }
+                if (dir != 2 && Learned("vow_stone") && m->findClip(heroClipsNow.dodgeBack) >= 0) dir = 2;   // (Vow of Stone: no roll, only a step - that way)
+                if (!heroCrouch && heroRoll(*m, heroClipsNow, heroSt, dir)) { heroRollDir = d; bowCancel(heroBow); stam.spend((dir == 2 ? playRules.costBackstep : playRules.costRoll) * std::max(0.1f, 1 + SkillFx("roll_stamina") / 100)); }
             }
             if (heroRollOn && heroSt.shot == HeroShot::Roll && heroSt.rollDir != 2 && heroSt.shotT <= heroClipsNow.bonkUntil && player.onGround) {   // (v29) rolling into a wall during the dive: he bonks
                 V3 d{ heroRollDir.x, 0, heroRollDir.z }; double dl = std::sqrt(d.x * d.x + d.z * d.z);

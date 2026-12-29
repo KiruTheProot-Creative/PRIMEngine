@@ -20,7 +20,7 @@ struct StaminaPool {
     bool can(float cost, bool limits) const { return !limits || cost <= 0 || value > 0.5f; }
     void spend(float cost);          // (it may go to 0, never below)
     // sprinting: drains (per second); otherwise it comes back after `delay` seconds at `regen` a second (blocking: 40% of that)
-    void update(float dt, bool sprinting, bool blocking, float drainPerSec, float regen, float delay);
+    void update(float dt, bool sprinting, bool blocking, float drainPerSec, float regen, float delay, float blockRegen = 0.4f);   // (blockRegen: behind his shield it comes back this fast)
     bool canSprint(bool limits) const { return !limits || !winded; }
 };
 

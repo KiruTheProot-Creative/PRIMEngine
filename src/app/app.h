@@ -39,6 +39,7 @@
 #include "../game/modelbrick.h"
 #include "../game/spells.h"
 #include "../game/skills.h"
+#include "../game/skillweb.h"
 #include "../game/archery.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
@@ -470,7 +471,7 @@ struct App {
     ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; std::array<ArmorPicture, ArmorParts> armorMasks; int armorMasksFound = 0; bool armorMasksTold = false;
     std::string ArmorDir() const { std::error_code ec; std::string b = projectDir + "/teneram_armor_folder/armor"; return std::filesystem::exists(projectDir + "/armor", ec) || !std::filesystem::exists(b, ec) ? projectDir + "/armor" : b; }
     void HeroSkinStep(); const std::string& HeroSword() const; const std::string& HeroShield() const;
-    void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
+    void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use, bool behind = false, bool stunned = false) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
     // the bow (archery.h): its layer over his pose, the arrows in flight and stuck, the aim (camera closer, over his shoulder; a crosshair)
     // v27 (Lorey's audit): root motion, turning on the spot, stopping, hits, drinking, resting at a checkpoint
     float heroYawSign = 1; int heroShimmy = 0; double heroFallTop = 0; float heroGuardW = 0, heroGuardT = 0; std::string heroGuardSet; bool heroCastKeyPrev = false; bool heroMoveHeld = false, heroAnyHeld = false, heroUseHeld = false, heroKeysPrev = false, heroResting = false, heroRestHealed = false;   // (v27 stances: the staff's, wand's or bow's guard over his upper body)
@@ -559,6 +560,12 @@ struct App {
     void LoadSpells(); void SaveSpells(); void UpdateWheel(double dt); float WheelTimeScale() const; void SpellsStep(double dt); void CastReadied();
     CastClips castClips; CastState heroCast; std::string heroCastSpell; float heroCastPower = 0; void SpellFire(const SpellDef& d, float power);   // (Lorey's v27 casts: the spell goes on the clip's frame)
     void MagicWheel(ImDrawList* dl); void SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, float th); void SpellsWindow();
+    // the one skill tree (app_web.cpp; skillweb.h)
+    SkillWeb skillWeb; WebProgress webProg; std::map<std::string, float> webFx; int webSel = -1, webBowWas = -1; float webZoom = 0.6f, webDragged = 0; ImVec2 webMid{ 0, 0 }; bool webDrag = false, webParryWas = false, webParryMet = false;
+    float afterParryT = 0, afterRollT = 0, afterSpellT = 0, afterSwapT = 0, afterBladeT = 0, heroSwingMul = 1, heroSinceRoll = 9, heroPace = 1; std::string heroSwingSpell; bool heroGuardBroke = false, heroRollCut = false, heroRollAtk = false; int heroSlamSeen = -1;   // (what the next cut or spell gains, seconds left; an attack asked for in a roll)
+    void LoadSkillWeb(); void WebBegin(const std::string& talent); void WebAll(); void WebChanged(); bool Learned(const char* what) const; void HeroLearnedMoves(CombatClips& c, bool two) const; float HeroLoad() const; void HeroSwingBegins();
+    float HeroHitExtra(Move mv, bool two, bool behind, bool stunned, float& stag) const; void HeroHitLands(Move mv, const WorldObject* o, V3 at); void SpellTouch(const SpellDef& sd, const WorldObject& o, V3 at); void HeroFinished(); void WebStep(double dt);
+    bool WebMayLight() const; void WebLight(); void WebConfirm(); void WebView(bool whole); void MenuWeb(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuWebKey(WPARAM k, bool repeat);
     // the skill trees (app_skills.cpp)
     SkillTrees skillTrees; SkillProgress skillProg, skEdProg, skEdAll; int menuTree = 0, skEdTree = 0; std::string menuSkill, skEdSel, skEdLink; bool skillsWin = false, skEdTest = false, skEdDrag = false, skEdMoved = false;
     void LoadSkillTrees(); void SaveSkillTrees(); void SkillTreeDraw(ImDrawList* dl, ImVec2 o, float z, int tree, const SkillProgress& p, const std::string& sel, const std::string& hover, float fa);
@@ -928,6 +935,7 @@ struct App {
     void HelperGuides(ImDrawList* dl);
     // enemies (app_enemies.cpp)
     struct EnemyRt : EnemyWalk { EnemyRun run; V3 home{ 0, 0, 0 }; double homeHeading = 0, scale = 1, tall = 1.8, lookT = 0, fade = 0; bool sees = false, posed = false, sword = false, bladeOn = false, bladeWas = false; std::vector<BodyBox> body;
+        float markT = 0; std::vector<std::string> arrows;   // hit by an arrow a moment ago (Know the Prey); the arrows in him
         int swingBy = -1, struck = -1; V3 blade0[2], blade1[2]; ModelGpu gpu; WorldObject at, swordAt; std::vector<double> lastPose, fromPose; std::vector<TrainingDummy::Pop> pops; bool gone = false, introduced = false; V3 leftAt{ 0, 0, 0 }; Cape cape; int capeQ = -1; std::string capeOf; ModelGpu capeGpu; WorldObject capeAt; MeshModel capeMesh; bool capeOn = false; std::shared_ptr<Twin> twin; std::vector<double> own; V3 twinAt{ 0, 0, 0 }; bool shield = false; WorldObject shieldAt; };   // gone: he has turned into light; leftAt: where he vanished
     std::map<uint32_t, LumenLight> lumenLights; ParticleEmitter lumenFx; float drawLumen = 0;   // the fallen turning into light, their motes; what is being drawn now is this far along (LumenLight::body)
     // bosses (app_boss.cpp)

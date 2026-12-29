@@ -70,7 +70,8 @@ struct EnemyBook {
     bool save(const std::string& path) const; bool load(const std::string& path);
 };
 
-enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished, Dodge, Blink };   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good. Blink: gone in smoke, back somewhere else)
+enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished, Dodge, Blink, Down };   // (Down, v44: knocked over by a shield - part 0 he falls, 1 he lies there, 2 he gets up)
+//   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good. Blink: gone in smoke, back somewhere else)
 struct EnemySenses {
     double dist = 1e9, up = 0;                       // to the hero, flat (blocks); how much higher he is
     double angle = 0;                                // how far he has to turn to face him (degrees, + the way yaw grows)
@@ -84,6 +85,7 @@ struct EnemySenses {
     bool open = false;                               // the hero drinks or is out of breath: now
     bool swung = false;                              // the hero just began a cut
     const EnemyMoves* moves = nullptr;               // his kind's
+    double noise = 1;                                // how loud the hero is (0.9: heard only from 0.9 times as near)
     double stuck = 0;                                // he has wanted to walk for this long and couldn't (seconds)
 };
 struct EnemyRun {
@@ -100,6 +102,7 @@ struct EnemyRun {
     float eyes = 1; int risesLeft = 0; bool heap = false, dead = false;   // heap: lies there as bones from the start; dead: for good (its Lumen taken)
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
     uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
+    float kneelMul = 1; bool byParry = false;        // this time he stays on his knee this many times as long; it was a parry that brought him there
     double dodgeWait = 3, blinkWait = 6, farT = 0; int threats = 0, dodgeAt = 3, hurts = 0; bool hidden = false, leap = false, back = false, quick = false;   // hidden: in no place at all; leap (this step): he needs a new place; back: he is there again; quick: his next windup is shorter
     bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile || st == EnemyState::Finished; }
     bool awake() const { return !down() && st != EnemyState::Idle && st != EnemyState::Home; }
@@ -112,8 +115,9 @@ inline float enemyPoise(const EnemyDef& d, const EnemyRun& r) { return d.poise *
 void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySenses& s, double pxBlocks, double dt);
 // a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
 float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
+bool enemyKnock(const EnemyDef& d, const MeshModel& m, EnemyRun& r);   // (v44) a shield after a parry: he falls over backwards, lies there, gets up. False: he can't (a boss, no clips for it)
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
-double enemyKneels(const EnemyDef& d, const MeshModel& m);                    // from his poise breaking until he stands again (seconds)
+double enemyKneels(const EnemyDef& d, const MeshModel& m, float mul = 1);                    // from his poise breaking until he stands again (seconds)
 bool enemyFinishable(const EnemyDef& d, const MeshModel& m, const EnemyRun& r);   // on his knee now, time enough for a finisher
 bool enemyBlinkSpot(const World& w, V3 from, V3 home, double leash, V3 hero, double look, double pxBlocks, uint32_t rnd, V3& out);   // a place for him to come back: 3 to 5 blocks from the hero, rather behind or beside him, on his floor, in his sight, not in a wall
 double finisherRoom(const World& w, V3 feet, double yaw, const struct FinisherDef& f);   // how much of the room it needs is there (1: all; steps and slopes are fine, walls and pits not; yaw: radians, sin x cos z)

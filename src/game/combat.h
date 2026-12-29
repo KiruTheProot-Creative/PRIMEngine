@@ -11,18 +11,27 @@
 
 namespace mc {
 
-enum class Move { None, Light1, Light2, Light3, Heavy, Bash, Light4, Light5, COUNT };   // (4 and 5: Lorey's v31, after the others so saved numbers keep their meaning)
-enum class Piece { Windup, Strike, Recover };
-struct MoveClips { std::string windup, strike, recover; int activeFrom = 1, activeTo = 4; };   // active: the strike's frames that hit (1 = its first, inclusive, 24 fps)
+enum class Move { None, Light1, Light2, Light3, Heavy, Bash, Light4, Light5, RiseSlam, Spin, SprintCut, Counter, Charge, COUNT };   // (4 and 5: Lorey's v31, after the others so saved numbers keep their meaning)
+enum class Piece { Windup, Strike, Recover, Hold };   // (Hold: between the windup and the strike, for as long as the key is held: the spin, the shield charge)
+struct MoveClips { std::string windup, strike, recover; int activeFrom = 1, activeTo = 4; std::string hold; float cancel = -1; };   // cancel: its own cancelAfter (below 0: the set's)
+// the moves he learns on the skill tree: Rising Slam (Attack out of a roll), Light Spin (Attack held: it takes the heavy's place), Long Stride (Attack
+// while sprinting), Answering Cut (Attack after a parry that worked), Shield Charge (Bash while sprinting, held). Locked until learned
+inline bool isShieldMove(Move m) { return m == Move::Bash || m == Move::Charge; }
+inline bool isCharged(Move m) { return m == Move::Heavy || m == Move::Spin; }
+inline bool isLight(Move m) { return m == Move::Light1 || m == Move::Light2 || m == Move::Light3 || m == Move::Light4 || m == Move::Light5; }
+//   // active: the strike's frames that hit (1 = its first, inclusive, 24 fps)
 struct CombatClips {
     MoveClips move[(int)Move::COUNT];
     std::string guard = "ss_guard", block = "ss_block", blockHit = "ss_block_hit", parry = "ss_parry", parryRecover = "ss_parry_recover";
     int parryFrom = 2, parryTo = 6;   // ss_parry's frames that deflect
     float cancelAfter = 4 / 24.f;     // a recover can be cut (by a roll, a block, the next attack) this long after it starts (its "hold")
     float queueUntil = 0.5f;          // Attack pressed until this far into a recover (0..1) still chains the next hit
+    unsigned locked = 1u << (int)Move::RiseSlam | 1u << (int)Move::Spin | 1u << (int)Move::SprintCut | 1u << (int)Move::Counter | 1u << (int)Move::Charge;   // moves he has not learned
+    void learn(Move m, bool on) { locked = on ? locked & ~(1u << (int)m) : locked | 1u << (int)m; }
     CombatClips();
 };
-CombatClips greatswordClips();        // (v34) gs_*: three lights and a heavy, a block with the blade; no parry, no bash
+CombatClips greatswordClips(const MeshModel* m = nullptr);   // (m: his model - since v41 the greatsword is a lot slower, and cuts on other frames)
+        // (v34) gs_*: three lights and a heavy, a block with the blade; no parry, no bash
 const char* moveName(Move m);
 
 struct CombatInput {
@@ -31,6 +40,8 @@ struct CombatInput {
     bool attack = false, block = false, parry = false, bash = false;   // the keys held this frame
     float moving = 0;                 // how much he is walking (0..1): only his upper body takes the stance
     bool stance = true;               // the raised guard over his body while armed (false: the weapon-movement clips' relaxed carry shows instead - not locked on)
+    bool sprinting = false, afterRoll = false;   // he sprints; he comes out of a roll (its frame 12, or a moment after)
+    float pace = 1, speed = 1;        // his sprint against the clips' 90 px a second; how fast his weapon swings
     float dt = 0;
 };
 struct CombatState {
@@ -47,11 +58,13 @@ struct CombatState {
     bool active = false;              // the strike's hitting frames: the blade (or the shield, bashing) hurts
     int swing = 0;                    // counts strikes: a target is hit once per swing
     bool blocking = false, parryWindow = false;
+    float holdT = 0, parried = 0; bool full = false, touched = false;   // how long the key is held in Hold; a parry worked this long ago (counts down); the spin is fully charged; the shield charge met someone (the game says so)
     double stepPx = 0;                // (v30) how far the attack carries him this frame (model pixels, ahead +): the clips play in place
     bool canCancel = true;            // nothing playing, or a recover past its hold: a roll may cut it
 };
 // a roll (or anything else) cuts what is playing
 void combatCancel(CombatState& s);
+inline void combatParried(CombatState& s) { s.parried = 0.9f; }   // his parry worked: an Answering Cut is possible now
 // a hit on his raised shield: ss_block_hit, back to blocking
 void combatBlockHit(CombatState& s);
 // moves the state on by in.dt and lays the combat pose over `pose` (the hero animator's)
@@ -88,6 +101,7 @@ struct TrainingDummy {
 // finishers (Lorey's fin_* clips, v22 and v38): a paired animation - the hero's clip and the victim's, the same length, from frame 0. The victim
 // stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
 struct FinisherDef {
+    std::string weapon; bool split = false; float behind = 0;   // "greatsword": only with one; split: the victim falls apart in two halves; behind: this much room he needs at his back (blocks)
     std::string name, hero, victim; float offPx = 17; V3 endPx{ 0, 0, 0 };
     V3 cutVel{ 0, 0, 0 }, cutSpin{ 0, 0, 0 };   // a part the clip cuts off (its size keys drop to 0: the head): how it flies (px/s, deg/s, the hero's frame: +x his right, -z ahead)
     // the events (Lorey's finishers JSON; frames at 24 fps, counted in the clips)
@@ -123,7 +137,7 @@ MeshModel bloodDropModel();   // a drop of blood: a dark red cube one model pixe
 // one step: gravity, the spin, bouncing off solid ground (solid: is this point inside something solid), coming to rest
 void loosePieceStep(LoosePiece& p, const MeshModel& piece, double dt, double gravity, const std::function<bool(V3)>& solid);
 // how far a clip has carried him, a time into it (Lorey's v30, v31 and v34 tables; model pixels, ahead +; 0: a clip that stays where it is)
-double combatTravel(const std::string& clip, float t);
+double combatTravel(const std::string& clip, float t, float length = 0);   // (length: the clip's, which says whose table: the greatsword got slower)
 bool combatSteps(const MeshModel& m);   // the model's attacks step (v30 or newer: made to be moved by the tables; older ones stand)
 float moveDamage(Move m);
 float moveStun(Move m);

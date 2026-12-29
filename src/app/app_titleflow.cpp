@@ -39,8 +39,8 @@ void App::SaveJourney(const char* why) {   // the journey being played, into its
         if (!playMode || journeySlot < 0 || projectDir.empty() || play.dead()) return;
         MenuReturnHeld();   // (an item held in the menu: back into the pack first)
         LumenSettle(false);
-        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = bag.level; g.world = CurrentWorld(); g.region = RegionName();
-        g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text();
+        SaveGame g; g.used = true; g.hero = heroName; g.talent = heroTalentName; g.look = keeper.text(); g.difficulty = journeyHard; g.level = skillWeb.on() ? webProg.count() : bag.level; g.world = CurrentWorld(); g.region = RegionName();
+        g.played = playedSecs; g.savedAt = (int64_t)std::time(nullptr); g.pos = player.feet; g.yaw = player.yaw; g.health = play.health; g.mana = mana; g.spells = spellsKnown.text(); g.skills = skillProg.text() + (skillWeb.on() ? webProg.text() : std::string());
         g.met = npcMet; g.frozen = npcFrozen; g.shifter = shifterMem; g.habits = habits.seen > 0 ? habits.text() : std::string(); g.bag = bag.text(); g.keys = inv.keys; g.counts = inv.counts; g.questOn = quest.on; g.questName = quest.name; g.questObjective = quest.objective; g.questMarker = quest.marker; g.questLog = questLog.text();
         g.worlds = worldMem; g.worlds[CurrentWorld()] = CaptureMemory(); g.taken = takenByWorld; g.taken[CurrentWorld()] = inv.taken; g.flags = evRun.flags; g.gone = goneForGood; g.shrines = shrines; g.hour = settings.timeOfDay;
         if (!writeSave(saveSlotPath(SavesHome(), journeySlot), g)) { Toast("Couldn't save the game"); return; }
@@ -78,12 +78,12 @@ bool App::LoadJourney(int slot) {   // (in play: the game has just started) wher
         if (questLog.quests.empty() && g.questOn) { questLog.set(questBook, g.questName, g.questObjective); if (QuestState* q = questLog.find(questLog.tracked)) q->marker = g.questMarker; }   // (a save from before the quest log)
         QuestSync();
         player.feet = g.pos; player.yaw = g.yaw; player.vel = { 0, 0, 0 }; playSpawn = g.pos; playYaw = g.yaw;
-        skillProg.parse(g.skills); UpdatePlayRules(); play.health = g.health > 0 ? std::min(g.health, playRules.maxHealth) : playRules.maxHealth; mana = g.mana; spellsKnown.parse(g.spells);
+        skillProg.parse(g.skills); if (skillWeb.on()) { if (webProg.parse(g.skills)) WebChanged(); else WebBegin(g.talent); } UpdatePlayRules(); play.health = g.health > 0 ? std::min(g.health, playRules.maxHealth) : playRules.maxHealth; mana = g.mana; spellsKnown.parse(g.spells);
         return true;
     }
 void App::StartJourney() {   // (in play: a new game has just started) the keeper's name, his talent's gear, his slot
         journeySlot = flowNewSlot; heroName = flowName; keeper = flowLook; journeyHard = flowHard; heroTalentName = items.talents[std::clamp(flowTalent, 0, 2)].name; playedSecs = 0;
-        bag = Bag{}; bag.startWith(items, flowTalent); skillProg = SkillProgress{}; skillProg.points = skillTrees.pointsPerLevel; spellsKnown = SpellKnowledge{}; for (const std::string& sp : items.talents[std::clamp(flowTalent, 0, 2)].spells) spellsKnown.learn(sp); questLog.startNewGame(questBook); QuestSync(); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
+        bag = Bag{}; bag.startWith(items, flowTalent); skillProg = SkillProgress{}; skillProg.points = skillTrees.pointsPerLevel; WebBegin(heroTalentName); spellsKnown = SpellKnowledge{}; for (const std::string& sp : items.talents[std::clamp(flowTalent, 0, 2)].spells) spellsKnown.learn(sp); questLog.startNewGame(questBook); QuestSync(); UpdatePlayRules(); play.health = playRules.maxHealth; mana = playRules.maxMana;
         SaveJourney(nullptr);
     }
 
@@ -272,7 +272,7 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
                     dl->AddRectFilledMultiColor(m.P(x + 156, y + 1), m.P(x + 261, y + h - 1), IM_COL32(14, 14, 14, 0), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 0));
                 }
                 if (headSRV && headN >= kSaveSlots && !game.player.bodyModel.empty()) dl->AddImage((ImTextureID)(intptr_t)headSRV.Get(), m.P(x + 140, y + 25), m.P(x + 260, y + 145), ImVec2((float)i / headN, 0), ImVec2((i + 1.f) / headN, 1), IM_COL32(255, 255, 255, (int)(255 * a * (on ? 1.f : 0.6f))));   // (his face)
-                std::string lv = (g.talent.empty() ? std::string("Keeper") : g.talent) + "  -  Level " + std::to_string(g.level);
+                std::string lv = (g.talent.empty() ? std::string("Keeper") : g.talent) + (skillWeb.on() ? "  -  Skills lit: " : "  -  Level ") + std::to_string(g.level);
                 SpacedText(dl, 32 * s, m.P(x + 294, y + 62), col(pal::textBright, a), g.hero.c_str(), 0.02f, 0);
                 SpacedText(dl, 21 * s, m.P(x + 294 + SpacedWidth(32 * s, g.hero.c_str(), 0.02f) / s + 18, y + 66), col(pal::metalHi, a), lv.c_str(), 0.02f, 0);
                 if (g.fallen) { SpacedText(dl, 22 * s, m.P(x + 294, y + 106), col(pal::worse, a), ("Fallen: " + (g.fell.empty() ? std::string("died") : g.fell) + ". This journey is over.").c_str(), 0.02f, 0); }

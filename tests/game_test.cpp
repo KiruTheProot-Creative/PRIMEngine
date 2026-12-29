@@ -33,6 +33,7 @@
 #include "twin_duel.h"
 #include "../src/game/modelbrick.h"
 #include "../src/game/focus.h"
+#include "../src/game/skillweb.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -1958,6 +1959,18 @@ int main() {
     }
 
 
+    {   // the one skill tree: roads, prices, taking back, confirming, what it raises, saving
+        printf("\nthe skill tree\n");
+        const std::string js = R"({ "skill": { "base": 60, "step": 12, "times": { "small": 1, "big": 2, "vow": 4, "start": 2 }, "nodes": [
+            { "id": "S", "x": 0, "y": 0, "kind": "start", "branch": "swordsman", "name": "Start", "layer": 1, "attributes": { "strength": 2 } }, { "id": "A", "x": 10, "y": 0, "kind": "small", "branch": "swordsman", "name": "One", "layer": 1, "engine": "damage_one_handed 3; stagger 5", "attributes": { "strength": 1 } },
+            { "id": "B", "x": 20, "y": 0, "kind": "big", "branch": "swordsman", "name": "Two", "layer": 2, "engine": "unlock light_4; damage_one_handed 4", "attributes": { "strength": 1, "dexterity": 1 } }, { "id": "C", "x": 30, "y": 0, "kind": "small", "branch": "swordsman", "name": "Later" }, { "id": "V", "x": 20, "y": 9, "kind": "vow", "branch": "swordsman", "name": "Vow", "layer": 2, "engine": "unlock vow_stone", "price": "Dear." } ],
+            "links": [["S", "A"], ["A", "B"], ["B", "C"], ["A", "V"], ["A", "nobody"]] } })";
+        SkillWeb w; std::string why; const bool read = w.load(js) && w.nodes.size() == 5 && w.links.size() == 4 && !w.load("{", &why) && w.load(js); WebProgress p; p.begin(w, "swordsman"); const int A = w.find("A"), B = w.find("B"), C = w.find("C"), V = w.find("V"); int purse = 72 + 168;
+        const bool start = p.has("S") && p.count() == 1 && !p.canLight(w, B, 9999, why) && p.nextPrice(w, A) == 72; const bool one = p.light(w, A, purse, why), two = p.light(w, B, purse, why), poor = !p.light(w, V, purse, why) && why == "Not enough Lumen", later = !p.canLight(w, C, 99999, why) && why != "Not enough Lumen"; const int cost = p.cost(w);
+        p.takeBack(); const bool back = p.count() == 2 && p.effect(w, "stagger") == 0; p.light(w, B, purse, why); const auto up = p.confirm(w, purse); WebProgress q; q.parse("points 3\nlevels 0\n" + p.text());
+        CHECK(read && start && one && two && poor && later && cost == 240 && back && purse == 0 && up[STR] == 2 && up[DEX] == 1 && p.effect(w, "damage_one_handed") == 7 && p.unlocked(w, "light_4") && !p.unlocked(w, "vow_stone") && q.lit == p.lit && q.start == "S", "one after the other for Lumen, each dearer (%d for two); taken back, confirmed, kept in the save; what isn't designed yet can't be lit", cost);
+        SkillProgress old; old.parse("points 3\nlevels 1\n" + p.text()); CHECK(old.points == 3 && old.levelsGained == 1, "the old trees' progress reads past it");
+    }
     {   // depth of field: the hero, who he talks to and the fight round him stay sharp, the land behind goes soft; the focus glides
         printf("\ndepth of field\n");
         bool hero = true, order = true; for (double h : { 0.0, 1.0, 4.0, 7.0 }) for (double m : { 0.0, 3.0, 20.0, 400.0 }) { FocusPull p; FocusAim a; a.hero = h; a.middle = m; p.step(a, 0.016); hero = hero && p.blur(std::max(h, 0.3)) == 0 && p.blur(m > h ? m : h + 0.5) == 0; double was = -1; for (double z = 0.1; z < 900; z *= 1.1) { const double b = p.blur(z); order = order && b >= was && b <= 1; was = b; } }
@@ -2672,6 +2685,20 @@ int main() {
         bi.attack = true; run(1); bi.attack = false; run(0.05f); bi.attack = true; run(1.4f); bool again = shots == 1 && nocked && !recovered && b.stage == BowState::Aim; bi.letDown = true; run(0.05f); bool down = b.stage == BowState::LetDown; bi.letDown = false; run(1);
         CHECK(again && down && shots == 1 && b.stage == BowState::Idle, "the bow: the next arrow straight after the shot; lowered again without shooting (%d shot)", shots);
         CombatClips g = greatswordClips(); CHECK(g.guard == "gs_guard" && g.move[(int)Move::Heavy].strike == "gs_heavy_strike" && g.move[(int)Move::Bash].windup.empty() && combatTravel("gs_heavy_strike", 1) == 7.79f, "a greatsword has its own attacks and block");
+        {   // the moves learned on the skill tree: each only once learned, from what he is doing when Attack or Bash is pressed
+            for (const char* b : { "ss_rise_slam", "ss_sprint_attack", "ss_counter", "ss_light_4", "ss_light_5" }) for (const char* q : { "_windup", "_strike", "_recover" }) clip((std::string(b) + q).c_str(), 6, 3);
+            clip("ss_heavy_windup", 13, 3); clip("ss_heavy_strike", 4, 3); clip("ss_heavy_recover", 22, 3); clip("ss_spin_charge", 10, 3); clip("ss_spin_hold", 36, 3); clip("ss_spin_strike", 9, 3); clip("ss_spin_recover", 24, 3); clip("ss_shield_charge_start", 6, 3); clip("ss_shield_charge_loop", 12, 3); clip("ss_shield_charge_strike", 4, 3); clip("ss_shield_charge_recover", 20, 3); clip("ss_parry", 6, 3); clip("ss_parry_recover", 12, 3);
+            struct Seen { std::set<int> moves; bool full = false; double px = 0; int swings = 0; }; auto play = [&](bool know, const std::function<void(CombatInput&, CombatState&, int)>& keys) {
+                CombatClips c; for (Move q : { Move::RiseSlam, Move::Spin, Move::SprintCut, Move::Counter, Move::Charge, Move::Light4, Move::Light5 }) c.learn(q, know); CombatState z; Seen seen;
+                for (int f = 0; f < 400; f++) { CombatInput i; i.armed = i.shield = true; i.dt = 1 / 60.f; keys(i, z, f); std::vector<double> q = rest; combatUpdate(m, c, z, i, q); seen.moves.insert((int)z.move); seen.full |= z.full; seen.px += z.stepPx; } seen.swings = z.swing; return seen; };
+            auto got = [&](const Seen& a, Move q) { return a.moves.count((int)q) > 0; };
+            auto slam = [](CombatInput& i, CombatState&, int f) { i.attack = f == 2; i.afterRoll = f < 4; }; auto stride = [](CombatInput& i, CombatState&, int f) { i.attack = f == 2; i.sprinting = f < 4; }; auto answer = [](CombatInput& i, CombatState& z, int f) { i.parry = f == 1; if (f == 8) combatParried(z); i.attack = f == 12; };
+            auto held = [](CombatInput& i, CombatState&, int f) { i.attack = f < 150; }; auto tapped = [](CombatInput& i, CombatState&, int f) { i.attack = f < 20; }; auto charge = [](CombatInput& i, CombatState& z, int f) { i.bash = f > 1 && f < 300; i.sprinting = f < 4; if (f == 40) z.touched = true; }; auto five = [](CombatInput& i, CombatState&, int f) { i.attack = f % 8 < 3 && f < 200; };
+            const Seen a = play(true, slam), b2 = play(true, stride), c2 = play(true, answer), d2 = play(true, held), e2 = play(true, tapped), f2 = play(true, charge), g2 = play(true, five);
+            CHECK(got(a, Move::RiseSlam) && got(b2, Move::SprintCut) && got(c2, Move::Counter) && got(d2, Move::Spin) && !got(d2, Move::Heavy) && d2.full && got(e2, Move::Spin) && !e2.full && got(f2, Move::Charge) && !got(f2, Move::Bash) && got(g2, Move::Light5) && a.swings == 1 && f2.swings == 1, "learned: out of a roll the slam, sprinting the long stride, after a parry the answer, held the spin, the shield charge, five strikes (%.0f px of a charge)", f2.px);
+            const Seen a0 = play(false, slam), b0 = play(false, stride), c0 = play(false, answer), d0 = play(false, held), f0 = play(false, charge), g0 = play(false, five);
+            CHECK(!got(a0, Move::RiseSlam) && got(a0, Move::Light1) && !got(b0, Move::SprintCut) && !got(c0, Move::Counter) && got(d0, Move::Heavy) && !got(d0, Move::Spin) && got(f0, Move::Bash) && !got(f0, Move::Charge) && got(g0, Move::Light3) && !got(g0, Move::Light4), "not learned: a plain cut, the heavy, the bash, three strikes");
+        }
     }
     {   // the day: 2 hours long unless set, the same however fast the picture is drawn, and it wraps at midnight
         CHECK(Settings{}.dayMinutes == 120, "a whole day lasts 2 hours by default");
@@ -3057,6 +3084,11 @@ int main() {
         while (r.st != EnemyState::Guard) live(0.02); float took = enemyHit(d, r, 8, 20, 2); const bool flinch = took == 8 && r.st == EnemyState::Hit && r.clip == "t_hit_left"; enemyHit(d, r, 8, 20, 0); enemyHit(d, r, 8, 20, 0); live(0.6); enemyHit(d, r, 1, 1, 0); const bool fedUp = r.st == EnemyState::Guard || r.st == EnemyState::Attack;
         enemyHit(d, r, 1, 60, 0); const bool kneels = r.st == EnemyState::Stagger; took = enemyHit(d, r, 10, 20, 0); live(3); const bool up = r.st != EnemyState::Stagger; enemyParried(r); const bool parried = r.st == EnemyState::Stagger && r.clip == "t_stagger"; live(2.7);
         CHECK(flinch && fedUp && kneels && took == 15 && up && parried, "enemies: they flinch, not for ever; staggered enough they kneel, and it hurts more; parried, they kneel too (%d %d %d %d %d)", flinch, fedUp, kneels, up, parried);
+        {   // knocked over by a shield after a parry: he slides back, lies there, gets up; no second time while he lies, never a boss
+            for (const char* c : { "t_knockdown", "t_down", "t_get_up" }) { AnimClip k; k.name = c; k.length = 1; m.clips.push_back(k); } EnemyRun q; enemyStart(d, q, false, false, 9); EnemySenses s; s.sees = s.heroAlive = true; s.dist = 2; enemyParried(q); const bool mark = q.byParry; double gone = 0, T = 0; const bool fell = enemyKnock(d, m, q), twice = enemyKnock(d, m, q); const float more = enemyHit(d, q, 10, 500, 0); const bool stays = q.st == EnemyState::Down;
+            while (q.st == EnemyState::Down && T < 20) { enemyStep(d, m, q, s, px, 1 / 60.0); gone += q.ahead / 60; T += 1 / 60.0; } EnemyDef boss = d; boss.boss = true; EnemyRun w; enemyStart(boss, w, false, false, 9); enemyParried(w);
+            CHECK(mark && fell && !twice && stays && std::fabs(more - 10 * d.openDamage) < 0.01f && gone < -8 && gone > -12 && T > 3 && T < 3.6 && q.st == EnemyState::Guard && !enemyKnock(boss, m, w), "knocked over: he slides %.1f px, is up again after %.1f s, hits count more, a boss stands", gone, T);
+        }
         d.rises = 1; r.risesLeft = 1; enemyHit(d, r, 999, 0, 0); const bool first = !r.died && !r.fair() && enemyHit(d, r, 9, 0, 0) < 0; live(2.0); const bool out = r.st == EnemyState::Collapse && r.eyes == 0; live(1); const bool lies = r.st == EnemyState::Pile; live(3.2); const bool warned = r.st == EnemyState::Pile && r.eyes > 0; live(4.5); const bool again = r.fair() && r.hp > 30; enemyHit(d, r, 999, 0, 0); const bool last = r.died && r.dead; live(20);
         CHECK(first && out && lies && again && last && r.st == EnemyState::Pile, "enemies: beaten they fall apart, their eyes go out; one that rises does it once and pays once (%d %d %d %d %d %d)", first, out, lies, warned, again, last);
         enemyStart(d, r, true, false, 3); x = 0; z = 8; live(3); const bool still = r.st == EnemyState::Pile && r.eyes == 0; z = 4; live(0.3); const bool eyes = r.st == EnemyState::Pile && r.eyes > 0.3f; live(0.5); const bool rising = r.st == EnemyState::Rise;

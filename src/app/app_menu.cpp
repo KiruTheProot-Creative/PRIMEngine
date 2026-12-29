@@ -259,16 +259,16 @@ void App::GameMenu(float dt) {
             if (click && inRect(mouse, cx - 48, 14, 96, 100) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }
         }
         if (menuTab == 1) {   // Skills: the points to spend instead of level and gold
-            std::string n = std::to_string(skillProg.available(skillTrees)); float nw = SpacedWidth(24 * s, n.c_str(), 0.02f) / s;
+            const bool web = skillWeb.on(); std::string n = std::to_string(web ? bag.gold - webProg.cost(skillWeb) : skillProg.available(skillTrees)); float nw = SpacedWidth(24 * s, n.c_str(), 0.02f) / s;
             SpacedText(dl, 24 * s, m.P(1920 - 64, 51), col(pal::textBright, fa), n.c_str(), 0.02f, 1);
-            SpacedText(dl, 21 * s, m.P(1920 - 64 - nw - 8, 52), col(pal::text, fa), "Skill points", 0.02f, 1);
-        } else {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", bag.level);
-            float x = 1920 - 64; float gw = SpacedWidth(21 * s, "gold", 0.02f) / s, nw = SpacedWidth(21 * s, g, 0.02f) / s;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), "gold", 0.02f, 1); x -= gw + 8;
+            SpacedText(dl, 21 * s, m.P(1920 - 64 - nw - 8, 52), col(pal::text, fa), web ? "Lumen" : "Skill points", 0.02f, 1);
+        } else {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", skillWeb.on() ? webProg.count() : bag.level); const char* cur = skillWeb.on() ? "Lumen" : "gold";
+            float x = 1920 - 64; float gw = SpacedWidth(21 * s, cur, 0.02f) / s, nw = SpacedWidth(21 * s, g, 0.02f) / s;
+            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), cur, 0.02f, 1); x -= gw + 8;
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textBright, fa), g, 0.02f, 1); x -= nw + 14;
             dl->AddCircle(m.P(x, 50), 6.5f * s, col(pal::metalHi, fa), 20, 1.6f * s); dl->AddCircleFilled(m.P(x, 50), 2.2f * s, col(pal::metalHi, fa)); x -= 36;
             SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textBright, fa), lv, 0.02f, 1); x -= SpacedWidth(21 * s, lv, 0.02f) / s + 8;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), "Level", 0.02f, 1);
+            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), skillWeb.on() ? "Skills lit" : "Level", 0.02f, 1);
         }
         // ---- the tab
         if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
@@ -276,7 +276,7 @@ void App::GameMenu(float dt) {
         std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" } }; if (!optOn) keys.push_back({ "Q / E", "Switch tab" });
         if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); keys.push_back({ "DRAG", "Turn the hero" }); }
         else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
-        else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); keys.push_back({ "1 - 6", "Switch tree" }); }
+        else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); if (skillWeb.on()) keys.push_back({ "WHEEL", "Zoom" }); else keys.push_back({ "1 - 6", "Switch tree" }); }
         else if (menuTab == 4) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); } if (!menuOn) return; }
         else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
         else MenuSoon(dl, m, kTabs[menuTab]);
@@ -359,7 +359,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         UiPanel(dl, m.P(812, 148), m.P(1848, 1008), s);
         UiPlate(dl, m.P(842, 194), "PACK", s);
         { char t[48]; std::snprintf(t, sizeof t, "%d of %d spaces used", p.spacesUsed(items), p.cols * p.rows); SpacedText(dl, 18 * s, m.P(1818, 194), col(pal::textMuted), t, 0.02f, 1);
-          float kg = bag.carried(items), lim = bag.carryLimit(items); char w[48]; std::snprintf(w, sizeof w, "Weight %.0f / %.0f", kg, lim);
+          float kg = HeroLoad(), lim = bag.carryLimit(items); char w[48]; std::snprintf(w, sizeof w, "Weight %.0f / %.0f", kg, lim);
           SpacedText(dl, 18 * s, m.P(1818 - SpacedWidth(18 * s, t, 0.02f) / s - 44, 194), kg > lim ? col(pal::worse) : col(pal::textMuted), w, 0.02f, 1); }   // (over: he only walks, slowly)
         const float gx = kGridX, gy = kGridY, C = kCell;
         dl->AddRectFilled(m.P(gx, gy), m.P(gx + p.cols * C, gy + p.rows * C), col(0x141414, 0.6f));
@@ -505,7 +505,7 @@ bool App::HeroTwoHanded() const {   // the worn weapon's kind says "Two-handed":
         auto mi = meshModels.find(game.player.bodyModel); return mi != meshModels.end() && mi->second.findClip("gs_guard") >= 0 && mi->second.findClip("gs_light_1_strike") >= 0;
     }
 const std::string& App::HeroShield() const {
-        static const std::string none; if (HeroTwoHanded()) return none;   // (both hands on the sword: the shield stays out of it)
+        static const std::string none; if (HeroTwoHanded() || Learned("vow_lone_blade")) return none;   // (both hands on the sword: the shield stays out of it)
         if (Dressed()) if (const ItemDef* d = items.find(bag.eq[EquipSlot::Support])) if (!d->weapon.empty()) return d->weapon;
         return game.equipShield;
     }
@@ -544,12 +544,12 @@ void App::UpdatePlayRules() {
         if (wardLeft > 0) playRules.damageTaken *= 0.5f;   // (the Ward spell)
         playRules.damageTaken *= armorTakes(bag.total(items, &ItemStats::armor));   // (what he wears: softening - 50 armor lets two thirds through, 100 half)
         {   // carrying too much: he only walks, slowly (Constitution raises the limit)
-            bool over = bag.carried(items) > bag.carryLimit(items) + 1e-3f;
+            bool over = HeroLoad() > bag.carryLimit(items) + 1e-3f;
             if (over) { playRules.walkSpeed = std::min(playRules.walkSpeed, std::max(0.5f, playRules.walkSpeed * 0.45f)); playRules.canSprint = false; }
             if (over && !overloaded) Toast("Carrying too much: you can only walk slowly"); overloaded = over;
         }
         {   // the skill trees: what his levels give, and what the ranks he has do
-            const float lv = (float)skillProg.levelsGained;
+            const float lv = skillWeb.on() ? 0.f : (float)skillProg.levelsGained;
             playRules.maxHealth += lv * skillTrees.levelHealth + SkillFx("max_health"); playRules.maxStamina += lv * skillTrees.levelStamina + SkillFx("max_stamina"); playRules.maxMana += lv * skillTrees.levelMana + SkillFx("max_mana");
             playRules.damageTaken *= std::max(0.f, 1 + SkillFx("damage_taken") / 100); playRules.staminaRegen *= std::max(0.f, 1 + SkillFx("stamina_regen") / 100);
         }

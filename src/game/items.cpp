@@ -226,7 +226,7 @@ std::vector<ItemLine> itemLines(const ItemDef& d, const ItemDef* worn) {
 
 const char* scaleGrade(float s) { return s <= 0.001f ? "-" : s < 0.25f ? "E" : s < 0.5f ? "D" : s < 0.75f ? "C" : s < 1.0f ? "B" : s < 1.3f ? "A" : "S"; }
 float armorTakes(float armor) { return 100.f / (100.f + std::max(0.f, armor)); }
-float moveFactor(int move) { switch (move) { case 1: case 2: return 1.f; case 3: return 1.25f; case 4: return 1.7f; case 6: return 1.1f; case 7: return 1.6f; default: return 1.f; } }   // (Move::Light1, Light2, Light3, Heavy)
+float moveFactor(int move) { switch (move) { case 1: case 2: return 1.f; case 3: return 1.25f; case 4: return 1.7f; case 6: return 1.1f; case 7: return 1.6f; case 8: case 9: return 1.7f; case 10: return 1.4f; case 11: return 1.3f; default: return 1.f; } }   // (Move::Light1, Light2, Light3, Heavy)
 float blockTakes(float blockPct) { return 1.f - std::clamp(blockPct, 0.f, 100.f) / 100.f; }
 
 // ---------------------------------------------------------------- the bag
@@ -329,10 +329,10 @@ void Bag::wear(const ItemLibrary& lib, const PlayGear& g, bool keepOld) {
         while (carried(lib) > carryLimit(lib) && attrs[CON] < 200) attrs[CON]++;
     }
 }
-std::string PlayGear::text() const { std::ostringstream f; f << (on ? 1 : 0) << " " << (strong ? 1 : 0) << " " << (arrows ? 1 : 0); for (const std::string& id : eq.slot) f << " " << (id.empty() ? "-" : id); return f.str(); }
+std::string PlayGear::text() const { std::ostringstream f; f << (on ? 1 : 0) << " " << (strong ? 1 : 0) << " " << (arrows ? 1 : 0); for (const std::string& id : eq.slot) f << " " << (id.empty() ? "-" : id); f << " " << (skills ? 1 : 0); return f.str(); }
 bool PlayGear::parse(const std::string& line) {
     std::istringstream f(line); int a = 0, b = 1, c = 1; if (!(f >> a >> b >> c)) return false; on = a != 0; strong = b != 0; arrows = c != 0;
-    for (std::string& id : eq.slot) { id.clear(); if (f >> id && id == "-") id.clear(); } return true;
+    for (std::string& id : eq.slot) { id.clear(); if (f >> id && id == "-") id.clear(); } int k = 0; skills = (f >> k) && k != 0; return true;
 }
 int Bag::attrTotal(const ItemLibrary& lib, int a) const { int v = attrs[a]; for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) v += d->st.attrs[a]; return v; }
 float Bag::total(const ItemLibrary& lib, float ItemStats::* f) const { float v = 0; for (const std::string& id : eq.slot) if (const ItemDef* d = lib.find(id)) v += d->st.*f; return v; }

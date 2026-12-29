@@ -8,8 +8,8 @@
 
 Box3 App::PlayerBox() const { return { { player.feet.x - player.halfW, player.feet.y, player.feet.z - player.halfW }, { player.feet.x + player.halfW, player.feet.y + player.height, player.feet.z + player.halfW } }; }
 
-void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use) const {   // a hit's damage and stun (as multipliers of the move's own), and what it trains
-        bool bash = mv == Move::Bash; const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]);
+void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use, bool behind, bool stunned) const {   // a hit's damage and stun (as multipliers of the move's own), and what it trains
+        bool bash = isShieldMove(mv); const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]);
         std::string ln = wi ? Lower(wi->line) : std::string(); bool two = ln.find("two-handed") != std::string::npos || ln.find("two handed") != std::string::npos;
         use = bash ? "shield" : two ? "hit_two_handed" : "hit_one_handed";
         float dm = 1, sm = 1;
@@ -18,12 +18,15 @@ void App::HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& us
             if (wi->st.stagger > 0) sm = wi->st.stagger / 20.f;
         }
         dmgMul = dm * (bash ? 1.f : 1 + SkillFx(two ? "damage_two_handed" : "damage_one_handed") / 100); stunMul = sm * (1 + (bash ? SkillFx("bash_stun") : SkillFx("stagger")) / 100);
+        dmgMul *= HeroHitExtra(mv, two, behind, stunned, stunMul); if (mv == Move::Spin && heroCombat.full) { dmgMul *= 1.5f; stunMul *= 1.4f; }   // (the spin, fully gathered)
     }
 float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised shield, a hit from in front: the shield's block % kept off it, paid for in stamina; what gets through
         if (!heroCombat.blocking || dmg <= 0 || !hasFrom) return dmg;   // (from nowhere - a trap, an event: a shield can't be in its way)
         const ItemDef* sh = items.find(bag.eq[EquipSlot::Support]); float pct = sh && !HeroTwoHanded() ? sh->st.block : 50.f;   // (a shield from the Player window, not an item: half)
         { V3 to = from - player.feet; to.y = 0; double l = std::sqrt(to.x * to.x + to.z * to.z); if (l > 1e-3 && (to.x * std::sin(heroYaw) + to.z * std::cos(heroYaw)) / l < -0.2) return dmg; }   // (from behind: not blocked)
-        float kept = dmg * (1 - blockTakes(pct)), cost = kept * 0.8f + 4;
+        float kept = dmg * (1 - blockTakes(pct)), cost = (kept * 0.8f + 4) * std::max(0.1f, 1 + (SkillFx("block_stamina") + (HeroTwoHanded() ? SkillFx("block_stamina_two_handed") : 0)) / 100);
+        if (skillWeb.on() && heroCombat.guard == CombatState::Block && heroCombat.gt <= (4 + SkillFx("late_block_window")) / 24.f) { cost *= 0.5f; stam.value = std::min(stam.max, stam.value + SkillFx("late_block_stamina")); ClipEvent("parry_works", player.feet + V3{ std::sin(heroYaw) * 0.5, 1.2, std::cos(heroYaw) * 0.5 }, 0.6f); }   // (raised at the last moment: half the price)
+        if (stam.value < cost && Learned("rooted") && !heroGuardBroke) { heroGuardBroke = true; cost = stam.value; }   // (Rooted: one blow too many does not break it - until he has his breath back)
         if (stam.value < cost) { float part = std::max(0.f, stam.value) / std::max(1.f, cost); kept *= part; stam.spend(stam.value); combatCancel(heroCombat); heroCombat.guard = CombatState::Off; Toast("Guard broken"); }   // (out of breath: the guard breaks, the rest of the blow gets through)
         else { stam.spend(cost); combatBlockHit(heroCombat); }
         SkillUse("shield"); if (!clipSounds.clips.count(heroCombatClips.blockHit)) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);   // (else the block's own sound, on its clip)
@@ -44,7 +47,9 @@ void App::HurtPlayer(float dmg, V3 from, const std::string& by) {
 
 void App::HeroHitReact(float dmg, V3 from, bool hasFrom) {   // a hit he felt: a light one jolts his upper body from its side; a heavy one staggers him; a very heavy one knocks him down (Lorey's v27)
         const PlayerRules& r = game.player; auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || heroLedge) return;
-        float frac = dmg / std::max(1.f, playRules.maxHealth);
+        float frac = dmg / std::max(1.f, playRules.maxHealth) / (1 + (SkillFx("poise") + (heroCast.busy() ? SkillFx("poise_casting") : 0)) / 100);
+        if (heroCombat.move == Move::Spin && heroCombat.piece != Piece::Strike && heroCombat.piece != Piece::Recover) combatCancel(heroCombat);   // (hit while he gathers light: it is lost)
+        if (Learned("vow_stone") && frac < 0.35f) return;
         int kind = 0;
         if (frac >= 0.35f) kind = 5; else if (frac >= 0.18f) kind = 4;
         else if (hasFrom) {
@@ -183,20 +188,27 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             ci.attack = heroKeyAttack && !HeroBowWeapon() && !caster; ci.block = heroKeyBlock; ci.parry = heroKeyParry; ci.bash = heroKeyBash; ci.moving = heroSt.wMove; ci.dt = (float)dt;   // (with a bow, Attack draws the bow instead)
             ci.stance = !weaponMoves || heroLocked;   // (with Lorey's weapon-movement clips: the raised guard only locked on; else their relaxed carry)
             if (heroLedge || heroSwim || heroSt.rolling) { ci.attack = ci.block = ci.parry = ci.bash = false; ci.armed = ci.armed && !heroLedge && !heroSwim; }
+            if (heroSt.rolling && heroSt.rollDir != 2 && heroKeyAttack && !heroRollAtk) heroRollCut = Learned(two ? "gs_rise_slam" : "rise_slam") && HeroArmed(WeaponKind::Sword) && !heroLedge && !heroSwim; heroRollAtk = heroKeyAttack;   // (Attack in a roll: the slam, once he is round)
+            if (heroSt.rolling && heroSt.rollDir != 2) { heroSinceRoll = 0; afterRollT = 1.5f; const float L = heroSt.shotClip >= 0 && heroSt.shotClip < (int)m.clips.size() ? m.clips[heroSt.shotClip].length : 16 / 24.f; if (heroRollCut && heroSt.shotT >= L * 0.75f) { heroSt.shot = HeroShot::None; heroSt.shotW = 0; heroSt.rolling = heroSt.invulnerable = false; heroSt.rollMove = 0; ci.attack = true; heroRollCut = false; } } else heroRollCut = false;
+            ci.afterRoll = heroSinceRoll < 0.25f; ci.sprinting = heroSprint && player.onGround && std::hypot(player.vel.x, player.vel.z) > 2; ci.pace = std::max(1.f, (float)(std::hypot(player.vel.x, player.vel.z) / (k / 16.0) / 90)); ci.speed = 1 + SkillFx(two ? "swing_speed_two_handed" : "swing_speed_one_handed") / 100;
+            if (heroCombat.move == Move::Charge || heroCombat.move == Move::SprintCut) ci.pace = heroPace; else heroPace = ci.pace;
             if (playMode && !stam.can(1, playRules.staminaLimits)) { ci.attack = ci.attack && heroCombat.move != Move::None; ci.bash = false; }   // (out of stamina: no new attack)
             if (two && HeroArmed(WeaponKind::Sword)) { ci.shield = true; ci.parry = ci.bash = false; }   // (a greatsword blocks with its blade)
-            static const CombatClips greatClips = greatswordClips(); CombatClips cc = two ? greatClips : combatClips;   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
+            CombatClips cc = two ? greatswordClips(&m) : combatClips; HeroLearnedMoves(cc, two);   // (the raised guard of the set that plays: the sword alone has its own sw_guard, not the shield's)
             if (weaponMoves && !set.empty() && m.findClip(set + "guard") >= 0) cc.guard = set + "guard";
             heroCombatClips = cc; if (!heroLedge && heroFin.which < 0) combatUpdate(m, cc, heroCombat, ci, pose);
+            if (playMode && heroCombat.move == Move::Charge && heroCombat.piece == Piece::Hold) stam.spend((float)dt * playRules.costSprint * std::max(0.f, 1 + SkillFx("bash_stamina") / 100));
             heroStepOn = playMode && heroCombat.move != Move::None && combatSteps(m) && !heroLedge && heroFin.which < 0;   // (v30: the attack's own steps - the clips play in place)
             heroStepVel = heroStepOn && dt > 1e-5 ? HeroStepLimit(heroCombat.stepPx * k / 16.0) / dt : 0;
+            if (playMode && heroCombat.move != Move::None && heroCombat.swing != heroSwingSeen) HeroSwingBegins();
             if (playMode && heroCombat.move != Move::None && (heroCombat.swing != heroSwingSeen || heroCombat.move != heroMoveSeen)) {   // an attack started (or turned heavy): its stamina
                 bool newSwing = heroCombat.swing != heroSwingSeen; const PlayerRules& pr = playRules;
                 float light = pr.costLight, heavy = pr.costHeavy;   // (the worn weapon's stamina per swing, if it has one: heavy swings take 1.8 times it)
                 if (const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); wi && wi->st.swingStamina > 0) { light = wi->st.swingStamina; heavy = wi->st.swingStamina * 1.8f; }
-                float cost = heroCombat.move == Move::Heavy ? heavy : heroCombat.move == Move::Bash ? pr.costBash : light;
-                if (!newSwing && heroCombat.move == Move::Heavy && heroMoveSeen != Move::Heavy) cost = std::max(0.f, heavy - light);
-                if (newSwing || heroCombat.move == Move::Heavy) stam.spend(cost);
+                { const float k2 = std::max(0.1f, 1 + (SkillFx("swing_stamina") + (two ? SkillFx("swing_stamina_two_handed") : 0)) / 100); light *= k2; heavy *= k2; }
+                const bool big = isCharged(heroCombat.move) || heroCombat.move == Move::RiseSlam; float cost = big ? heavy : isShieldMove(heroCombat.move) ? pr.costBash * std::max(0.1f, 1 + SkillFx("bash_stamina") / 100) : light;
+                if (!newSwing && isCharged(heroCombat.move) && !isCharged(heroMoveSeen)) cost = std::max(0.f, heavy - light);
+                if (newSwing || isCharged(heroCombat.move)) stam.spend(cost);
                 heroSwingSeen = heroCombat.swing; heroMoveSeen = heroCombat.move;
             }
         }
@@ -207,6 +219,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             bi.twistDeg = (float)(std::remainder(player.yaw - heroYaw, 2 * 3.14159265358979) * 180 / 3.14159265358979) * bowTwistSign; bi.moving = heroSt.wMove; bi.dt = (float)dt;
             if (bi.attack && !heroBow.attackPrev && bi.armed && !bi.canShoot) Toast("No arrows in the pack");
             if (playMode && !stam.can(1, playRules.staminaLimits) && heroBow.stage == BowState::Idle) bi.attack = false;   // (out of stamina: no new draw)
+            if (heroBow.stage == BowState::Draw || heroBow.stage == BowState::Nock) bi.dt *= 1 + SkillFx("draw_speed") / 100;
             bowUpdate(m, bowClips, heroBow, bi, pose);
             if (heroBow.started && playMode) { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); stam.spend(wi && wi->st.swingStamina > 0 ? wi->st.swingStamina : playRules.costLight); }
             if (!bowHasClips(m, bowClips) && heroKeyAttack && !bladeWarned) { bladeWarned = true; Toast("The hero's model has no bow clips (bow_draw, bow_aim, bow_release): they come with Lorey's animation file"); }
@@ -216,6 +229,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             CastInput cin; cin.dt = (float)dt; cin.moving = heroSt.wMove; cin.pitchDeg = (float)(std::clamp(player.pitch, -1.2, 1.2) * 180 / 3.14159265358979);
             cin.weaponOther = left ? HeroArmed(WeaponKind::Shield) : (HeroArmed(WeaponKind::Sword) || HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Bow));
             if (heroLedge || heroSwim || heroSt.locked || heroSt.rolling) castCancel(heroCast);
+            if (heroCast.busy()) cin.dt *= 1 + SkillFx("cast_speed") / 100;
             castUpdate(m, castClips, heroCast, cin, pose);
             if (heroCast.fire && playMode) if (const SpellDef* sd = spellBook.find(heroCastSpell)) SpellFire(*sd, heroCastPower);
         }
@@ -234,6 +248,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 V3 to = heroFin.feet - fw2 * (fd.endPx.z * pxb) + rt2 * (fd.endPx.x * pxb);
                 if (world->boxFree(to, player.halfW, player.height)) player.feet = to;
                 if (auto dr = dummyRt.find(heroFin.victim); dr != dummyRt.end()) dr->second.d.finished(); else EnemyFinished(heroFin.victim);
+                HeroFinished();
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
@@ -242,7 +257,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         heroAnimOn = true;
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
         for (size_t q = 0; q < m.ik.size(); q++) { int tg = m.ik[q].target; if (tg >= 0 && (size_t)tg * 9 + 2 < pose.size()) ikOn[q] = std::fabs(pose[tg * 9]) + std::fabs(pose[tg * 9 + 1]) + std::fabs(pose[tg * 9 + 2]) > 1e-4; }
-        heroDraw.update((float)dt);
+        heroDraw.update((float)dt * (Learned("skirmisher") ? 1.5f : 1.f));
         struct Carried { const WeaponDef* w; const MeshModel* m; };   // what he carries, and his arms reaching back for them (drawing, putting away)
         std::vector<Carried> carried; std::vector<MeshReach> reach;
         for (const std::string* nm : { &HeroSword(), &HeroShield() }) {   // (the worn items' weapons, else the Player window's)
@@ -436,11 +451,11 @@ void App::UpdateDummies(double dt) {   // training dummies: hits from his blade 
             V3 feet{ at.x + ((b.lo.x + b.hi.x) * 0.5 - o.pos.x), b.lo.y - o.pos.y + at.y, at.z + ((b.lo.z + b.hi.z) * 0.5 - o.pos.z) };
             if (heroCombat.active && heroCombat.move != Move::None && heroFin.which < 0) {
                 bool hit = false; V3 where = feet + V3{ 0, h * 0.6, 0 };
-                if (heroCombat.move == Move::Bash) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
+                if (isShieldMove(heroCombat.move)) { if (shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), feet, h, rad)) { hit = true; where = shieldNow; } }
                 else if (bladeHas && bladePrevHas) hit = bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], feet, h, rad, &where);
                 if (hit) {   // the worn weapon's numbers (its damage with his attributes, its stagger), the skill trees' ranks; the use skill the hit raises
-                    float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use);
-                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) { SkillUse(use); BladeSound(heroCombat.move == Move::Bash, true, where); }
+                    float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use, false, r.d.stunned > 0); r.d.stunTime = 5 * (1 + SkillFx("stun_time") / 100);
+                    if (r.d.hit(heroCombat.move, heroCombat.swing, where, std::atan2(feet.x - player.feet.x, feet.z - player.feet.z) * 180 / 3.14159265358979, dm, sm)) { SkillUse(use); HeroHitLands(heroCombat.move, &o, where); BladeSound(isShieldMove(heroCombat.move), true, where); }
                 }
             }
             // its pose: the finisher's victim clip, else stunned (Lorey's enemy_stunned) or standing (idle); knocked down: the last pose it had

@@ -333,7 +333,7 @@ void App::NpcHits() {   // his blade (swept since the last frame) or shield bash
             NpcRt& r = npcRt[i]; if (!r.placed || !r.posed || r.at.lying || r.swing == heroCombat.swing) continue;
             V3 d = r.pos - player.feet; if (d.x * d.x + d.z * d.z > 16) continue;
             const double h = r.tall; V3 where;
-            bool hit = heroCombat.move == Move::Bash ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, h, 0.3) : bladeHas && bladePrevHas && bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, h, 0.3, &where);
+            bool hit = isShieldMove(heroCombat.move) ? shieldHas && sphereHits(shieldNow, 0.4 * HeroBodyScale(), r.pos, h, 0.3) : bladeHas && bladePrevHas && bladeHits(bladePrev[0], bladePrev[1], bladeNow[0], bladeNow[1], r.pos, h, 0.3, &where);
             if (hit) { r.swing = heroCombat.swing; NpcHitBy((int)i, player.feet); }
         }
     }

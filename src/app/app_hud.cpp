@@ -93,7 +93,7 @@ bool App::HudTargetPos(V3& at) const {
 void App::HudStaminaStep(float dt, bool sprinting) {
         const PlayerRules& r = playRules;
         stam.max = std::max(1.f, r.maxStamina); stam.value = std::min(stam.value, stam.max);
-        stam.update(dt, sprinting, heroCombat.blocking, r.costSprint, r.staminaRegen, r.staminaDelay);
+        stam.update(dt, sprinting, heroCombat.blocking, r.costSprint * std::max(0.f, 1 + SkillFx("sprint_stamina") / 100), r.staminaRegen, r.staminaDelay, 0.4f + 0.6f * std::clamp(SkillFx("stamina_regen_blocking") / 100, 0.f, 1.f)); WebStep(dt);
         mana = std::min(mana, r.maxMana);
         // the bars' lag: what was just lost shows a moment longer, then drains away (Souls style)
         auto lag = [&](float& shown, float now, float& wait) { if (now >= shown) { shown = now; wait = 0; } else if ((wait += dt) > 0.6f) shown = std::max(now, shown - (shown - now) * std::min(1.f, dt * 5) - dt * 2); };

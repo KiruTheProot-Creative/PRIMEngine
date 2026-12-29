@@ -10,7 +10,7 @@ using namespace uik;
 static const char* kTreeNames[] = { "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma" };
 static const uint32_t kGold = 0xBCA86E;
 
-void App::LoadSkillTrees() { skillTrees = SkillTrees{}; if (projectDir.empty() || !skillTrees.load(projectDir + "/skills.txt")) skillTrees = SkillTrees::examples(); }
+void App::LoadSkillTrees() { skillTrees = SkillTrees{}; if (projectDir.empty() || !skillTrees.load(projectDir + "/skills.txt")) skillTrees = SkillTrees::examples(); LoadSkillWeb(); }
 void App::SaveSkillTrees() { if (!projectDir.empty() && !skillTrees.save(projectDir + "/skills.txt")) Toast("Couldn't save skills.txt"); }
 
 static std::vector<std::string> skillWrap(App* a, const std::string& text, float size, float width) {
@@ -78,12 +78,13 @@ std::string App::SkillTreeHit(ImVec2 local, int tree) const {   // the skill und
 // ---------------------------------------------------------------- levels, and what the ranks do
 void App::SkillsStep() {
         if (!bag.owed.empty() && !menuOn) for (const std::string& id : bag.giveOwed(items)) { const ItemDef* it = items.find(id); Toast("Into the pack: " + (it ? it->name : id)); }   // (a reward that waited for room)
+        if (skillWeb.on()) return;   // (the one tree: no levels)
         int n = levelUps(bag, skillTrees, skillProg);
         if (n > 0) { Toast("Level " + std::to_string(bag.level) + "! +" + std::to_string(n * skillTrees.pointsPerLevel) + " skill points"); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); UpdatePlayRules(); }
     }
-float App::SkillFx(const char* name) const { return skillProg.effect(skillTrees, name); }
+float App::SkillFx(const char* name) const { if (skillWeb.on()) { auto it = webFx.find(name); return it == webFx.end() ? 0.f : it->second; } return skillProg.effect(skillTrees, name); }
 void App::SkillUse(const std::string& kind, float times) {
-        int risen = skillProg.raise(skillTrees, kind, times);
+        if (skillWeb.on()) return; int risen = skillProg.raise(skillTrees, kind, times);
         if (risen > 0) for (const UseSkill& u : skillTrees.uses) if (u.raisedBy == kind) { int lv = (int)skillProg.use(u.id); if (lv % 10 == 0) Toast(u.name + " " + std::to_string(lv)); }
     }
 
@@ -95,9 +96,11 @@ void App::MenuSkillAdd() {
         if (skillProg.add(skillTrees, menuSkill, why)) UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); else { Toast(why); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); }
     }
 void App::MenuSkillsLeave() {   // (closing the menu with points not confirmed: they go back)
+        if (skillWeb.on()) { if (!webProg.pending.empty()) { webProg.pending.clear(); Toast("Skills not confirmed went out again"); } return; }
         if (skillProg.pendingTotal() > 0) { skillProg.cancel(skillTrees); Toast("Points not confirmed went back"); }
     }
 void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click) {
+        if (skillWeb.on()) { MenuWeb(dl, m, mouse, click); return; }
         const float s = m.s; menuTree = std::clamp(menuTree, 0, 5);
         std::vector<const SkillDef*> here = MenuTreeSkills();
         if (!here.empty() && (menuSkill.empty() || !skillTrees.find(menuSkill) || skillTrees.find(menuSkill)->tree != menuTree)) {   // (a tree just opened: its first skill not owned, else its first)
@@ -183,6 +186,7 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         key("ENTER", "Confirm points", skillProg.pendingTotal() > 0);
     }
 bool App::MenuSkillsKey(WPARAM k, bool repeat) {
+        if (skillWeb.on()) return MenuWebKey(k, repeat);
         auto snd = [&]() { UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); };
         if (k >= '1' && k <= '6') { int t = (int)(k - '1'); if (t != menuTree) { menuTree = t; menuSkill.clear(); snd(); } return true; }
         std::vector<const SkillDef*> here = MenuTreeSkills(); const SkillDef* cur = skillTrees.find(menuSkill);

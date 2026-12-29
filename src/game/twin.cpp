@@ -30,7 +30,6 @@ bool Habits::read(const std::string& t) {
 }
 
 static bool helplessOf(const HeroSeen& h) { return h.helpless || h.drinking || h.parryOver || (h.move != Move::None && h.piece == Piece::Recover && h.t > 0.04f); }
-static bool isLight(Move m) { return m == Move::Light1 || m == Move::Light2 || m == Move::Light3 || m == Move::Light4 || m == Move::Light5; }
 bool ActWatch::step(const HeroSeen& n, V3 from, double dt, Deed& a) {
     const HeroSeen w = was; was = n; waited = -1; if (!any) { any = true; return false; } const double free = idle; idle = n.move == Move::None && !n.rolling && !n.parrying && !n.parryOver && !n.helpless ? idle + dt : 0;
     if (n.move != Move::None && (n.move != w.move || (n.piece == Piece::Windup && w.piece != Piece::Windup))) { a = n.move == Move::Heavy ? Deed::Heavy : n.move == Move::Bash ? Deed::Bash : Deed::Light; quiet = 0; if (w.move == Move::None && a != Deed::Bash) waited = free; if (n.move != Move::Heavy || !isLight(w.move) || w.piece != Piece::Windup) return true; a = Deed::Heavy; return true; }

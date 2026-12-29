@@ -247,6 +247,7 @@ void App::PlayGearTab() {   // what he wears when you press Play in the editor: 
         const float picW = std::clamp(ImGui::GetContentRegionAvail().x * 0.38f, 180 * ui, 420 * ui); ImGui::BeginChild("##pgl", ImVec2(ImGui::GetContentRegionAvail().x - picW - 8 * ui, 0));
         int how = g.on ? 1 : 0; if (ImGui::RadioButton("Start like a new game", &how, 0)) { g.on = false; ch = true; } ImGui::SameLine(); if (ImGui::RadioButton("Wear what is picked here", &how, 1)) { g.on = true; ch = true; }
         Hint("For play tests from the editor only. A new game and a saved one keep their own gear, and so does the finished game.");
+        if (skillWeb.on()) { if (ImGui::Checkbox("All finished skills lit (no vows)", &g.skills)) ch = true; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: he starts at the Swordsman's beginning with 5000 Lumen, and lights them anywhere in the menu's Skills tab.\nIn a real journey he needs a shrine or a lit beacon for that."); }
         auto fits = [&](int s) { std::vector<const ItemDef*> v; for (const ItemDef& d : items.defs) if (slotTakes((EquipSlot)s, d.kind)) v.push_back(&d); return v; };
         auto line = [](const ItemDef& d) { char b[96] = ""; if (d.st.damage > 0) snprintf(b, sizeof b, "damage %.0f", d.st.damage); else if (d.st.block > 0) snprintf(b, sizeof b, "blocks %.0f %%", d.st.block); else if (d.st.armor > 0) snprintf(b, sizeof b, "armor %.0f", d.st.armor); return std::string(b); };
         // a whole set at once: the pieces that share a picture

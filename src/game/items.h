@@ -93,7 +93,7 @@ struct Equipment {
 
 // what he wears in a play test from the editor (the Player window's Playtest gear; kept in game.txt): instead of what a new game starts with
 struct PlayGear {
-    bool on = false, strong = true, arrows = true;     // strong: his attributes raised to what it all needs, so he can use and carry it; arrows: with a bow, a full stack
+    bool on = false, strong = true, arrows = true, skills = false;     // strong: his attributes raised to what it all needs, so he can use and carry it; arrows: with a bow, a full stack
     Equipment eq;
     std::string text() const; bool parse(const std::string& line);
 };

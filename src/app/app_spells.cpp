@@ -46,17 +46,17 @@ float App::WheelTimeScale() const { return 1.f - 0.75f * wheelAmt; }   // (the w
 
 void App::SpellsStep(double dt) {   // (game time) the effects running out, mana coming back after a pause
         spellCool = std::max(0.f, spellCool - (float)dt); wardLeft = std::max(0.f, wardLeft - (float)dt); lightLeft = std::max(0.f, lightLeft - (float)dt);
-        if ((manaWait -= (float)dt) <= 0) mana = std::min(playRules.maxMana, mana + (float)dt * 5);
+        if ((manaWait -= (float)dt) <= 0) mana = std::min(playRules.maxMana, mana + (float)dt * 5 * (1 + SkillFx("mana_regen") / 100));
     }
 
 void App::CastReadied() {
         const SpellDef* d = spellBook.find(spellsKnown.readied);
         if (!d) { Toast(spellsKnown.learned.empty() ? "You know no spells yet" : "No spell readied: hold " + KeyLabel(settings.keys.key[(int)Act::Wheel][0]) + " and pick one"); return; }
         if (spellCool > 0) return;
-        const int cost = std::max(0, (int)std::lround(d->cost * std::max(0.f, 1 + SkillFx("mana_cost") / 100))); const float power = d->power * std::max(0.f, 1 + SkillFx("spell_power") / 100);   // (the skill trees)
+        const int cost = std::max(0, (int)std::lround(d->cost * std::max(0.f, 1 + SkillFx("mana_cost") / 100) * (afterBladeT > 0 ? std::max(0.f, 1 + SkillFx("mana_cost_after_hit") / 100) : 1.f))); const float power = d->power * std::max(0.f, 1 + SkillFx("spell_power") / 100);   // (the skill trees)
         if (mana < cost) { Toast("Not enough mana for " + d->name); UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack); return; }
         if (heroCast.busy()) return;   // (one cast at a time)
-        mana -= (float)cost; manaWait = 2.5f; spellCool = 0.45f;
+        afterBladeT = 0; afterSpellT = 5; heroCastSpell = d->id; mana -= (float)cost; manaWait = 2.5f; spellCool = 0.45f;
         if (!d->school.empty()) SkillUse("cast_" + Lower(d->school));
         {   // his cast (the clip), the spell going on its frame; no clips for it: at once
             auto mi = meshModels.find(game.player.bodyModel);

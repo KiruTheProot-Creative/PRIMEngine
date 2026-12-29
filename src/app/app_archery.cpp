@@ -26,10 +26,11 @@ void App::ShootArrow(float power) {
             V3 lo = p + V3{ 0, 0.3, 0 }, hi = p + V3{ 0, 1.7, 0 }; V3 on; double d = segmentDistance(eye, eye + dir * L, lo, hi, &on); if (d < 0.45) L = std::min(L, length(on - eye));
         }
         V3 target = eye + dir * L, aim = target - from; double al = length(aim); aim = al > 1e-6 ? aim * (1 / al) : dir;
-        Arrow a; a.pos = from + aim * 0.3; a.vel = aim * (double)arrowSpeed(power); a.ammo = ammo;
+        Arrow a; a.pos = from + aim * 0.3; a.vel = aim * (double)(arrowSpeed(power) * (1 + SkillFx("arrow_speed") / 100)); a.ammo = ammo;
         float base = bow && bow->kind == ItemKind::Weapon ? bag.weaponDamage(items, *bow) : 15.f;
         a.dmg = (base * power + (am ? am->st.damage : 0)) * (1 + SkillFx("damage_bow") / 100);
         a.stun = (bow && bow->st.stagger > 0 ? bow->st.stagger : 6) * power * 1.5f * (1 + SkillFx("stagger") / 100);
+        a.full = power >= 0.99f; if (Learned("charged_arrow")) a.spell = spellsKnown.readied; if (afterSwapT > 0) { if (Learned("skirmisher")) a.dmg *= 1.15f; afterSwapT = 0; }
         arrows.push_back(a); if (arrows.size() > 80) arrows.erase(arrows.begin());
         SkillUse("bow"); GameSnd(&PlayerSounds::jump, SND_MOVEMENT);
     }
@@ -46,7 +47,10 @@ void App::UpdateArrows(double dt) {
                     if (!FoeUp(o)) continue;
                     V3 p = FoePos(o); V3 on; double d = segmentDistance(before, a.pos, p + V3{ 0, 0.3, 0 }, p + V3{ 0, 1.7, 0 }, &on);
                     if (d < 0.4) {
-                        FoeHit(o, a.dmg, a.stun, on, p - a.vel); { const EnemyDef* ed = o.kind == ObjKind::Enemy ? enemyBook.find(o.enemy.type) : nullptr; ClipEvent(!ed || ed->blood ? "sword_on_flesh" : "sword_on_bone", on, 0.7f); }
+                        if (on.y > p.y + 1.45 && o.kind == ObjKind::Enemy) a.dmg *= 1 + SkillFx("damage_weak_spot") / 100;   // (his head)
+                        FoeHit(o, a.dmg, a.stun, on, p - a.vel); if (a.full) mana = std::min(playRules.maxMana, mana + SkillFx("mana_on_full_draw")); if (auto er = enemyRt.find(o.id); er != enemyRt.end()) { er->second.markT = 5; if (!a.ammo.empty()) er->second.arrows.push_back(a.ammo); }
+                        if (!a.spell.empty()) if (const SpellDef* sd = spellBook.find(a.spell); sd && sd->effect == SpellEffect::Bolt && FoeUp(o)) SpellTouch(*sd, o, on);
+                        { const EnemyDef* ed = o.kind == ObjKind::Enemy ? enemyBook.find(o.enemy.type) : nullptr; ClipEvent(!ed || ed->blood ? "sword_on_flesh" : "sword_on_bone", on, 0.7f); }
                         ParticleSettings ps; ps.rate = 0; ps.burst = 14; ps.life = 0.35f; ps.spread = 70; ps.speed = 3; ps.size0 = 0.07f; ps.size1 = 0.01f; SpawnFx(ps, on, normalize(a.vel) * -1.0, 0xC9B79A);
                         gone = true; break;
                     }
