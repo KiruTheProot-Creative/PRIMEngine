@@ -182,7 +182,7 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
         ImVec2 mouse = m.Inv(io.MousePos); bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !optOn && !flowLeaving;
         bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0; if (moved) padLast = false;
         auto heading = [&](const char* title) { const float w = std::max(540.f, UiCapsWidth(44 * s, title) / s + 120); UiPlateBig(dl, m.P(960 - w * 0.5f, 66), m.P(960 + w * 0.5f, 132), title, 42 * s, s, a); };
-        if (flow != TitleStep::Brightness) UiWall(dl, 0, 0, io.DisplaySize.x, io.DisplaySize.y, flow == TitleStep::Files, a);
+        if (flow != TitleStep::Brightness && !titleWorldOn) UiWall(dl, 0, 0, io.DisplaySize.x, io.DisplaySize.y, flow == TitleStep::Files, a);
         switch (flow) {
         case TitleStep::Brightness: {
             dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, (int)(255 * a)));

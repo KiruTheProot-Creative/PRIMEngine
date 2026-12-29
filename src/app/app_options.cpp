@@ -110,7 +110,7 @@ void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {
         auto over = [&](float x0, float y0, float x1, float y1) { return mouseOk && io.MousePos.x >= x0 && io.MousePos.x < x1 && io.MousePos.y >= y0 && io.MousePos.y < y1; };
         auto moveSnd = [&] { UiSnd(&PlayerSounds::optionsMove, &PlayerSounds::uiHover); };
         auto okSnd = [&] { UiSnd(&PlayerSounds::optionsConfirm, &PlayerSounds::uiClick); };
-        if (!inMenu) { UiWall(dl, 0, 0, W, H, true, A); UiPanel(dl, M.P(592, 162), M.P(1848, 1008), s, false, A); UiPlateBig(dl, M.P(1040, 60), M.P(1400, 126), "Options", 42 * s, s, A); }
+        if (!inMenu) { if (!titleWorldOn) UiWall(dl, 0, 0, W, H, true, A); UiPanel(dl, M.P(592, 162), M.P(1848, 1008), s, false, A); UiPlateBig(dl, M.P(1040, 60), M.P(1400, 126), "Options", 42 * s, s, A); }
         for (int t = 0; t < OPT_TABS; t++) {   // the tabs
             const float w = (R - L - 18.f * (OPT_TABS - 1)) / OPT_TABS, x = L + t * (w + 18); const bool on = t == m.tab, hov = over(X(x), Y(204), X(x + w), Y(264)) && m.ask == OptionsMenu::Ask::None; std::string nm = optTabName(t); for (size_t q = 1; q < nm.size(); q++) nm[q] = (char)std::tolower((unsigned char)nm[q]);
             UiButton(dl, M.P(x, 204), M.P(x + w, 264), on, nm.c_str(), 26 * s, s, A, on ? pal::textBright : hov ? pal::text : pal::textMuted); if (hov && clicked && !on) { m.setTab(t); optTip.clear(); moveSnd(); }

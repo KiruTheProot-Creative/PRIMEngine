@@ -83,9 +83,18 @@ void App::TitleWorldUnder(ImDrawList* dl) {   // over the world, under the words
         if (titleLampId) for (const WorldObject& o : objects) if (o.id == titleLampId) {
             ImVec2 p; FrameRef f = ModelOf(o); V3 top = o.pos; if (f) { const Box3 b = objectBounds(o, *f); top = { (b.lo.x + b.hi.x) * 0.5, b.hi.y, (b.lo.z + b.hi.z) * 0.5 }; }
             if (!Project(top, p)) break; const float k = std::min(1.f, titleLampK) * std::clamp((t - game.titleNight.lantern - 0.4f) / 2.f, 0.f, 1.f); if (k <= 0) break;
+            ImVec2 kh[2], kb[2]; bool body = false;   // (the keeper before the lantern hides the sparks behind him: his head and his body, as boxes on the screen)
+            if (auto mi = meshModels.find(titleBody); titleKeeperOk && mi != meshModels.end() && length(titleKeeperAt.pos - player.eye()) < length(o.pos - player.eye())) {
+                const double tall = (mi->second.findClip("title_sit") >= 0 ? 0.68 : 1.0) * mi->second.sy * titleKeeperAt.scale, wide = mi->second.sx * titleKeeperAt.scale; ImVec2 lo, neck, hi;
+                if (Project(titleKeeperAt.pos, lo) && Project(titleKeeperAt.pos + V3{ 0, tall * 0.66, 0 }, neck) && Project(titleKeeperAt.pos + V3{ 0, tall, 0 }, hi)) {
+                    const float px = (lo.y - hi.y) / (float)tall, w1 = px * (float)wide * 0.30f, w2 = px * (float)wide * 0.46f; body = true; kh[0] = ImVec2(hi.x - w1, hi.y); kh[1] = ImVec2(hi.x + w1, neck.y); kb[0] = ImVec2(neck.x - w2, neck.y); kb[1] = ImVec2(lo.x + w2, lo.y);
+                }
+            }
+            auto hidden = [&](float x, float y) { auto in = [&](const ImVec2* b) { return x > b[0].x && x < b[1].x && y > b[0].y && y < b[1].y; }; return body && (in(kh) || in(kb)); };
             for (int i = 0; i < 26; i++) {   // (each rises, sways and goes out, then starts again elsewhere)
                 const float life = 3.2f + 0.13f * (i * 7 % 23), age = std::fmod(t + i * 1.37f, life) / life, h = (190 + 5.f * (i * 11 % 27)) * s; const int r = (int)((t + i * 1.37f) / life) * 31 + i * 17;
                 const float x = p.x + ((r % 89) / 88.f - 0.5f) * 110 * s + std::sin(t * 0.9f + i * 2.1f) * 12 * s, y = p.y + 30 * s - h * age, a = k * std::min(1.f, age * 6) * (1 - age) * (0.65f + 0.35f * std::sin(t * 5 + i));
+                if (hidden(x, y)) continue;
                 const float z = std::max(1.f, (i % 3 ? 1.1f : 1.7f) * s); dl->AddRectFilled(ImVec2(x - z, y - z), ImVec2(x + z, y + z), IM_COL32(255, 205, 120, (int)(230 * a)));
                 dl->AddCircleFilled(ImVec2(x, y), 5 * s, IM_COL32(255, 150, 50, (int)(26 * a)), 10);
             }
@@ -101,7 +110,7 @@ void App::TitleWorldUnder(ImDrawList* dl) {   // over the world, under the words
                 dl->AddRectFilled(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), IM_COL32(178, 92, 255, (int)(235 * open))); dl->AddRectFilled(ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y + h * 0.5f), IM_COL32(236, 205, 255, (int)(235 * open)));
             }
         }
-        if (titleDark > 0.005f) dl->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(3, 3, 6, (int)(135 * titleDark)));
+        if (titleDark > 0.005f) dl->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(3, 3, 6, (int)((optOn ? 135 : 165) * titleDark)));
     }
 
 void App::TitleWorldMenu(ImDrawList* dl) {   // on the left, in the game's own font: the picked one on its stone plate with the light's mark

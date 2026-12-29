@@ -3027,11 +3027,11 @@ float4 dkWall(float3 dir, float a0, float b1, int zk, float2 nrm, float2 px)
     // through it
     float3 sum = 0; float through = 1; const float3 violet = float3(0.36, 0.10, 0.80); float3 top = sWallTop; float line0 = 3.5 / into;
     float breathe = smoothstep(0.50, 0.72, gNoise.SampleLevel(gLinear, float3(u / 130 + t * 0.004, e0.y / 95, t * 0.006), 0).x);   // where the light inside is strong just now
-    bool done = false;
+    bool done = false; float seen = 1;   // seen: how much of the bolt gets out of the cloud
     [loop] for (int i = 0; i < N; i++)
     {
         float x = (i + jt) * dt; float3 p = dir * (a0 + x) + gCamPos.xyz; float up = saturate((p.y - foot) / high), deep = x * into;
-        if (!done && x > line0) { sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * through; done = true; }
+        if (!done && x > line0) { seen = through; done = true; }
         float3 slow = 0, k = dkWallThick(p, deep, up, t, a0, false, slow); float d = k.x;
         float inner = smoothstep(1.5, 10, deep) * (0.12 + 0.88 * breathe); sum += violet * (k.z * inner * 0.075 * dt * into) * through;   // (the light stands in the cracks like in fog)
         if (d < 0.004) continue;
@@ -3042,7 +3042,8 @@ float4 dkWall(float3 dir, float a0, float b1, int zk, float2 nrm, float2 px)
         col += violet * (0.10 * inner * (1 - d * 0.85) * (1 - smoothstep(0.35, 0.8, up) * 0.8) + 0.5 * k.z * inner + flash * 0.40 * (1 - d * 0.5) * (0.3 + 0.7 * k.y) * saturate(1.2 - abs(deep - 4) * 0.12));   // the light inside, and a bolt's
         sum += col * op * through; through *= 1 - op; if (through < 0.03) { through = 0; break; }
     }
-    if (!done) sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * through;
+    if (!done) seen = through;
+    sum += float3(0.72, 0.42, 1.0) * line1 * 3.2 * seen * smoothstep(0.25, 0.8, 1 - through);   // (only where there is cloud around it: none in the open sky over a gap)
     // what is left of the view through the body of it: the light inside, not the land behind
     float up1 = saturate((e0.y - foot) / high), body = len >= min(thick / into, 95) - 0.5 ? 1 - smoothstep(0.28, 0.62, up1) : 0;
     sum += violet * (0.05 + 0.34 * breathe + flash * 0.5) * through * body; through *= 1 - body;
