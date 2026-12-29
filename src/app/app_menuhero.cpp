@@ -4,14 +4,13 @@
 #include "uikit.h"
 using namespace uik;
 
-static const float kHeroX = 102, kHeroY = 318, kHeroW = 640, kHeroH = 500;   // the picture (layout space): as wide as the equipment area, behind the slots, so a long blade isn't cut off
+static const float kHeroX = 100, kHeroY = 196, kHeroW = 640, kHeroH = 469;   // the picture (layout space): as wide as the equipment area, behind the slots, so a long blade isn't cut off
 static const double kHeroFill = 0.75;                                       // (he is 375 of its 500 tall: head at 380, feet at 755)
 
 bool App::MenuHeroDraw(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse) {   // the Inventory tab's side: asks for the picture, shows it, turns him
         auto mi = meshModels.find(game.player.bodyModel); if (game.player.bodyModel.empty() || mi == meshModels.end() || mi->second.raw.empty()) return false;
         const float s = m.s; menuHeroWant = ImVec2(kHeroW * s, kHeroH * s); menuHeroOn = true; menuHeroFree = false;
-        UiGlow(dl, m.P(422, 560), 190 * s, pal::glow, 0.13f);
-        const bool over = mouse.x > 222 && mouse.x < 622 && mouse.y > 336 && mouse.y < 786;
+        const bool over = mouse.x > 276 && mouse.x < 564 && mouse.y > 228 && mouse.y < 630;
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && over && !menuHeld.on && !optOn) menuHeroDrag = true;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) menuHeroDrag = false;
         if (menuHeroDrag) menuHeroYaw = std::remainder(menuHeroYaw - ImGui::GetIO().MouseDelta.x * 0.011f, 6.2831853f);

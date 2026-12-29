@@ -1,6 +1,8 @@
 // app_boss.cpp : part of App (app.h) - bosses: what their clips can't hold (EnemyMoves, from a .json in the project), the shadow step's smoke,
 // the big health bar, their music, trying out how much health is right while playing, and the end: he burns up, only his sword stays.
 #include "app.h"
+#include "uikit.h"
+namespace pal = uik::pal;
 
 void App::LoadEnemyMoves() {   // every .json with "forward_px" in the project's folder (or models and the like inside it): found by its clips' prefix
         enemyMoves.clear(); cutscenes.clear(); if (projectDir.empty()) return;
@@ -120,14 +122,13 @@ void App::BossCamera(V3& eye, V3& target, float& fov) const {   // beside them a
 // ---------------------------------------------------------------- the bar, and trying out his health
 void App::BossBar(ImDrawList* dl) {
         if (bossIn <= 0 || SceneOn() || menuOn) return; const WorldObject* o = nullptr; for (const WorldObject& x : objects) if (x.id == bossId) o = &x; auto it = enemyRt.find(bossId); const EnemyDef* d = o ? enemyBook.find(o->enemy.type) : nullptr; if (!d || it == enemyRt.end()) return;
-        const EnemyRun& r = it->second.run; const float s = rh / 1080.f, w = 820 * s, h = 13 * s, x0 = std::round(vx + ((float)rw - w) * 0.5f), y = std::round(vy + 968 * s), a = bossIn, hp = std::clamp(r.hp / enemyHealth(*d, r), 0.f, 1.f);
-        bossLag = std::max(hp, bossLag - (float)std::min(0.1, frameDt) * (r.sinceHit > 0.7 ? 0.45f : 0.f)); auto col = [&](int R, int G, int B, float al) { return IM_COL32(R, G, B, (int)(255 * std::clamp(al * a, 0.f, 1.f))); };
-        SpacedText(dl, 25 * s, ImVec2(vx + (float)rw * 0.5f + 1.5f * s, y - 36 * s + 1.5f * s), col(0, 0, 0, 0.8f), d->name.c_str(), 0.16f); SpacedText(dl, 25 * s, ImVec2(vx + (float)rw * 0.5f, y - 36 * s), col(236, 230, 218, 1), d->name.c_str(), 0.16f);
-        dl->AddRectFilled(ImVec2(x0 - 3 * s, y - 3 * s), ImVec2(x0 + w + 3 * s, y + h + 3 * s), col(8, 6, 6, 0.86f)); dl->AddRect(ImVec2(x0 - 3 * s, y - 3 * s), ImVec2(x0 + w + 3 * s, y + h + 3 * s), col(122, 104, 78, 0.9f), 0.f, 0, std::max(1.f, s));
-        const float wl = w * bossLag * std::min(1.f, a * 1.2f), wh = w * hp * std::min(1.f, a * 1.2f); dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + wl, y + h), col(214, 176, 96, 0.85f)); dl->AddRectFilledMultiColor(ImVec2(x0, y), ImVec2(x0 + wh, y + h), col(150, 22, 22, 1), col(178, 30, 26, 1), col(92, 10, 12, 1), col(74, 8, 10, 1));
+        const EnemyRun& r = it->second.run; const float s = rh / 1080.f, px = bigPixel(s), w = 1080 * s, x0 = std::round(vx + ((float)rw - w) * 0.5f), y = std::round(vy + 972 * s), a = bossIn, hp = std::clamp(r.hp / enemyHealth(*d, r), 0.f, 1.f), in = std::min(1.f, a * 1.2f);
+        bossLag = std::max(hp, bossLag - (float)std::min(0.1, frameDt) * (r.sinceHit > 0.7 ? 0.45f : 0.f));
+        UiHudText(dl, 42 * s, ImVec2(vx + (float)rw * 0.5f, y - 30 * s), pal::textBright, d->name.c_str(), 0.5f, s, true, a);
+        UiBar(dl, ImVec2(x0, y), ImVec2(x0 + w, y + 36 * s), "fill_boss", hp * in, bossLag * in, s, a); for (float e : { x0, x0 + w }) IronMark(dl, "node_big_0", ImVec2(e, y + 18 * s), s, IM_COL32(255, 255, 255, (int)(255 * a)));   // (a stud at each end)
         const bool kneels = r.st == EnemyState::Stagger; auto mi = meshModels.find(d->model); const float st = kneels && mi != meshModels.end() ? (float)std::max(0.0, 1 - r.t / enemyKneels(*d, mi->second)) : std::clamp(r.poise / enemyPoise(*d, r), 0.f, 1.f);
-        if (st > 0.004f) dl->AddRectFilled(ImVec2(vx + ((float)rw - w * st) * 0.5f, y + h + 6 * s), ImVec2(vx + ((float)rw + w * st) * 0.5f, y + h + 10 * s), kneels ? col(255, 214, 120, 1) : col(214, 206, 190, 0.6f));
-        if (bossTellT > 0) { bossTellT -= (float)frameDt; char t[96]; snprintf(t, sizeof t, "%.0f / %.0f", r.hp, enemyHealth(*d, r)); SpacedText(dl, 18 * s, ImVec2(x0 + w - 60 * s, y - 28 * s), col(236, 230, 218, 0.9f), t, 0.04f); }
+        if (st > 0.004f) UiThinBar(dl, ImVec2(std::round(vx + (float)rw * 0.5f - 150 * px), y + 13 * px), 300 * px, st, px, kneels ? 0xFFFFFF : pal::text, a);
+        if (bossTellT > 0) { bossTellT -= (float)frameDt; char t[96]; snprintf(t, sizeof t, "%.0f / %.0f", r.hp, enemyHealth(*d, r)); UiHudText(dl, 22 * s, ImVec2(x0 + w - 30 * s, y - 24 * s), pal::text, t, 1, s, false, a); }
     }
 std::string App::BossCuts(const EnemyDef& d) const {   // how long that takes with the sword he has now
         float sum = 0; for (Move mv : { Move::Light1, Move::Light2, Move::Light3, Move::Light4, Move::Light5 }) { float dm = 1, sm = 1; std::string use; HeroHitNumbers(mv, dm, sm, use); sum += moveDamage(mv) * dm; }

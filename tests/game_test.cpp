@@ -34,6 +34,8 @@
 #include "../src/game/modelbrick.h"
 #include "../src/game/focus.h"
 #include "../src/game/skillweb.h"
+#include "../src/game/nineslice.h"
+#include "../src/game/ironkit.h"
 #include "../src/game/clipsounds.h"
 #include "../src/game/roomsound.h"
 #include "../src/core/unzip.h"
@@ -93,7 +95,24 @@ int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } else { printf("ok:   " __VA_ARGS__); printf("\n"); } } while (0)
 
 static double wrapTest(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
+static void testNineSlice() {   // the stone and iron UI's boxes: corners keep their size, edges and the middle repeat, whole pixels
+    CHECK(bigPixel(1) == 3 && bigPixel(720 / 1080.f) == 2 && bigPixel(1440 / 1080.f) == 4 && bigPixel(2) == 6 && bigPixel(0.05f) == 1, "stone and iron: whole screen pixels to a picture pixel");
+    auto area = [](const std::vector<SliceQuad>& q) { double a = 0; for (const SliceQuad& r : q) a += (double)(r.x1 - r.x0) * (r.y1 - r.y0); return a; };
+    auto trueSize = [](const std::vector<SliceQuad>& q, int w, int h, float px) { for (const SliceQuad& r : q) if (std::fabs((r.u1 - r.u0) * w * px - (r.x1 - r.x0)) > 0.02f || std::fabs((r.v1 - r.v0) * h * px - (r.y1 - r.y0)) > 0.02f || r.u0 < -1e-4f || r.u1 > 1.0001f || r.v0 < -1e-4f || r.v1 > 1.0001f) return false; return true; };
+    const auto a = nineSlice(52, 20, 7, 8, 100, 50, 400, 116, 3); CHECK(std::fabs(area(a) - 300 * 66) < 1 && trueSize(a, 52, 20, 3), "stone and iron: a button covered once, nothing stretched");   // (all of the box covered once, nothing stretched)
+    CHECK(a[0].x0 == 100 && a[0].x1 == 121 && a[0].y1 == 74 && a[0].u0 == 0, "stone and iron: its corner keeps its size");   // (a corner: 7 x 8 pixels at 3)
+    const auto f = nineSlice(100, 100, 20, 20, 0, 0, 600, 480, 3, false); CHECK(std::fabs(area(f) - (600 * 480 - 480 * 360)) < 1 && trueSize(f, 100, 100, 3), "stone and iron: a frame leaves its inside out");   // (the frame alone: the inside left out)
+    const auto t = nineSlice(52, 20, 7, 8, 0, 0, 30, 30, 3); CHECK(std::fabs(area(t) - 900) < 1 && trueSize(t, 52, 20, 3), "stone and iron: a box smaller than its corners");   // (a box smaller than its corners)
+    const auto r = nineSlice(32, 6, 0, 0, 0, 0, 250, 18, 3); CHECK(r.size() == 3 && std::fabs(area(r) - 250 * 18) < 1 && trueSize(r, 32, 6, 3), "stone and iron: a fill is cut at its value");   // (a bar's fill: repeats sideways, cut at the value)
+    {   // the kit's table: every stand-in is as big as the picture it stands for, solid where a box needs it, open where a frame is
+        bool ok = true; for (const IronDef& d : ironDefs()) { const auto px = ironPlain(d); ok &= px.size() == (size_t)d.w * d.h * 4 && d.bx * 2 < d.w && d.by * 2 <= d.h && ironFind(d.name) >= 0; int solid = 0; for (size_t i = 3; i < px.size(); i += 4) solid += px[i] == 255; ok &= solid > 0; if (d.middle && d.bx) ok &= solid == d.w * d.h; if (!d.middle) ok &= px[((size_t)(d.h / 2) * d.w + d.w / 2) * 4 + 3] == 0; }
+        CHECK(ok && ironFind("frame") == 0 && ironFind("nothing") < 0, "stone and iron: the stand-ins fit their pictures");
+    }
+    CHECK(nineSlice(52, 20, 7, 8, 10, 10, 10, 40, 3).empty() && nineSlice(0, 0, 0, 0, 0, 0, 9, 9, 3).empty(), "stone and iron: nothing to draw");
+}
+
 int main() {
+    testNineSlice();
     setvbuf(stdout, nullptr, _IONBF, 0);   // (unbuffered: if a test ever crashes, the last line printed is the one before it)
     BlockRegistry reg; registerBuiltinBlocks(reg);
     World w(reg); WorldInfo info; info.applyGenerator(w.gen, reg); w.stream({ 0, 0, 0 }, 4, 2, 100000);

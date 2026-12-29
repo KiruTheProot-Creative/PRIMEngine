@@ -69,23 +69,23 @@ bool App::ShrineKey(WPARAM k, bool repeat) {   // the list has the keys (true: t
 void App::ShrineFrame(ImDrawList* dl, float dt) {   // the list
         if (!playMode) shrineOpen = false; if (!shrineOpen) return;
         shrineFade = std::min(1.f, shrineFade + dt * 6); const ImGuiIO& io = ImGui::GetIO(); MenuSpace m; m.s = std::min(rh / 1080.f, rw / 1920.f); m.ox = vx + (rw - 1920 * m.s) * 0.5f; m.oy = vy + (rh - 1080 * m.s) * 0.5f; const float s = m.s;
-        const int n = (int)shrineTo.size(), shown = std::min(n, 8); const float x0 = 560, w = 800, rowH = 64, h = 190 + shown * rowH + 70, y0 = 540 - h * 0.5f, top = y0 + 130;
-        dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + rw, vy + rh), IM_COL32(3, 3, 5, (int)(120 * shrineFade))); UiPanel(dl, m.P(x0, y0), m.P(x0 + w, y0 + h), s);
-        SpacedText(dl, 36 * s, m.P(960, y0 + 52), col(pal::textBright), "TRAVEL", 0.2f); SpacedText(dl, 19 * s, m.P(960, y0 + 92), col(pal::textMuted), "To a shrine you have found", 0.03f);
+        const int n = (int)shrineTo.size(), shown = std::min(n, 7); const float x0 = 555, w = 810, rowH = 75, h = 171 + shown * rowH, y0 = std::round((525 - h * 0.5f) / 3) * 3, top = y0 + 126;
+        dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + rw, vy + rh), IM_COL32(3, 3, 5, (int)(130 * shrineFade))); UiPanel(dl, m.P(x0, y0), m.P(x0 + w, y0 + h), s);
+        UiPlateBig(dl, m.P(810, y0 - 30), m.P(1110, y0 + 48), "Travel", 42 * s, s); SpacedText(dl, 23 * s, m.P(960, y0 + 84), col(pal::textMuted), "To a shrine you have found", 0);
         const ImVec2 mouse = m.Inv(io.MousePos); const bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0, click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         if (io.MouseWheel != 0) { shrineScroll -= (int)std::lround(io.MouseWheel); shrineFollow = false; } else if (shrineFollow) { shrineScroll = std::clamp(shrineScroll, shrineSel - shown + 1, shrineSel); shrineFollow = false; }
         shrineScroll = std::clamp(shrineScroll, 0, std::max(0, n - shown));
         for (int r = 0; r < shown; r++) {
-            const int i = r + shrineScroll; const ShrineWay& q = shrineTo[i]; const float y = top + r * rowH; const bool over = inRectM(mouse, x0 + 30, y, w - 60, rowH - 8);
+            const int i = r + shrineScroll; const ShrineWay& q = shrineTo[i]; const float y = top + r * rowH; const bool over = inRectM(mouse, x0 + 36, y, w - 72, 66);
             if (over && (moved || io.MouseWheel != 0) && shrineSel != i) { shrineSel = i; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
-            const bool on = shrineSel == i; dl->AddRectFilled(m.P(x0 + 30, y), m.P(x0 + w - 30, y + rowH - 8), on ? col(pal::activeInner, 0.95f) : col(pal::plateBack, 0.85f)); dl->AddRect(m.P(x0 + 30, y), m.P(x0 + w - 30, y + rowH - 8), on ? col(0xE3A65A) : col(pal::metalDark, 0.6f), 0.f, 0, (on ? 2.f : 1.f) * s);
-            dl->AddCircleFilled(m.P(x0 + 58, y + 28), (on ? 7.f : 5.f) * s, col(0xE3A65A, on ? 1.f : 0.6f)); SpacedText(dl, 24 * s, m.P(x0 + 84, y + 28), col(on ? pal::textBright : pal::text), q.s.name.c_str(), 0.02f, 0);
-            const std::string side = q.far_ >= 0 ? std::to_string((int)std::lround(q.far_)) + " m" : q.s.region; SpacedText(dl, 19 * s, m.P(x0 + w - 50, y + 28), col(pal::textMuted), side.c_str(), 0.02f, 1);
+            const bool on = shrineSel == i; IronBox(dl, on ? "slot_on" : "slot_full", m.P(x0 + 36, y), m.P(x0 + w - 36, y + 66), s); IronMark(dl, "mark_light", m.P(x0 + 72, y + 33), s, IM_COL32(255, 255, 255, on ? 255 : 150));
+            const std::string side = q.far_ >= 0 ? std::to_string((int)std::lround(q.far_)) + " m" : q.s.region; const float sw = SpacedWidth(21 * s, side.c_str(), 0) / s, nw = SpacedWidth(27 * s, q.s.name.c_str(), 0) / s; SpacedText(dl, 27 * s * std::min(1.f, (w - 210 - sw) / std::max(1.f, nw)), m.P(x0 + 105, y + 31), col(on ? pal::textBright : pal::text), q.s.name.c_str(), 0, 0);
+            SpacedText(dl, 21 * s, m.P(x0 + w - 60, y + 31), col(pal::textMuted), side.c_str(), 0, 1);
             if (over && click) { ShrineGo(i); return; }
         }
-        if (n > shown) { const float th = shown * rowH - 8, a = (float)shrineScroll / n, b = (float)(shrineScroll + shown) / n; dl->AddRectFilled(m.P(x0 + w - 18, top), m.P(x0 + w - 14, top + th), col(pal::metalDark, 0.4f)); dl->AddRectFilled(m.P(x0 + w - 18, top + th * a), m.P(x0 + w - 14, top + th * b), col(pal::metalHi)); }
-        const float ky = y0 + h - 44; float x = 700; const std::string use = padLast && pad.connected ? padButtonLabel(PadButton::South, pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]), back = padLast && pad.connected ? padButtonLabel(PadButton::East, pad.kind) : std::string("ESC");
-        UiKeyCap(dl, m.P(x, ky), use.c_str(), s); SpacedText(dl, 19 * s, m.P(x + 70, ky), col(pal::text), "Travel", 0.02f, 0); x = 1040; UiKeyCap(dl, m.P(x, ky), back.c_str(), s); SpacedText(dl, 19 * s, m.P(x + 80, ky), col(pal::text), "Stay here", 0.02f, 0);
+        if (n > shown) { const float th = shown * rowH - 9, a = (float)shrineScroll / n, b = (float)(shrineScroll + shown) / n; dl->AddRectFilled(m.P(x0 + w - 27, top), m.P(x0 + w - 21, top + th), col(0x0C0C0E)); dl->AddRectFilled(m.P(x0 + w - 27, top + th * a), m.P(x0 + w - 21, top + th * b), col(0x6A6F7A)); }
+        const std::string use = padLast && pad.connected ? padButtonLabel(PadButton::South, pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]), back = padLast && pad.connected ? padButtonLabel(PadButton::East, pad.kind) : std::string("Esc");
+        UiKeyHints(dl, m.P(960, y0 + h + 48), { { use, "Travel" }, { back, "Stay here" } }, s, 0.5f);
     }
 void App::ShrineSays(ImDrawList* dl) {   // "SHRINE DISCOVERED", its name, a thin line that opens
         if (shrineSayT <= 0 || !playMode) return; const float s = rh / 1080.f, age = shrineSayAll - shrineSayT, a = std::min({ 1.f, age / 0.5f, shrineSayT / 0.8f }); const bool big = shrineSay != "RESTED";

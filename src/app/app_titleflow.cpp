@@ -3,6 +3,7 @@
 // The journeys are saved in the project's saves folder (savegame.h): at checkpoints and when quitting to the title.
 #include "app.h"
 #include "uikit.h"
+#include "../game/ironkit.h"
 #include <ctime>
 #include <filesystem>
 #include <sstream>
@@ -166,89 +167,73 @@ bool App::FlowKey(WPARAM k, bool repeat) {
         }
     }
 
-// ---------------------------------------------------------------- drawing (over the title's fog, before the burn)
-static void flourish(ImDrawList* dl, const MenuSpace& m, float cx, float y, float a) {   // Lorey's heading flourish: lines, two curls a side, a diamond (360 x 22)
-    auto P = [&](float x, float yy) { return m.P(cx - 180 + x, y - 11 + yy); }; ImU32 c = col(pal::line, a), c7 = col(pal::line, 0.7f * a); float th = 1.4f * m.s;
-    dl->AddLine(P(10, 11), P(140, 11), c7, 1); dl->AddLine(P(220, 11), P(350, 11), c7, 1);
-    auto curl = [&](float sx, float sy) { float x0 = sx > 0 ? 140 : 220, d = sx > 0 ? 1.f : -1.f; dl->PathLineTo(P(x0, 11)); dl->PathBezierCubicCurveTo(P(x0 + 10 * d, 11), P(x0 + 12 * d, 11 + 8 * sy), P(x0 + 20 * d, 11 + 8 * sy)); dl->PathBezierCubicCurveTo(P(x0 + 26 * d, 11 + 8 * sy), P(x0 + 28 * d, 11 + 2 * sy), P(x0 + 24 * d, 11)); dl->PathStroke(c, 0, th); };
-    curl(1, -1); curl(1, 1); curl(-1, -1); curl(-1, 1);
-    ImVec2 dm[4] = { P(180, 2), P(189, 11), P(180, 20), P(171, 11) }; dl->AddConvexPolyFilled(dm, 4, c);
-    dl->AddCircleFilled(P(6, 11), 2 * m.s, c); dl->AddCircleFilled(P(354, 11), 2 * m.s, c);
-}
-void flowKeys(App* app, ImDrawList* dl, const MenuSpace& m, std::initializer_list<std::pair<const char*, const char*>> keys, float y, float a) {
-    float w = 0; for (auto& k : keys) w += app->SpacedWidth(15 * m.s, k.first, 0.05f) / m.s + 16 + 9 + app->SpacedWidth(20 * m.s, k.second, 0.02f) / m.s; w += 40.f * (keys.size() - 1);
-    float x = 960 - w * 0.5f;
-    for (auto& k : keys) { float kw = app->UiKeyCap(dl, m.P(x, y), k.first, m.s, 15) / m.s; app->SpacedText(dl, 20 * m.s, m.P(x + kw + 9, y), col(pal::text, a), k.second, 0.02f, 0); x += kw + 9 + app->SpacedWidth(20 * m.s, k.second, 0.02f) / m.s + 40; }
-}
-
+// ---------------------------------------------------------------- drawing (before the burn)
+void App::FlowBrighter(ImDrawList* dl, const char* pic, ImVec2 c, float s, float by) {   // the picture again, all white, `by` see-through over itself: brighter than it is
+        IronLoad(); const int k = ironFind(pic); if (k < 0) return; const IronDef& d = ironDefs()[k]; const float px = bigPixelOf(s); const ImVec2 a(std::round(c.x - d.w * px * 0.5f), std::round(c.y - d.h * px * 0.5f)); if (flowShapes.empty()) flowShapes.resize(ironDefs().size()); auto& rows = flowShapes[k];
+        if (rows.empty()) { int w = 0, h = 0; std::vector<uint8_t> q; if (!readImage(projectDir + "/ui/iron/" + pic + ".png", w, h, q) || w != d.w || h != d.h) q = ironPlain(d); for (int y = 0; y < d.h; y++) for (int x = 0; x < d.w;) { if (q[((size_t)y * d.w + x) * 4 + 3] < 128) { x++; continue; } int e = x; while (e < d.w && q[((size_t)y * d.w + e) * 4 + 3] >= 128) e++; rows.push_back({ x, y, e }); x = e; } }
+        for (const auto& r : rows) dl->AddRectFilled(ImVec2(a.x + r[0] * px, a.y + r[1] * px), ImVec2(a.x + r[2] * px, a.y + (r[1] + 1) * px), col(0xFFFFFF, by));
+    }
+void App::FlowTop(ImDrawList* dl, const MenuSpace& m, const char* above, const char* title, float a) {   // a screen's name top left
+        UiCaps(dl, 24 * m.s, m.P(110, 57), col(pal::textMuted, a), above, 0); UiCaps(dl, 52 * m.s, m.P(110, 102), col(0xE3E3E3, a), title, 0);
+    }
 void App::FlowDraw(ImDrawList* dl, float dt) {
         if (flow == TitleStep::None) return;
         flowT += dt; float a = std::min(1.f, flowT * 5); MenuSpace m = flowSpace(); const float s = m.s; ImGuiIO& io = ImGui::GetIO();
         ImVec2 mouse = m.Inv(io.MousePos); bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !optOn && !flowLeaving;
         bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0; if (moved) padLast = false;
-        auto heading = [&](const char* above, const char* title) {
-            SpacedText(dl, 16 * s, m.P(960, 78), col(pal::textMuted, a), above, 0.34f);
-            SpacedText(dl, 44 * s, m.P(960, 128), col(pal::textBright, a), title, 0.14f);
-            flourish(dl, m, 960, 174, a);
-        };
-        if (flow != TitleStep::Brightness) dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, col(0x080808, 0.55f * a));
+        auto heading = [&](const char* title) { const float w = std::max(540.f, UiCapsWidth(44 * s, title) / s + 120); UiPlateBig(dl, m.P(960 - w * 0.5f, 60), m.P(960 + w * 0.5f, 144), title, 44 * s, s, a); };
+        if (flow != TitleStep::Brightness) UiWall(dl, 0, 0, io.DisplaySize.x, io.DisplaySize.y, flow == TitleStep::Files, a);
         switch (flow) {
         case TitleStep::Brightness: {
             dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, (int)(255 * a)));
-            SpacedText(dl, 16 * s, m.P(960, 128), col(pal::textMuted, a), "BEFORE YOU BEGIN", 0.34f);
-            SpacedText(dl, 44 * s, m.P(960, 178), col(pal::textBright, a), "ADJUST BRIGHTNESS", 0.14f);
-            float b = brightnessFromSlider(flowBright); const uint32_t lv[3] = { 0x0D0D0E, 0x262628, 0xACACAC }; const char* lab[3] = { "barely visible", "dim", "clearly visible" };
-            for (int i = 0; i < 3; i++) {
-                float cx = 960 + (i - 1) * 410.f; uint32_t c = lv[i]; int r = std::min(255, (int)(((c >> 16) & 255) * b)), g = std::min(255, (int)(((c >> 8) & 255) * b)), bl = std::min(255, (int)((c & 255) * b));
-                UiCrest(dl, m.P(cx, 442), 225 * s, IM_COL32(r, g, bl, (int)(255 * a)));
-                SpacedText(dl, 20 * s, m.P(cx, 590), col(pal::textMuted, a), lab[i], 0.02f);
+            UiCaps(dl, 24 * s, m.P(960, 136), col(pal::textMuted, a), "Before you begin"); UiCaps(dl, 52 * s, m.P(960, 188), col(0xE3E3E3, a), "Adjust Brightness");
+            const float b = brightnessFromSlider(flowBright); const char* pic[3] = { "crest_b1", "crest_b2", "crest_b3" }; const char* lab[3] = { "barely visible", "dim", "clearly visible" };
+            for (int i = 0; i < 3; i++) {   // (as bright as the game will be: darker by the tint, brighter by drawing it over itself)
+                const float cx = 960 + (i - 1) * 398.f, dim = std::min(1.f, b); const int v = (int)(255 * dim); IronMark(dl, pic[i], m.P(cx, 438), s, IM_COL32(v, v, v, (int)(255 * a)));
+                if (b > 1.001f) { static const int lv[3] = { 0x0D, 0x26, 0xAC }; const float want = std::min(255.f, lv[i] * b), add = (want - lv[i]) / std::max(1.f, 255.f - lv[i]); FlowBrighter(dl, pic[i], m.P(cx, 438), s, add * a); }
+                SpacedText(dl, 20 * s, m.P(cx, 584), col(0x999999, a), lab[i], 0);
             }
-            SpacedText(dl, 25 * s, m.P(960, 718), col(pal::text, a), "Move the slider until the left lantern is only just visible.", 0.02f);
-            SpacedText(dl, 21 * s, m.P(960, 756), col(pal::textMuted, a), "Teneram is meant to be dark. You can change this later in Options.", 0.02f);
-            float x0 = 660, x1 = 1220, y = 852, fx = x0 + (x1 - x0) * flowBright / 100.f;
-            SpacedText(dl, 22 * s, m.P(630, y), col(pal::textMuted, a), "-", 0, 0.5f); SpacedText(dl, 22 * s, m.P(1250, y), col(pal::textMuted, a), "+", 0, 0.5f);
-            dl->AddRectFilled(m.P(x0, y - 2), m.P(x1, y + 2), col(0xA9A9A9, 0.22f * a)); dl->AddRectFilled(m.P(x0, y - 2), m.P(fx, y + 2), col(pal::line, a));
-            UiDiamond(dl, m.P(fx, y), 14 * s, col(pal::textBright, a));
-            char v[8]; std::snprintf(v, sizeof v, "%d", flowBright); SpacedText(dl, 24 * s, m.P(1310, y), col(pal::text, a), v, 0.02f, 1);
-            if ((ImGui::IsMouseDown(ImGuiMouseButton_Left) && inBox(mouse, x0 - 20, y - 24, x1 - x0 + 40, 48)) && !optOn) { int nv = std::clamp((int)std::lround((mouse.x - x0) / (x1 - x0) * 100), 0, 100); if (nv != flowBright) flowBright = nv; }
-            flowKeys(this, dl, m, { { "A / D", "Adjust" }, { "ENTER", "Confirm" }, { "R", "Reset" } }, 1024, a);
+            SpacedText(dl, 25 * s, m.P(960, 718), col(pal::text, a), "Move the slider until the left lantern is only just visible.", 0);
+            SpacedText(dl, 21 * s, m.P(960, 756), col(0x999999, a), "Teneram is meant to be dark. You can change this later in Options.", 0);
+            const float x0 = 657, x1 = 1203, y = 867; UiSlider(dl, m.P(x0, y - 15), m.P(x1, y + 15), flowBright / 100.f, s, true, a);
+            SpacedText(dl, 30 * s, m.P(630, y), col(0x999999, a), "-", 0); SpacedText(dl, 30 * s, m.P(1230, y), col(0x999999, a), "+", 0);
+            char v[8]; std::snprintf(v, sizeof v, "%d", flowBright); SpacedText(dl, 30 * s, m.P(1310, y), col(pal::text, a), v, 0, 1);
+            if ((ImGui::IsMouseDown(ImGuiMouseButton_Left) && inBox(mouse, x0 - 20, y - 30, x1 - x0 + 40, 60)) && !optOn) { int nv = std::clamp((int)std::lround((mouse.x - x0 - 9) / (x1 - x0 - 18) * 100), 0, 100); if (nv != flowBright) flowBright = nv; }
+            UiKeyHints(dl, m.P(960, 1005), { { "A / D", "Adjust" }, { "Enter", "Confirm" }, { "R", "Reset" } }, s, 0.5f, a);
             break; }
         case TitleStep::Naming: {
             for (ImWchar c : io.InputQueueCharacters) if (!padLast && !flowLeaving) { std::string t = keeperNameTyped(flowName, (unsigned)c, 16); if (t != flowName) { flowName = t; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); } }
-            heading("A NEW JOURNEY", "WHAT IS YOUR NAME, KEEPER?");
-            float nw = SpacedWidth(60 * s, flowName.c_str(), 0.08f) / s;
-            SpacedText(dl, 60 * s, m.P(960 - 3, 330), col(pal::textBright, a), flowName.c_str(), 0.08f);
-            if (std::fmod(uiClock, 1.0) < 0.6) dl->AddRectFilled(m.P(960 + nw * 0.5f + 4, 303), m.P(960 + nw * 0.5f + 7, 357), col(pal::textBright, a));
-            dl->AddLine(m.P(650, 372), m.P(1270, 372), col(0xA9A9A9, 0.6f * a), 1);
-            char cap[96]; std::snprintf(cap, sizeof cap, "%d of 16 letters  -  the people of Teneram will call you this", (int)flowName.size());
-            SpacedText(dl, 19 * s, m.P(960, 400), col(pal::textMuted, a), cap, 0.02f);
-            const float gx = 521, gy = 470, cell = 58, gap = 6;
-            UiPanel(dl, m.P(gx, gy), m.P(gx + 878, gy + 4 * cell + 3 * gap + 44), s);
+            heading("What Is Your Name, Keeper?");
+            const float nw = SpacedWidth(60 * s, flowName.c_str(), 0) / s; IronBox(dl, "slot", m.P(600, 270), m.P(1320, 372), s, col(0xFFFFFF, a));
+            SpacedText(dl, 60 * s, m.P(960, 318), col(0xFFFFFF, a), flowName.c_str(), 0);
+            if (std::fmod(uiClock, 1.0) < 0.6) dl->AddRectFilled(m.P(960 + nw * 0.5f + 6, 294), m.P(960 + nw * 0.5f + 9, 345), col(pal::textBright, a));
+            char cap[96]; std::snprintf(cap, sizeof cap, "%d of 16 letters. The people of Teneram will call you this.", (int)flowName.size());
+            SpacedText(dl, 21 * s, m.P(960, 405), col(pal::textMuted, a), cap, 0);
+            const float gx = 498, gy = 456, cell = 60, gap = 6;
+            UiPanel(dl, m.P(gx, gy), m.P(gx + 924, gy + 4 * cell + 3 * gap + 78), s, false, a);
             for (int i = 0; i < kFlowLetterN; i++) {
-                float x = gx + 26 + (i % 13) * (cell + gap), y = gy + 22 + (i / 13) * (cell + gap); bool on = padLast && i == flowGrid, over = !padLast && inBox(mouse, x, y, cell, cell);
-                if (on || over) { dl->AddRectFilled(m.P(x, y), m.P(x + cell, y + cell), col(0xA9A9A9, 0.16f * a)); dl->AddRect(m.P(x, y), m.P(x + cell, y + cell), col(pal::textBright, a), 0.f, 0, 1.f); }
-                char l[2] = { kFlowLetters[i], 0 }; SpacedText(dl, 26 * s, m.P(x + cell * 0.5f, y + cell * 0.5f), col(on || over ? 0xFFFFFF : pal::metalHi, a), l, 0);
+                const float x = gx + 36 + (i % 13) * (cell + gap), y = gy + 39 + (i / 13) * (cell + gap); const bool on = padLast && i == flowGrid, over = !padLast && inBox(mouse, x, y, cell, cell);
+                IronBox(dl, on || over ? "slot_on" : "slot_full", m.P(x, y), m.P(x + cell, y + cell), s, col(0xFFFFFF, a));
+                char l[2] = { kFlowLetters[i], 0 }; SpacedText(dl, 30 * s, m.P(x + cell * 0.5f, y + cell * 0.5f - 1), col(on || over ? 0xFFFFFF : pal::text, a), l, 0);
                 if (over && click) { flowName = keeperNameTyped(flowName, (unsigned char)kFlowLetters[i], 16); UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); }
             }
-            const char* bt[4] = { "SPACE", "DELETE", "RANDOM NAME", "CONFIRM" }; float bw[4], tot = 0;
-            for (int i = 0; i < 4; i++) { bw[i] = SpacedWidth(19 * s, bt[i], 0.14f) / s + (i == 3 ? 80 : 60); tot += bw[i]; } tot += 3 * 24;
-            float bx = 960 - tot * 0.5f, by = 778 + 4 * (cell + gap) - 4 * (cell + gap);
+            const char* bt[4] = { "Space", "Delete", "Random name", "Confirm" }; float bw[4], tot = 3 * 21;
+            for (int i = 0; i < 4; i++) { bw[i] = std::ceil((UiCapsWidth(26 * s, bt[i]) / s + 84) / 3) * 3; tot += bw[i]; }
+            float bx = std::round((960 - tot * 0.5f) / 3) * 3; const float by = 834;
             for (int i = 0; i < 4; i++) {
-                bool on = padLast && flowGrid == kFlowLetterN + i, over = !padLast && inBox(mouse, bx, by, bw[i], 52), main = i == 3;
-                if (main || on || over) dl->AddRectFilled(m.P(bx, by), m.P(bx + bw[i], by + 52), col(0xA9A9A9, (on || over ? 0.2f : 0.14f) * a));
-                dl->AddRect(m.P(bx, by), m.P(bx + bw[i], by + 52), main || on || over ? col(pal::textBright, a) : col(0xA9A9A9, 0.4f * a), 0.f, 0, 1.f);
-                SpacedText(dl, 19 * s, m.P(bx + bw[i] * 0.5f, by + 26), col(main || on || over ? pal::textBright : pal::metalHi, a), bt[i], 0.14f);
+                const bool on = padLast && flowGrid == kFlowLetterN + i, over = !padLast && inBox(mouse, bx, by, bw[i], 60);
+                UiButton(dl, m.P(bx, by), m.P(bx + bw[i], by + 60), on || over || (i == 3 && !padLast), bt[i], 26 * s, s, a);
                 if (over && click) { flowGrid = kFlowLetterN + i; bool was = padLast; padLast = true; FlowKey(VK_RETURN, false); padLast = was; }
-                bx += bw[i] + 24;
+                bx += bw[i] + 21;
             }
-            flowKeys(this, dl, m, { { "KEYBOARD", "Type the name" }, { "STICK", "Pick letters on a controller" }, { "ENTER", "Confirm" }, { "ESC", "Back" } }, 1024, a);
+            UiKeyHints(dl, m.P(960, 1005), { { "Keyboard", "Type the name" }, { "Stick", "Pick letters on a controller" }, { "Enter", "Confirm" }, { "Esc", "Back" } }, s, 0.5f, a);
             break; }
         case TitleStep::Difficulty: DifficultyDraw(dl, m, dt, a, mouse, click); break;
         case TitleStep::Creator: CreatorDraw(dl, m, dt, a, mouse, click, moved); break;
         case TitleStep::Files: {
-            heading("CONTINUE", "CHOOSE A JOURNEY");
+            heading("Choose a Journey");
             headWant.clear(); for (int i = 0; i < kSaveSlots; i++) { HeadShot hs; hs.look.parse(flowSaves[i].look); hs.yaw = -0.42f; headWant.push_back(hs); } headOn = true;
-            int64_t now = (int64_t)std::time(nullptr); std::tm lt{}; std::time_t tn = (std::time_t)now;
+            const int64_t now = (int64_t)std::time(nullptr); std::tm lt{}; std::time_t tn = (std::time_t)now;
 #ifdef _WIN32
             localtime_s(&lt, &tn);
 #else
@@ -262,58 +247,41 @@ void App::FlowDraw(ImDrawList* dl, float dt) {
 #endif
             int off = (int)((lt.tm_hour * 60 + lt.tm_min) - (gt.tm_hour * 60 + gt.tm_min)); if (lt.tm_yday != gt.tm_yday) off += lt.tm_yday > gt.tm_yday || (lt.tm_yday == 0 && gt.tm_yday > 300) ? 1440 : -1440;
             for (int i = 0; i < kSaveSlots; i++) {
-                float x = 370, y = 270 + i * 194.f, w = 1180, h = 170; bool on = i == flowFile; const SaveGame& g = flowSaves[i];
+                const bool tall = flowSaves[i].used; const float x = 360, w = 1200, h = tall ? 228.f : 168.f; float y = 204; for (int k = 0; k < i; k++) y += (flowSaves[k].used ? 228.f : 168.f) + 36; const bool on = i == flowFile; const SaveGame& g = flowSaves[i];
                 if (!padLast && inBox(mouse, x, y, w, h)) { if (moved && flowFile != i) { flowFile = i; flowDeleteAsk = -1; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); } if (click) { flowFile = i; FlowKey(VK_RETURN, false); return; } }
-                UiPanel(dl, m.P(x, y), m.P(x + w, y + h), s, on);
-                if (on) UiDiamond(dl, m.P(x - 19, y + h * 0.5f), 7 * s, col(pal::textBright, a));
-                if (!g.used) { SpacedText(dl, 24 * s, m.P(x + w * 0.5f, y + h * 0.5f), col(pal::textMuted, a), "Empty: start a new game here", 0.02f); continue; }
-                if (flowSavePics[i].srv) {
-                    dl->AddImage((ImTextureID)(intptr_t)flowSavePics[i].srv.Get(), m.P(x + 1, y + 1), m.P(x + 261, y + h - 1), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(220, 220, 220, (int)(255 * a * (on ? 0.85f : 0.55f))));
-                    dl->AddRectFilledMultiColor(m.P(x + 156, y + 1), m.P(x + 261, y + h - 1), IM_COL32(14, 14, 14, 0), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 230), IM_COL32(14, 14, 14, 0));
-                }
-                if (headSRV && headN >= kSaveSlots && !game.player.bodyModel.empty()) dl->AddImage((ImTextureID)(intptr_t)headSRV.Get(), m.P(x + 140, y + 25), m.P(x + 260, y + 145), ImVec2((float)i / headN, 0), ImVec2((i + 1.f) / headN, 1), IM_COL32(255, 255, 255, (int)(255 * a * (on ? 1.f : 0.6f))));   // (his face)
-                std::string lv = (g.talent.empty() ? std::string("Keeper") : g.talent) + (skillWeb.on() ? "  -  Skills lit: " : "  -  Level ") + std::to_string(g.level);
-                SpacedText(dl, 32 * s, m.P(x + 294, y + 62), col(pal::textBright, a), g.hero.c_str(), 0.02f, 0);
-                SpacedText(dl, 21 * s, m.P(x + 294 + SpacedWidth(32 * s, g.hero.c_str(), 0.02f) / s + 18, y + 66), col(pal::metalHi, a), lv.c_str(), 0.02f, 0);
-                if (g.fallen) { SpacedText(dl, 22 * s, m.P(x + 294, y + 106), col(pal::worse, a), ("Fallen: " + (g.fell.empty() ? std::string("died") : g.fell) + ". This journey is over.").c_str(), 0.02f, 0); }
-                if (g.difficulty != kNormal) SpacedText(dl, 18 * s, m.P(x + 294, y + 138), col(pal::textMuted, a), difficulty(g.difficulty).name, 0.02f, 0);
-                std::string where = g.fallen ? std::string() : g.region + (g.questOn && !g.questName.empty() ? "  -  " + g.questName : "");
-                SpacedText(dl, 22 * s, m.P(x + 294, y + 106), col(pal::metalHi, a), where.c_str(), 0.02f, 0);
-                SpacedText(dl, 20 * s, m.P(x + w - 36, y + 70), col(pal::textMuted, a), playedText(g.played).c_str(), 0.02f, 1);
-                SpacedText(dl, 20 * s, m.P(x + w - 36, y + 100), col(pal::textMuted, a), savedWhenText(g.savedAt, now, off).c_str(), 0.02f, 1);
-                if (flowDeleteAsk == i) SpacedText(dl, 18 * s, m.P(x + w - 36, y + 138), col(pal::worse, a), "Press X again to delete this journey", 0.02f, 1);
+                if (!g.used) { IronBox(dl, "slab", m.P(x, y), m.P(x + w, y + h), s, col(0xFFFFFF, a)); if (on) { const float px = bigPixelOf(s); const ImVec2 q0 = m.P(x, y), q1 = m.P(x + w, y + h); UiSquare(dl, ImVec2(q0.x - 3 * px, q0.y - 3 * px), ImVec2(q1.x + 3 * px, q1.y + 3 * px), px, col(pal::textBright, a)); } SpacedText(dl, 28 * s, m.P(x + w * 0.5f, y + h * 0.5f), col(on ? pal::text : pal::textMuted, a), "Empty. A new journey begins here.", 0); continue; }
+                UiPanel(dl, m.P(x, y), m.P(x + w, y + h), s, on, a); const int br = on ? 255 : 190; const ImU32 lit = IM_COL32(br, br, br, (int)(255 * a));
+                IronBox(dl, "slot_full", m.P(x + 42, y + 42), m.P(x + 186, y + 186), s, col(0xFFFFFF, a));
+                if (headSRV && headN >= kSaveSlots && !game.player.bodyModel.empty()) dl->AddImage((ImTextureID)(intptr_t)headSRV.Get(), m.P(x + 51, y + 51), m.P(x + 177, y + 177), ImVec2((float)i / headN, 0), ImVec2((i + 1.f) / headN, 1), lit);   // (his face)
+                else IronMark(dl, "crest_small", m.P(x + 114, y + 114), s, lit);
+                if (flowSavePics[i].srv) dl->AddImage((ImTextureID)(intptr_t)flowSavePics[i].srv.Get(), m.P(x + 204, y + 42), m.P(x + 400, y + 186), ImVec2(0.06f, 0), ImVec2(0.94f, 1), lit); else dl->AddRectFilled(m.P(x + 204, y + 42), m.P(x + 400, y + 186), col(0x0C0C0E, a));
+                IronBox(dl, "frame_thin", m.P(x + 198, y + 36), m.P(x + 406, y + 192), s, col(0xFFFFFF, a));
+                const float tx = x + 444, R = x + w - 46; auto left = [&](float yy, float size, uint32_t c, const std::string& t, bool caps, float room) { const float tw = (caps ? UiCapsWidth(size * s, t.c_str()) : SpacedWidth(size * s, t.c_str(), 0)) / s, z = size * s * std::min(1.f, room / std::max(1.f, tw)); if (caps) UiCaps(dl, z, m.P(tx, y + yy), col(c, a), t.c_str(), 0); else SpacedText(dl, z, m.P(tx, y + yy), col(c, a), t.c_str(), 0, 0); };
+                left(69, 42, pal::textBright, g.hero, true, 440);
+                left(117, 25, pal::text, (g.talent.empty() ? std::string("Keeper") : g.talent) + ", " + (skillWeb.on() ? std::to_string(g.level) + (g.level == 1 ? " skill lit" : " skills lit") : "level " + std::to_string(g.level)), false, 440);
+                if (g.fallen) left(157, 24, pal::worse, "Fallen: " + (g.fell.empty() ? std::string("died") : g.fell) + ". This journey is over.", false, 700); else left(157, 24, pal::textMuted, g.region + (g.questOn && !g.questName.empty() ? ", " + g.questName : ""), false, 700);
+                SpacedText(dl, 25 * s, m.P(R, y + 68), col(pal::text, a), playedText(g.played).c_str(), 0, 1);
+                SpacedText(dl, 22 * s, m.P(R, y + 104), col(pal::textMuted, a), savedWhenText(g.savedAt, now, off).c_str(), 0, 1);
+                if (g.difficulty != kNormal && flowDeleteAsk != i) SpacedText(dl, 20 * s, m.P(R, y + 134), col(pal::textMuted, a), difficulty(g.difficulty).name, 0, 1);
+                if (flowDeleteAsk == i) SpacedText(dl, 21 * s, m.P(R, y + 134), col(pal::worse, a), "X again deletes this journey", 0, 1);
             }
-            UiCrest(dl, m.P(1920 - 64 - 48, 1080 - 44 - 36), 72 * s, col(0xDCDCDC, 0.35f * a));
-            flowKeys(this, dl, m, { { "ENTER", flowSaves[flowFile].fallen ? "(over)" : flowSaves[flowFile].used ? "Continue this journey" : "Start a new game here" }, { "X", "Delete" }, { "ESC", "Back" } }, 1024, a);
+            UiKeyHints(dl, m.P(960, 1020), { { "Enter", flowSaves[flowFile].fallen ? "(over)" : flowSaves[flowFile].used ? "Continue this journey" : "Begin a new journey" }, { "X", "Delete" }, { "Esc", "Back" } }, s, 0.5f, a);
             break; }
         default: break;
         }
     }
 
-// ---------------------------------------------------------------- the loading screen (Lorey's): the fog darker, the region and a tip bottom left, the crest glowing bottom right
+// ---------------------------------------------------------------- the loading screen: the dark wall, the region and a tip bottom left, the crest breathing bottom right
 void App::DrawLoadingLook(ImDrawList* dl, float vx0, float vy0, float cw0, float ch0) {
-        ID3D11ShaderResourceView* noise = !titleTex.empty() ? titleTex[TitleArt::Noise].Get() : (PauseArtReady() && !pauseTex.empty() ? pauseTex[TitleArt::Noise].Get() : nullptr);
-        if (noise && TitleFogReady()) { fogNoise = noise; titleFogNow[0] = (float)uiClock; titleFogNow[1] = 1; titleFogNow[2] = 0.6f; dl->AddCallback([](const ImDrawList*, const ImDrawCmd*) { g_app->TitleFogDraw(); }, nullptr); dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr); }
-        else dl->AddRectFilled(ImVec2(vx0, vy0), ImVec2(vx0 + cw0, vy0 + ch0), IM_COL32(7, 7, 8, 255));
-        dl->AddRectFilled(ImVec2(vx0, vy0), ImVec2(vx0 + cw0, vy0 + ch0), col(0x080808, 0.72f));
+        UiWall(dl, vx0, vy0, cw0, ch0, true); { const float e = ch0 * 0.45f; const ImU32 d = IM_COL32(0, 0, 0, 170), z = IM_COL32(0, 0, 0, 0); dl->AddRectFilled(ImVec2(vx0, vy0), ImVec2(vx0 + cw0, vy0 + ch0), IM_COL32(0, 0, 0, 70)); dl->AddRectFilledMultiColor(ImVec2(vx0, vy0 + ch0 - e), ImVec2(vx0 + cw0, vy0 + ch0), z, z, d, d); }   // (the wall, darker toward the bottom)
         MenuSpace m; m.s = ch0 / 1080.f; m.ox = vx0 + (cw0 - 1920 * m.s) * 0.5f; m.oy = vy0; const float s = m.s;
-        std::string region = RegionName(); for (char& c : region) c = (char)std::toupper((unsigned char)c);
-        SpacedText(dl, 15 * s, m.P(96, 1080 - 96 - 96), col(pal::textMuted), region.c_str(), 0.3f, 0);
+        const std::string region = RegionName(); UiCaps(dl, 38 * s, m.P(108, 863), col(pal::textBright), region.c_str(), 0); UiRule(dl, m.P(108, 894), 240 * s, s);
         if (loadTips.empty()) {   // the project's tips.txt (a tip a line), else a few to start from
             std::string d; if (!projectDir.empty() && vfsRead(projectDir + "/tips.txt", d)) { std::istringstream ls(d); std::string l; while (std::getline(ls, l)) { while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back(); if (!l.empty() && l[0] != '#') loadTips.push_back(l); } }
             if (loadTips.empty()) loadTips = { "Light a shrine before you rest. The fog does not come into a circle of fire, but it waits just outside.", "A shield held up costs stamina to keep; let it down to breathe.", "Stunned foes can be finished. Walk up close and strike." };
             loadTip = (int)(GetTickCount64() / 1000 % loadTips.size());
         }
-        {   const std::string& tip = loadTips[std::clamp(loadTip, 0, (int)loadTips.size() - 1)]; std::string line, word; std::istringstream ws(tip); float ly = 1080 - 96 - 60;
-            std::vector<std::string> lines; auto flush = [&]() { lines.push_back(line); line.clear(); };
-            while (ws >> word) { std::string t = line.empty() ? word : line + " " + word; if (SpacedWidth(26 * s, t.c_str(), 0.02f) / s > 900 && !line.empty()) { flush(); line = word; } else line = t; }
-            if (!line.empty()) flush();
-            ly = 1080 - 96 - 60 + 0; for (size_t i = 0; i < lines.size(); i++) SpacedText(dl, 26 * s, m.P(96, ly + i * 38.f), col(pal::text), lines[i].c_str(), 0.02f, 0);
-        }
-        float g = 0.45f + 0.35f * (float)std::sin(uiClock * 1.6);
-        ImVec2 cc = m.P(1920 - 90 - 75, 1080 - 80 - 40 - 56);
-        UiGlow(dl, cc, 90 * s, 0xE2E2E2, g * 0.5f);
-        UiCrest(dl, cc, 112 * s, col(0xDCDCDC, 0.75f + 0.25f * g));
-        SpacedText(dl, 15 * s, m.P(1920 - 90 - 75, 1080 - 80 - 8), col(pal::metalHi), "LOADING", 0.34f);
-        float fr = std::clamp(loadShown, 0.f, 1.f); dl->AddRectFilled(m.P(1920 - 90 - 135, 1080 - 80 + 10), m.P(1920 - 90 - 135 + 120 * fr, 1080 - 80 + 11), col(pal::line, 0.6f));
+        { float ly = 934; for (const std::string& l : UiWrap(loadTips[std::clamp(loadTip, 0, (int)loadTips.size() - 1)], 27 * s, 860 * s)) { SpacedText(dl, 27 * s, m.P(108, ly), col(pal::text), l.c_str(), 0, 0); ly += 36; } }
+        const float g = 0.72f + 0.28f * (float)std::sin(uiClock * 1.6); UiLantern(dl, m.P(1674, 852), "crest", s, g); UiCaps(dl, 26 * s, m.P(1674, 987), col(pal::textMuted), "Loading");
+        const float fr = std::clamp(loadShown, 0.f, 1.f), px = bigPixelOf(s); { const ImVec2 q = m.P(1530, 1014); dl->AddRectFilled(q, ImVec2(q.x + 288 * s, q.y + 2 * px), col(0x0C0C0E)); dl->AddRectFilled(q, ImVec2(q.x + std::round(288 * s * fr / px) * px, q.y + 2 * px), col(pal::text)); }   // (how far it is)
     }

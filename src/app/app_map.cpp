@@ -61,26 +61,10 @@ void App::MapUploadPicture() {
     }
 
 // ---------------------------------------------------------------- the Map tab
-static const char* compassWord(double dx, double dz) {   // (+x east, +z south on the map)
-    static const char* w[8] = { "east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east" };
-    double a = std::atan2(dz, dx); int i = (int)std::lround(a / (3.14159265358979 / 4)); return w[(i % 8 + 8) % 8];
-}
-static void flameIcon(ImDrawList* dl, ImVec2 c, float h, ImU32 col_) {   // Lorey's shrine flame (16 x 16)
-    auto P = [&](float x, float y) { return ImVec2(c.x + (x - 8) * h / 16, c.y + (y - 8) * h / 16); };
-    dl->PathLineTo(P(8, 1)); dl->PathBezierQuadraticCurveTo(P(12, 6), P(10, 10)); dl->PathBezierQuadraticCurveTo(P(9, 13), P(8, 13)); dl->PathBezierQuadraticCurveTo(P(7, 13), P(6, 10)); dl->PathBezierQuadraticCurveTo(P(4, 6), P(8, 1)); dl->PathFillConcave(col_);
-    dl->AddLine(P(8, 13), P(8, 15), col_, 2 * h / 16);
-}
-static void heroArrow(ImDrawList* dl, ImVec2 c, float size, float yawScreen, ImU32 fill, ImU32 stroke, float th) {   // Lorey's arrow (34 x 34), pointing up when yawScreen is 0
-    float cs = std::cos(yawScreen), sn = std::sin(yawScreen);
-    auto P = [&](float x, float y) { x = (x - 17) * size / 34; y = (y - 17) * size / 34; return ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs); };
-    ImVec2 a[3] = { P(17, 3), P(28, 30), P(17, 23) }, b[3] = { P(17, 3), P(17, 23), P(6, 30) };
-    dl->AddConvexPolyFilled(a, 3, fill); dl->AddConvexPolyFilled(b, 3, fill);
-    if (stroke >> 24) { ImVec2 o[4] = { P(17, 3), P(28, 30), P(17, 23), P(6, 30) }; dl->AddPolyline(o, 4, stroke, ImDrawFlags_Closed, th); }
-}
 
 void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick) {
         const float s = m.s; ImGuiIO& io = ImGui::GetIO();
-        const float px0 = 72, py0 = 148, pw = 1360, ph = 850;
+        const float px0 = 90, py0 = 180, pw = 1323, ph = 810;   // (inside the frame)
         if (shotDir.empty()) MapPictureStep(); else if (mapDirty) MapBuildPicture();
         if (mapOpenedFresh) {   // (opening the tab: on him, or on the tracked quest's marker)
             mapCenter = { player.feet.x, player.feet.z }; V3 qp;
@@ -105,13 +89,12 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
             UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); rclick = false;
         }
         // ---- the map
-        UiPanel(dl, m.P(px0, py0), m.P(px0 + pw, py0 + ph), s);
         dl->PushClipRect(m.P(px0, py0), m.P(px0 + pw, py0 + ph), true);
         dl->AddRectFilled(m.P(px0, py0), m.P(px0 + pw, py0 + ph), col(0x080808, 0.9f));   // (not explored yet: dark)
         if (mapTex.srv) {
             ImVec2 a = toScreen(mapPic.x0, mapPic.z0), b = toScreen(mapPic.x0 + (double)mapPic.w / mapPic.ppb, mapPic.z0 + (double)mapPic.h / mapPic.ppb);
             dl->AddCallback([](const ImDrawList*, const ImDrawCmd*) { g_app->ctx->PSSetSamplers(0, 1, g_app->sampClamp.GetAddressOf()); }, nullptr);
-            dl->AddImage((ImTextureID)(intptr_t)mapTex.srv.Get(), a, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(218, 214, 208, 255));   // (a little darker, as drawn: brightness 0.82)
+            dl->AddImage((ImTextureID)(intptr_t)mapTex.srv.Get(), a, b, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(218, 210, 196, 255));   // (a little darker)
             dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
         }
         {   // the darkened rim (Lorey's radial vignette)
@@ -127,69 +110,46 @@ void App::MenuMap(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click,
         for (const WorldObject& o : objects) {
             if (!seen(o.pos.x, o.pos.z)) continue;
             ImVec2 p = toScreen(o.pos.x, o.pos.z);
-            if (o.kind == ObjKind::Checkpoint) { const bool found = ShrineFound(o.id); flameIcon(dl, ImVec2(p.x, p.y), 16 * s, found ? col(0xE3A65A) : col(0x5A4026, 0.8f)); if (found) label(ImVec2(p.x + 12 * s, p.y), o.name.empty() || o.name[0] == '_' ? "Shrine" : o.name, 0x22160C, 17); }
+            if (o.kind == ObjKind::Checkpoint) { const bool found = ShrineFound(o.id); IronMark(dl, "mark_light", p, s, found ? IM_COL32_WHITE : IM_COL32(70, 60, 50, 200)); if (found) label(ImVec2(p.x + 24 * s, p.y), o.name.empty() || o.name[0] == '_' ? "Shrine" : o.name, 0x22160C, 17); }
             else if (o.kind == ObjKind::Trigger && !o.name.empty() && o.name[0] != '_' && placesFound.count(CurrentWorld() + "|" + o.name)) label(ImVec2(p.x - SpacedWidth(18 * s, o.name.c_str(), 0.02f) * 0.5f, p.y), o.name, kInk);
         }
         V3 qp; if (quest.on && QuestMarkerPos(qp)) {   // the quest marker, named after its object
-            ImVec2 p = toScreen(qp.x, qp.z); UiDiamond(dl, p, 13 * s, col(0xE3E3E3), col(0x0B0B0D), 2 * s);
+            ImVec2 p = toScreen(qp.x, qp.z); IronMark(dl, "mark_quest", p, s);
             if (!quest.marker.empty()) label(ImVec2(p.x - SpacedWidth(18 * s, quest.marker.c_str(), 0.02f) * 0.5f, p.y + 26 * s), quest.marker, kInk);
         }
         if (ownMarkerOn && ownMarkerWorld == CurrentWorld()) { ImVec2 p = toScreen(ownMarker.x, ownMarker.y); UiDiamond(dl, p, 11 * s, col(0x7A1F12, 0.85f), col(0xE6E6E6), 1.6f * s); dl->AddCircleFilled(p, 2.5f * s, col(0xE6E6E6)); }
-        {   // him: Lorey's red ink arrow, pointing where he faces
+        {   // him: the red arrow, pointing where he faces
             double yaw = heroAnimOn ? heroYaw : player.yaw; ImVec2 p = toScreen(player.feet.x, player.feet.z);
-            heroArrow(dl, p, 34 * s, (float)(3.14159265358979 - yaw), col(0x7A1F12), col(0xE6E6E6), 2 * s);
+            IronTurned(dl, "mark_you", p, s, (float)(3.14159265358979 - yaw));
         }
-        // the cartouche (TENERAM, the region), north, the scale
-        {
-            std::string reg2 = RegionName(); float tw = std::max(SpacedWidth(34 * s, reg2.c_str(), 0.02f), SpacedWidth(14 * s, "TENERAM", 0.28f)) / s, bw = tw + 52, bh = 78;
-            float bx = px0 + 70, by = py0 + 52;
-            dl->AddRectFilled(m.P(bx - 5, by - 5), m.P(bx + bw + 5, by + bh + 5), col(0x5A4026)); dl->AddRectFilled(m.P(bx - 4, by - 4), m.P(bx + bw + 4, by + bh + 4), col(0xD8C08C, 0.6f));
-            dl->AddRectFilledMultiColor(m.P(bx, by), m.P(bx + bw, by + bh), col(0xD8C08C), col(0xD8C08C), col(0xC4A870), col(0xC4A870)); dl->AddRect(m.P(bx, by), m.P(bx + bw, by + bh), col(0x5A4026), 0.f, 0, 1.f);
-            SpacedText(dl, 14 * s, m.P(bx + bw * 0.5f, by + 22), col(kInk2), "TENERAM", 0.28f); SpacedText(dl, 34 * s, m.P(bx + bw * 0.5f, by + 52), col(kInk), reg2.c_str(), 0.02f);
-            auto plaque = [&](float x0, float y0, float x1, float y1) {   // (a small parchment plaque: north and the scale read over unexplored dark too)
-                dl->AddRectFilled(m.P(x0 - 3, y0 - 3), m.P(x1 + 3, y1 + 3), col(0x5A4026)); dl->AddRectFilled(m.P(x0 - 2, y0 - 2), m.P(x1 + 2, y1 + 2), col(0xD8C08C, 0.6f));
-                dl->AddRectFilledMultiColor(m.P(x0, y0), m.P(x1, y1), col(0xD8C08C), col(0xD8C08C), col(0xC4A870), col(0xC4A870)); dl->AddRect(m.P(x0, y0), m.P(x1, y1), col(0x5A4026), 0.f, 0, 1.f);
-            };
-            plaque(px0 + pw - 90, py0 + 40, px0 + pw - 46, py0 + 94);
-            UiDiamond(dl, m.P(px0 + pw - 68, py0 + 58), 8 * s, col(kInk)); SpacedText(dl, 16 * s, m.P(px0 + pw - 68, py0 + 80), col(kInk), "N", 0);
+        {   // north, the scale
+            auto plaque = [&](float x0, float y0, float x1, float y1) { dl->AddRectFilled(m.P(x0 - 3, y0 - 3), m.P(x1 + 3, y1 + 3), col(0x5A4026)); dl->AddRectFilled(m.P(x0, y0), m.P(x1, y1), col(0xC9AF7C)); };   // (a small parchment plaque: they read over unexplored dark too)
+            plaque(px0 + pw - 72, py0 + 24, px0 + pw - 27, py0 + 69); UiCaps(dl, 30 * s, m.P(px0 + pw - 49.5f, py0 + 45), col(kInk), "N");
             static const int nice[] = { 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000 }; int len = nice[0]; for (int n : nice) if (n * mapZoom <= 160) len = n;
-            float lw = (float)(len * mapZoom), sy = py0 + ph - 48 - 10; std::string t = std::to_string(len) + " m";
-            float tx = px0 + pw - 60 - SpacedWidth(17 * s, t.c_str(), 0.02f) / s;
-            plaque(tx - 10 - lw - 16, sy - 18, px0 + pw - 44, sy + 18);
-            dl->AddRectFilled(m.P(tx - 10 - lw, sy - 1), m.P(tx - 10, sy + 1), col(kInk)); SpacedText(dl, 17 * s, m.P(tx, sy), col(kInk), t.c_str(), 0.02f, 0);
+            const std::string t = std::to_string(len) + " m"; const float lw = (float)(len * mapZoom), tx = px0 + pw - 45 - SpacedWidth(21 * s, t.c_str(), 0) / s, sy = py0 + ph - 48;
+            plaque(tx - 12 - lw - 15, sy - 21, px0 + pw - 27, sy + 21); dl->AddRectFilled(m.P(tx - 12 - lw, sy - 3), m.P(tx - 12, sy + 3), col(kInk)); SpacedText(dl, 21 * s, m.P(tx, sy), col(kInk), t.c_str(), 0, 0);
         }
         dl->PopClipRect();
-        // ---- beside it: the tracked quest, the key
-        const float kx = 1472, kw = 376; UiPanel(dl, m.P(kx, py0), m.P(kx + kw, py0 + ph), s);
-        float y = py0 + 26 + 20; const float x = kx + 28, w = kw - 56;
-        UiPlate(dl, m.P(x, y), "TRACKED QUEST", s); y += 20 + 14;
-        if (quest.on) {
-            SpacedText(dl, 22 * s, m.P(x, y + 13), col(pal::textBright), quest.name.c_str(), 0.02f, 0); y += 26 + 14;
-            std::istringstream ws(quest.objective); std::string word, line;
-            auto flush = [&]() { SpacedText(dl, 19 * s, m.P(x, y + 12), col(pal::metalHi), line.c_str(), 0.01f, 0); y += 26; line.clear(); };
-            while (ws >> word) { std::string t = line.empty() ? word : line + " " + word; if (SpacedWidth(19 * s, t.c_str(), 0.01f) / s > w && !line.empty()) { flush(); line = word; } else line = t; }
-            if (!line.empty()) flush(); y += 14;
-            V3 q2; if (QuestMarkerPos(q2)) { double dx = q2.x - player.feet.x, dz = q2.z - player.feet.z; char t[64]; std::snprintf(t, sizeof t, "%.0f m %s", std::sqrt(dx * dx + dz * dz), compassWord(dx, dz)); SpacedText(dl, 18 * s, m.P(x, y + 11), col(pal::textMuted), t, 0.02f, 0); y += 22 + 14; }
-        } else { SpacedText(dl, 19 * s, m.P(x, y + 12), col(pal::textMuted), "None", 0.02f, 0); y += 26 + 14; }
-        y += 8; dl->AddLine(m.P(x, y), m.P(x + w, y), col(0xA9A9A9, 0.2f), 1); y += 8 + 14 + 20;
-        UiPlate(dl, m.P(x, y), "KEY", s); y += 20 + 14 + 14;
+        UiShadow(dl, m.P(72, 162), m.P(1431, 1008), s, 0.6f); IronBox(dl, "frame", m.P(66, 156), m.P(1437, 1014), s);   // (the frame over the map's edges)
+        { const std::string reg = RegionName(); const float w = std::max(366.f, UiCapsWidth(34 * s, reg.c_str()) / s + 90); UiPlateBig(dl, m.P(150, 150), m.P(150 + w, 216), reg.c_str(), 34 * s, s); }
+        // ---- beside it: the key, the tracked quest
+        UiPanel(dl, m.P(1467, 162), m.P(1848, 1008), s); UiTitle(dl, m.P(1503, 147), "Key", s); const float x = 1511, w = 297; float y = 250;
         auto keyRow = [&](int what, const char* t) {
-            ImVec2 c = m.P(x + 11, y);
-            if (what == 0) heroArrow(dl, c, 22 * s, 0, col(pal::textBright), 0, 0);
-            else if (what == 1) UiDiamond(dl, c, 9 * s, col(pal::textBright));
-            else if (what == 2) flameIcon(dl, c, 20 * s, col(0xE3A65A));
-            else if (what == 3) dl->AddCircleFilled(c, 10 * s, IM_COL32(150, 90, 170, 178));
-            else { dl->AddRectFilled(m.P(x + 1, y - 10), m.P(x + 21, y + 10), col(0x080808, 0.9f)); dl->AddRect(m.P(x + 1, y - 10), m.P(x + 21, y + 10), col(0xA9A9A9, 0.3f), 0.f, 0, 1.f); }
-            SpacedText(dl, 19 * s, m.P(x + 36, y), col(pal::text), t, 0.01f, 0); y += 24 + 14;
+            const ImVec2 c = m.P(x + 18, y);
+            if (what < 3) IronMark(dl, what == 0 ? "mark_you" : what == 1 ? "mark_quest" : "mark_light", c, s);
+            else if (what == 3) { dl->AddRectFilled(m.P(x + 3, y - 15), m.P(x + 33, y + 15), col(0x0B0B0C)); dl->AddRectFilled(m.P(x + 6, y - 12), m.P(x + 30, y + 12), col(0x6B4A78)); }
+            else if (what == 4) IronBox(dl, "slot", m.P(x + 1.5f, y - 16.5f), m.P(x + 34.5f, y + 16.5f), s);
+            else { UiDiamond(dl, c, 15 * s, col(0x0B0B0C)); UiDiamond(dl, c, 12 * s, col(0xE6E6E6)); UiDiamond(dl, c, 8 * s, col(0x7A1F12)); }
+            SpacedText(dl, 22 * s, m.P(x + 55, y), col(pal::text), t, 0, 0); y += 54;
         };
-        keyRow(0, "You"); keyRow(1, "Quest marker"); keyRow(2, "Shrine (rest and save)"); keyRow(3, "Dark zone"); keyRow(4, "Not explored yet");
-        if (ownMarkerOn) { ImVec2 c = m.P(x + 11, y); UiDiamond(dl, c, 9 * s, col(0x7A1F12), col(0xE6E6E6), 1.4f * s); SpacedText(dl, 19 * s, m.P(x + 36, y), col(pal::text), "Your own marker", 0.01f, 0); y += 24 + 14; }
-        y += 8 - 14; dl->AddLine(m.P(x, y), m.P(x + w, y), col(0xA9A9A9, 0.2f), 1); y += 8 + 14;
-        {   std::istringstream ws("The map draws itself as you walk, top-down from the real world. Places get their name once you have found them."); std::string word, line;
-            auto flush = [&]() { SpacedText(dl, 18 * s, m.P(x, y + 12), col(pal::textMuted), line.c_str(), 0.01f, 0); y += 25; line.clear(); };
-            while (ws >> word) { std::string t = line.empty() ? word : line + " " + word; if (SpacedWidth(18 * s, t.c_str(), 0.01f) / s > w && !line.empty()) { flush(); line = word; } else line = t; }
-            if (!line.empty()) flush();
-        }
+        keyRow(0, "You"); keyRow(1, "Where you want to go"); keyRow(2, "Shrine (rest and save)"); keyRow(3, "Dark zone"); keyRow(4, "Not explored yet"); if (ownMarkerOn) keyRow(5, "Your own marker");
+        y = std::max(y, 540.f); UiRule(dl, m.P(x, y), w * s, s); y += 45;
+        if (quest.on) {
+            for (const std::string& l : UiWrap(quest.name, 29 * s, w * s)) { UiCaps(dl, 29 * s, m.P(x, y), col(pal::textBright), l.c_str(), 0); y += 34; } y += 8;
+            for (const std::string& l : UiWrap(quest.objective, 23 * s, w * s)) { SpacedText(dl, 23 * s, m.P(x, y), col(pal::text), l.c_str(), 0, 0); y += 30; }
+        } else { SpacedText(dl, 23 * s, m.P(x, y), col(pal::textMuted), "You follow no quest.", 0, 0); y += 30; }
+        y = std::max(y + 6, 750.f); UiRule(dl, m.P(x, y), w * s, s); y += 42;
+        for (const std::string& l : UiWrap("The map draws itself as you walk. Places get their name once you have found them.", 21 * s, w * s)) { SpacedText(dl, 21 * s, m.P(x, y), col(pal::textMuted), l.c_str(), 0, 0); y += 28; }
     }
 
 // ---------------------------------------------------------------- saved beside the journey (slot_N.map): each world's map, the places found, his marker

@@ -3,6 +3,7 @@
 // points at one of the 8 slots, letting go readies it in his hand; X (D-pad right) casts what is readied, for its mana.
 #include "app.h"
 #include "uikit.h"
+#include "../game/ironkit.h"
 using namespace uik;
 
 void App::LoadSpells() { spellBook = SpellBook{}; if (projectDir.empty() || !spellBook.load(projectDir + "/spells.txt")) spellBook = SpellBook::examples(); }
@@ -143,121 +144,41 @@ void App::SpellGlyph(ImDrawList* dl, int icon, ImVec2 c, float r, ImU32 cl, floa
         }
     }
 
-// an annular sector (a0..a1 radians, r0..r1), its colour by radius (inner -> outer), as one mesh (no seams)
-static void sectorFill(ImDrawList* dl, ImVec2 c, float r0, float r1, float a0, float a1, uint32_t inner, uint32_t outer, float from, float rad, float alpha) {
-    const int N = 24, M = 10; ImVec2 uv = dl->_Data->TexUvWhitePixel;
-    dl->PrimReserve(N * M * 6, (N + 1) * (M + 1)); ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
-    for (int j = 0; j <= M; j++) {
-        float r = r0 + (r1 - r0) * j / M, t = std::clamp((r / rad - from) / (1 - from), 0.f, 1.f);
-        ImU32 cl = mix(inner, outer, t, alpha);
-        for (int i = 0; i <= N; i++) { float a = a0 + (a1 - a0) * i / N; dl->PrimWriteVtx(ImVec2(c.x + std::cos(a) * r, c.y + std::sin(a) * r), uv, cl); }
-    }
-    for (int j = 0; j < M; j++) for (int i = 0; i < N; i++) {
-        ImDrawIdx k = (ImDrawIdx)(base + j * (N + 1) + i);
-        dl->PrimWriteIdx(k); dl->PrimWriteIdx((ImDrawIdx)(k + 1)); dl->PrimWriteIdx((ImDrawIdx)(k + N + 2)); dl->PrimWriteIdx(k); dl->PrimWriteIdx((ImDrawIdx)(k + N + 2)); dl->PrimWriteIdx((ImDrawIdx)(k + N + 1));
-    }
-}
-static void sectorPath(ImDrawList* dl, ImVec2 c, float r0, float r1, float a0, float a1) {
-    dl->PathArcTo(c, r1, a0, a1, 32); dl->PathArcTo(c, r0, a1, a0, 24);
-}
-
+// the wheel's picture has its top field lit and sample spells drawn in: the top is laid over with the lower half turned over, the lit field
+// is cut out and put where the pointer is, and every field gets a dark socket with his own spell in it
 void App::MagicWheel(ImDrawList* dl) {
         const float A = wheelAmt; if (A <= 0.01f) return;
-        const float s = rh / 1080.f, k = s * (0.94f + 0.06f * A);   // (it grows in a little as it opens)
-        const ImVec2 C(vx + rw * 0.5f, vy + rh * 0.5f);
-        auto P = [&](float ang, float r) { return ImVec2(C.x + std::cos(ang) * r * k, C.y + std::sin(ang) * r * k); };
-        auto cl = [&](uint32_t rgb, float a = 1) { return col(rgb, a * A); };
-        // the world behind: (grey, darker at the edges: the picture's own look, app_render) and a soft shade under the wheel
-        {   // (a soft dark halo, one mesh: dark at the rim, nothing 140 px out)
-            const int N = 96; ImVec2 uv = dl->_Data->TexUvWhitePixel; dl->PrimReserve(N * 6, N * 2 + 2); ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
-            for (int i = 0; i <= N; i++) { float a = i * 6.2831853f / N, cs = std::cos(a), sn = std::sin(a);
-                dl->PrimWriteVtx(ImVec2(C.x + cs * 372 * k, C.y + sn * 372 * k), uv, IM_COL32(6, 6, 6, (int)(150 * A))); dl->PrimWriteVtx(ImVec2(C.x + cs * 520 * k, C.y + sn * 520 * k), uv, IM_COL32(6, 6, 6, 0)); }
-            for (int i = 0; i < N; i++) { ImDrawIdx q = (ImDrawIdx)(base + i * 2); dl->PrimWriteIdx(q); dl->PrimWriteIdx((ImDrawIdx)(q + 1)); dl->PrimWriteIdx((ImDrawIdx)(q + 3)); dl->PrimWriteIdx(q); dl->PrimWriteIdx((ImDrawIdx)(q + 3)); dl->PrimWriteIdx((ImDrawIdx)(q + 2)); }
-        }
-        // ---- the outer ring: a faint line, the iron band between two black lines, its ticks and 8 studs
-        dl->AddCircleFilled(C, 373 * k, cl(0x0E0E0E), 128);
-        dl->AddCircle(C, 380 * k, cl(0xACACAC, 0.45f), 128, 1.2f * s);
-        UiRing(dl, C, 350 * k, 372 * k, A);
-        dl->AddCircle(C, 373 * k, cl(0x050505, 0.9f), 128, 2 * s); dl->AddCircle(C, 349 * k, cl(0x050505, 0.9f), 128, 2 * s);
-        for (int t = 0; t < 90; t++) { float a = t * 0.0698132f - 1.5707963f; dl->AddLine(P(a, 355), P(a, 360), cl(0x636363), 1.5f * s); }
-        for (int i = 0; i < 8; i++) { float a = -1.5707963f + 0.3926991f + i * 0.78539816f; UiDiamond(dl, P(a, 361), 8 * k, cl(0x222222), cl(0xACACAC), 1.2f * s); }
-        // ---- the 8 slots
-        for (int i = 0; i < 8; i++) {
-            float mid = -1.5707963f + i * 0.78539816f, half = 0.3665191f, a0 = mid - half, a1 = mid + half; bool sel = i == wheelSel;
-            float r1 = sel ? 342.f : 338.f;
-            sectorFill(dl, C, 152 * k, r1 * k, a0, a1, sel ? 0x484848 : 0x232323, sel ? 0x181818 : 0x0C0C0C, 0.45f, r1 * k, A);
-            if (sel) for (int g = 3; g >= 1; g--) { sectorPath(dl, C, 152 * k, r1 * k, a0, a1); dl->PathStroke(col(pal::glow, 0.07f * A), ImDrawFlags_Closed, (2.5f + g * 4.f) * s); }
-            sectorPath(dl, C, 152 * k, r1 * k, a0, a1); dl->PathStroke(sel ? cl(0xD6D6D6) : cl(0xACACAC, 0.75f), ImDrawFlags_Closed, (sel ? 2.5f : 1.2f) * s);
-            dl->PathArcTo(C, 159 * k, a0 + 0.02f, a1 - 0.02f, 20); dl->PathStroke(cl(0x050505, 0.8f), 0, 2 * s);
-            // its spell: the socket, the name, the cost
-            const SpellDef* d = spellBook.find(spellsKnown.wheel[i]);
-            ImVec2 b = P(mid, 250); ImVec2 sc(b.x, b.y - 27 * k);
-            if (sel) UiGlow(dl, sc, 120 * k, pal::glow, 0.10f * A);
-            dl->AddCircleFilled(sc, 30 * k, cl(0x050505, 0.6f), 48);
-            UiRadial(dl, ImVec2(sc.x, sc.y - 8 * k), 29 * k, 0x171717, 0x0A0705, A);
-            if (sel) for (int g = 3; g >= 1; g--) dl->AddCircle(sc, 29 * k, col(pal::glow, 0.09f * A), 48, (1.6f + g * 3.f) * s);
-            dl->AddCircle(sc, 29 * k, sel ? cl(0xD6D6D6) : cl(0x8C8C8C), 48, (sel ? 1.6f : 1.2f) * s);
-            if (d) {
-                SpellGlyph(dl, (int)d->icon, sc, 13 * k, cl(d->tint), 1.7f * s);
-                SpacedText(dl, 16 * s, ImVec2(b.x, b.y + 15 * k), sel ? cl(pal::pale) : cl(pal::text), d->name.c_str(), 0.06f);
-                std::string cost = std::to_string(d->cost) + " mana"; SpacedText(dl, 15 * s, ImVec2(b.x, b.y + 36 * k), cl(0x9FBDE3), cost.c_str(), 0.02f);
-            } else {
-                SpellGlyph(dl, -1, sc, 13 * k, cl(pal::textMuted, 0.8f), 1.4f * s);
-                SpacedText(dl, 16 * s, ImVec2(b.x, b.y + 15 * k), cl(pal::textMuted, 0.85f), "Empty slot", 0.06f);
+        const float s = rh / 1080.f, k = s * (0.94f + 0.06f * A), top = vy + (rh - 1080 * s) * 0.5f;   // (it grows in a little as it opens)
+        const ImVec2 C(vx + rw * 0.5f, top + 498 * s); const float R = 474 * k; IronLoad(); const int wk = ironFind("wheel"); if (wk < 0 || !ironTex[wk].srv) return; const ImTextureID id = (ImTextureID)(intptr_t)ironTex[wk].srv.Get();
+        auto P = [&](float ang, float r) { return ImVec2(C.x + std::cos(ang) * r * k, C.y + std::sin(ang) * r * k); }; auto cl = [&](uint32_t rgb, float a = 1) { return col(rgb, a * A); }; const ImU32 tint = cl(0xFFFFFF);
+        dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + rw, vy + rh), IM_COL32(4, 4, 5, (int)(120 * A)));   // the world behind, darker
+        dl->AddCallback(PointSampling, nullptr);
+        dl->AddImage(id, ImVec2(C.x - R, C.y - R), ImVec2(C.x + R, C.y + R), ImVec2(0, 0), ImVec2(1, 1), tint);
+        const float half = 0.3926991f, r0 = 198, r1 = 417;   // (a field between two spokes: from the inner ring to the outer one)
+        auto field = [&](float at, float from, bool flip) {   // the field at `at` shows the picture's field at `from`
+            const int N = 14; for (int i = 0; i < N; i++) {
+                const float a0 = -half * 0.9f + half * 1.8f * i / N, a1 = -half * 0.9f + half * 1.8f * (i + 1) / N; auto uv = [&](float a, float r) { const float q = flip ? -(from + a) : from + a; return ImVec2(0.5f + std::cos(q) * r / 948, 0.5f + std::sin(q) * r / 948); };
+                dl->AddImageQuad(id, P(at + a0, r0), P(at + a1, r0), P(at + a1, r1), P(at + a0, r1), uv(a0, r0), uv(a1, r0), uv(a1, r1), uv(a0, r1), tint);
             }
-        }
-        // ---- the middle: stone in an iron rim; what is under the pointer
-        dl->AddCircleFilled(C, 151 * k, cl(0x050505, 0.85f), 96);
-        UiRadial(dl, ImVec2(C.x, C.y - 50 * k), 146 * k, 0x262626, 0x121212, A);
-        UiRing(dl, C, 142 * k, 150 * k, A); dl->AddCircle(C, 150 * k, cl(0x050505, 0.8f), 96, 1.5f * s); dl->AddCircle(C, 142 * k, cl(0x050505, 0.8f), 96, 1.5f * s);
-        dl->AddCircle(C, 134 * k, cl(0xACACAC, 0.28f), 96, 1 * s);
-        UiInnerShadow(dl, C, 141 * k, 16 * k, 0.35f * A);
-        const SpellDef* d = wheelSel >= 0 ? spellBook.find(spellsKnown.wheel[wheelSel]) : nullptr;
-        auto Y = [&](float y) { return C.y + (y - 540) * k; };
-        auto dotted = [&](const std::string& a, const std::string& b, float size, float track, float y, ImU32 c, float xShift) {   // "a · b", centred (the font has no middle dot: a drawn one)
-            float wa = SpacedWidth(size, a.c_str(), track), wb = b.empty() ? 0 : SpacedWidth(size, b.c_str(), track), gap = b.empty() ? 0 : size * (0.9f + track * 3.5f), x0 = C.x + xShift - (wa + gap + wb) * 0.5f;
-            SpacedText(dl, size, ImVec2(x0, y), c, a.c_str(), track, 0);
-            if (!b.empty()) { dl->AddCircleFilled(ImVec2(x0 + wa + gap * 0.5f, y), std::max(1.2f, size * 0.09f), c, 12); SpacedText(dl, size, ImVec2(x0 + wa + gap, y), c, b.c_str(), track, 0); }
-            return x0;
         };
-        if (d) {
-            std::string sa = d->school.empty() ? d->element : d->school, sb = d->school.empty() ? "" : d->element;
-            for (char& ch : sa) ch = (char)std::toupper((unsigned char)ch); for (char& ch : sb) ch = (char)std::toupper((unsigned char)ch);
-            dotted(sa, sb, 12 * s, 0.26f, Y(449), cl(pal::textMuted), 0);
-            UiGlow(dl, ImVec2(C.x, Y(478)), 80 * k, pal::glow, 0.06f * A);
-            SpacedText(dl, 30 * s, ImVec2(C.x, Y(478)), cl(pal::pale), d->name.c_str(), 0.02f);
-            float x0 = dotted(std::to_string(d->cost) + " mana", d->id == spellsKnown.readied ? "held" : "", 18 * s, 0.02f, Y(507), cl(0x9FBDE3), 8 * s);
-            UiDiamond(dl, ImVec2(x0 - 13 * s, Y(507)), 4 * k, cl(0x6F9FE0));
-            float ly = 536; for (const std::string& l : spellWrap(this, d->line, 17 * s, 250 * k)) { SpacedText(dl, 17 * s, ImVec2(C.x, Y(ly)), cl(pal::text, 0.92f), l.c_str(), 0.01f); ly += 22; if (ly > 600) break; }
-        } else if (wheelSel >= 0) {
-            SpacedText(dl, 26 * s, ImVec2(C.x, Y(500)), cl(pal::textMuted), "Empty slot", 0.04f);
-            SpacedText(dl, 16 * s, ImVec2(C.x, Y(538)), cl(pal::textMuted, 0.8f), "A spell you learn goes here.", 0.01f);
-        } else {
-            UiCrest(dl, ImVec2(C.x, Y(510)), 70 * k, col(pal::crest, 0.22f * A));
-            SpacedText(dl, 16 * s, ImVec2(C.x, Y(580)), cl(pal::textMuted, 0.9f), spellsKnown.learned.empty() ? "You know no spells yet" : "Point at a spell", 0.04f);
+        const float up = -1.5707963f; if (wheelSel != 0) field(up, up, true); if (wheelSel > 0) field(up + wheelSel * 0.78539816f, up, false);
+        dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        for (int i = 0; i < 8; i++) {   // the sockets, the spells' names and what they cost
+            const bool sel = i == wheelSel; const SpellDef* d = spellBook.find(spellsKnown.wheel[i]); const ImVec2 b = P(up + i * 0.78539816f, 302), sc(b.x, b.y - 29 * k); dl->AddCircleFilled(sc, 54 * k, cl(0x3E4148), 40); dl->AddCircleFilled(sc, 50 * k, cl(0x0D0D0F), 40);
+            if (d) SpellGlyph(dl, (int)d->icon, sc, 26 * k, cl(d->tint), 3 * s); else SpellGlyph(dl, -1, sc, 18 * k, cl(0x5A5D66), 3 * s);
+            const std::string nm = d ? d->name : "Empty"; const float w = SpacedWidth(23 * s, nm.c_str(), 0), room = 210 * k; SpacedText(dl, 23 * s * std::min(1.f, room / std::max(1.f, w)), ImVec2(b.x, b.y + 44 * k), cl(sel ? pal::textBright : d ? pal::text : 0x7D786E), nm.c_str(), 0);
+            if (d) SpacedText(dl, 19 * s, ImVec2(b.x, b.y + 70 * k), cl(sel ? pal::text : pal::textMuted), (std::to_string(d->cost) + " mana").c_str(), 0);
         }
-        // ---- the pointer: a pale diamond on the rim at the chosen slot
-        if (wheelSel >= 0) {
-            float a = -1.5707963f + wheelSel * 0.78539816f; ImVec2 pc = P(a, 382), ax(std::cos(a), std::sin(a)), px(-ax.y, ax.x);
-            ImVec2 q[4] = { ImVec2(pc.x + ax.x * 14 * k, pc.y + ax.y * 14 * k), ImVec2(pc.x + px.x * 10 * k, pc.y + px.y * 10 * k), ImVec2(pc.x - ax.x * 14 * k, pc.y - ax.y * 14 * k), ImVec2(pc.x - px.x * 10 * k, pc.y - px.y * 10 * k) };
-            UiGlow(dl, pc, 30 * k, pal::glow, 0.18f * A);
-            dl->AddConvexPolyFilled(q, 4, cl(0xD6D6D6)); dl->AddPolyline(q, 4, cl(0x5A5A5A), ImDrawFlags_Closed, 1 * s);
-        }
-        // ---- the keys under it
-        {
-            const bool padNow = padLast && pad.connected;
-            std::string hold = "HOLD " + (padNow ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Wheel)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Wheel][0]));
-            struct K { std::string k; const char* t; } ks[3] = { { hold, "Open the wheel (time slows)" }, { padNow ? "RIGHT STICK" : "MOUSE", "Point at a spell" }, { "RELEASE", "Ready it in your hand" } };
-            float w = 0; for (const K& q : ks) w += std::max(SpacedWidth(15 * s, q.k.c_str(), 0.05f) + 16 * s, 30 * s) + 8 * s + SpacedWidth(19 * s, q.t, 0.02f) + 34 * s; w -= 34 * s;
-            float x = C.x - w * 0.5f, y = vy + 954 * s;
-            for (const K& q : ks) {
-                float kw = UiKeyCap(dl, ImVec2(x, y), q.k.c_str(), s, 15); x += kw + 8 * s;
-                SpacedText(dl, 19 * s, ImVec2(x, y), cl(pal::text), q.t, 0.02f, 0); x += SpacedWidth(19 * s, q.t, 0.02f) + 34 * s;
-            }
-            std::string note = d ? (d->id == spellsKnown.readied ? "In your hand. " : "") + std::string("Cast with ") + (padNow ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Cast)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Cast][0])) + "; slots fill from spells you have learned."
-                                 : "Slots fill from spells you have learned; an empty slot shows where a new one goes.";
-            SpacedText(dl, 16 * s, ImVec2(C.x, vy + 997 * s), cl(pal::textMuted, 0.9f), note.c_str(), 0.01f);
-        }
+        const SpellDef* d = wheelSel >= 0 ? spellBook.find(spellsKnown.wheel[wheelSel]) : nullptr; auto Y = [&](float y) { return C.y + (y - 498) * k; };
+        if (d) {   // the middle: what is under the pointer
+            if (!d->school.empty()) UiCaps(dl, 22 * s, ImVec2(C.x, Y(408)), cl(pal::textMuted), d->school.c_str());
+            const float w = UiCapsWidth(36 * s, d->name.c_str()); UiCaps(dl, 36 * s * std::min(1.f, 300 * k / std::max(1.f, w)), ImVec2(C.x, Y(449)), cl(pal::textBright), d->name.c_str());
+            float y = 497; for (const std::string& l : UiWrap(d->line, 22 * s, 276 * k)) { if (y > 575) break; SpacedText(dl, 22 * s, ImVec2(C.x, Y(y)), cl(pal::text), l.c_str(), 0); y += 28; }
+            SpacedText(dl, 23 * s, ImVec2(C.x, Y(604)), cl(mana >= d->cost ? 0x9CC4EA : pal::worse), (std::to_string(d->cost) + " mana" + (d->id == spellsKnown.readied ? ", ready" : "")).c_str(), 0);
+        } else { IronMark(dl, "crest_mid", ImVec2(C.x, Y(480)), s, cl(0xFFFFFF, 0.5f)); SpacedText(dl, 22 * s, ImVec2(C.x, Y(575)), cl(pal::textMuted), wheelSel >= 0 ? "Nothing here yet" : "Point at a spell", 0); }
+        const bool padNow = padLast && pad.connected;
+        const std::string hold = "Hold " + (padNow ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Wheel)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Wheel][0])), cast = padNow ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Cast)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Cast][0]);
+        UiKeyHints(dl, ImVec2(vx + rw * 0.5f, top + 1031 * s), { { hold, "Open the wheel" }, { padNow ? "Right stick" : "Mouse", "Point at a spell" }, { "Let go", "Ready it" }, { cast, "Cast it" } }, s, 0.5f, A);
     }
 
 // ---------------------------------------------------------------- the Spells window (the project's spells.txt; the wheel's slots; what each talent starts with)

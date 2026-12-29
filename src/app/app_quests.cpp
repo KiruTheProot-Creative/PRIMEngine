@@ -28,95 +28,72 @@ std::vector<std::string> App::MenuQuestOrder() {
         }
         return v;
     }
-static void struck(App* a, ImDrawList* dl, float size, ImVec2 at, ImU32 c, const char* t, float track) {   // left-aligned text with a line through it
-    a->SpacedText(dl, size, at, c, t, track, 0); float w = a->SpacedWidth(size, t, track); dl->AddLine(ImVec2(at.x, at.y + size * 0.05f), ImVec2(at.x + w, at.y + size * 0.05f), c, std::max(1.f, size / 18));
-}
-static std::vector<std::string> wrapWords(App* a, const std::string& text, float size, float width) {
-    std::vector<std::string> out; std::istringstream ps(text); std::string para;
-    while (std::getline(ps, para)) {
-        std::istringstream ws(para); std::string w, line;
-        while (ws >> w) { std::string t = line.empty() ? w : line + " " + w; if (a->SpacedWidth(size, t.c_str(), 0.01f) > width && !line.empty()) { out.push_back(line); line = w; } else line = t; }
-        out.push_back(line);
-    }
-    return out;
-}
-
 void App::MenuQuests(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click) {
         const float s = m.s; std::vector<std::string> order = MenuQuestOrder();
         menuQuest = order.empty() ? 0 : std::clamp(menuQuest, 0, (int)order.size() - 1);
-        // ---- the list: MAIN QUEST, SIDE QUESTS, DONE
-        UiPanel(dl, m.P(72, 148), m.P(632, 998), s);
-        dl->PushClipRect(m.P(72, 160), m.P(632, 990), true);
-        float y = 174; int row = 0;
-        auto heading = [&](const char* t) { UiPlate(dl, m.P(102, y + 20), t, s); y += 40 + 10; };
-        for (int pass = 0; pass < 3; pass++) {
-            int n = 0; for (const std::string& id : order) { const QuestState* q = questLog.find(id); const QuestDef* d = questBook.find(id); bool main = d && d->main; n += (pass == 0 && !q->done && main) || (pass == 1 && !q->done && !main) || (pass == 2 && q->done); }
-            if (!n && pass != 0) continue;
-            if (pass > 0) y += 20;
-            heading(pass == 0 ? "MAIN QUEST" : pass == 1 ? "SIDE QUESTS" : "DONE");
-            if (!n) { SpacedText(dl, 19 * s, m.P(102, y + 26), col(pal::textMuted), "No main quest yet", 0.02f, 0); y += 52; }
-            for (int k = 0; k < n; k++, row++) {
-                const QuestState* q = questLog.find(order[row]); bool sel = row == menuQuest, main = pass == 0; float h = main ? 54.f : 52.f;
-                if (inRectM(mouse, 72, y, 560, h) && menuMouse) { if (click) { menuQuest = row; click = false; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); } }
-                if (sel) { dl->AddRectFilled(m.P(72, y), m.P(632, y + h), col(0xA9A9A9, 0.13f)); dl->AddRectFilled(m.P(72, y), m.P(75, y + h), col(pal::textBright)); }
-                else if (!main) dl->AddLine(m.P(72, y), m.P(632, y), col(0xA9A9A9, 0.1f), 1);
-                std::string t = questLog.title(questBook, *q);
-                SpacedText(dl, 21 * s, m.P(102, y + h * 0.5f), col(pass == 2 ? pal::textMuted : main ? pal::textBright : pal::text), t.c_str(), main ? 0.03f : 0.01f, 0);
-                const char* tag = !q->done && questLog.tracked == q->id ? "tracked" : !q->seen && !q->done ? "new" : nullptr;
-                if (tag) SpacedText(dl, 17 * s, m.P(602, y + h * 0.5f), col(0xD2D2D2), tag, 0.02f, 1);
-                y += h;
-            }
+        // ---- the list: the main quest, the ones along the way, the done ones
+        UiPanel(dl, m.P(72, 162), m.P(632, 1008), s); UiTitle(dl, m.P(108, 147), "Quests", s);
+        {   // (more than fit: the list follows the chosen one)
+            float all = 0; for (int pass = 0; pass < 3; pass++) { int n = 0; for (const std::string& id : order) { const QuestState* q = questLog.find(id); const QuestDef* d = questBook.find(id); const bool main = d && d->main; n += (pass == 0 && !q->done && main) || (pass == 1 && !q->done && !main) || (pass == 2 && q->done); } if (n || !pass) all += 63 + std::max(n, 1) * 63.f + 24; }
+            const float over = std::max(0.f, all - 760); menuQuestScroll = order.size() > 1 ? std::round(over * menuQuest / (order.size() - 1) / 3) * 3 : 0;
         }
-        if (order.empty()) SpacedText(dl, 19 * s, m.P(102, y + 10), col(pal::textMuted), "Quests you are given show up here.", 0.02f, 0);
+        dl->PushClipRect(m.P(72, 204), m.P(632, 990), true);
+        float y = 219 - menuQuestScroll; int row = 0;
+        for (int pass = 0; pass < 3; pass++) {
+            int n = 0; for (const std::string& id : order) { const QuestState* q = questLog.find(id); const QuestDef* d = questBook.find(id); const bool main = d && d->main; n += (pass == 0 && !q->done && main) || (pass == 1 && !q->done && !main) || (pass == 2 && q->done); }
+            if (!n && pass != 0) continue;
+            UiCaps(dl, 24 * s, m.P(114, y + 30), col(pal::textMuted), pass == 0 ? "Main" : pass == 1 ? "Along the way" : "Done", 0); y += 51;
+            if (!n) { SpacedText(dl, 21 * s, m.P(114, y + 27), col(pal::textMuted), "No main quest yet", 0, 0); y += 63; }
+            for (int k = 0; k < n; k++, row++, y += 63) {
+                const QuestState* q = questLog.find(order[row]); const bool sel = row == menuQuest;
+                if (inRectM(mouse, 108, y, 488, 57) && mouse.y > 204 && mouse.y < 990 && menuMouse && click) { menuQuest = row; click = false; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
+                IronBox(dl, sel ? "slot_on" : pass == 2 ? "slot" : "slot_full", m.P(108, y), m.P(596, y + 57), s);
+                const char* tag = q->done ? nullptr : questLog.tracked == q->id ? "followed" : !q->seen ? "new" : nullptr; const float tagW = tag ? SpacedWidth(20 * s, tag, 0) / s + 18 : pass == 2 ? 48.f : 0.f;
+                const std::string t = questLog.title(questBook, *q); const float tw = SpacedWidth(25 * s, t.c_str(), 0) / s, room = 440 - tagW; SpacedText(dl, 25 * s * std::min(1.f, room / std::max(1.f, tw)), m.P(132, y + 27), col(sel ? pal::textBright : pass == 2 ? 0x8B867B : pal::text), t.c_str(), 0, 0);
+                if (tag) SpacedText(dl, 20 * s, m.P(576, y + 27), col(pal::textBright), tag, 0, 1); else if (pass == 2) IronMark(dl, "mark_done", m.P(562, y + 28), s);
+            }
+            y += 24;
+        }
+        if (order.empty()) SpacedText(dl, 21 * s, m.P(114, y + 10), col(pal::textMuted), "Quests you are given show up here.", 0, 0);
         dl->PopClipRect();
-        // ---- the chosen quest
-        UiPanel(dl, m.P(672, 148), m.P(1848, 998), s);
-        if (order.empty()) { UiCrest(dl, m.P(1260, 573), 120 * s, col(pal::crest, 0.12f)); return; }
+        // ---- the chosen quest, written on parchment
+        UiPanel(dl, m.P(672, 162), m.P(1848, 1008), s); IronPic(dl, "paper", m.P(720, 216), m.P(1800, 954));
+        const ImU32 ink = col(pal::paperInk), faded = col(pal::paperMuted), past = col(0x8A7048);
+        if (order.empty()) { UiCaps(dl, 34 * s, m.P(1260, 580), faded, "Nothing written yet"); return; }
         QuestState* q = questLog.find(order[menuQuest]); const QuestDef* d = questBook.find(q->id);
         q->seen = true;
-        const float x0 = 732; float cy = 192 + 9;
-        std::string kind = d && d->main ? "MAIN QUEST" : "SIDE QUEST"; if (d && d->main && !d->chapter.empty()) { std::string c = d->chapter; for (char& ch : c) ch = (char)std::toupper((unsigned char)ch); kind += "  -  " + c; }
-        if (q->done) kind += "  -  DONE";
-        SpacedText(dl, 14 * s, m.P(x0, cy), col(pal::textMuted), kind.c_str(), 0.24f, 0);
-        std::string title = questLog.title(questBook, *q); cy += 48;
-        SpacedText(dl, 46 * s, m.P(x0, cy), col(pal::textBright), title.c_str(), 0.02f, 0); cy += 50;
-        dl->AddLine(m.P(x0, cy), m.P(x0 + 90, cy), col(pal::line), 1); cy += 22 + 17;
-        if (d && !d->story.empty()) for (const std::string& l : wrapWords(this, d->story, 23 * s, 900 * s)) { SpacedText(dl, 23 * s, m.P(x0, cy), col(pal::text), l.c_str(), 0.01f, 0); cy += 34.5f; }
-        cy += 38 - 17 + 7;
-        SpacedText(dl, 14 * s, m.P(x0, cy), col(pal::textMuted), "OBJECTIVES", 0.22f, 0); cy += 14 + 22;
+        const float x0 = 780, wide = 960; const std::string title = questLog.title(questBook, *q); float cy = 289;
+        { const float tw = UiCapsWidth(46 * s, title.c_str()) / s; UiCaps(dl, 46 * s * std::min(1.f, wide / std::max(1.f, tw)), m.P(x0, cy), ink, title.c_str(), 0); }
+        dl->AddRectFilled(m.P(x0, 324), m.P(x0 + wide, 327), faded); cy = 366;
+        if (d && d->main && !d->chapter.empty()) { UiCaps(dl, 24 * s, m.P(x0, cy), faded, d->chapter.c_str(), 0); cy += 36; }
         std::vector<std::pair<std::string, int>> objs;   // text, 0 done / 1 now / 2 later / 3 hidden
         if (d && !d->objectives.empty()) {
             for (int i = 0; i < (int)d->objectives.size(); i++) {
-                int st = q->done || i < q->step ? 0 : i == q->step ? 1 : 2; const QuestObjective& o = d->objectives[i];
-                std::string t = st == 1 && !q->objective.empty() ? q->objective : o.text;
+                const int st = q->done || i < q->step ? 0 : i == q->step ? 1 : 2; const QuestObjective& o = d->objectives[i];
                 if (o.hidden && st == 2) { objs.push_back({ "Hidden until you get there", 3 }); continue; }
-                objs.push_back({ t, st });
+                objs.push_back({ st == 1 && !q->objective.empty() ? q->objective : o.text, st });
             }
         } else objs.push_back({ q->objective.empty() ? std::string("Done") : q->objective, q->done ? 0 : 1 });
-        V3 qp; bool marker = !q->done && questLog.tracked == q->id && QuestMarkerPos(qp);
-        for (auto& o : objs) {
-            ImVec2 dc = m.P(x0 + 7, cy);
-            if (o.second == 0) { UiDiamond(dl, dc, 7 * s, col(pal::textMuted)); struck(this, dl, 22 * s, m.P(x0 + 28, cy), col(pal::textMuted), o.first.c_str(), 0.01f); }
-            else if (o.second == 1) {
-                UiDiamond(dl, dc, 7 * s, 0, col(pal::textBright), 1.4f * s); SpacedText(dl, 22 * s, m.P(x0 + 28, cy), col(pal::textBright), o.first.c_str(), 0.01f, 0);
-                if (marker) { char t[32]; std::snprintf(t, sizeof t, "%.0f m", std::sqrt((qp.x - player.feet.x) * (qp.x - player.feet.x) + (qp.z - player.feet.z) * (qp.z - player.feet.z))); SpacedText(dl, 18 * s, m.P(x0 + 28 + SpacedWidth(22 * s, o.first.c_str(), 0.01f) / s + 8, cy + 1), col(pal::textMuted), t, 0.02f, 0); }
-            }
-            else { UiDiamond(dl, dc, 7 * s, 0, col(pal::textMuted), 1.f * s); SpacedText(dl, 22 * s, m.P(x0 + 28, cy), col(pal::textMuted), o.first.c_str(), 0.01f, 0); }
-            cy += 30 + 14;
+        const bool pays = d && (d->xp > 0 || d->gold > 0 || !d->item.empty() || !d->rewardNote.empty());
+        // (all of it on the page: a long story is written a little smaller)
+        const std::string story = d ? d->story : std::string(); float size = 28; std::vector<std::string> lines; const float room = 850 - cy - (float)objs.size() * 46 - (pays ? 92 : 0) - 24;
+        for (; size > 17; size -= 1) { lines = story.empty() ? std::vector<std::string>() : UiWrap(story, size * s, wide * s); if ((float)lines.size() * size * 1.32f <= room) break; }
+        for (const std::string& l : lines) { SpacedText(dl, size * s, m.P(x0, cy), ink, l.c_str(), 0, 0); cy += size * 1.32f; }
+        cy += 24;
+        for (const auto& o : objs) {
+            IronMark(dl, o.second == 0 ? "mark_done" : o.second == 1 ? "mark_quest" : "mark_todo", m.P(x0 + 16, cy + 2), s, o.second > 1 ? IM_COL32(255, 255, 255, 120) : IM_COL32_WHITE);
+            const float tw = SpacedWidth(27 * s, o.first.c_str(), 0) / s; SpacedText(dl, 27 * s * std::min(1.f, (wide - 48) / std::max(1.f, tw)), m.P(x0 + 48, cy), o.second == 1 ? ink : o.second == 0 ? past : faded, o.first.c_str(), 0, 0); cy += 46;
         }
-        if (d && (d->xp > 0 || d->gold > 0 || !d->item.empty() || !d->rewardNote.empty())) {
-            cy += 38 - 14;
-            SpacedText(dl, 14 * s, m.P(x0, cy), col(pal::textMuted), "REWARD", 0.22f, 0); cy += 14 + 22;
-            float rx = x0;
-            if (d->xp > 0) { std::string t = std::to_string(d->xp) + " XP"; SpacedText(dl, 21 * s, m.P(rx, cy), col(pal::text), t.c_str(), 0.02f, 0); rx += SpacedWidth(21 * s, t.c_str(), 0.02f) / s + 34; }
-            if (d->gold > 0) { dl->AddCircle(m.P(rx + 8, cy), 6.5f * s, col(0xBCA86E), 20, 1.6f * s); dl->AddCircleFilled(m.P(rx + 8, cy), 2.2f * s, col(0xBCA86E)); std::string t = std::to_string(d->gold) + " gold"; SpacedText(dl, 21 * s, m.P(rx + 24, cy), col(pal::text), t.c_str(), 0.02f, 0); rx += 24 + SpacedWidth(21 * s, t.c_str(), 0.02f) / s + 34; }
-            if (!d->item.empty()) if (const ItemDef* it = items.find(d->item)) { std::string t = (d->itemCount > 1 ? std::to_string(d->itemCount) + " x " : std::string()) + it->name; MenuItemIcon(dl, *it, m.P(rx, cy - 13), m.P(rx + 26, cy + 13)); SpacedText(dl, 21 * s, m.P(rx + 32, cy), col(pal::text), t.c_str(), 0.02f, 0); rx += 32 + SpacedWidth(21 * s, t.c_str(), 0.02f) / s + 34; }
-            if (!d->rewardNote.empty()) SpacedText(dl, 21 * s, m.P(rx, cy), col(pal::metalHi), d->rewardNote.c_str(), 0.02f, 0);
+        if (pays) {
+            cy += 10; UiCaps(dl, 26 * s, m.P(x0, cy), faded, "What waits there", 0); cy += 40; float rx = x0; const char* sep = "";
+            auto word = [&](const std::string& t) { const std::string w = std::string(sep) + t; SpacedText(dl, 27 * s, m.P(rx, cy), ink, w.c_str(), 0, 0); rx += SpacedWidth(27 * s, w.c_str(), 0) / s; sep = ", "; };
+            if (d->xp > 0 && !skillWeb.on()) word(std::to_string(d->xp) + " XP"); if (d->gold > 0) word(std::to_string(d->gold) + (skillWeb.on() ? " Lumen" : " gold"));
+            if (!d->item.empty()) if (const ItemDef* it = items.find(d->item)) word((d->itemCount > 1 ? std::to_string(d->itemCount) + " x " : std::string()) + it->name);
+            if (!d->rewardNote.empty()) { if (rx > x0) sep = ""; if (rx > x0) rx += 10; word(d->rewardNote); }
         }
         if (!q->done) {   // the keys
-            float kx = x0; const char* tr = questLog.tracked == q->id ? "Tracked" : "Track this quest";
-            float kw = UiKeyCap(dl, m.P(kx, 946), "F", s, 15) / s; SpacedText(dl, 19 * s, m.P(kx + kw + 8, 946), col(pal::text), tr, 0.02f, 0); kx += kw + 8 + SpacedWidth(19 * s, tr, 0.02f) / s + 30;
-            kw = UiKeyCap(dl, m.P(kx, 946), "M", s, 15) / s; SpacedText(dl, 19 * s, m.P(kx + kw + 8, 946), col(pal::text), "Show on map", 0.02f, 0);
+            float kx = x0; auto key = [&](const char* k, const char* t) { kx += UiKeyCap(dl, m.P(kx, 888), k, s) / s + 14; SpacedText(dl, 24 * s, m.P(kx, 887), ink, t, 0, 0); kx += SpacedWidth(24 * s, t, 0) / s + 42; };
+            key("F", questLog.tracked == q->id ? "You follow this one" : "Follow this one"); key("M", "Show on the map");
         }
     }
 

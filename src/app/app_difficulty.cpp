@@ -5,7 +5,6 @@
 #include "uikit.h"
 using namespace uik;
 
-void flowKeys(App* app, ImDrawList* dl, const MenuSpace& m, std::initializer_list<std::pair<const char*, const char*>> keys, float y, float a);   // (app_titleflow.cpp)
 
 // ---------------------------------------------------------------- one life
 void App::JourneyFell() {   // he died: on the last level the journey is over - at once in its save, so nothing brings it back
@@ -65,35 +64,31 @@ void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, 
         auto ease = [&](float& v, float to, float secs) { v += (to - v) * (1 - std::exp(-dt * 4 / secs)); };
         ease(hardFade, last ? 1.f : 0.f, 0.35f); const float lv[4] = { D.damage, D.speed, D.health, D.poise }; for (int i = 0; i < 4; i++) ease(hardBars[i], lv[i], 0.25f);
         const bool ask = flowAsk > 0; ease(eyeX, ask ? 834.f : 1249.f, 0.9f); ease(eyeY, flowAsk >= 2 ? 290.f : ask ? 350.f : 440.f, 0.9f); ease(eyeS, flowAsk == 3 ? 2.6f : flowAsk == 2 ? 2.1f : flowAsk == 1 ? 1.35f : 0.8f, 0.9f);
-        dl->AddRectFilled(ImVec2(0, 0), scr, col(0x060607, 0.62f * a));
-        UiGlow(dl, m.P(1375, 497), 540 * s, 0x96969C, 0.26f * a * (1 - hardFade));
+        for (int i = 0; i < 5; i++) dl->AddEllipseFilled(m.P(1375, 497), ImVec2((430 - i * 70) * s, (520 - i * 85) * s), col(0x96969C, 0.045f * a * (1 - hardFade)), 0, 64);   // (light on the wall behind him, in steps)
         if (!last || hardFade < 0.99f) if (DifficultyFoe()) {   // him, as this level has him
             if (!last) { menuFoeOn = true; menuHeroWant = ImVec2(1090 * s, 1080 * s); }
             if (menuHeroSRV && foeFor >= 0) dl->AddImage((ImTextureID)(intptr_t)menuHeroSRV.Get(), m.P(830, 0), m.P(1920, 1080), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(215, 215, 220, (int)(255 * a * (1 - hardFade))));
         }
         if (hardFade > 0.01f) for (int i = 8; i > 0; i--) dl->AddEllipseFilled(m.P(1375, 497), ImVec2(620 * s * i / 8, 640 * s * i / 8), IM_COL32(0, 0, 0, (int)(110 * a * hardFade)));   // (only the dark)
-        SpacedText(dl, 16 * s, m.P(110, 54), col(pal::textMuted, a), "A NEW JOURNEY  -  DIFFICULTY", 0.34f, 0); SpacedText(dl, 44 * s, m.P(110, 102), col(pal::textBright, a), "HOW DARK SHALL IT BE?", 0.12f, 0);
-        UiPanel(dl, m.P(110, 160), m.P(810, 874), s); const float L = 152, W = 616;
+        FlowTop(dl, m, "A new journey, difficulty", "How Dark Shall It Be?", a);
+        UiPanel(dl, m.P(110, 156), m.P(810, 891), s, false, a); const float L = 158, W = 604;
         for (int i = 0; i < kDifficulties; i++) {
-            const float y = 194 + i * 66.f + (i == kOneLife ? 18 : 0); const bool on = i == flowHard, over = !padLast && !ask && inRectM(mouse, L, y, W, 58);
-            dl->AddRectFilled(m.P(L, y), m.P(L + W, y + 58), on ? col(0xA9A9A9, 0.20f * a) : col(0x000000, 0.30f * a)); dl->AddRect(m.P(L, y), m.P(L + W, y + 58), on ? col(pal::textBright, a) : col(0xA9A9A9, (over ? 0.6f : 0.22f) * a), 0.f, 0, on ? 1.5f : 1.f);
-            if (on) UiDiamond(dl, m.P(L + 29, y + 29), 6 * s, col(pal::textBright, a)); SpacedText(dl, 26 * s, m.P(L + 52, y + 29), col(on ? 0xFFFFFF : 0xA9A9A9, a), difficulty(i).name, 0.05f, 0);
+            const float y = 198 + i * 66.f + (i == kOneLife ? 12 : 0); const bool on = i == flowHard, over = !padLast && !ask && inRectM(mouse, L, y, W, 60);
+            IronBox(dl, on ? "button_on" : "button", m.P(L, y), m.P(L + W, y + 60), s, col(0xFFFFFF, a)); UiCaps(dl, 26 * s, m.P(L + 36, y + 27), col(on ? 0xFFFFFF : over ? pal::text : 0xB9B2A4, a), difficulty(i).name, 0);
             if (over && click && flowHard != i) { flowHard = i; UiSnd(&PlayerSounds::titleMove, &PlayerSounds::uiHover); }
         }
-        { const float w = SpacedWidth(24 * s, D.about, 0.02f) / s; SpacedText(dl, 24 * s * std::min(1.f, W / std::max(1.f, w)), m.P(L, 640), col(0xCFCFCF, a), D.about, 0.02f, 0); }
+        { const float w = SpacedWidth(24 * s, D.about, 0) / s; SpacedText(dl, 24 * s * std::min(1.f, W / std::max(1.f, w)), m.P(L, 636), col(0xCFCFCF, a), D.about, 0, 0); }
         static const char* kBar[4] = { "Damage you take", "Speed of enemies", "Health of enemies", "Poise of enemies" }; const float most = 3.5f;
         for (int i = 0; i < 4; i++) {   // (the mark: 100 %)
-            const float y = 690 + i * 38.f, x0 = L + 228, x1 = L + W - 102; SpacedText(dl, 23 * s, m.P(L, y), col(pal::metalHi, a), kBar[i], 0.02f, 0);
-            dl->AddRectFilled(m.P(x0, y - 3), m.P(x1, y + 3), col(0xA9A9A9, 0.18f * a)); dl->AddRectFilled(m.P(x0, y - 3), m.P(x0 + (x1 - x0) * std::min(1.f, hardBars[i] / most), y + 3), col(pal::text, a)); dl->AddLine(m.P(x0 + (x1 - x0) / most, y - 8), m.P(x0 + (x1 - x0) / most, y + 8), col(0x8A8A8A, a), 1);
-            char t[16]; snprintf(t, sizeof t, "%d %%", (int)std::lround(lv[i] * 100)); SpacedText(dl, 26 * s, m.P(L + W, y), col(0xFFFFFF, a), t, 0.01f, 1);
+            const float y = 687 + i * 42.f, x0 = L + 222, x1 = L + W - 100; SpacedText(dl, 23 * s, m.P(L, y), col(0xBFBFBF, a), kBar[i], 0, 0);
+            UiBar(dl, m.P(x0, y - 12), m.P(x1, y + 9), i ? "fill_stamina" : "fill_health", hardBars[i] / most, 0, s, a); const float mx = x0 + 9 + (x1 - x0 - 18) / most; dl->AddRectFilled(m.P(mx - 1.5f, y - 18), m.P(mx + 1.5f, y + 15), col(pal::text, a));
+            char t[16]; snprintf(t, sizeof t, "%d %%", (int)std::lround(lv[i] * 100)); SpacedText(dl, 26 * s, m.P(L + W, y), col(0xFFFFFF, a), t, 0, 1);
         }
-        SpacedText(dl, 21 * s, m.P(L, 846), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0.02f, 0);
-        auto button = [&](float x, float y, float w, float h, const char* t, bool main) {
-            const bool over = !padLast && inRectM(mouse, x, y, w, h); dl->AddRectFilled(m.P(x, y), m.P(x + w, y + h), main || over ? col(0xA9A9A9, (over ? 0.26f : 0.16f) * a) : col(0x000000, 0.6f * a));
-            dl->AddRect(m.P(x, y), m.P(x + w, y + h), main ? col(pal::textBright, a) : col(0xA9A9A9, (over ? 0.8f : 0.4f) * a), 0.f, 0, 1.f); SpacedText(dl, 19 * s, m.P(x + w * 0.5f, y + h * 0.5f), col(main || over ? 0xFFFFFF : pal::metalHi, a), t, 0.14f); return over && click; };
-        const bool goBack = button(110, 922, 340, 58, "BACK", false) && !ask, go = button(470, 922, 340, 58, "BEGIN", true) && !ask;
-        if (flowNewSlot >= 0 && flowNewSlot < kSaveSlots && flowSaves[flowNewSlot].used) { const std::string n = "No free slot: this journey takes the place of " + flowSaves[flowNewSlot].hero + "'s."; SpacedText(dl, 18 * s, m.P(460, 1002), col(pal::worse, a), n.c_str(), 0.02f); }
-        flowKeys(this, dl, m, { { "W / S", "Choose" }, { "ENTER", "Begin" }, { "ESC", "Back" } }, 1040, a);
+        SpacedText(dl, 21 * s, m.P(L, 852), col(last ? 0xFFFFFF : 0xA0A0A0, a), last ? "One life. It cannot be changed later." : "You can change this at any time.", 0, 0);
+        auto button = [&](float x, float y, float w, float h, const char* t, bool main) { const bool over = !padLast && inRectM(mouse, x, y, w, h); UiButton(dl, m.P(x, y), m.P(x + w, y + h), main || over, t, 28 * s, s, a); return over && click; };
+        const bool goBack = button(110, 930, 339, 60, "Back", false) && !ask, go = button(471, 930, 339, 60, "Begin", true) && !ask;
+        if (flowNewSlot >= 0 && flowNewSlot < kSaveSlots && flowSaves[flowNewSlot].used) { const std::string n = "No free slot: this journey takes the place of " + flowSaves[flowNewSlot].hero + "'s."; SpacedText(dl, 18 * s, m.P(460, 1006), col(pal::worse, a), n.c_str(), 0); }
+        UiKeyHints(dl, m.P(960, 1044), { { "W / S", "Choose" }, { "Enter", "Begin" }, { "Esc", "Back" } }, s, 0.5f, a);
         // the last one: asked twice, everything else black, the eyes coming closer
         flowAskT = ask ? std::min(1.f, flowAskT + dt / (flowAsk == 3 ? 1.4f : 0.6f)) : std::max(0.f, flowAskT - dt / 0.6f);
         if (flowAsk != 3 && flowAskT > 0) dl->AddRectFilled(ImVec2(0, 0), scr, IM_COL32(0, 0, 0, (int)(255 * flowAskT))); else if (flowAsk == 3) dl->AddRectFilled(ImVec2(0, 0), scr, IM_COL32(0, 0, 0, 255));
@@ -102,9 +97,9 @@ void App::DifficultyDraw(ImDrawList* dl, const MenuSpace& m, float dt, float a, 
             for (int i = 0; i < 2; i++) { const float x = cx + (i ? 50 : -126) * eyeS, y = cy - 38 * eyeS, w = 76 * eyeS; UiGlow(dl, m.P(x + w * 0.5f, y + w * 0.5f), w * 1.1f * s, 0x7209FB, 0.6f * e); dl->AddRectFilled(m.P(x, y), m.P(x + w, y + w), col(0x7209FB, e)); dl->AddRectFilled(m.P(x + w * 0.5f, y), m.P(x + w, y + w * 0.5f), col(0xA56CFF, e)); }
         }
         if (flowAsk == 1 || flowAsk == 2) {
-            const float q = flowAsk == 1 ? flowAskT : 1; SpacedText(dl, 48 * s, m.P(960, 592), col(0xFFFFFF, q), flowAsk == 1 ? "Are you sure?" : "...Are you really sure?", 0.08f);
-            SpacedText(dl, 28 * s, m.P(960, 672), col(0xCFCFCF, q), "If you die, this journey is over for good.", 0.02f); SpacedText(dl, 28 * s, m.P(960, 712), col(0xCFCFCF, q), "You cannot change this later.", 0.02f);
-            if (button(690, 778, 260, 58, "NO", flowAskYes == 0)) { flowAsk = 0; UiSnd(&PlayerSounds::titleBack, &PlayerSounds::uiBack); } else if (button(970, 778, 260, 58, "YES", flowAskYes == 1)) DifficultyBegin();
+            const float q = flowAsk == 1 ? flowAskT : 1; UiCaps(dl, 48 * s, m.P(960, 592), col(0xFFFFFF, q), flowAsk == 1 ? "Are you sure?" : "Are you really sure?");
+            SpacedText(dl, 28 * s, m.P(960, 672), col(0xCFCFCF, q), "If you die, this journey is over for good.", 0); SpacedText(dl, 28 * s, m.P(960, 712), col(0xCFCFCF, q), "You cannot change this later.", 0);
+            if (button(690, 778, 260, 58, "No", flowAskYes == 0)) { flowAsk = 0; UiSnd(&PlayerSounds::titleBack, &PlayerSounds::uiBack); } else if (button(970, 778, 260, 58, "Yes", flowAskYes == 1)) DifficultyBegin();
         }
         if (flowAsk == 3) { dl->AddRectFilled(ImVec2(0, 0), scr, IM_COL32(0, 0, 0, (int)(255 * flowAskT))); if (flowAskT >= 1 && !flowLeaving) FlowBurn(true, -1); }
         if (goBack) { UiSnd(&PlayerSounds::titleBack, &PlayerSounds::uiBack); FlowOpen(TitleStep::Creator); flowRow = 1; } else if (go) DifficultyBegin();

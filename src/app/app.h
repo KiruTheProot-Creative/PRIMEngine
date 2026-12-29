@@ -58,6 +58,7 @@
 #include "../game/titlescreen.h"
 #include "../game/optionsmenu.h"
 #include "../game/hud.h"
+#include "../game/nineslice.h"
 #include "../game/options.h"
 #include "../game/cull.h"
 #include "../game/assets.h"
@@ -437,21 +438,24 @@ struct App {
     void GameFontStep(); float SpacedWidth(float size, const char* s, float track); void SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align = 0.5f);
     // the game's dark fantasy look (app_uikit.cpp): pictures from the project's ui folder, drawn plainly without them
     struct UiTex { ComPtr<ID3D11ShaderResourceView> srv; int w = 0, h = 0; };
-    UiTex uiFrame, uiFrameSel, uiPanel, uiPlate, uiCrest, uiHero; std::string uiArtFor = "\x01";
+    UiTex uiCrest, uiHero; std::string uiArtFor = "\x01";
     void UiArtLoad();
-    void UiVGrad(ImDrawList* dl, ImVec2 a, ImVec2 b, uint32_t top, uint32_t mid, uint32_t bottom, float alpha = 1);
-    void UiRadial(ImDrawList* dl, ImVec2 c, float r, uint32_t inner, uint32_t outer, float alpha = 1);
     void UiGlow(ImDrawList* dl, ImVec2 c, float r, uint32_t rgb, float alpha);
     void UiDiamond(ImDrawList* dl, ImVec2 c, float r, ImU32 fill, ImU32 stroke = 0, float th = 1);
-    void UiPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, bool selected = false);
-    void UiFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, bool selected = false);
-    float UiPlate(ImDrawList* dl, ImVec2 at, const char* text, float s, float align = 0);
     void UiCrest(ImDrawList* dl, ImVec2 c, float h, ImU32 tint);
-    void UiIcon(ImDrawList* dl, int icon, ImVec2 c, float size, ImU32 cl, float th);
-    void UiMedallion(ImDrawList* dl, ImVec2 c, bool open, int icon, float s);
-    float UiKeyCap(ImDrawList* dl, ImVec2 at, const char* key, float s, float fontPx = 15);
-    static uint32_t UiBronzeAt(float t); void UiRing(ImDrawList* dl, ImVec2 c, float rIn, float rOut, float alpha = 1); void UiInnerShadow(ImDrawList* dl, ImVec2 c, float r, float blur, float strength);
-    void UiBarTip(ImDrawList* dl, float x, float cy, float dir, float s);
+    // stone and iron (app_iron.cpp): the pictures of ui/iron, whole screen pixels; the pieces all the screens are made of
+    std::vector<UiTex> ironTex; std::string ironFor = "\x01"; void IronLoad(); void IronQuads(ImDrawList* dl, int k, const std::vector<SliceQuad>& q, ImU32 tint);
+    void IronBox(ImDrawList* dl, const char* name, ImVec2 a, ImVec2 b, float s, ImU32 tint = IM_COL32_WHITE); void IronTile(ImDrawList* dl, const char* name, ImVec2 a, ImVec2 b, float s, ImU32 tint = IM_COL32_WHITE);
+    void IronPic(ImDrawList* dl, const char* name, ImVec2 a, ImVec2 b, ImU32 tint = IM_COL32_WHITE, bool flipX = false, bool flipY = false);
+    void IronMark(ImDrawList* dl, const char* name, ImVec2 c, float s, ImU32 tint = IM_COL32_WHITE, float k = 1); void IronTurned(ImDrawList* dl, const char* name, ImVec2 c, float s, float turn, ImU32 tint = IM_COL32_WHITE);
+    float UiCapsWidth(float size, const char* t); float UiCaps(ImDrawList* dl, float size, ImVec2 at, ImU32 c, const char* t, float align = 0.5f); std::vector<std::string> UiWrap(const std::string& text, float size, float width);
+    void UiHudText(ImDrawList* dl, float size, ImVec2 at, uint32_t rgb, const char* t, float align, float s, bool caps = false, float alpha = 1);
+    void UiShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, float alpha = 1); void UiPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float s, bool selected = false, float alpha = 1); void UiSquare(ImDrawList* dl, ImVec2 a, ImVec2 b, float th, ImU32 c);
+    float UiTitle(ImDrawList* dl, ImVec2 a, const char* text, float s, float alpha = 1); void UiPlateBig(ImDrawList* dl, ImVec2 a, ImVec2 b, const char* text, float size, float s, float alpha = 1);
+    void UiButton(ImDrawList* dl, ImVec2 a, ImVec2 b, bool on, const char* label, float size, float s, float alpha = 1, uint32_t rgb = 0); void UiRule(ImDrawList* dl, ImVec2 a, float w, float s, float alpha = 1);
+    float UiKeyWidth(const char* key, float s); float UiKeyCap(ImDrawList* dl, ImVec2 at, const char* key, float s, float alpha = 1); float UiKeyHints(ImDrawList* dl, ImVec2 at, const std::vector<std::pair<std::string, std::string>>& keys, float s, float align = 0, float alpha = 1);
+    void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, const char* fill, float frac, float lagFrac, float s, float alpha = 1); void UiSlider(ImDrawList* dl, ImVec2 a, ImVec2 b, float v, float s, bool on, float alpha = 1);
+    void UiWall(ImDrawList* dl, float x, float y, float w, float h, bool dark, float alpha = 1); void UiLantern(ImDrawList* dl, ImVec2 c, const char* which, float s, float alpha = 1);
     // the game menu (app_menu.cpp): Tab, Q / E for the tabs; the items (Game > Items, items.txt) and what the hero carries (bag)
     ItemLibrary items; Bag bag; bool itemsWin = false; int itemsSel = 0;
     bool menuOn = false, menuMouse = true; int menuTab = 0, menuCurX = 0, menuCurY = 0, menuDropAsk = -1; float menuFade = 0;
@@ -460,11 +464,11 @@ struct App {
     void OpenGameMenu(int tab, bool always = false); void CloseGameMenu(); void GameMenu(float dt); bool GameMenuKey(WPARAM k, bool repeat); void MenuReturnHeld();
     int MenuHoverIndex(); void MenuUseOrWear(int i); bool UseItem(const std::string& id); void UseQuickItem(int q);
     void MenuGridClick(int cx, int cy); void MenuSlotClick(EquipSlot sl); void MenuHeldPlace(int w, int h, int& x, int& y); float menuCurFX = 0, menuCurFY = 0;
-    void MenuInventory(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick); void MenuSoon(ImDrawList* dl, const uik::MenuSpace& m, const char* tab);
+    void MenuInventory(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click, bool& rclick);
     void MenuSlot(ImDrawList* dl, const uik::MenuSpace& m, EquipSlot sl, ImVec2 mouse, bool& click);
     void MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha = 1); void MenuItemTurned(ImDrawList* dl, const ItemDef& d, bool turned, ImVec2 a, ImVec2 b, float alpha);
-    float MenuTooltipHeight(const ItemDef& d, const ItemDef* worn);
-    void MenuTooltip(ImDrawList* dl, const uik::MenuSpace& m, const ItemDef& d, const ItemDef* worn, float x, float y, bool dropAsk, const char* heading = nullptr);
+    void IronBeam(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 tint);
+    float MenuTooltip(ImDrawList* dl, const uik::MenuSpace& m, const ItemDef& d, const ItemDef* worn, float bottom, bool dropAsk, const char* heading = nullptr);
     void PlayGearTab(); bool GearTest() const { return game.playGear.on && !gameOnly && journeySlot < 0; }   // (a play test, not a journey)
     void ItemsWindow(); void LoadItems(); void SaveItems();
     // armor is texture (app_menu.cpp): his texture with the worn sets on it, through the project's armor masks; his weapons from the worn items
@@ -529,7 +533,7 @@ struct App {
     BowClips bowClips; BowState heroBow; std::vector<Arrow> arrows; V3 bowGripNow{ 0, 0, 0 }; bool bowHas = false; float aimZoom = 0, bowTwistSign = 1; std::string bowTwistFor;
     bool HeroBowWeapon() const; std::string HeroAmmo() const; void ShootArrow(float power); void UpdateArrows(double dt); void DrawArrows(ImDrawList* dl); void BowCrosshair(ImDrawList* dl);
     // quests (app_quests.cpp): the book (Game > Quests, quests.txt), the journey's log; `quest` is what the HUD shows (the tracked one)
-    QuestBook questBook; QuestLog questLog; bool questsWin = false, mapFocusQuest = false; int questsSel = 0, menuQuest = 0;
+    QuestBook questBook; QuestLog questLog; bool questsWin = false, mapFocusQuest = false; int questsSel = 0, menuQuest = 0; float menuQuestScroll = 0;
     void LoadQuests(); void SaveQuests(); void QuestSync(); void QuestReward(const QuestDef& d); void QuestsWindow();
     void MenuQuests(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     std::vector<std::string> MenuQuestOrder();   // the Quests tab's rows: main, side, done
@@ -572,10 +576,9 @@ struct App {
     std::string SkillTreeHit(ImVec2 local, int tree) const; void SkillsStep(); float SkillFx(const char* name) const; void SkillUse(const std::string& kind, float times = 1);
     std::vector<const SkillDef*> MenuTreeSkills() const; void MenuSkillAdd(); void MenuSkillsLeave(); void MenuSkills(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click); bool MenuSkillsKey(WPARAM k, bool repeat); void SkillTreesWindow();
     // the menu's System tab (app_system.cpp)
-    enum class SysBtn { Save, Options, Title, Quit, Difficulty, Resume }; int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
+    enum class SysBtn { Save, Options, Title, Quit, Difficulty, Resume, Report }; void MenuSysReport(); int menuSys = 0, menuSysAsk = -1; int64_t journeySavedAt = 0;
     std::vector<SysBtn> MenuSystemButtons() const; void MenuSystemChoose(int i); bool MenuSystemKey(WPARAM k, bool repeat); void MenuSystem(ImDrawList* dl, const uik::MenuSpace& m, ImVec2 mouse, bool& click);
     void UpdatePlayRules();   // the rules he plays by now: the Player window's (game.txt), with what he wears added
-    void UiBar(ImDrawList* dl, ImVec2 a, ImVec2 b, float frac, float lagFrac, uint32_t top, uint32_t mid, uint32_t bottom, float s, int tips = 1);
     void OpenOptions(); void CloseOptions(); void OptionsApply(); void OptionsKey(WPARAM k, bool repeat); void OptionsAsk(int i); void OptionsRebindPoll(); void OptionsFrame(float dt, ImDrawList* inMenu = nullptr, const uik::MenuSpace* ms = nullptr);
     int openStep = -1; float openT = 0, openOut = -1, savingT = 0; bool openSeen = false, openingShown = false;   // the notes before the title (0 - 2, -1: over), since when, going since; the saving symbol's time left
     bool OpeningSeen(); void OpeningKey(); void OpeningFrame(float dt); void SavingSign(float dt);
@@ -589,7 +592,7 @@ struct App {
     std::string flowName; std::array<SaveGame, kSaveSlots> flowSaves; std::array<UiTex, kSaveSlots> flowSavePics;
     int journeySlot = -1; std::string heroName, heroTalentName; double playedSecs = 0;
     std::vector<std::string> loadTips; int loadTip = 0; ID3D11ShaderResourceView* fogNoise = nullptr;
-    void FlowOpen(TitleStep f); void FlowNewGame(int slot); void FlowBurn(bool newGame, int loadSlot); void FlowAfterStart(); bool FlowKey(WPARAM k, bool repeat); void FlowDraw(ImDrawList* dl, float dt);
+    void FlowOpen(TitleStep f); void FlowNewGame(int slot); void FlowBurn(bool newGame, int loadSlot); void FlowAfterStart(); bool FlowKey(WPARAM k, bool repeat); void FlowTop(ImDrawList* dl, const uik::MenuSpace& m, const char* above, const char* title, float a); std::vector<std::vector<std::array<int, 3>>> flowShapes; void FlowBrighter(ImDrawList* dl, const char* pic, ImVec2 c, float s, float by); void FlowDraw(ImDrawList* dl, float dt);
     void FlowReadSlots(); void SaveJourney(const char* why); bool LoadJourney(int slot); void StartJourney(); std::string RegionName() const;
     void UiLoadTex(const std::string& path, UiTex& t); void DrawLoadingLook(ImDrawList* dl, float vx, float vy, float cw, float ch); void TitleRebuild();
     void PickFinisherData();                     // a file dialog: copies the chosen finishers JSON into the project folder, then reads it
@@ -1565,7 +1568,7 @@ struct App {
     uint32_t heroLockId = 0; bool hudFinisherNow = false; int heroSwingSeen = -1; Move heroMoveSeen = Move::None;
     MinimapImage hudMapBuild, hudMapShown; int hudMapRow = 0, hudMapCX = 0, hudMapCZ = 0; bool hudMapDone = false; double hudMapAt = -10; ComPtr<ID3D11Texture2D> hudMapTx; ComPtr<ID3D11ShaderResourceView> hudMapSRV; std::vector<uint32_t> hudTexAvg;
     void GameHud(ImDrawList* dl); void HudVitals(ImDrawList* dl); void HudMinimap(ImDrawList* dl); void HudQuest(ImDrawList* dl); void HudCombat(ImDrawList* dl);
-    void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label = "FINISHER");
+    void HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1); void UiArrow(ImDrawList* dl, ImVec2 c, int dir, bool on, float s, float alpha = 1); void UiThinBar(ImDrawList* dl, ImVec2 a, float w, float v, float px, uint32_t rgb, float alpha = 1); void HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned); void HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label = "Finisher");
     void HudMinimapStep(); uint32_t TexAverage(int layer);   // a texture's average colour (0xAABBGGRR; 0 see-through all over), worked out once
     uint32_t HudColumn(int x, int z, int& h); void HudPickTarget(); bool SeesFrom(V3 eye, V3 at) const; bool HudTargetPos(V3& at) const;
     void HudStaminaStep(float dt, bool sprinting); bool QuestMarkerPos(V3& at) const;
@@ -1895,7 +1898,7 @@ struct App {
 
     // ================================================================== screenshot mode (--screenshots <folder>)
     std::string shotDir; bool quickLook = false;
-    void SaveShot(const std::string& path, std::vector<uint8_t>* keep = nullptr);
+    void SaveDraw(const std::string& path); void SaveShot(const std::string& path, std::vector<uint8_t>* keep = nullptr);
     void RunScreenshots();
     int RunPerfCheck();   // --perfcheck <folder>: the same views drawn the plain way and the fast way (branch expie-perf) - every pixel compared, what is sent counted, timed. 0: the same
     bool perfCheck = false; struct PerfRec { float x, y, z, size, eye[3], edge[6], sway; int have, sides, always, total, sent; bool on, sways; }; std::vector<PerfRec> perfRec;   // (each chunk and far group drawn, and why which sides)

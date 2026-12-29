@@ -1,6 +1,7 @@
 // app_talk.cpp : part of App (app.h) - talking to NPCs (talk.h; the designer's dialogue boxes, 2026-12-17): TALK in front of someone,
 // their line in the box (typing, pages, NEXT), answers that start or tick off a quest; who has been met is saved with the game
 #include "app.h"
+#include "uikit.h"
 
 void App::QuestStartBy(const std::string& id, const std::string& objective) {
         if (questLog.set(questBook, id, objective)) { const QuestDef* qd = questBook.find(id); Toast("New quest: " + (qd ? qd->name : id)); }
@@ -24,10 +25,10 @@ static uint32_t talkLetterAt(const TalkPage& p, int k) {   // the k-th letter's 
         return 0;
 }
 
-float App::TalkTextWidth(const std::string& s, bool key) const {   // (1080p pixels: the game font at 40 px; a key word drawn twice, 1 px apart)
+float App::TalkTextWidth(const std::string& s, bool key) const {   // (1080p pixels: the game font at 39 px; a key word drawn twice, 1 px apart)
         ImFont* f = fontGame ? fontGame : ImGui::GetFont();
         if (!f) { float n = 0; for (unsigned char c : s) if ((c & 0xC0) != 0x80) n++; return n * 20 + (key ? 1 : 0); }
-        return f->CalcTextSizeA(40.f, FLT_MAX, 0, s.c_str(), s.c_str() + s.size()).x + (key ? 1.f : 0.f);
+        return f->CalcTextSizeA(39.f, FLT_MAX, 0, s.c_str(), s.c_str() + s.size()).x + (key ? 1.f : 0.f);
     }
 
 int App::NpcTalkInReach() const {   // the NPC in front of him (2 blocks, within 60 degrees of where he faces) with something to say now
@@ -56,7 +57,7 @@ void App::TalkStart(int i) {
     }
 
 void App::TalkSay(const std::string& text) {
-        talk.pages = talkLayout(text, [this](const std::string& s, bool key) { return TalkTextWidth(s, key); }, 1260.f - 2 * 84.f);
+        talk.pages = talkLayout(text, [this](const std::string& s, bool key) { return TalkTextWidth(s, key); }, 1260.f - 2 * 66.f);
         talk.page = 0; talk.typed = 0; talk.sounded = -9; talk.choosing = false; talk.answers.clear(); talk.choice = 0;
     }
 
@@ -138,79 +139,48 @@ void App::HudFade(ImDrawList* dl, int fromVtx, float alpha) {
         }
     }
 
-// the designer's box (1920 x 1080, scaled with the height): a dark rounded box with an inner line and side diamonds, the name on an iron
-// plate on its top edge, the typed text (key words bright and bold), NEXT with a pulsing diamond, or the answers stacked on the right
+// the box (1920 x 1080, scaled with the height): stone in the iron frame, the name on an iron plate over its top edge, the typed text (key
+// words white and bold), Next with a pulsing mark on the bottom edge, or the answers as iron buttons on the right
 void App::TalkDraw(ImDrawList* dl) {
         if ((!talk.scene && (talk.npc < 0 || talk.npc >= (int)npcs.npcs.size())) || talk.pages.empty()) return;
         const float s = rh / 1080.f, W = (float)rw, H = (float)rh;
         int from = dl->VtxBuffer.Size;   // (all of it fades with talk.fade)
         ImFont* f = fontGame ? fontGame : ImGui::GetFont();
         auto C = [](uint32_t rgb, float a) { return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int)std::lround(std::clamp(a, 0.f, 1.f) * 255)); };
-        float bw = std::min(1260 * s, W - 80 * s), bh = 236 * s;
-        ImVec2 a(vx + (W - bw) * 0.5f, vy + H - 66 * s - bh), b(a.x + bw, a.y + bh);
-        for (int i = 6; i >= 1; i--) { float g = i * 3 * s; dl->AddRectFilled(ImVec2(a.x - g, a.y - g + 8 * s), ImVec2(b.x + g, b.y + g + 8 * s), C(0x000000, 0.045f), 22 * s + g); }   // (the soft shadow)
-        dl->AddRectFilled(a, b, IM_COL32(9, 9, 11, 199), 22 * s);
-        float in = 9 * s; dl->AddRect(ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), C(0xACACAC, 0.38f), 14 * s, 0, 1 * s);
-        UiDiamond(dl, ImVec2(a.x + in, (a.y + b.y) * 0.5f), 6 * s, C(0x6E6E6E, 1), C(0xACACAC, 0.8f), 1 * s);
-        UiDiamond(dl, ImVec2(b.x - in, (a.y + b.y) * 0.5f), 6 * s, C(0x6E6E6E, 1), C(0xACACAC, 0.8f), 1 * s);
-        {   // the name tag: an iron plate with pointed ends, half above the box, 50 px from its left end
-            std::string name = talk.scene ? talk.who : npcs.npcs[talk.npc].name; for (char& ch : name) ch = (char)std::toupper((unsigned char)ch);
-            float th = 44 * s, nw = SpacedWidth(22 * s, name.c_str(), 0.16f), L = a.x + 50 * s, R = L + nw + 2 * 40 * s, cy = a.y, p = th * 0.5f;
-            ImVec2 pts[6] = { ImVec2(L, cy), ImVec2(L + p, cy - p), ImVec2(R - p, cy - p), ImVec2(R, cy), ImVec2(R - p, cy + p), ImVec2(L + p, cy + p) };
-            dl->AddConvexPolyFilled(pts, 6, C(0x222224, 1));
-            dl->AddRectFilledMultiColor(ImVec2(L + p, cy - p), ImVec2(R - p, cy + p), C(0x2F2F31, 1), C(0x2F2F31, 1), C(0x151517, 1), C(0x151517, 1));
-            dl->AddTriangleFilled(pts[0], pts[1], pts[5], C(0x252527, 1)); dl->AddTriangleFilled(pts[3], pts[2], pts[4], C(0x252527, 1));
-            dl->AddPolyline(pts, 6, C(0xACACAC, 1), ImDrawFlags_Closed, 1 * s);
-            SpacedText(dl, 22 * s, ImVec2((L + R) * 0.5f, cy), C(0xECECEC, 1), name.c_str(), 0.16f, 0.5f);
-        }
+        const float bw = std::min(1260 * s, W - 80 * s), bh = 240 * s; const ImVec2 a(std::round(vx + (W - bw) * 0.5f), std::round(vy + H - 63 * s - bh)), b(a.x + bw, a.y + bh);
+        UiPanel(dl, a, b, s);
+        { const std::string name = talk.scene ? talk.who : npcs.npcs[talk.npc].name; const float nw = std::max(240 * s, UiCapsWidth(33 * s, name.c_str()) + 90 * s); if (!name.empty()) UiPlateBig(dl, ImVec2(a.x + 63 * s, a.y - 30 * s), ImVec2(a.x + 63 * s + nw, a.y + 36 * s), name.c_str(), 33 * s, s); }
         {   // the text, as far as it has typed
-            TalkPage typed = talkTyped(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)], (int)talk.typed);
-            float size = 40 * s, lh = size * 1.36f, y = a.y + (bh - 3 * lh) * 0.5f + (lh - size) * 0.5f;
+            const TalkPage typed = talkTyped(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)], (int)talk.typed);
+            const bool full = typed.size() > 2; const float size = 39 * s, lh = (full ? 48 : 51) * s; float y = a.y + (full ? 42 : 54) * s + (lh - size) * 0.5f;
             for (const TalkRow& r : typed) {
-                float x = a.x + 84 * s;
+                float x = a.x + 66 * s;
                 for (const TalkRun& u : r) {
                     const char* t0 = u.text.c_str(); const char* t1 = t0 + u.text.size();
                     if (u.key) { dl->AddText(f, size, ImVec2(x, y), C(0xFFFFFF, 1), t0, t1); dl->AddText(f, size, ImVec2(x + 1 * s, y), C(0xFFFFFF, 1), t0, t1); }
-                    else dl->AddText(f, size, ImVec2(x, y), C(0xD4D4D4, 1), t0, t1);
+                    else dl->AddText(f, size, ImVec2(x, y), C(uik::pal::text, 1), t0, t1);
                     x += f->CalcTextSizeA(size, FLT_MAX, 0, t0, t1).x + (u.key ? 1 * s : 0);
                 }
                 y += lh;
             }
         }
-        bool done = talk.typed >= talkLetters(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)]);
-        if (done) {   // NEXT (or CHOOSE) with the Use key at the lower right; the pulsing diamond on the bottom edge
-            std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            const char* word = talk.choosing ? "CHOOSE" : "NEXT";
-            float ww = SpacedWidth(18 * s, word, 0.16f), cw = std::max(SpacedWidth(15 * s, key.c_str(), 0.05f) + 16 * s, 30 * s), ry = b.y - 34 * s, rx = b.x - 44 * s;
-            UiKeyCap(dl, ImVec2(rx - ww - 10 * s - cw, ry), key.c_str(), s, 15);
-            SpacedText(dl, 18 * s, ImVec2(rx, ry), C(0xD4D4D4, 1), word, 0.16f, 1.f);
-            if (!talk.choosing) {
-                float pl = 0.5f + 0.5f * std::sin(talk.pulse / 1.2f * 6.2831853f); ImVec2 c((a.x + b.x) * 0.5f, b.y);
-                UiGlow(dl, c, 24 * s, 0xFFFFFF, 0.18f + 0.22f * pl);
-                UiDiamond(dl, c, (8 + 1.5f * pl) * s, C(0xFFFFFF, 0.25f + 0.35f * pl), C(0xFFFFFF, 1), 1.5f * s);
-            }
+        const bool done = talk.typed >= talkLetters(talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)]);
+        if (done) {   // Next (or Choose) with the Use key at the lower right; the pulsing mark on the bottom edge
+            const std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
+            const char* word = talk.choosing ? "Choose" : "Next"; const float ww = UiCapsWidth(24 * s, word), ry = b.y - (talk.pages[std::clamp(talk.page, 0, (int)talk.pages.size() - 1)].size() > 2 ? 36 : 51) * s, rx = b.x - 72 * s;
+            UiKeyCap(dl, ImVec2(std::round(rx - ww - 12 * s - UiKeyWidth(key.c_str(), s)), ry), key.c_str(), s); UiCaps(dl, 24 * s, ImVec2(rx, ry - 2 * s), C(0xC4BDAE, 1), word, 1);
+            if (!talk.choosing) { const float pl = 0.5f + 0.5f * std::sin(talk.pulse / 1.2f * 6.2831853f); IronMark(dl, "mark_quest", ImVec2((a.x + b.x) * 0.5f, b.y - 9 * s + std::round(pl * 2) * bigPixel(s)), s); }   // (it bobs, by whole pixels)
         }
-        if (talk.choosing && talk.npc >= 0) {   // the answers, stacked on the right: the picked one white and glowing, with a diamond each side
-            const NpcDef& n = npcs.npcs[talk.npc];
-            ImVec2 m = ImGui::GetIO().MousePos; bool moved = ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0, mouseOk = !paused && !menuOn;   // (a menu over the box: its clicks are the menu's)
+        if (talk.choosing && talk.npc >= 0) {   // the answers, stacked on the right: the picked one's iron lit
+            const NpcDef& n = npcs.npcs[talk.npc]; const ImVec2 m = ImGui::GetIO().MousePos; const bool moved = ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0, mouseOk = !paused && !menuOn;   // (a menu over the box: its clicks are the menu's)
+            float wide = 540 * s; auto textOf = [&](int i) -> const std::string* { if (talk.line < 0 || talk.line >= (int)n.lines.size()) return nullptr; const int ai = talk.answers[i]; return ai < 0 || ai >= (int)n.lines[talk.line].answers.size() ? nullptr : &n.lines[talk.line].answers[ai].text; };
+            for (int i = 0; i < (int)talk.answers.size(); i++) if (const std::string* t = textOf(i)) wide = std::max(wide, SpacedWidth(34 * s, t->c_str(), 0) + 84 * s); wide = std::min(wide, W * 0.55f);
             for (int i = 0; i < (int)talk.answers.size(); i++) {
-                if (talk.line < 0 || talk.line >= (int)n.lines.size()) break;
-                int ai = talk.answers[i]; if (ai < 0 || ai >= (int)n.lines[talk.line].answers.size()) continue;
-                const std::string& txt = n.lines[talk.line].answers[ai].text;
-                ImVec2 p0(vx + W - 150 * s - 500 * s, vy + (330 + i * (70 + 18)) * s), p1(p0.x + 500 * s, p0.y + 70 * s);
-                bool over = mouseOk && m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y;
+                const std::string* txt = textOf(i); if (!txt) continue; const float x1 = vx + W - 150 * s; const ImVec2 p0(std::round(x1 - wide), std::round(vy + (330 + i * 84) * s)), p1(x1, p0.y + 75 * s);
+                const bool over = mouseOk && m.x >= p0.x && m.x < p1.x && m.y >= p0.y && m.y < p1.y;
                 if (over && moved && talk.choice != i) { talk.choice = i; UiSnd(&PlayerSounds::uiHover); }
-                bool pick = talk.choice == i;
-                dl->AddRectFilled(p0, p1, IM_COL32(9, 9, 11, 190), 6 * s);
-                if (pick) { for (int g = 3; g >= 1; g--) dl->AddRect(ImVec2(p0.x - g * 2 * s, p0.y - g * 2 * s), ImVec2(p1.x + g * 2 * s, p1.y + g * 2 * s), C(0xFFFFFF, 0.07f), (6 + g * 2) * s, 0, 2 * s);
-                            dl->AddRect(p0, p1, C(0xFFFFFF, 1), 6 * s, 0, 1.5f * s);
-                            UiDiamond(dl, ImVec2(p0.x - 16 * s, (p0.y + p1.y) * 0.5f), 6 * s, C(0xFFFFFF, 1)); UiDiamond(dl, ImVec2(p1.x + 16 * s, (p0.y + p1.y) * 0.5f), 6 * s, C(0xFFFFFF, 1)); }
-                else dl->AddRect(p0, p1, C(0xACACAC, 0.45f), 6 * s, 0, 1 * s);
-                float size = 30 * s, ty = (p0.y + p1.y) * 0.5f - size * 0.5f; const char* t0 = txt.c_str(); const char* t1 = t0 + txt.size();
-                dl->PushClipRect(p0, p1, true);
-                if (pick) { dl->AddText(f, size, ImVec2(p0.x + 34 * s, ty), C(0xFFFFFF, 1), t0, t1); dl->AddText(f, size, ImVec2(p0.x + 34 * s + 1 * s, ty), C(0xFFFFFF, 1), t0, t1); }
-                else dl->AddText(f, size, ImVec2(p0.x + 34 * s, ty), C(0xA6A6A6, 1), t0, t1);
-                dl->PopClipRect();
+                const bool pick = talk.choice == i; IronBox(dl, pick ? "button_on" : "button", p0, p1, s);
+                const float room = wide - 66 * s, tw = SpacedWidth(34 * s, txt->c_str(), 0), size = 34 * s * std::min(1.f, room / std::max(1.f, tw)); SpacedText(dl, size, ImVec2((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f - 3 * s), pick ? C(0xFFFFFF, 1) : C(0xBDB6A8, 1), txt->c_str(), 0, 0.5f);
                 if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && talk.on) { HudFade(dl, from, talk.fade); talkClickHold = true; TalkPick(i); return; }
             }
         }

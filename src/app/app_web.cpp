@@ -99,82 +99,89 @@ void App::WebConfirm() {
     }
 
 // ---------------------------------------------------------------- the Skills tab
-static void ringOf(ImDrawList* dl, ImVec2 c, float r, ImU32 fill, ImU32 line, float th) { dl->AddCircleFilled(c, r, fill, 28); dl->AddCircle(c, r, line, 28, th); }
-static std::vector<std::string> wrapText(App* a, const std::string& text, float size, float width) {
-    std::vector<std::string> out; std::string line, word; std::istringstream f(text);
-    while (f >> word) { std::string t = line.empty() ? word : line + " " + word; if (!line.empty() && a->SpacedWidth(size, t.c_str(), 0.01f) > width) { out.push_back(line); line = word; } else line = t; }
-    if (!line.empty()) out.push_back(line); return out;
-}
 void App::WebView(bool whole) {   // the whole tree, or what he has lit
         if (whole) { webZoom = 0.36f; webMid = { 0, 0 }; return; }
         float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f; for (const WebNode& n : skillWeb.nodes) if (webProg.has(n.id)) { x0 = std::min(x0, n.x); x1 = std::max(x1, n.x); y0 = std::min(y0, n.y); y1 = std::max(y1, n.y); }
         if (x0 > x1) { WebView(true); return; } webMid = { (x0 + x1) * 0.5f, (y0 + y1) * 0.5f }; webZoom = std::clamp(std::min(1100.f / (x1 - x0 + 520), 700.f / (y1 - y0 + 420)), 0.36f, 1.15f);
     }
-void App::MenuWeb(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click) {
-        const float s = m.s, X0 = 72, Y0 = 148, X1 = 1428, Y1 = 1008; const ImGuiIO& io = ImGui::GetIO(); const bool may = WebMayLight(); const int left = bag.gold - webProg.cost(skillWeb);
+void App::MenuWeb(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& click) {   // on the dark wall itself, the chosen skill in a panel beside it
+        const float s = m.s, gp = bigPixel(s), X0 = 0, Y0 = 150, X1 = 1428, Y1 = 1014; const ImGuiIO& io = ImGui::GetIO(); const bool may = WebMayLight(); const int left = bag.gold - webProg.cost(skillWeb);
         if (webSel < 0 || webSel >= (int)skillWeb.nodes.size()) { webSel = std::max(0, skillWeb.find(webProg.start)); WebView(false); }
+        // ---- what lies over the tree takes the mouse first
+        struct B { float x, y, w; const char* t; int what; }; const B bs[] = { { 72, 159, 54, "+", 0 }, { 132, 159, 54, "-", 1 }, { 192, 159, 159, "Whole tree", 2 }, { 357, 159, 135, "My path", 3 } }; int overB = -1;
+        for (int i = 0; i < 4; i++) if (menuMouse && inRectM(mouse, bs[i].x, bs[i].y, bs[i].w, 48)) overB = i;
+        const bool overBox = overB >= 0 || inRectM(mouse, 72, 219, 240, 222);
         // ---- the web: the wheel zooms where the pointer is, dragging moves it
-        const bool in = inRectM(mouse, X0, Y0, X1 - X0, Y1 - Y0); const ImVec2 mid((X0 + X1) * 0.5f, (Y0 + Y1) * 0.5f);
-        if (in && io.MouseWheel != 0) { const ImVec2 at(webMid.x + (mouse.x - mid.x) / webZoom, webMid.y + (mouse.y - mid.y) / webZoom); webZoom = std::clamp(webZoom * std::pow(1.15f, io.MouseWheel), 0.3f, 1.8f); webMid = { at.x - (mouse.x - mid.x) / webZoom, at.y - (mouse.y - mid.y) / webZoom }; }
+        const bool in = inRectM(mouse, X0, Y0, X1 - X0, Y1 - Y0) && !overBox; const ImVec2 mid(750, 580); auto zoomAt = [&](float by, ImVec2 q) { const ImVec2 at(webMid.x + (q.x - mid.x) / webZoom, webMid.y + (q.y - mid.y) / webZoom); webZoom = std::clamp(webZoom * by, 0.3f, 1.8f); webMid = { at.x - (q.x - mid.x) / webZoom, at.y - (q.y - mid.y) / webZoom }; };
+        if (in && io.MouseWheel != 0) zoomAt(std::pow(1.15f, io.MouseWheel), mouse);
         if (in && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { webDrag = true; webDragged = 0; } if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) webDrag = false;
         if (webDrag) { webDragged += std::fabs(io.MouseDelta.x) + std::fabs(io.MouseDelta.y); if (webDragged > 6) { webMid.x -= io.MouseDelta.x / s / webZoom; webMid.y -= io.MouseDelta.y / s / webZoom; } }
         webMid.x = std::clamp(webMid.x, -1600.f, 1600.f); webMid.y = std::clamp(webMid.y, -1250.f, 1250.f);
-        UiPanel(dl, m.P(X0, Y0), m.P(X1, Y1), s); dl->PushClipRect(m.P(X0 + 6, Y0 + 6), m.P(X1 - 6, Y1 - 6), true);
-        const float z = webZoom, k = std::clamp(z, 0.42f, 1.2f); auto P = [&](float x, float y) { return m.P(mid.x + (x - webMid.x) * z, mid.y + (y - webMid.y) * z); };
-        auto size = [&](const WebNode& n) { return (n.kind == WebNode::Start ? 30.f : n.kind == WebNode::Vow ? 24.f : n.kind == WebNode::Big ? 21.f : 11.f) * k; };
-        UiCrest(dl, P(0, 0), 74 * z * s, col(pal::crest, 0.5f));
+        if (overB >= 0 && click) { click = false; if (overB == 0) zoomAt(1.25f, mid); else if (overB == 1) zoomAt(0.8f, mid); else WebView(overB == 2); UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); }
+        dl->PushClipRect(ImVec2(std::min(m.P(0, 0).x, vx), m.P(0, Y0).y), m.P(X1, Y1), true);
+        const float z = webZoom; auto P = [&](float x, float y) { return m.P(mid.x + (x - webMid.x) * z, mid.y + (y - webMid.y) * z); };
+        // (how many screen pixels one of a node's picture pixels gets: whole, so all of them stay sharp)
+        auto big = [&](float world, int pic) { return std::max(1.f, std::round(world * z * s / pic)); };
+        const float pS = big(35.4f, 13), pB = big(67.2f, 26), pV = big(77.5f, 28), pSt = big(92, 36);
+        auto half = [&](const WebNode& n) { return n.kind == WebNode::Start ? pSt * 18 : n.kind == WebNode::Vow ? pV * 14 : n.kind == WebNode::Big ? pB * 13 : pS * 6.5f; };
         for (const auto& l : skillWeb.links) {
             const WebNode &a = skillWeb.nodes[l.first], &b = skillWeb.nodes[l.second]; const int lit = (webProg.has(a.id) ? 1 : 0) + (webProg.has(b.id) ? 1 : 0); const bool dead = !a.ready || !b.ready;
-            dl->AddLine(P(a.x, a.y), P(b.x, b.y), lit == 2 ? col(kLight, 0.95f) : lit == 1 && !dead ? col(0xA59F93, 0.75f) : col(kDim, dead ? 0.16f : 0.45f), (lit == 2 ? 4.f : 2.f) * std::max(0.6f, k) * s);
+            dl->AddLine(P(a.x, a.y), P(b.x, b.y), lit == 2 ? col(0xE2DDCD) : lit == 1 && !dead ? col(0x7F828B) : col(0x3B3D43, dead ? 0.45f : 1.f), std::max(2.f, std::round((lit == 2 ? 10.f : 7.f) * z * s)));
         }
-        int hov = -1; std::vector<std::pair<int, float>> names;
+        { const float k = std::max(1.f, std::round(150 * z * s / 52)); IronMark(dl, "crest_mid", P(0, 0), s, IM_COL32_WHITE, k / gp); }
+        int hov = -1; std::vector<std::pair<int, float>> names; static const char* kPic[4] = { "node_small_", "node_big_", "node_vow_", "node_start_" };
         for (int i = 0; i < (int)skillWeb.nodes.size(); i++) {
-            const WebNode& n = skillWeb.nodes[i]; const ImVec2 c = P(n.x, n.y); const float r = size(n) * s; const bool lit = webProg.lit.count(n.id) > 0, wait = !lit && webProg.has(n.id), can = n.ready && !lit && !wait && webProg.reached(skillWeb, i);
-            if (in && menuMouse) { const float dx = io.MousePos.x - c.x, dy = io.MousePos.y - c.y, R = std::max(r, 13 * s) + 3 * s; if (dx * dx + dy * dy < R * R) hov = i; }
-            if (c.x < m.P(X0, 0).x - 60 || c.x > m.P(X1, 0).x + 60 || c.y < m.P(0, Y0).y - 60 || c.y > m.P(0, Y1).y + 60) continue;
-            const ImU32 fill = lit ? col(kLight) : wait ? col(0xC9A860) : col(0x15130F, n.ready ? 0.95f : 0.6f), line = lit ? col(0xFFFFFF) : wait ? col(0xF2D79A) : can ? col(kLight) : col(kDim, n.ready ? 0.9f : 0.28f); const float th = (can ? 2.4f : 1.6f) * s;
-            if (lit || wait) UiGlow(dl, c, r * 2.2f, wait ? 0xE3A65A : 0xF4EFE2, 0.28f);
-            if (n.kind == WebNode::Start) { ringOf(dl, c, r, fill, line, 3 * s); dl->AddCircle(c, r * 0.72f, lit ? col(0x2C1D10, 0.7f) : line, 28, 1.5f * s); }
-            else if (n.kind == WebNode::Vow) { dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), fill); dl->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), line, 0, 0, th); dl->AddRect(ImVec2(c.x - r * 0.68f, c.y - r * 0.68f), ImVec2(c.x + r * 0.68f, c.y + r * 0.68f), lit || wait ? col(0x2C1D10, 0.7f) : line, 0, 0, 1.2f * s); }
-            else if (n.kind == WebNode::Big) UiDiamond(dl, c, r * 1.15f, fill, line, th); else ringOf(dl, c, r, fill, line, th);
+            const WebNode& n = skillWeb.nodes[i]; const ImVec2 c0 = P(n.x, n.y), c(std::round(c0.x), std::round(c0.y)); const float r = half(n); const bool lit = webProg.lit.count(n.id) > 0, wait = !lit && webProg.has(n.id), can = n.ready && !lit && !wait && webProg.reached(skillWeb, i);
+            if (in && menuMouse) { const float dx = io.MousePos.x - c.x, dy = io.MousePos.y - c.y, R = std::max(r, 15 * s) + 3 * s; if (dx * dx + dy * dy < R * R) hov = i; }
+            if (c.x < m.P(X0, 0).x - 400 || c.x > m.P(X1, 0).x + 60 || c.y < m.P(0, Y0).y - 60 || c.y > m.P(0, Y1).y + 60) continue;
+            const int t = n.kind == WebNode::Start ? 3 : n.kind == WebNode::Vow ? 2 : n.kind == WebNode::Big ? 1 : 0; const float px = t == 3 ? pSt : t == 2 ? pV : t == 1 ? pB : pS; const std::string pic = std::string(kPic[t]) + (wait ? "3" : lit ? "2" : can ? "1" : "0");
+            IronMark(dl, pic.c_str(), c, s, IM_COL32(255, 255, 255, n.ready ? 255 : 110), px / gp);
             if (n.kind == WebNode::Start || !n.mark.empty()) {   // a sword in it: a new attack (a finisher: point down)
-                const ImU32 q = lit || wait ? col(0x2C1D10) : line; const float h = r * 0.62f, d = n.mark == "finisher" ? -1.f : 1.f; dl->AddLine(ImVec2(c.x, c.y - h * d), ImVec2(c.x, c.y + h * d), q, 2.2f * k * s); dl->AddLine(ImVec2(c.x - h * 0.5f, c.y + h * 0.42f * d), ImVec2(c.x + h * 0.5f, c.y + h * 0.42f * d), q, 2.2f * k * s);
+                const ImU32 q = lit || wait ? col(0x101014) : col(can ? 0xE3E3E3 : 0x8B867B); const float h = std::round(r * 0.46f), w = px, d = n.mark == "finisher" ? -1.f : 1.f, g = c.y + std::round(h * 0.38f) * d; dl->AddRectFilled(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), q); dl->AddRectFilled(ImVec2(c.x - 3 * w, g - w), ImVec2(c.x + 3 * w, g + w), q);
             }
-            if (i == webSel) { const float q = r + 9 * s; dl->AddRect(ImVec2(c.x - q, c.y - q), ImVec2(c.x + q, c.y + q), col(kLight), 0, 0, 2 * s); }
+            if (i == webSel) { const float q = std::round(r + 4 * gp); UiSquare(dl, ImVec2(c.x - q, c.y - q), ImVec2(c.x + q, c.y + q), gp, col(pal::textBright)); }
             const bool name = n.ready && (n.kind == WebNode::Start || n.kind == WebNode::Vow || (n.kind == WebNode::Big && (z >= 0.55f || lit || wait)) || z >= 1.0f); if (name || i == webSel) names.push_back({ i, r });
         }
-        for (const auto& q : names) { const WebNode& n = skillWeb.nodes[q.first]; const ImVec2 c = P(n.x, n.y); const float y = c.y + q.second * (n.kind == WebNode::Big ? 1.15f : 1.f) + 17 * s; const std::string t = n.ready ? n.name : "Not open yet"; SpacedText(dl, 17 * s, ImVec2(c.x + 1.5f * s, y + 2 * s), col(0x000000, 0.8f), t.c_str(), 0.01f); SpacedText(dl, 17 * s, ImVec2(c.x, y), col(webProg.has(n.id) || q.first == webSel ? 0xFFFFFF : 0xDCD6C8), t.c_str(), 0.01f); }
+        for (const auto& q : names) {
+            const WebNode& n = skillWeb.nodes[q.first]; const ImVec2 c = P(n.x, n.y); const float size = (n.kind == WebNode::Small ? 17 : 19) * s, y = c.y + q.second + 15 * s; const std::string t = n.ready ? n.name : "Not open yet"; const float w = SpacedWidth(size, t.c_str(), 0) * 0.5f + 6 * s;
+            dl->AddRectFilled(ImVec2(std::round(c.x - w), std::round(y - 11 * s)), ImVec2(std::round(c.x + w), std::round(y + 12 * s)), col(0x0D0C0C, 0.78f)); SpacedText(dl, size, ImVec2(c.x, y), col(webProg.has(n.id) || q.first == webSel ? 0xFFFFFF : 0xBDBDBD, n.ready ? 1.f : 0.6f), t.c_str(), 0);
+        }
         dl->PopClipRect();
-        // ---- his attributes, how many are lit; what he has chosen but not confirmed
+        for (int i = 0; i < 4; i++) UiButton(dl, m.P(bs[i].x, bs[i].y), m.P(bs[i].x + bs[i].w, bs[i].y + 48), i == overB, bs[i].t, 23 * s, s);
+        // ---- his attributes; what he has chosen but not confirmed counts already
         std::array<int, AttrCount> up{}; for (const std::string& id : webProg.pending) { const int n = skillWeb.find(id); if (n >= 0) for (int a = 0; a < AttrCount; a++) up[a] += skillWeb.nodes[n].attrs[a]; }
-        dl->AddRectFilled(m.P(X0 + 18, Y0 + 18), m.P(X0 + 268, Y0 + 212), col(0x0E0C0A, 0.82f)); float y = Y0 + 42;
-        for (int a = 0; a < 5; a++) { SpacedText(dl, 18 * s, m.P(X0 + 34, y), col(0xA59F93), kAttr[a], 0.01f, 0); const std::string v = std::to_string(bag.attrTotal(items, a) + up[a]); SpacedText(dl, 19 * s, m.P(X0 + 252, y), col(up[a] ? kBetter : 0xF4EFE2), v.c_str(), 0.01f, 1); y += 27; }
-        SpacedText(dl, 18 * s, m.P(X0 + 34, y + 6), col(0xA59F93), "Skills lit", 0.01f, 0); SpacedText(dl, 19 * s, m.P(X0 + 252, y + 6), col(0xF4EFE2), std::to_string(webProg.count()).c_str(), 0.01f, 1);
-        auto button = [&](float x, float yy, float w, const char* t) { const bool over = inRectM(mouse, x, yy, w, 40) && menuMouse; dl->AddRectFilled(m.P(x, yy), m.P(x + w, yy + 40), col(over ? 0x3A352C : 0x1B1814, 0.95f)); dl->AddRect(m.P(x, yy), m.P(x + w, yy + 40), col(0xA59F93, over ? 0.9f : 0.45f), 0, 0, 1.5f * s); SpacedText(dl, 18 * s, m.P(x + w * 0.5f, yy + 20), col(0xDCD6C8), t, 0.03f); if (over) hov = -1; if (over && click) { click = false; webDrag = false; return true; } return false; };
-        if (button(X0 + 18, Y1 - 58, 150, "Whole tree")) WebView(true); if (button(X0 + 178, Y1 - 58, 130, "My path")) WebView(false);
-        if (!may) SpacedText(dl, 19 * s, m.P((X0 + X1) * 0.5f, Y0 + 34), col(0xE3A65A), "Skills are lit at a shrine or a lit beacon", 0.02f);
+        IronBox(dl, "slab", m.P(72, 219), m.P(312, 441), s); UiCaps(dl, 21 * s, m.P(96, 246), col(pal::textMuted), "Attributes", 0); float y = 281;
+        for (int a = 0; a < 5; a++) { SpacedText(dl, 21 * s, m.P(96, y), col(up[a] ? 0xFFFFFF : 0xC8C8C8), kAttr[a], 0, 0); const std::string v = std::to_string(bag.attrTotal(items, a) + up[a]); SpacedText(dl, 21 * s, m.P(288, y), col(up[a] ? kBetter : pal::textBright), v.c_str(), 0, 1); y += 30; }
+        if (!may) { const char* t = "Skills are lit at a shrine or a lit beacon"; const float w = SpacedWidth(23 * s, t, 0) / s + 66; IronBox(dl, "slab", m.P(750 - w * 0.5f, 159), m.P(750 + w * 0.5f, 210), s); SpacedText(dl, 23 * s, m.P(750, 184), col(pal::textBright), t, 0); }
         // (a click on a skill picks it - let go without dragging; the chosen one again lights it)
         if (in && click) click = false; if (in && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && webDragged <= 6 && hov >= 0) { if (hov == webSel) WebLight(); else { webSel = hov; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); } }
         // ---- the chosen one
-        const float px = 1460, pw = 388; UiPanel(dl, m.P(px, Y0), m.P(px + pw, Y1), s); const WebNode& n = skillWeb.nodes[webSel]; const float tx = px + 28, tw = (pw - 56) * s; y = Y0 + 40;
-        static const char* kinds[] = { "SKILL", "GREAT SKILL", "VOW", "THE BEGINNING" }; std::string kd = n.mark == "attack" ? "NEW ATTACK" : n.mark == "finisher" ? "NEW FINISHER" : kinds[n.kind]; const std::string road = n.road == "duelist" ? "The Duelist" : n.road == "heavy" ? "The Heavy" : n.road == "wall" ? "The Wall" : n.branch.empty() ? "" : std::string(1, (char)std::toupper(n.branch[0])) + n.branch.substr(1);
-        SpacedText(dl, 15 * s, m.P(tx, y), col(0xA59F93), kd.c_str(), 0.12f, 0); SpacedText(dl, 16 * s, m.P(px + pw - 28, y), col(0xA59F93), road.c_str(), 0.02f, 1); y += 40;
-        for (const std::string& l : wrapText(this, n.ready ? n.name : "Not open yet", 32 * s, tw)) { SpacedText(dl, 32 * s, m.P(tx, y), col(0xFFFFFF), l.c_str(), 0.01f, 0); y += 38; } y += 8;
-        for (const std::string& l : wrapText(this, n.ready ? n.effect : "This part of the tree is still being made.", 22 * s, tw)) { SpacedText(dl, 22 * s, m.P(tx, y), col(0xDCD6C8), l.c_str(), 0.01f, 0); y += 30; } y += 14;
-        if (n.ready && !n.price.empty()) {   // a vow: what it takes
-            const std::vector<std::string> ls = wrapText(this, n.price, 20 * s, tw - 28 * s); const float h = 46 + ls.size() * 27.f; dl->AddRectFilled(m.P(tx, y), m.P(px + pw - 28, y + h), col(0x3A1512, 0.9f)); dl->AddRect(m.P(tx, y), m.P(px + pw - 28, y + h), col(kWorse, 0.8f), 0, 0, 1.5f * s);
-            SpacedText(dl, 14 * s, m.P(tx + 14, y + 20), col(kWorse), "THE PRICE", 0.12f, 0); float q = y + 46; for (const std::string& l : ls) { SpacedText(dl, 20 * s, m.P(tx + 14, q), col(0xF4EFE2), l.c_str(), 0.01f, 0); q += 27; } y += h + 22;
+        const float px = 1452, pw = 396, tx = px + 39, R = px + pw - 39, tw = (R - tx) * s; UiPanel(dl, m.P(px, 162), m.P(px + pw, 1008), s); const WebNode& n = skillWeb.nodes[webSel];
+        static const char* kinds[] = { "Small skill", "Great skill", "Vow", "Where you begin" }; const std::string road = n.road == "duelist" ? "The Duelist" : n.road == "heavy" ? "The Heavy" : n.road == "wall" ? "The Wall" : n.branch.empty() ? "" : std::string(1, (char)std::toupper(n.branch[0])) + n.branch.substr(1);
+        const std::string kd = std::string(n.mark == "attack" ? "New attack" : n.mark == "finisher" ? "New finisher" : kinds[n.kind]) + (road.empty() || n.kind == WebNode::Start ? "" : ", " + road);
+        { const float w = UiCapsWidth(20 * s, kd.c_str()); UiCaps(dl, 20 * s * std::min(1.f, tw / std::max(1.f, w)), m.P(tx, 216), col(pal::textMuted), kd.c_str(), 0); } y = 252;
+        for (const std::string& l : UiWrap(n.ready ? n.name : "Not open yet", 33 * s, tw)) { UiCaps(dl, 31 * s, m.P(tx, y), col(0xF0F0F0), l.c_str(), 0); y += 36; } y += 3; UiRule(dl, m.P(tx, y), tw, s); y += 36;
+        for (const std::string& l : UiWrap(n.ready ? n.effect : "This part of the tree is still being made.", 25 * s, tw)) { SpacedText(dl, 25 * s, m.P(tx, y), col(0xF0F0F0), l.c_str(), 0, 0); y += 32; } y += 6;
+        bool any = false; int na = 0; for (int a = 0; a < AttrCount; a++) { any |= n.attrs[a] != 0; na += n.attrs[a] != 0; }
+        if (n.ready && any) {
+            const float h = 48 + na * 31.f; IronBox(dl, "slot_full", m.P(tx, y), m.P(R, y + h), s); UiCaps(dl, 21 * s, m.P(tx + 16, y + 24), col(pal::textMuted), "Raises", 0); float q = y + 55;
+            for (int a = 0; a < AttrCount; a++) if (n.attrs[a]) { const std::string t = "+" + std::to_string(n.attrs[a]) + " " + kAttr[a]; SpacedText(dl, 23 * s, m.P(tx + 16, q), col(0xFFFFFF), t.c_str(), 0, 0); q += 31; } y += h + 18;
         }
-        bool any = false; for (int a = 0; a < AttrCount; a++) any |= n.attrs[a] != 0;
-        if (n.ready && any) { SpacedText(dl, 14 * s, m.P(tx, y), col(0xA59F93), "RAISES", 0.12f, 0); y += 30; for (int a = 0; a < AttrCount; a++) if (n.attrs[a]) { const std::string t = "+" + std::to_string(n.attrs[a]) + " " + kAttr[a]; SpacedText(dl, 21 * s, m.P(tx, y), col(kBetter), t.c_str(), 0.01f, 0); y += 30; } y += 12; }
+        if (n.ready && !n.price.empty()) {   // a vow: what it takes
+            const std::vector<std::string> ls = UiWrap(n.price, 22 * s, tw - 32 * s); const float h = 48 + ls.size() * 28.f; dl->AddRectFilled(m.P(tx, y), m.P(R, y + h), col(0x2A100E)); UiSquare(dl, m.P(tx, y), m.P(R, y + h), gp, col(0x5C2A24));
+            UiCaps(dl, 21 * s, m.P(tx + 16, y + 24), col(0xF0B9B3), "The price", 0); float q = y + 54; for (const std::string& l : ls) { SpacedText(dl, 22 * s, m.P(tx + 16, q), col(0xF0B9B3), l.c_str(), 0, 0); q += 28; } y += h + 18;
+        }
+        // ---- what can be done with it: three buttons, each with its key
         const bool lit = webProg.lit.count(n.id) > 0, wait = !lit && webProg.has(n.id); std::string why; const bool can = may && webProg.canLight(skillWeb, webSel, bag.gold, why); if (!may && !lit) why = "Only at a shrine or a lit beacon";
-        dl->AddLine(m.P(tx, y), m.P(px + pw - 28, y), col(0xA59F93, 0.4f), 1.5f * s); y += 30;
-        if (lit) SpacedText(dl, 22 * s, m.P(tx, y), col(0xFFFFFF), "Lit", 0.01f, 0); else if (wait) SpacedText(dl, 22 * s, m.P(tx, y), col(0xE3A65A), "Chosen, not confirmed", 0.01f, 0);
-        else if (n.ready) { const int c = webProg.nextPrice(skillWeb, webSel); SpacedText(dl, 22 * s, m.P(tx, y), col(0xDCD6C8), "Costs", 0.01f, 0); const std::string t = std::to_string(c) + " Lumen"; SpacedText(dl, 22 * s, m.P(px + pw - 28, y), col(c <= left ? 0xF4EFE2 : kWorse), t.c_str(), 0.01f, 1); }
-        y = Y1 - 176; const bool padOn = padLast && pad.connected; (void)padOn;
-        auto key = [&](const char* q, const std::string& t, bool on) { const float kw = UiKeyCap(dl, m.P(tx, y), q, s, 17) / s; float yy = y; const std::vector<std::string> ls = wrapText(this, t, 19 * s, tw - (kw + 12) * s); for (const std::string& l : ls) { SpacedText(dl, 19 * s, m.P(tx + kw + 12, yy), col(0xDCD6C8, on ? 1.f : 0.45f), l.c_str(), 0.01f, 0); yy += 23; } y += 42 + (ls.size() > 1 ? 14.f : 0.f); };
-        key("F", can ? "Light it" : lit || wait ? "Light it" : why, can); key("X", "Take the last one back", !webProg.pending.empty());
-        key("ENTER", webProg.pending.empty() ? "Confirm" : "Confirm " + std::to_string(webProg.pending.size()) + " for " + std::to_string(webProg.cost(skillWeb)) + " Lumen", !webProg.pending.empty());
+        const std::string state = lit ? "Lit" : wait ? "Not confirmed yet" : !n.ready ? "" : can ? "Can light now" : why; { std::vector<std::string> ls = UiWrap(state, 21 * s, tw); float q = 748 - ((float)ls.size() - 1) * 26; for (const std::string& l : ls) { SpacedText(dl, 21 * s, m.P(tx, q), col(can ? pal::better : pal::textMuted), l.c_str(), 0, 0); q += 26; } }
+        auto act = [&](float yy, const char* k, const std::string& t, bool on, uint32_t rgb = 0) {
+            const bool over = on && menuMouse && inRectM(mouse, tx - 9, yy, R - tx + 18, 63); UiButton(dl, m.P(tx - 9, yy), m.P(R + 9, yy + 63), on && (over || rgb), "", 0, s, on ? 1.f : 0.7f); const float kw = UiKeyWidth(k, s), room = tw - kw - 36 * s, w = UiCapsWidth(25 * s, t.c_str()); UiKeyCap(dl, m.P(tx + 12, yy + 29), k, s, on ? 1.f : 0.6f);
+            UiCaps(dl, 25 * s * std::min(1.f, room / std::max(1.f, w)), ImVec2(m.P(tx + 24, 0).x + kw, m.P(0, yy + 29).y), col(on ? (rgb ? rgb : pal::text) : 0x8C867A), t.c_str(), 0); const bool hit = over && click; if (hit) click = false; return hit;
+        };
+        const int c = !lit && !wait && n.ready ? webProg.nextPrice(skillWeb, webSel) : 0; const int np = (int)webProg.pending.size();
+        if (act(774, "F", c > 0 ? "Light it: " + std::to_string(c) + " Lumen" : "Light it", can, 0xFFFFFF)) WebLight();
+        if (act(846, "X", "Take one back", np > 0) && webProg.takeBack()) UiSnd(&PlayerSounds::pauseBack, &PlayerSounds::uiBack);
+        if (act(918, "Enter", np ? "Confirm " + std::to_string(np) + (np > 1 ? " skills" : " skill") : "Confirm", np > 0, np ? 0xFFFFFF : 0)) WebConfirm(); (void)left;
     }
 bool App::MenuWebKey(WPARAM k, bool repeat) {
         const int dx = (k == VK_LEFT || k == 'A') ? -1 : (k == VK_RIGHT || k == 'D') ? 1 : 0, dy = (k == VK_UP || k == 'W') ? -1 : (k == VK_DOWN || k == 'S') ? 1 : 0;

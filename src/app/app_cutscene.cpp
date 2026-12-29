@@ -131,9 +131,9 @@ void App::SceneDraw(ImDrawList* dl) {   // his name, how to skip it, the black
                 SpacedText(dl, 92 * s, ImVec2(cx + 3 * s, y + 14 * s + 3 * s), col(0, 0, 0, 0.85f * a), c.big.c_str(), wide); SpacedText(dl, 92 * s, ImVec2(cx, y + 14 * s), col(214, 44, 32, a), c.big.c_str(), wide);
             }
             if (scene.maySkip && f < c.end - 30) {
-                const std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Jump)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Jump][0]); const float a = scene.held > 0 ? 1.f : 0.55f, y = vy + 62 * s, rx = vx + (float)rw - 60 * s, ww = SpacedWidth(18 * s, "HOLD TO SKIP", 0.16f), cw = std::max(SpacedWidth(15 * s, key.c_str(), 0.05f) + 16 * s, 30 * s);
-                UiKeyCap(dl, ImVec2(rx - ww - 10 * s - cw, y), key.c_str(), s, 15); SpacedText(dl, 18 * s, ImVec2(rx, y), col(212, 212, 212, a), "HOLD TO SKIP", 0.16f, 1.f);
-                if (scene.held > 0) dl->AddRectFilled(ImVec2(rx - ww, y + 16 * s), ImVec2(rx - ww + ww * (float)std::min(1.0, scene.held / 0.6), y + 19 * s), col(236, 230, 218, 0.95f));
+                const std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Jump)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Jump][0]); const float a = scene.held > 0 ? 1.f : 0.55f, y = vy + 62 * s, rx = vx + (float)rw - 60 * s, ww = UiCapsWidth(24 * s, "Hold to skip");
+                UiKeyCap(dl, ImVec2(std::round(rx - ww - 12 * s - UiKeyWidth(key.c_str(), s)), y), key.c_str(), s, a); UiCaps(dl, 24 * s, ImVec2(rx, y - 2 * s), col(196, 189, 174, a), "Hold to skip", 1);
+                if (scene.held > 0) dl->AddRectFilled(ImVec2(rx - ww, y + 18 * s), ImVec2(rx - ww + ww * (float)std::min(1.0, scene.held / 0.6), y + 19 * s), col(236, 230, 218, 0.95f));
             }
         }
         if (sceneBlack > 0.002f) dl->AddRectFilled(ImVec2(vx - 1, vy - 1), ImVec2(vx + (float)rw + 1, vy + (float)rh + 1), col(0, 0, 0, sceneBlack));

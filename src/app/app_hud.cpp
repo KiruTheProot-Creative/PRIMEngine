@@ -1,16 +1,11 @@
-// app_hud.cpp : part of App (app.h) - the in-game HUD after Lorey's design (2026-12-14), in the title's look and the game's font:
-// health, stamina and mana top left; the round minimap top right with the current quest under it; in combat the lock-on brackets,
+// app_hud.cpp : part of App (app.h) - the in-game HUD in stone and iron (Lorey, 2026-12-29; positions at 1920 x 1080): the crest's medallion
+// with health, stamina and mana top left; the square minimap top right with the current quest under it; in combat the lock-on corners,
 // the target's bars over its head and the finisher prompt. hud.h has the plain parts (stamina, the minimap's picture and points).
 #include "app.h"
 #include "uikit.h"
 namespace pal = uik::pal;
 
 static ImU32 hudCol(uint32_t rgb, float a) { return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, (int)(std::clamp(a, 0.f, 1.f) * 255)); }
-static void hudDiamond(ImDrawList* dl, ImVec2 c, float r, ImU32 fill, ImU32 stroke = 0, float th = 1) {
-    ImVec2 p[4] = { ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y) };
-    if (fill >> 24) dl->AddConvexPolyFilled(p, 4, fill);
-    if (stroke >> 24) dl->AddPolyline(p, 4, stroke, ImDrawFlags_Closed, th);
-}
 
 // ---------------------------------------------------------------- the minimap's picture (a few rows a frame)
 uint32_t App::TexAverage(int layer) {   // a texture's average colour (0xAABBGGRR; 0 see-through all over), worked out once
@@ -114,106 +109,45 @@ void App::GameHud(ImDrawList* dl) {
         auto X = [&](float x) { return vx + x * s; }; auto Y = [&](float y) { return vy + y * s; }; auto XR = [&](float fromRight) { return vx + W - fromRight * s; }; (void)X; (void)Y; (void)XR;
 void App::HudVitals(ImDrawList* dl) {
         HUD_FRAME const PlayerRules& r = playRules;
-        // ---- the crest medallion (top left, 92 px) and from its right edge health, stamina, mana (Lorey's restyle, 2026-12-15)
-        {
-            auto row = [&](float yMid, float lead, float leadTh, float pad, float w, float h, float frac, float lagFrac, uint32_t t0, uint32_t t1, uint32_t t2) {
-                float x0 = X(126 + pad); dl->AddLine(ImVec2(x0, Y(yMid)), ImVec2(x0 + lead * s, Y(yMid)), hudCol(pal::line, 1), leadTh * s);
-                ImVec2 a(x0 + lead * s, std::round(Y(yMid) - h * 0.5f * s)), b(x0 + (lead + w) * s, std::round(Y(yMid) + h * 0.5f * s));
-                UiBar(dl, a, b, frac, lagFrac, t0, t1, t2, s, 1);
-                return b.x + 14 * s;
-            };
-            float maxH = std::max(1.f, r.maxHealth);
-            float tx = row(46, 14, 2, 0, 440, 18, play.health / maxH, hudHealthLag / maxH, pal::health0, pal::health1, pal::health2);
-            char now[24], mx[24]; std::snprintf(now, sizeof now, "%.0f ", std::max(0.f, play.health)); std::snprintf(mx, sizeof mx, "/ %.0f", r.maxHealth);
-            float nx = tx + 10 * s; SpacedText(dl, 16 * s, ImVec2(nx + 1, Y(46) + 1), IM_COL32(0, 0, 0, 200), now, 0.06f, 0); SpacedText(dl, 16 * s, ImVec2(nx, Y(46)), hudCol(pal::text, 1), now, 0.06f, 0);
-            nx += SpacedWidth(16 * s, now, 0.06f); SpacedText(dl, 16 * s, ImVec2(nx, Y(46)), hudCol(pal::textMuted, 1), mx, 0.06f, 0);
-            row(76, 6, 1, 8, 330, 10, stam.value / stam.max, stam.value / stam.max, pal::stamina0, pal::stamina1, pal::stamina2);
-            if (r.maxMana > 0) row(106, 6, 1, 8, 290, 10, mana / r.maxMana, mana / r.maxMana, pal::mana0, pal::mana1, pal::mana2);
-            if (wheelAmt > 0.01f && wheelSel >= 0) if (const SpellDef* sd = spellBook.find(spellsKnown.wheel[wheelSel])) {   // (the wheel: what the spell under the pointer would cost)
-                std::string c = "-" + std::to_string(sd->cost); SpacedText(dl, 15 * s, ImVec2(X(470), Y(95)), hudCol(mana >= sd->cost ? 0x9FBDE3 : pal::worse, wheelAmt), c.c_str(), 0.02f); }
-            ImVec2 cc(X(86), Y(76)); float cr = 46 * s;   // (the medallion over the bars' lead lines, as drawn)
-            for (int i = 3; i >= 1; i--) dl->AddCircleFilled(ImVec2(cc.x, cc.y + 4 * s), cr + 4 * s + 4.f * i * s, IM_COL32(0, 0, 0, 40), 64);   // (drop shadow)
-            dl->AddCircleFilled(cc, cr + 4 * s, hudCol(pal::line, 0.5f), 64); dl->AddCircleFilled(cc, cr + 2 * s, IM_COL32(10, 10, 10, 255), 64);
-            UiRadial(dl, ImVec2(cc.x, cc.y - cr * 0.24f), cr, pal::medalInner, pal::back); dl->AddCircle(cc, cr - 1.5f * s, hudCol(pal::rim, 1), 64, 3 * s);
-            UiInnerShadow(dl, cc, cr - 3 * s, 14 * s, 0.9f);
-            UiCrest(dl, cc, 46 * s, uik::col(pal::crest));
-            float iy = 150;   // what he carries (keys, counted things), small, under the medallion
-            for (const std::string& k : inv.keys) { hudDiamond(dl, ImVec2(X(62), Y(iy)), 4 * s, hudCol(pal::line, 1)); SpacedText(dl, 17 * s, ImVec2(X(74), Y(iy)), hudCol(pal::text, 0.9f), k.c_str(), 0.04f, 0); iy += 24; }
-            for (auto& c : inv.counts) { std::string tt = c.first + "  x " + std::to_string(c.second); hudDiamond(dl, ImVec2(X(62), Y(iy)), 4 * s, 0, hudCol(pal::line, 1), s); SpacedText(dl, 17 * s, ImVec2(X(74), Y(iy)), hudCol(pal::text, 0.9f), tt.c_str(), 0.04f, 0); iy += 24; }
-        }
+        // ---- the bars, the medallion over their left ends
+        const float maxH = std::max(1.f, r.maxHealth);
+        UiBar(dl, ImVec2(X(120), Y(36)), ImVec2(X(564), Y(66)), "fill_health", play.health / maxH, hudHealthLag / maxH, s);
+        UiBar(dl, ImVec2(X(120), Y(69)), ImVec2(X(456), Y(90)), "fill_stamina", stam.value / stam.max, 0, s);
+        if (r.maxMana > 0) UiBar(dl, ImVec2(X(120), Y(93)), ImVec2(X(411), Y(114)), "fill_mana", mana / r.maxMana, 0, s);
+        IronPic(dl, "node_start_0", ImVec2(X(30), Y(21)), ImVec2(X(138), Y(129))); IronPic(dl, "crest_small", ImVec2(X(27), Y(33)), ImVec2(X(141), Y(117)));
+        char now[24], mx[24]; std::snprintf(now, sizeof now, "%.0f", std::max(0.f, play.health)); std::snprintf(mx, sizeof mx, "/ %.0f", r.maxHealth);
+        UiHudText(dl, 24 * s, ImVec2(X(576), Y(50)), pal::textBright, now, 0, s); UiHudText(dl, 24 * s, ImVec2(X(584) + SpacedWidth(24 * s, now, 0), Y(50)), pal::textMuted, mx, 0, s);
+        if (wheelAmt > 0.01f && wheelSel >= 0) if (const SpellDef* sd = spellBook.find(spellsKnown.wheel[wheelSel])) UiHudText(dl, 22 * s, ImVec2(X(424), Y(103)), mana >= sd->cost ? 0x9CC4EA : pal::worse, ("-" + std::to_string(sd->cost)).c_str(), 0, s, false, wheelAmt);   // (what the spell under the pointer would cost)
+        float iy = 154;   // what he carries (keys, counted things), small, under the medallion
+        auto line = [&](const std::string& t) { IronMark(dl, "mark_quest", ImVec2(X(60), Y(iy)), s); UiHudText(dl, 21 * s, ImVec2(X(90), Y(iy)), pal::text, t.c_str(), 0, s); iy += 33; };
+        for (const std::string& k : inv.keys) line(k); for (auto& c : inv.counts) line(c.first + "  x " + std::to_string(c.second));
     }
-// the minimap (top right): 248 px of sepia map in a heavy bronze ring (ticks, rivets, studs, a shield plate with N), north up
+// the minimap (top right): a square of map in a thin iron frame, north up, its key on the top edge
 void App::HudMinimap(ImDrawList* dl) {
-        HUD_FRAME const float blocksAcross = 64;
-        ImVec2 mc(XR(44 + 150), Y(30 + 150)); const float mr = 124 * s;
-        {
-            dl->AddCircleFilled(mc, mr, IM_COL32(0x1B, 0x1A, 0x14, 255), 96);
-            if (hudMapSRV && hudMapShown.size > 0) {
-                float N = (float)hudMapShown.size, half = blocksAcross * 0.5f;
-                float u0 = ((float)player.feet.x - half - hudMapShown.originX) / N, v0 = ((float)player.feet.z - half - hudMapShown.originZ) / N;
-                dl->AddCallback(PointSampling, nullptr);   // (blocky: each block a square)
-                dl->AddImageRounded((ImTextureID)(intptr_t)hudMapSRV.Get(), ImVec2(mc.x - mr, mc.y - mr), ImVec2(mc.x + mr, mc.y + mr), ImVec2(u0, v0), ImVec2(u0 + blocksAcross / N, v0 + blocksAcross / N), IM_COL32(232, 212, 178, 255), mr);   // (sepia, a little darker)
-                dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
-            }
-            UiInnerShadow(dl, mc, mr, 30 * s, 0.9f);
-            // the quest marker: a glowing pale gold diamond (at the ring's edge when it is further away)
-            V3 qp; if (quest.on && QuestMarkerPos(qp)) {
-                float ox, oy; bool in; minimapPoint(player.feet.x, player.feet.z, qp.x, qp.z, blocksAcross, 248 * s, ox, oy, in);
-                if (!in) { float l = std::sqrt(ox * ox + oy * oy); if (l > 1e-3f) { ox *= (mr - 10 * s) / l; oy *= (mr - 10 * s) / l; } }
-                dl->AddCircleFilled(ImVec2(mc.x + ox, mc.y + oy), 11 * s, hudCol(pal::marker, 0.18f));
-                hudDiamond(dl, ImVec2(mc.x + ox, mc.y + oy), 8 * s, hudCol(pal::marker, 1), hudCol(pal::back, 1), s);
-            }
-            if (ownMarkerOn && ownMarkerWorld == CurrentWorld()) {   // his own marker (set on the map)
-                float ox, oy; bool in; minimapPoint(player.feet.x, player.feet.z, ownMarker.x, ownMarker.y, blocksAcross, 248 * s, ox, oy, in);
-                if (!in) { float l = std::sqrt(ox * ox + oy * oy); if (l > 1e-3f) { ox *= (mr - 10 * s) / l; oy *= (mr - 10 * s) / l; } }
-                hudDiamond(dl, ImVec2(mc.x + ox, mc.y + oy), 6 * s, hudCol(0x7A1F12, 0.9f), hudCol(0xE6E6E6, 1), 1.2f * s);
-            }
-            // the ring
-            dl->AddCircle(mc, 146 * s, hudCol(pal::line, 0.55f), 128, 1 * s);
-            UiRing(dl, mc, 125.5f * s, 140.5f * s);
-            dl->AddCircle(mc, 125 * s, hudCol(pal::ink, 1), 128, 1.5f * s); dl->AddCircle(mc, 141 * s, hudCol(pal::ink, 1), 128, 1.5f * s);
-            for (int k = 0; k < 36; k++) { float an = k * 3.14159265f / 18; ImVec2 d(std::cos(an), std::sin(an)); dl->AddLine(ImVec2(mc.x + d.x * 128 * s, mc.y + d.y * 128 * s), ImVec2(mc.x + d.x * 134 * s, mc.y + d.y * 134 * s), hudCol(pal::tick, 1), 1.5f * s); }
-            for (int k = 0; k < 12; k++) { if (k % 3 == 0) continue; float an = k * 3.14159265f / 6; ImVec2 p(mc.x + std::cos(an) * 140 * s, mc.y + std::sin(an) * 140 * s); dl->AddCircleFilled(p, 2.4f * s, hudCol(pal::metalHi, 1), 12); dl->AddCircle(p, 2.4f * s, hudCol(pal::tick, 1), 12, 0.8f * s); }
-            for (int k = 0; k < 3; k++) {   // studs east, south, west
-                ImVec2 d = k == 0 ? ImVec2(1, 0) : k == 1 ? ImVec2(0, 1) : ImVec2(-1, 0); ImVec2 p(mc.x + d.x * 141 * s, mc.y + d.y * 141 * s);
-                UiDiamond(dl, p, 9 * s, hudCol(pal::tipBack, 1), hudCol(pal::line, 1), 1.6f * s); UiDiamond(dl, p, 4 * s, hudCol(pal::line, 1));
-            }
-            ImVec2 sh[6] = { ImVec2(mc.x, mc.y - 146 * s), ImVec2(mc.x + 20 * s, mc.y - 136 * s), ImVec2(mc.x + 20 * s, mc.y - 124 * s), ImVec2(mc.x, mc.y - 114 * s), ImVec2(mc.x - 20 * s, mc.y - 124 * s), ImVec2(mc.x - 20 * s, mc.y - 136 * s) };
-            dl->AddConvexPolyFilled(sh, 6, hudCol(pal::shieldBack, 1)); dl->AddPolyline(sh, 6, hudCol(pal::ring2, 1), ImDrawFlags_Closed, 2.5f * s);
-            SpacedText(dl, 13 * s, ImVec2(mc.x, mc.y - 130 * s), hudCol(pal::textBright, 1), "N", 0, 0.5f);
-            // the hero: a red ink arrow pointing where he faces
-            double yaw = heroAnimOn ? heroYaw : player.yaw; float sn = (float)std::sin(3.14159265 - yaw), cs = (float)std::cos(3.14159265 - yaw);
-            auto rot = [&](float x, float y) { return ImVec2(mc.x + (x * cs - y * sn) * s, mc.y + (x * sn + y * cs) * s); };
-            ImVec2 ar[4] = { rot(0, -14), rot(8, 10), rot(0, 4), rot(-8, 10) };
-            ImVec2 a1[3] = { ar[0], ar[1], ar[2] }, a2[3] = { ar[0], ar[2], ar[3] };
-            dl->AddConvexPolyFilled(a1, 3, hudCol(pal::heroArrow, 1)); dl->AddConvexPolyFilled(a2, 3, hudCol(pal::heroArrow, 1));
-            dl->AddPolyline(ar, 4, hudCol(pal::heroArrowEdge, 1), ImDrawFlags_Closed, 1.4f * s);
+        HUD_FRAME const float across = 64, in = 246;   // (blocks; the map's side inside the frame)
+        const ImVec2 a(XR(309), Y(33)), b(a.x + 264 * s, a.y + 264 * s), A(a.x + 9 * s, a.y + 9 * s), B(A.x + in * s, A.y + in * s), mc((A.x + B.x) * 0.5f, (A.y + B.y) * 0.5f);
+        dl->AddRectFilled(a, b, IM_COL32(0x1A, 0x1A, 0x1A, 255));
+        if (hudMapSRV && hudMapShown.size > 0) {
+            const float N = (float)hudMapShown.size, half = across * 0.5f, u0 = ((float)player.feet.x - half - hudMapShown.originX) / N, v0 = ((float)player.feet.z - half - hudMapShown.originZ) / N;
+            dl->AddCallback(PointSampling, nullptr);   // (blocky: each block a square)
+            dl->AddImage((ImTextureID)(intptr_t)hudMapSRV.Get(), A, B, ImVec2(u0, v0), ImVec2(u0 + across / N, v0 + across / N), IM_COL32(208, 200, 186, 255));   // (a little darker)
+            dl->AddCallback(ImDrawCallback_ResetRenderState, nullptr);
         }
+        { const float e = 30 * s; const ImU32 d = IM_COL32(6, 6, 6, 190), z = IM_COL32(6, 6, 6, 0); dl->AddRectFilledMultiColor(A, ImVec2(B.x, A.y + e), d, d, z, z); dl->AddRectFilledMultiColor(ImVec2(A.x, B.y - e), B, z, z, d, d); dl->AddRectFilledMultiColor(A, ImVec2(A.x + e, B.y), d, z, z, d); dl->AddRectFilledMultiColor(ImVec2(B.x - e, A.y), B, z, d, d, z); }   // (the map's darkened rim)
+        auto at = [&](double x, double z) { const float k = in * s / across, r = (in * 0.5f - 15) * s; return ImVec2(mc.x + std::clamp((float)(x - player.feet.x) * k, -r, r), mc.y + std::clamp((float)(z - player.feet.z) * k, -r, r)); };   // (further away: at the edge)
+        V3 qp; if (quest.on && QuestMarkerPos(qp)) IronMark(dl, "mark_quest", at(qp.x, qp.z), s);
+        if (ownMarkerOn && ownMarkerWorld == CurrentWorld()) { const ImVec2 p = at(ownMarker.x, ownMarker.y); UiDiamond(dl, p, 12 * s, hudCol(0x0B0B0C, 1)); UiDiamond(dl, p, 9 * s, hudCol(0xE6E6E6, 1)); UiDiamond(dl, p, 6 * s, hudCol(0x7A1F12, 1)); }   // his own marker (set on the map)
+        const double yaw = heroAnimOn ? heroYaw : player.yaw; IronTurned(dl, "mark_you", mc, s, (float)(3.14159265358979 - yaw));   // him: the arrow points where he faces
+        IronBox(dl, "frame_thin", a, b, s);
+        const float kw = UiKeyWidth("N", s); UiKeyCap(dl, ImVec2(std::round(mc.x - kw * 0.5f), Y(34.5f)), "N", s);
     }
-// the current quest (right-aligned under the map): MAIN QUEST on a nameplate, on a dark backing that fades to the left
+// the current quest (right-aligned under the map): plain text with a hard shadow, no box (and no distance: his wish)
 void App::HudQuest(ImDrawList* dl) {
-        HUD_FRAME
-        if (quest.on) {
-            float right = XR(44 + 12), top = Y(346), g = 7 * s;
-            V3 qp; bool marker = QuestMarkerPos(qp);
-            float hgt = 16 * s + 36 * s + g + 29 * s + g + 10 * s + (quest.objective.empty() ? 0 : g + 27 * s) + (marker ? g + 21 * s : 0) + 16 * s;
-            float bl = XR(44 + 380), br = XR(44), bm = bl + (br - bl) * 0.4f;
-            dl->AddRectFilledMultiColor(ImVec2(bl, top), ImVec2(bm, top + hgt), IM_COL32(10, 10, 10, 0), IM_COL32(10, 10, 10, 115), IM_COL32(10, 10, 10, 115), IM_COL32(10, 10, 10, 0));
-            dl->AddRectFilledMultiColor(ImVec2(bm, top), ImVec2(br, top + hgt), IM_COL32(10, 10, 10, 115), IM_COL32(10, 10, 10, 184), IM_COL32(10, 10, 10, 184), IM_COL32(10, 10, 10, 115));
-            float y = top + 16 * s;
-            UiPlate(dl, ImVec2(right, y + 18 * s), "MAIN QUEST", s * 0.9f, 1); y += 36 * s + g;
-            SpacedText(dl, 24 * s, ImVec2(right + 1, y + 15 * s + 1), IM_COL32(0, 0, 0, 200), quest.name.c_str(), 0.04f, 1);
-            SpacedText(dl, 24 * s, ImVec2(right, y + 15 * s), hudCol(pal::textBright, 1), quest.name.c_str(), 0.04f, 1); y += 29 * s + g;
-            dl->AddLine(ImVec2(right - 230 * s, y + 5 * s), ImVec2(right - 20 * s, y + 5 * s), hudCol(pal::line, 0.55f), 1); UiDiamond(dl, ImVec2(right - 10 * s, y + 5 * s), 5 * s, hudCol(pal::line, 1)); y += 10 * s;
-            if (!quest.objective.empty()) { y += g; SpacedText(dl, 21 * s, ImVec2(right + 1, y + 13 * s + 1), IM_COL32(0, 0, 0, 200), quest.objective.c_str(), 0.02f, 1); SpacedText(dl, 21 * s, ImVec2(right, y + 13 * s), hudCol(pal::text, 1), quest.objective.c_str(), 0.02f, 1); y += 27 * s; }
-            if (marker) {
-                y += g; double d = std::sqrt((qp.x - player.feet.x) * (qp.x - player.feet.x) + (qp.z - player.feet.z) * (qp.z - player.feet.z));
-                char t[64]; std::snprintf(t, sizeof t, "%.0f m to the marker", d);
-                float tw = SpacedWidth(17 * s, t, 0.02f);
-                hudDiamond(dl, ImVec2(right - tw - 13 * s, y + 10 * s), 5 * s, 0, hudCol(pal::marker, 1), 1.4f * s);
-                SpacedText(dl, 17 * s, ImVec2(right, y + 10 * s), hudCol(pal::textMuted, 1), t, 0.02f, 1);
-            }
-        }
+        HUD_FRAME if (!quest.on) return;
+        const QuestDef* d = questBook.find(questLog.tracked); const float right = XR(45), wide = 420 * s; float y = 331;
+        UiHudText(dl, 22 * s, ImVec2(right, Y(y)), 0xC4BDAE, d && !d->main ? "Side quest" : "Main quest", 1, s, true); y += 32;
+        { float size = 32 * s; const float w = UiCapsWidth(size, quest.name.c_str()); if (w > wide * 1.3f) size *= wide * 1.3f / w; UiHudText(dl, size, ImVec2(right, Y(y)), pal::textBright, quest.name.c_str(), 1, s, true); y += 38; }
+        if (!quest.objective.empty()) for (const std::string& l : UiWrap(quest.objective, 25 * s, wide)) { UiHudText(dl, 25 * s, ImVec2(right, Y(y)), pal::text, l.c_str(), 1, s); y += 32; }
     }
 // combat: the lock-on brackets, the target's bars, the finisher prompt
 void App::HudCombat(ImDrawList* dl) {
@@ -252,74 +186,48 @@ void App::HudCombat(ImDrawList* dl) {
         } else if (playMode && !talk.on && !heroResting && player.onGround && HeroDoorInReach() >= 0) {   // a door in front of him: Use opens it
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), "OPEN");
+            HudFinisherPrompt(dl, key.c_str(), "Open");
         } else if (playMode && !talk.on && NpcTalkInReach() >= 0) {   // someone to talk to in front of him: Use talks
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), "TALK");
+            HudFinisherPrompt(dl, key.c_str(), "Talk");
         } else if (playMode && !talk.on && heroResting && heroRestHealed && heroRestT > 1 && !shrineTo.empty() && !shrineOpen && !zoneRun.stage) {   // kneeling: Use for the other shrines
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), "TRAVEL");
+            HudFinisherPrompt(dl, key.c_str(), "Travel");
         } else if (playMode && !talk.on && !heroResting && player.onGround && !heroLedge && HeroNearCheckpoint()) {   // by a shrine: Use to kneel and rest
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), "REST");
+            HudFinisherPrompt(dl, key.c_str(), "Rest");
         } else if (playMode && !talk.on && !heroResting && !heroLedge && heroClimbDown) {   // at an edge with a ladder or a climbable wall below: Use climbs down
             hudPromptNow = true;
             std::string key = padLast && pad.connected ? padButtonLabel((PadButton)std::max(0, settings.pad.of(Act::Use)), pad.kind) : KeyLabel(settings.keys.key[(int)Act::Use][0]);
-            HudFinisherPrompt(dl, key.c_str(), "CLIMB DOWN");
+            HudFinisherPrompt(dl, key.c_str(), "Climb down");
         }
         hudFinisherNow = false; HudFound(dl);
     }
 
-// the lock-on: bronze corner brackets, each with a thin inner line, two curls and a pale diamond at its point; a diamond in a ring in the middle
+// the lock-on: one iron corner, turned four ways
 void App::HudLockOn(ImDrawList* dl, float x0, float y0, float x1, float y1) {
-        HUD_FRAME
-        float pad = 10 * s; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
-        ImU32 bz = hudCol(pal::line, 1), bz5 = hudCol(pal::line, 0.5f);
-        auto corner = [&](float cx, float cy, float sx, float sy) {
-            auto P = [&](float x, float y) { return ImVec2(cx + sx * x * s, cy + sy * y * s); };
-            ImVec2 L1[3] = { P(2, 30), P(2, 2), P(30, 2) }; dl->AddPolyline(L1, 3, bz, 0, 2.5f * s);
-            ImVec2 L2[3] = { P(8, 24), P(8, 8), P(24, 8) }; dl->AddPolyline(L2, 3, bz5, 0, 1.f * s);
-            dl->PathLineTo(P(30, 2)); dl->PathBezierCubicCurveTo(P(38, 2), P(40, 8), P(36, 11)); dl->PathBezierCubicCurveTo(P(33, 13), P(30, 10), P(32, 8)); dl->PathStroke(bz, 0, 1.6f * s);
-            dl->PathLineTo(P(2, 30)); dl->PathBezierCubicCurveTo(P(2, 38), P(8, 40), P(11, 36)); dl->PathBezierCubicCurveTo(P(13, 33), P(10, 30), P(8, 32)); dl->PathStroke(bz, 0, 1.6f * s);
-            UiDiamond(dl, P(2, 2), 5 * s, hudCol(pal::textBright, 1));
-        };
-        corner(x0, y0, 1, 1); corner(x1, y0, -1, 1); corner(x0, y1, 1, -1); corner(x1, y1, -1, -1);
-        ImVec2 m((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
-        dl->AddCircle(m, 12 * s, hudCol(pal::line, 0.6f), 32, 1.f * s); UiDiamond(dl, m, 9 * s, hudCol(pal::marker, 1));
+        HUD_FRAME const float c = 16 * bigPixel(s), pad = 12 * s; x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+        if (x1 - x0 < c * 2.4f) { const float m = (x0 + x1) * 0.5f; x0 = m - c * 1.2f; x1 = m + c * 1.2f; } if (y1 - y0 < c * 2.4f) { const float m = (y0 + y1) * 0.5f; y0 = m - c * 1.2f; y1 = m + c * 1.2f; }   // (far away: the corners stay apart)
+        IronPic(dl, "lock_corner", ImVec2(x0, y0), ImVec2(x0 + c, y0 + c)); IronPic(dl, "lock_corner", ImVec2(x1 - c, y0), ImVec2(x1, y0 + c), IM_COL32_WHITE, true);
+        IronPic(dl, "lock_corner", ImVec2(x0, y1 - c), ImVec2(x0 + c, y1), IM_COL32_WHITE, false, true); IronPic(dl, "lock_corner", ImVec2(x1 - c, y1 - c), ImVec2(x1, y1), IM_COL32_WHITE, true, true);
     }
-// a target's bars over its head (sp: above its head): health in the iron housing with bronze tips both ends; STUNNED and the stun bar, glowing while stunned
+// a target's bars over its head (sp: above its head): health in iron, a thin pale stagger bar under it; "Stunned" while it can be finished
 void App::HudTargetBar(ImDrawList* dl, ImVec2 sp, float hp, float st, bool stunned) {
-        HUD_FRAME
-        float bw = 150 * s, x0 = std::round(sp.x - bw * 0.5f), y = std::round(sp.y);
-        if (stunned) { SpacedText(dl, 13 * s, ImVec2(sp.x + 1, y - 15 * s + 1), IM_COL32(0, 0, 0, 200), "STUNNED", 0.26f); SpacedText(dl, 13 * s, ImVec2(sp.x, y - 15 * s), hudCol(pal::stunned, 1), "STUNNED", 0.26f); }
-        UiBar(dl, ImVec2(x0, y), ImVec2(x0 + bw, y + 9 * s), hp, hp, pal::health0, pal::health1, pal::health2, s, 2);
-        if (st > 0.001f) {
-            float yy = y + 9 * s + 5 * s, sw = bw * std::clamp(st, 0.f, 1.f); float al = stunned ? 1.f : 0.6f;
-            dl->AddRectFilled(ImVec2(x0, yy), ImVec2(x0 + bw, yy + 4 * s), hudCol(pal::ink, 1)); dl->AddRect(ImVec2(x0 - 1, yy - 1), ImVec2(x0 + bw + 1, yy + 4 * s + 1), hudCol(pal::metalDark, 1), 0.f, 0, 1.f);
-            if (stunned) for (int i = 1; i <= 3; i++) dl->AddRectFilled(ImVec2(x0 - 2.f * i * s, yy - 2.f * i * s), ImVec2(x0 + sw + 2.f * i * s, yy + (4 + 2.f * i) * s), hudCol(pal::stun0, 0.07f), 3 * s * i);
-            dl->AddRectFilledMultiColor(ImVec2(x0, yy), ImVec2(x0 + sw, yy + 4 * s), hudCol(pal::stun0, al), hudCol(pal::stun1, al), hudCol(pal::stun1, al), hudCol(pal::stun0, al));
-        }
+        HUD_FRAME const float px = bigPixel(s), x0 = std::round(sp.x - 99 * s), y = std::round(sp.y - 12 * s);
+        if (stunned) UiHudText(dl, 24 * s, ImVec2(sp.x, y - 18 * s), pal::textBright, "Stunned", 0.5f, s, true);
+        UiBar(dl, ImVec2(x0, y), ImVec2(x0 + 198 * s, y + 21 * s), "fill_health", hp, 0, s);
+        if (st > 0.001f) UiThinBar(dl, ImVec2(x0 + 3 * px, y + 8 * px), 60 * px, st, px, stunned ? 0xFFFFFF : pal::text);
     }
-// the finisher prompt: its key in an ember diamond with a glow, FINISHER, on a dark band with bronze lines above and below
+void App::UiThinBar(ImDrawList* dl, ImVec2 a, float w, float v, float px, uint32_t rgb, float alpha) {   // a pale strip in a black rim, three big pixels high
+        dl->AddRectFilled(a, ImVec2(a.x + w, a.y + 3 * px), hudCol(0x0B0B0C, alpha)); dl->AddRectFilled(ImVec2(a.x + px, a.y + px), ImVec2(a.x + px + std::round((w - 2 * px) * std::clamp(v, 0.f, 1.f) / px) * px, a.y + 2 * px), hudCol(rgb, alpha));
+    }
+// a prompt: an iron button with its key and what it does
 void App::HudFinisherPrompt(ImDrawList* dl, const char* key, const char* label) {
-        HUD_FRAME
-        float tw = SpacedWidth(20 * s, label, 0.32f), w = 22 * s + 46 * s + 18 * s + tw + 40 * s, h = 70 * s;
-        float x0 = std::round(vx + (W - w) * 0.5f), y0 = Y(870), e = w * 0.18f;
-        ImU32 dk = IM_COL32(16, 16, 16, 230), z = IM_COL32(10, 10, 10, 0);
-        dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + e, y0 + h), z, dk, dk, z); dl->AddRectFilled(ImVec2(x0 + e, y0), ImVec2(x0 + w - e, y0 + h), dk); dl->AddRectFilledMultiColor(ImVec2(x0 + w - e, y0), ImVec2(x0 + w, y0 + h), dk, z, z, dk);
-        dl->AddLine(ImVec2(x0, y0), ImVec2(x0 + w, y0), hudCol(pal::line, 0.55f), 1); dl->AddLine(ImVec2(x0, y0 + h), ImVec2(x0 + w, y0 + h), hudCol(pal::line, 0.55f), 1);
-        ImVec2 kc(x0 + 22 * s + 23 * s, y0 + h * 0.5f); float kr = 17 * s * 1.414f * 0.82f;
-        UiGlow(dl, kc, kr + 14 * s, pal::glow, 0.32f);
-        ImVec2 dm[4] = { ImVec2(kc.x, kc.y - kr), ImVec2(kc.x + kr, kc.y), ImVec2(kc.x, kc.y + kr), ImVec2(kc.x - kr, kc.y) };
-        for (int i = 0; i < 6; i++) { float t = i / 5.f, rr = kr * (1 - t * 0.8f); ImVec2 q[4] = { ImVec2(kc.x, kc.y - rr), ImVec2(kc.x + rr, kc.y), ImVec2(kc.x, kc.y + rr), ImVec2(kc.x - rr, kc.y) }; dl->AddConvexPolyFilled(q, 4, uik::mix(pal::activeOuter, pal::activeInner, t)); }
-        dl->AddPolyline(dm, 4, hudCol(pal::edgeBright, 1), ImDrawFlags_Closed, 2 * s);
-        SpacedText(dl, 19 * s, kc, hudCol(pal::pale, 1), key, 0, 0.5f);
-        ImVec2 tp2(kc.x + 23 * s + 18 * s, y0 + h * 0.5f);
-        for (int i = 0; i < 3; i++) SpacedText(dl, 20 * s, ImVec2(tp2.x + (i - 1) * 1.5f * s, tp2.y), hudCol(pal::glow, 0.12f), label, 0.32f, 0);
-        SpacedText(dl, 20 * s, tp2, hudCol(pal::textBright, 1), label, 0.32f, 0);
+        HUD_FRAME const float kw = UiKeyWidth(key, s), tw = UiCapsWidth(31 * s, label), all = kw + 18 * s + tw, w = std::max(294 * s, all + 84 * s); const ImVec2 a(std::round(vx + (W - w) * 0.5f), Y(870)), b(a.x + w, a.y + 66 * s);
+        IronBox(dl, "button_on", a, b, s); const float x = a.x + (w - all) * 0.5f, cy = a.y + 30.5f * s; UiKeyCap(dl, ImVec2(std::round(x), cy), key, s); UiCaps(dl, 31 * s, ImVec2(x + kw + 18 * s, cy), hudCol(0xFFFFFF, 1), label, 0);
     }
 
 bool App::QuestMarkerPos(V3& at) const {   // the quest marker's object, where it is now

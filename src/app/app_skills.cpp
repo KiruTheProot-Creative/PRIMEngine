@@ -108,18 +108,16 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         }
         if (here.empty()) menuSkill.clear();
         // ---- the trees, his level
-        UiPlate(dl, m.P(72, 168), "TREES", s);
+        UiCaps(dl, 26 * s, m.P(72, 180), col(pal::textBright), "Trees", 0);
         for (int t = 0; t < 6; t++) {
             float y = 204 + t * 66.f; bool on = t == menuTree, over = inRectM(mouse, 72, y, 300, 56) && menuMouse;
-            dl->AddRectFilled(m.P(72, y), m.P(372, y + 56), col(on ? 0x262626 : 0x0E0E0E, on ? 0.75f : 0.6f));
-            dl->AddRect(m.P(72, y), m.P(372, y + 56), col(0xA9A9A9, on ? 0.7f : over ? 0.4f : 0.18f), 0.f, 0, (on ? 1.5f : 1.f) * s);
-            if (on) for (int g = 1; g <= 3; g++) dl->AddRect(m.P(72 - g * 1.5f, y - g * 1.5f), m.P(372 + g * 1.5f, y + 56 + g * 1.5f), col(pal::glow, 0.05f), 0.f, 0, 1.5f * s);
+            IronBox(dl, on ? "button_on" : "button", m.P(72, y), m.P(372, y + 57), s); (void)over;
             SpacedText(dl, 20 * s, m.P(91, y + 28), col(on ? 0xE3E3E3 : 0xBFBFBF), kTreeNames[t], 0.08f, 0);
             std::string v = std::to_string(bag.attrTotal(items, t)); SpacedText(dl, 22 * s, m.P(353, y + 28), col(on ? 0xE3E3E3 : 0xBFBFBF), v.c_str(), 0.01f, 1);
             if (over && click) { if (t != menuTree) { menuTree = t; menuSkill.clear(); UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); } click = false; }
         }
         {
-            dl->AddRectFilled(m.P(72, 626), m.P(372, 818), col(0x0E0E0E, 0.6f)); dl->AddRect(m.P(72, 626), m.P(372, 818), col(0xA9A9A9, 0.18f), 0.f, 0, 1.f * s);
+            IronBox(dl, "slab", m.P(72, 624), m.P(372, 834), s);
             std::string lv = "Level " + std::to_string(bag.level); SpacedText(dl, 20 * s, m.P(91, 656), col(pal::text), lv.c_str(), 0.01f, 0);
             int need = skillTrees.xpPerLevel * bag.level; auto grp = [](int v) { std::string t = std::to_string(v); for (int i = (int)t.size() - 3; i > 0; i -= 3) t.insert(i, ","); return t; };
             std::string xp = grp(bag.xp) + " / " + grp(need) + " XP"; SpacedText(dl, 20 * s, m.P(353, 656), col(pal::textMuted), xp.c_str(), 0.01f, 1);
@@ -128,8 +126,8 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
             float ly = 714; for (const std::string& l : skillWrap(this, "XP comes from quests, kills and discoveries. Each level gives skill points and a little health, stamina or mana.", 18 * s, 262 * s)) { SpacedText(dl, 18 * s, m.P(91, ly), col(pal::textMuted), l.c_str(), 0.01f, 0); ly += 24.3f; }
         }
         // ---- the tree
-        UiPanel(dl, m.P(404, 148), m.P(1404, 1008), s);
-        { std::string nm = kTreeNames[menuTree]; for (char& ch : nm) ch = (char)std::toupper((unsigned char)ch); SpacedText(dl, 30 * s, m.P(434, 187), col(0xE3E3E3), nm.c_str(), 0.12f, 0); }
+        UiPanel(dl, m.P(404, 150), m.P(1404, 1008), s);
+        UiCaps(dl, 32 * s, m.P(440, 194), col(pal::textBright), kTreeNames[menuTree], 0);
         if (skillProg.pendingTotal() > 0) { std::string t = std::to_string(skillProg.pendingTotal()) + (skillProg.pendingTotal() == 1 ? " point" : " points") + " to confirm (Enter)"; SpacedText(dl, 18 * s, m.P(1374, 188), col(kGold), t.c_str(), 0.01f, 1); }
         else if (here.empty()) SpacedText(dl, 18 * s, m.P(1374, 188), col(pal::textMuted), "No skills in this tree yet: the Skill trees window adds them", 0.01f, 1);
         ImVec2 local((mouse.x - 404), (mouse.y - 148));
@@ -147,12 +145,12 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
             item(0, "Owned"); item(1, "Can buy now"); item(2, "Locked (use level or a skill before it)"); item(3, "Use level: rises as you fight");
         }
         // ---- the chosen skill
-        UiPanel(dl, m.P(1436, 148), m.P(1848, 1008), s);
+        UiPanel(dl, m.P(1436, 150), m.P(1848, 1008), s);
         const SkillDef* d = skillTrees.find(menuSkill);
         if (!d) { SpacedText(dl, 20 * s, m.P(1642, 560), col(pal::textMuted), "Pick a skill", 0.04f); return; }
         const UseSkill* u = skillTrees.findUse(d->use); int r = skillProg.rank(d->id), R = (int)d->ranks.size(); float useLv = skillProg.use(d->use);
         {
-            std::string a = u ? u->name : std::string(), b = kTreeNames[d->tree]; for (char& ch : a) ch = (char)std::toupper((unsigned char)ch); for (char& ch : b) ch = (char)std::toupper((unsigned char)ch);
+            std::string a = u ? u->name : std::string(), b = kTreeNames[d->tree]; 
             float x = 1466; if (!a.empty()) { SpacedText(dl, 14 * s, m.P(x, 183), col(0x999999), a.c_str(), 0.22f, 0); x += SpacedWidth(14 * s, a.c_str(), 0.22f) / s + 9; dl->AddCircleFilled(m.P(x, 183), 1.6f * s, col(0x999999)); x += 9; }
             SpacedText(dl, 14 * s, m.P(x, 183), col(0x999999), b.c_str(), 0.22f, 0);
         }
@@ -162,7 +160,7 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         float y = 302;
         for (const std::string& l : skillWrap(this, d->line, 21 * s, 352 * s)) { SpacedText(dl, 21 * s, m.P(1466, y), col(pal::text), l.c_str(), 0.01f, 0); y += 29; }
         y += 10; dl->AddLine(m.P(1466, y), m.P(1818, y), col(0xA9A9A9, 0.25f), 1); y += 24;
-        SpacedText(dl, 14 * s, m.P(1466, y), col(0x999999), "RANKS", 0.22f, 0); y += 29;
+        SpacedText(dl, 14 * s, m.P(1466, y), col(0x999999), "Ranks", 0, 0); y += 29;
         for (int k = 0; k < R; k++) {
             const SkillRank& rk = d->ranks[k]; bool now = k == r - 1, next = k == r, needs = rk.needUse > 0 && useLv + 1e-4f < rk.needUse && k >= r;
             float h = now || next ? 34.f : 30.f;
@@ -180,7 +178,7 @@ void App::MenuSkills(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& cli
         if (u) { std::string t = "Raised by: " + u->raisedText; for (const std::string& l : skillWrap(this, t, 19 * s, 352 * s)) { SpacedText(dl, 19 * s, m.P(1466, y), col(pal::text), l.c_str(), 0.01f, 0); y += 28; } }
         y += 22;
         std::string why; bool can = skillProg.canAdd(skillTrees, *d, why);
-        auto key = [&](const char* k, const std::string& t, bool on) { float kw = UiKeyCap(dl, m.P(1466, y), k, s, 17) / s; SpacedText(dl, 19 * s, m.P(1466 + kw + 10, y), col(pal::text, on ? 1.f : 0.45f), t.c_str(), 0.01f, 0); y += 34; };
+        auto key = [&](const char* k, const std::string& t, bool on) { float kw = UiKeyCap(dl, m.P(1466, y), k, s) / s; SpacedText(dl, 19 * s, m.P(1466 + kw + 10, y), col(pal::text, on ? 1.f : 0.45f), t.c_str(), 0.01f, 0); y += 45; };
         key("F", can ? "Add a point (rank " + std::to_string(r + 1) + ")" : why, can);
         auto pd = skillProg.pending.find(d->id); key("X", "Take back an unconfirmed point", pd != skillProg.pending.end() && pd->second > 0);
         key("ENTER", "Confirm points", skillProg.pendingTotal() > 0);

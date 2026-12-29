@@ -1,6 +1,20 @@
 // app_frame.cpp : part of App (app.h)
 #include "app.h"
 
+// the interface's drawing as it is (every triangle, which picture it takes, the letters' own sheet), packed into a picture file: replayed
+// elsewhere with the game's own pictures, which the test machine doesn't have
+void App::SaveDraw(const std::string& path) {
+        const ImDrawData* dd = ImGui::GetDrawData(); if (!dd) return; std::vector<uint8_t> o; auto raw = [&](const void* p, size_t n) { const uint8_t* q = (const uint8_t*)p; o.insert(o.end(), q, q + n); }; auto num = [&](uint32_t v) { raw(&v, 4); };
+        num(0x31445549); num((uint32_t)dd->DisplaySize.x); num((uint32_t)dd->DisplaySize.y); IronLoad();
+        auto texOf = [&](const ImDrawCmd& c) -> uint32_t { if (c.TexRef._TexData) return 1000 + (uint32_t)c.TexRef._TexData->UniqueID; for (size_t i = 0; i < ironTex.size(); i++) if ((ImTextureID)(intptr_t)ironTex[i].srv.Get() == c.TexRef._TexID) return (uint32_t)i; return 999; };
+        const auto& tx = ImGui::GetPlatformIO().Textures; num((uint32_t)tx.Size); for (ImTextureData* t : tx) { num(1000 + (uint32_t)t->UniqueID); num((uint32_t)t->Width); num((uint32_t)t->Height); num((uint32_t)t->BytesPerPixel); if (t->Pixels) raw(t->Pixels, (size_t)t->Width * t->Height * t->BytesPerPixel); else o.resize(o.size() + (size_t)t->Width * t->Height * t->BytesPerPixel); }
+        num((uint32_t)dd->CmdLists.Size); for (const ImDrawList* l : dd->CmdLists) {
+            num((uint32_t)l->VtxBuffer.Size); raw(l->VtxBuffer.Data, l->VtxBuffer.Size * sizeof(ImDrawVert)); num((uint32_t)l->IdxBuffer.Size); num((uint32_t)sizeof(ImDrawIdx)); raw(l->IdxBuffer.Data, l->IdxBuffer.Size * sizeof(ImDrawIdx)); num((uint32_t)l->CmdBuffer.Size);
+            for (const ImDrawCmd& c : l->CmdBuffer) { raw(&c.ClipRect, 16); num(c.VtxOffset); num(c.IdxOffset); num(c.UserCallback ? 0 : c.ElemCount); num(!c.UserCallback ? texOf(c) : c.UserCallback == PointSampling ? 2001 : 2000); }
+        }
+        const size_t n = o.size(); const int w = 1024, h = (int)(n / (w * 3) + 2); std::vector<uint8_t> px((size_t)w * h * 4, 255); for (int k = 0; k < 3; k++) px[k] = (uint8_t)(n >> (8 * k)); for (size_t i = 0; i < n; i++) { const size_t q = i + 3; px[q / 3 * 4 + q % 3] = o[i]; }
+        if (!writePng(path, w, h, px)) Log("could not write " + path);
+    }
 void App::SaveShot(const std::string& path, std::vector<uint8_t>* keep) {
         ComPtr<ID3D11Texture2D> bb; HR(swap->GetBuffer(0, IID_PPV_ARGS(&bb)));
         D3D11_TEXTURE2D_DESC d; bb->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
@@ -421,6 +435,15 @@ int App::RunQuickLook() {
                 D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
                 ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             };
+            int uiPics = 0; auto uiBig = [&](const char* name, const std::function<void(ImDrawList*)>& own = nullptr) {   // the same at 1920 x 1080: only what it draws is kept
+                const int w0 = rw, h0 = rh; rw = 1920; rh = 1080;
+                for (int f = 0; f < 3; f++) {
+                    titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::GetIO().DisplaySize = ImVec2(1920, 1080); ImGui::NewFrame();
+                    if (own) own(ImGui::GetForegroundDrawList()); else if (titleOn) TitleFrame(1 / 60.f); else if (playMode) { DrawHud(ImGui::GetForegroundDrawList()); ShrineFrame(ImGui::GetForegroundDrawList(), 1 / 60.f); GameMenu(1 / 60.f); }
+                    ImGui::Render(); if (f == 2) { SaveDraw(shotDir + "/ui_" + name + ".png"); uiPics++; } RenderMenuHero(1 / 60.f); ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); swap->Present(0, 0); retired.clear();
+                }
+                rw = w0; rh = h0;
+            };
             {   // the map editor: a dark zone drawn as its tool does it, a new beacon tied to it
                 const std::vector<EnvZone> keepZones = info.zones; const size_t n0 = objects.size(); const float keepUi = settings.uiScale; info.zones.clear(); mapEdWin = true; mapEdZoom = 2; const float keepFont = ImGui::GetStyle().FontScaleMain; ImGui::GetStyle().FontScaleMain = keepFont * 0.55f; settings.uiScale = 0.6f; mapEdQueued = 0; mapEdQueue.clear();
                 auto mapFrame = [&]() { titleOld.clear(); ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImVec2((float)rw, (float)rh)); MapEditorWindow(); ImGui::Render(); const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); };
@@ -469,6 +492,9 @@ int App::RunQuickLook() {
                 if (!psTitleFog) titleProblem = "the title's fog shader didn't build";
                 char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "title_screen");
                 Pic p; p.name = "title_screen"; p.night = true; p.loose = true; SaveShot(path, &p.px); swap->Present(0, 0); retired.clear(); pics.push_back(std::move(p)); Log(path);
+                for (TitleStep q : { TitleStep::Files, TitleStep::Naming }) { FlowOpen(q); flowT = 1; flowName = "Aren"; if (q == TitleStep::Files) { flowSaves[0].used = true; flowSaves[0].hero = "Aren"; flowSaves[0].talent = "Swordsman"; flowSaves[0].region = "The Lowlands"; flowSaves[0].level = 41; flowSaves[0].played = 34860; } uiBig(q == TitleStep::Files ? "files" : "naming"); }
+                FlowReadSlots(); flowName.clear(); flow = TitleStep::None; uiBig("loading", [&](ImDrawList* dl) { DrawLoadingLook(dl, 0, 0, 1920, 1080); });
+                OpenOptions(); optFade = 1; uiBig("title_options", [&](ImDrawList*) { OptionsFrame(1 / 60.f); }); CloseOptions();
                 for (size_t i = 0; i < titleButtons.size(); i++) if (titleButtons[i] == TitleBtn::NewGame) TitleChoose((int)i);
                 {   // New Game's screens: brightness, then the character creator (a stand-in where the project has no hero); each drawn a few frames, then Enter
                     const std::string bodyWas = game.player.bodyModel; if (!meshModels.count(bodyWas)) game.player.bodyModel = "@enemy-walker";
@@ -476,6 +502,7 @@ int App::RunQuickLook() {
                     for (int st = 0; st < 3 && flow != TitleStep::None; st++) {
                         steps += st == 0 ? "brightness" : st == 1 ? ", character creator" : ", difficulty"; if (st == 1) { CreatorPick(1, 2); CreatorPick(3, 5); CreatorPick(4, 6); CreatorPick(1, 0); }
                         for (int f = 0; f < 4; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                        flowT = 1; uiBig(st == 0 ? "brightness" : st == 1 ? "creator" : "difficulty");
                         if (st == 1) { for (int f = 0; f < 40; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } char shot[256]; snprintf(shot, sizeof shot, "%s/%02d_%s.png", shotDir.c_str(), ++n, "new_game_creator"); Pic p2; p2.name = "new_game_creator"; p2.night = true; p2.loose = true; SaveShot(shot, &p2.px); pics.push_back(std::move(p2)); Log(shot); }
                         if (st == 2) {   // the last level asks twice; no, and back to Normal
                             for (int q = 0; q < 6; q++) OnKey(VK_DOWN, false); OnKey(VK_RETURN, false); for (int f = 0; f < 90; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
@@ -505,17 +532,24 @@ int App::RunQuickLook() {
                 if (playMode) { bool saved = journeySlot >= 0 && std::filesystem::exists(saveSlotPath(SavesHome(), journeySlot)); Log(std::string("journey: ") + heroName + " the " + heroTalentName + (saved ? ", saved in slot " + std::to_string(journeySlot + 1) : ", NOT saved")); if (!saved) titleProblem = "the new journey wasn't saved"; }
                 if (playMode) {   // the game menu: open, every tab drawn, an item picked up and put back, closed
                     OpenGameMenu(0); int drawn = 0;
-                    for (int t = 0; t < 5; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; }
+                    for (int t = 0; t < 5; t++) { menuTab = t; for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); } drawn += menuOn; static const char* nm[5] = { "inventory", "old_trees", "map", "quests", "system" }; char shot[256]; snprintf(shot, sizeof shot, "%s/menu_tab_%s.png", shotDir.c_str(), nm[t]); uiFrame(1 / 60.f); SaveShot(std::string(shot)); swap->Present(0, 0); retired.clear();
+                        menuFade = 1; menuMouse = false; menuCurX = menuCurY = 0; uiBig(nm[t]); }
                     menuTab = 0; menuMouse = false; menuCurX = menuCurY = 0; size_t before = bag.pack.items.size(); MenuGridClick(0, 0); bool held = menuHeld.on; MenuGridClick(0, 0); bool back = !menuHeld.on && bag.pack.items.size() == before;
                     uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); CloseGameMenu();
                     Log("game menu: " + std::to_string(drawn) + " of 5 tabs drawn, " + std::to_string(items.defs.size()) + " items, " + std::to_string(before) + " in the pack" + (held && back ? ", picked up and put back" : ", picking up FAILED"));
                     if (drawn < 5 || !(held && back) || menuOn) titleProblem = "the game menu didn't work";
                 }
+                if (playMode) {   // the HUD and the dialogue, full size
+                    const float h0 = play.health; play.health *= 0.6f; hudHealthLag = playRules.maxHealth * 0.75f; stam.value *= 0.5f; hudFinisherNow = true; uiBig("hud", [&](ImDrawList* dl) { hudFinisherNow = true; DrawHud(dl); HudLockOn(dl, 1140, 300, 1320, 520); HudTargetBar(dl, ImVec2(1230, 260), 0.4f, 0.7f, true); });
+                    const auto keepN = npcs.npcs; const TalkState keepT = talk; NpcDef d; d.id = "quicklook"; d.name = "Old Teacher"; NpcLine l; l.text = "One more thing. The smith swears he heard the *horns* last night, far off past the hills. Did you hear anything?"; for (const char* t : { "I heard them too.", "I slept like a stone.", "He hears a lot of things." }) { NpcAnswer a; a.text = t; l.answers.push_back(a); } d.lines.push_back(l); npcs.npcs.push_back(d);
+                    talk = TalkState{}; talk.on = true; talk.npc = (int)npcs.npcs.size() - 1; talk.line = 0; TalkSay(l.text); talk.typed = 999; talk.fade = 1; uiBig("talk", [&](ImDrawList* dl) { TalkDraw(dl); }); talk.choosing = true; talk.answers = { 0, 1, 2 }; uiBig("talk_answers", [&](ImDrawList* dl) { TalkDraw(dl); });
+                    talk = keepT; npcs.npcs = keepN; play.health = h0; hudFinisherNow = false;
+                }
                 if (playMode) {   // Esc: the menu on its System tab; Options inside it, the wheel past the picked row; Esc back to the tab, Esc back into the game
                     auto step = [&](int k) { for (int f = 0; f < k; f++) { uiFrame(1 / 30.f); swap->Present(0, 0); retired.clear(); } };
                     paused = false; OnKey(VK_ESCAPE, false); step(8); const bool sys = menuOn && menuTab == 4 && paused; uiFrame(1 / 30.f); SaveShot(shotDir + "/menu_system.png"); swap->Present(0, 0); retired.clear();
                     menuSys = 2; OnKey(VK_RETURN, false); optMenu.setTab(TabGraphics); step(8); const bool in = optOn && menuOn; const int row = optMenu.row; optMenu.scrollStep(-4, 12); step(3); const bool wheel = (int)optMenu.scroll >= 12 && (optMenu.row == row || optMenu.row >= (int)optMenu.scroll);
-                    uiFrame(1 / 30.f); SaveShot(shotDir + "/menu_options.png"); swap->Present(0, 0); retired.clear();
+                    uiFrame(1 / 30.f); SaveShot(shotDir + "/menu_options.png"); swap->Present(0, 0); retired.clear(); optFade = 1; uiBig("options"); { const int t0 = optMenu.tab; optMenu.setTab(TabControls); uiBig("options_keys"); optMenu.setTab(t0); }
                     OnKey(VK_ESCAPE, false); const bool out = !optOn && menuOn; OnKey(VK_ESCAPE, false); const bool shut = !menuOn && !paused; const bool ok = sys && in && wheel && out && shut;
                     Log(std::string("Esc opens the System tab, Options in it, the wheel, Esc back out: ") + (ok ? "yes" : "FAILED " + std::to_string(sys) + std::to_string(in) + std::to_string(wheel) + std::to_string(out) + std::to_string(shut))); if (!ok) titleProblem = "the System tab's options didn't work";
                 }
@@ -544,7 +578,7 @@ int App::RunQuickLook() {
                 if (playMode) {   // the magic wheel: held open a moment (drawn, the world slowed), then a spell cast for its mana
                     spellsKnown.learn("flame_bolt"); wheelForce = true; float slowest = 1;
                     for (int f = 0; f < 10; f++) { UpdateWheel(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); slowest = std::min(slowest, WheelTimeScale()); }
-                    bool open = wheelOn && wheelAmt > 0.5f; wheelForce = false; for (int f = 0; f < 3; f++) { UpdateWheel(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
+                    bool open = wheelOn && wheelAmt > 0.5f; wheelAmt = 1; wheelSel = 1; uiBig("wheel"); wheelForce = false; for (int f = 0; f < 3; f++) { UpdateWheel(1 / 60.0); uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
                     spellsKnown.readied = "flame_bolt"; mana = playRules.maxMana; float before = mana; spellCool = 0; CastReadied(); float spent = before - mana;
                     const SpellDef* fb = spellBook.find("flame_bolt");
                     Log(std::string("magic wheel: ") + (open ? "opened" : "DIDN'T open") + ", time at " + std::to_string((int)std::lround(slowest * 100)) + "%, " + (fb ? fb->name + " cast for " + std::to_string((int)std::lround(spent)) + " mana" : "no Flame Bolt in spells.txt"));
@@ -564,6 +598,7 @@ int App::RunQuickLook() {
                     j << "],\"links\":[" << links << "]}}"; const SkillWeb keepW = skillWeb; const WebProgress keepP = webProg; const auto keepA = bag.attrs; const int keepG = bag.gold, keepS = journeySlot; skillWeb.load(j.str()); const bool shut = keepS < 0 || !WebMayLight(); journeySlot = -1; WebBegin("swordsman"); bag.gold = 3000; webSel = -1; UpdatePlayRules(); const float hp = playRules.maxHealth; OpenGameMenu(1); for (int f = 0; f < 20; f++) { uiFrame(1 / 60.f); swap->Present(0, 0); retired.clear(); }
                     for (const char* id : { "n00", "n01", "n02", "n10" }) { webSel = skillWeb.find(id); MenuSkillsKey('F', false); } MenuSkillsKey('X', false); MenuSkillsKey(VK_RETURN, false); const bool good = shut && webProg.count() == 4 && bag.gold == 3000 - 72 - 84 - 192 && bag.attrs[STR] == keepA[STR] + 3 && playRules.maxHealth == hp + 15 && SkillFx("damage_one_handed") == 9; webSel = skillWeb.find("n10"); MenuSkillsKey('F', false); webSel = skillWeb.find("n03"); WebView(true); webZoom = 0.62f; webMid = { 0, 330 };
                     for (int f = 0; f < 3; f++) { uiFrame(1 / 60.f); if (f == 2) { char path[256]; snprintf(path, sizeof path, "%s/%02d_%s.png", shotDir.c_str(), ++n, "skill_tree"); SaveShot(std::string(path)); Log(path); } swap->Present(0, 0); retired.clear(); }
+                    menuFade = 1; uiBig("skill_tree"); webSel = skillWeb.find("n06"); WebView(false); uiBig("skill_tree_near");
                     CloseGameMenu(); journeySlot = keepS; const bool out = webProg.pending.empty(); skillWeb = keepW; webProg = keepP; WebChanged(); bag.attrs = keepA; bag.gold = keepG; webSel = -1; UpdatePlayRules(); play.health = std::min(play.health, playRules.maxHealth); Log(std::string("the skill tree: ") + (good && out ? "lit, taken back, confirmed" : "FAILED")); if (!good || !out) titleProblem = "the skill tree didn't work";
                 }
                 if (playMode) {   // a fight: a made-up enemy comes at him, cuts him, is beaten, leaves its Lumen, is back once he has rested

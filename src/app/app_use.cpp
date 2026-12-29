@@ -17,7 +17,7 @@ int App::UseInReach(const char** label) const {   // the chest, lever or thing o
             V3 c = useMiddle(o, *f); if (!pick && !beacon && !useInFront(o, *f, player.feet)) continue;
             V3 rel = player.feet - c; rel.y = 0; const double reach = pick ? 1.7 : 1.3 + (beacon ? 0.5 + useHalf(o, *f, rel * (1 / std::max(0.05, length(rel)))) : useHalf(o, *f, useFront(o))); double s = doorReachScore(rel, fwd, reach);
             if (s < 0 && pick && length(rel) < 0.8) s = 0.4;   // (standing on it)
-            if (s > bs) { bs = s; best = (int)o.id; if (label) *label = chest ? "OPEN" : lever ? "PULL" : beacon ? "LIGHT THE BEACON" : button ? "PRESS" : "PICK UP"; }
+            if (s > bs) { bs = s; best = (int)o.id; if (label) *label = chest ? "Open" : lever ? "Pull" : beacon ? "Light the beacon" : button ? "Press" : "Pick up"; }
         }
         if (best < 0) if (const int b = BossSwordInReach(); b >= 0) { best = b; if (label) *label = "PULL IT OUT"; }
         return best;
@@ -167,21 +167,18 @@ void App::FoundShow(const std::vector<Found>& got) {
         while (found.size() > 8) found.erase(found.begin());
         foundT = 4.5f + 0.5f * (float)found.size(); GameSnd(&PlayerSounds::itemTaken, SND_WORLD);
     }
-void App::HudFound(ImDrawList* dl) {   // what he got: a dark plate a thing, above the prompt - its picture, its name, how many
+void App::HudFound(ImDrawList* dl) {   // what he got: an iron plate a thing, above the prompt - its picture in a slot, its name, how many
         if (found.empty() || foundT <= 0 || menuOn) return;
-        const float s = rh / 1080.f, A = std::min(1.f, foundT / 0.6f), h = 62 * s, gap = 8 * s; float y = vy + 800 * s - (float)found.size() * (h + gap);
+        const float s = rh / 1080.f, A = std::min(1.f, foundT / 0.6f), h = 75 * s, gap = 9 * s; float y = vy + 846 * s - (float)found.size() * (h + gap); const ImU32 tint = col(0xFFFFFF, A);
         for (const Found& f : found) {
-            const std::string n = f.count > 1 || f.what == 2 ? "x " + std::to_string(f.count) : ""; const float tw = SpacedWidth(24 * s, f.name.c_str(), 0.03f), cw2 = n.empty() ? 0 : SpacedWidth(20 * s, n.c_str(), 0.02f) + 22 * s;
-            const float w = std::max(360 * s, 40 * s + 52 * s + 18 * s + tw + cw2 + 48 * s), x = std::round(vx + (rw - w) * 0.5f), e = w * 0.16f, cy = y + h * 0.5f; const ImU32 dk = col(0x0C0C0C, 0.86f * A), z = col(0x0C0C0C, 0);
-            dl->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + e, y + h), z, dk, dk, z); dl->AddRectFilled(ImVec2(x + e, y), ImVec2(x + w - e, y + h), dk); dl->AddRectFilledMultiColor(ImVec2(x + w - e, y), ImVec2(x + w, y + h), dk, z, z, dk);
-            for (float ly : { y, y + h }) { dl->AddRectFilledMultiColor(ImVec2(x, ly), ImVec2(x + w * 0.5f, ly + 1), col(pal::line, 0), col(pal::line, 0.55f * A), col(pal::line, 0.55f * A), col(pal::line, 0)); dl->AddRectFilledMultiColor(ImVec2(x + w * 0.5f, ly), ImVec2(x + w, ly + 1), col(pal::line, 0.55f * A), col(pal::line, 0), col(pal::line, 0), col(pal::line, 0.55f * A)); }
-            const float all = 52 * s + 18 * s + tw + cw2; float px = x + (w - all) * 0.5f; const ImVec2 ia(px, cy - 24 * s), ib(px + 48 * s, cy + 24 * s);
+            const std::string n = f.count > 1 || f.what == 2 ? "x " + std::to_string(f.count) : ""; const float tw = SpacedWidth(27 * s, f.name.c_str(), 0), cw2 = n.empty() ? 0 : SpacedWidth(24 * s, n.c_str(), 0) + 21 * s;
+            const float w = std::max(330 * s, 18 * s + 54 * s + 18 * s + tw + cw2 + 36 * s), x = std::round(vx + (rw - w) * 0.5f), cy = y + h * 0.5f; IronBox(dl, "button", ImVec2(x, y), ImVec2(x + w, y + h), s, tint);
+            const ImVec2 ia(x + 18 * s, std::round(cy - 28 * s)), ib(ia.x + 54 * s, ia.y + 54 * s), pa(ia.x + 7 * s, ia.y + 7 * s), pb(ib.x - 7 * s, ib.y - 7 * s); IronBox(dl, "slot_full", ia, ib, s, tint);
             const ItemDef* d = f.item.empty() ? nullptr : items.find(f.item);
-            if (d) MenuItemIcon(dl, *d, ia, ib, A);
-            else if (f.what == 2) { ImVec2 c((ia.x + ib.x) * 0.5f, cy); dl->AddCircle(c, 15 * s, col(0xD8BE74, A), 28, 3 * s); dl->AddCircleFilled(c, 5 * s, col(0xD8BE74, A)); }
-            else { ItemDef k; k.icon = f.what == 1 ? ItemIcon::Key : ItemIcon::Gem; k.tint = f.what == 1 ? 0xC9A24E : 0x7FA6D6; MenuItemIcon(dl, k, ia, ib, A); }
-            px += 52 * s + 18 * s; SpacedText(dl, 24 * s, ImVec2(px, cy), col(pal::textBright, A), f.name.c_str(), 0.03f, 0);
-            if (!n.empty()) SpacedText(dl, 20 * s, ImVec2(px + tw + 22 * s, cy), col(pal::textMuted, A), n.c_str(), 0.02f, 0);
+            if (d) MenuItemIcon(dl, *d, pa, pb, A);
+            else if (f.what == 2) IronMark(dl, "mark_light", ImVec2((ia.x + ib.x) * 0.5f, (ia.y + ib.y) * 0.5f), s, tint);
+            else { ItemDef k; k.icon = f.what == 1 ? ItemIcon::Key : ItemIcon::Gem; k.tint = f.what == 1 ? 0xC9A24E : 0x7FA6D6; MenuItemIcon(dl, k, pa, pb, A); }
+            const float tx = ib.x + 18 * s; SpacedText(dl, 27 * s, ImVec2(tx, cy - 2 * s), col(pal::textBright, A), f.name.c_str(), 0, 0); if (!n.empty()) SpacedText(dl, 24 * s, ImVec2(tx + tw + 21 * s, cy - 2 * s), col(pal::textMuted, A), n.c_str(), 0, 0);
             y += h + gap;
         }
     }

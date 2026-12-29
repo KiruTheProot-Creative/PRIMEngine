@@ -186,7 +186,7 @@ void App::OpeningFrame(float dt) {
 void App::SavingSign(float dt) {   // the saving symbol, small in a corner: it glows while the game is written (long enough to be seen)
         savingT = std::max(0.f, savingT - dt); if (savingT <= 0) return;
         const float all = 2.2f, a = std::clamp(std::min((all - savingT) / 0.25f, savingT / 0.6f), 0.f, 1.f), g = 0.5f + 0.5f * std::sin((all - savingT) * 6.f); const ImVec2 D = ImGui::GetIO().DisplaySize; const float s = D.y / 1080.f;
-        ImDrawList* dl = ImGui::GetForegroundDrawList(); const ImVec2 c(D.x - 84 * s, D.y - 76 * s); UiGlow(dl, c, 58 * s, 0xE2E2E2, (0.25f + 0.35f * g) * a); UiCrest(dl, c, 62 * s, IM_COL32(220, 220, 220, (int)(255 * a * (0.7f + 0.3f * g))));
+        UiLantern(ImGui::GetForegroundDrawList(), ImVec2(D.x - 84 * s, D.y - 72 * s), "crest_small", s, a * (0.65f + 0.35f * g));
     }
 
 void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)

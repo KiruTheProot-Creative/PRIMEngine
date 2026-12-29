@@ -1,35 +1,37 @@
-// app_menu.cpp : part of App (app.h) - the game menu (Lorey's menus, 2026-12-15, grayscale 2026-12-16): Tab opens it, Q / E switch
-// the tabs (INVENTORY, SKILLS, MAP, QUESTS, SYSTEM). Inventory: the equipment around the hero, the stats, the pack grid
-// (Path of Exile: items take the spaces of their shape, R turns the held one), tooltips comparing with what is worn, the quick items.
+// app_menu.cpp : part of App (app.h) - the game menu in stone and iron (Lorey, 2026-12-29): Tab opens it, Q / E switch the tabs
+// (Inventory, Skills, Map, Quests, System) hanging from an iron beam. Inventory: the equipment around the hero, the stats, the pack grid
+// (Path of Exile: items take the spaces of their shape, R turns the held one), what an item does beside it, the quick items.
 #include "app.h"
 #include "uikit.h"
+#include "../game/ironkit.h"
 #include <sstream>
 #include <filesystem>
 using namespace uik;
 
 static const int kTabCount = 5;
-static const char* kTabs[kTabCount] = { "INVENTORY", "SKILLS", "MAP", "QUESTS", "SYSTEM" };
+static const char* kTabs[kTabCount] = { "Inventory", "Skills", "Map", "Quests", "System" };
 
 static MenuSpace menuSpace(int rw, int rh, float vx, float vy) { MenuSpace m; m.s = rh / 1080.f; m.ox = vx + (rw - 1920 * m.s) * 0.5f; m.oy = vy; return m; }
 static bool inRect(ImVec2 p, float x, float y, float w, float h) { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; }
 
-// the equipment slots' boxes (layout space): Lorey's Main.dc.html, the area's top left at (102, 224)
+// the equipment slots' boxes (layout space)
 static void slotBox(EquipSlot sl, float& x, float& y, float& w, float& h) {
-    const float ax = 102, ay = 224;
+    w = h = 96;
     switch (sl) {
-    case EquipSlot::Helmet: x = ax + 280; y = ay; w = 80; h = 80; break;
-    case EquipSlot::Weapon: x = ax + 20; y = ay + 62; w = 96; h = 200; break;
-    case EquipSlot::Support: x = ax + 524; y = ay + 62; w = 96; h = 200; break;
-    case EquipSlot::Chest: x = ax + 20; y = ay + 354; w = 96; h = 96; break;
-    case EquipSlot::Legs: x = ax + 20; y = ay + 482; w = 96; h = 80; break;
-    case EquipSlot::Hands: x = ax + 524; y = ay + 354; w = 96; h = 96; break;
-    case EquipSlot::Feet: x = ax + 524; y = ay + 482; w = 96; h = 80; break;
-    default: { int i = (int)sl - (int)EquipSlot::Ring1; x = ax + 320 - 100 + i * 70; y = ay + 586; w = 60; h = 60; break; }
+    case EquipSlot::Weapon: x = 114; y = 234; h = 216; break;
+    case EquipSlot::Support: x = 630; y = 234; h = 216; break;
+    case EquipSlot::Chest: x = 114; y = 498; break;
+    case EquipSlot::Hands: x = 630; y = 498; break;
+    case EquipSlot::Legs: x = 114; y = 630; break;
+    case EquipSlot::Feet: x = 630; y = 630; break;
+    case EquipSlot::Helmet: x = 276; y = 660; w = h = 66; break;
+    default: { const int i = (int)sl - (int)EquipSlot::Ring1; x = 354 + i * 72.f; y = 660; w = h = 66; break; }
     }
 }
-static const float kGridX = 910, kGridY = 236, kCell = 70;   // the pack grid (12 x 6 of 70 px)
-static float quickX(int q) { return kGridX + q * 80.f; }
-static const float kQuickY = kGridY + 6 * kCell + 50;
+static const float kGridX = 894, kGridY = 234, kCell = 72, kQuick = 84;   // the pack grid (12 x 6), the quick items' boxes
+static float quickX(int q) { return 840 + q * 90.f; }
+static const float kQuickY = 786;
+static const float kTabX = 621, kTabStep = 168;   // the tabs' middles, under their medallions on the beam
 
 // ---------------------------------------------------------------- the item icons (Lorey's drawings), fitted into a box
 void App::MenuItemIcon(ImDrawList* dl, const ItemDef& d, ImVec2 a, ImVec2 b, float alpha) {
@@ -231,11 +233,6 @@ void App::MenuSlotClick(EquipSlot sl) {
     }
 
 // ---------------------------------------------------------------- drawing
-static void dashedRect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 c, float dash, float th) {
-    auto run = [&](ImVec2 p, ImVec2 q) { float L = std::hypot(q.x - p.x, q.y - p.y); ImVec2 d((q.x - p.x) / L, (q.y - p.y) / L); for (float t = 0; t < L; t += dash * 2) { float e = std::min(L, t + dash); dl->AddLine(ImVec2(p.x + d.x * t, p.y + d.y * t), ImVec2(p.x + d.x * e, p.y + d.y * e), c, th); } };
-    run(a, ImVec2(b.x, a.y)); run(ImVec2(b.x, a.y), b); run(b, ImVec2(a.x, b.y)); run(ImVec2(a.x, b.y), a);
-}
-
 void App::GameMenu(float dt) {
         if (!menuOn) { menuFade = 0; return; }
         if (!playMode) { menuOn = false; return; }
@@ -245,64 +242,47 @@ void App::GameMenu(float dt) {
         if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) menuMouse = true;
         bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !optOn, rclick = ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !optOn;
         float fa = menuFade;
-        dl->AddRectFilled(m.P(-2000, -10), m.P(4000, 1100), col(0x0A0A0A, 0.62f * fa));
-        // ---- the tab bar: a dark band, Q, the medallions, E; level and gold on the right
-        dl->AddRectFilledMultiColor(ImVec2(vx, vy), ImVec2(vx + rw, m.P(0, 124).y), col(0x060606, 0.85f * fa), col(0x060606, 0.85f * fa), col(0x060606, 0.35f * fa), col(0x060606, 0.35f * fa));
-        dl->AddLine(ImVec2(vx, m.P(0, 124).y), ImVec2(vx + rw, m.P(0, 124).y), col(pal::line, 0.25f * fa), 1);
-        const float tabsW = kTabCount * 96 + (kTabCount - 1) * 22.f, x0 = (1920 - (30 + 28 + tabsW + 28 + 30)) * 0.5f;
-        if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = 0; i < kTabCount; i++) if (inRect(mouse, x0 + 58 + i * 118, 14, 96, 100) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
-        if (!optOn) UiKeyCap(dl, m.P(x0, 62), "Q", s); if (!optOn) UiKeyCap(dl, m.P(x0 + 30 + 28 + tabsW + 28, 62), "E", s);
+        const ImU32 all = col(0xFFFFFF, fa);
+        UiWall(dl, vx, vy, (float)rw, (float)rh, menuTab == 1, fa);
+        // ---- the beam with the tabs hanging from it, Q and E; what he has on the right
+        { char b[8]; std::snprintf(b, sizeof b, "tabs_%d", menuTab); IronPic(dl, b, m.P(0, 0), m.P(1920, 147), all);
+          for (float x = 0; m.P(x, 0).x > vx + 0.5f; x -= 480) IronBeam(dl, m.P(x - 480, 0), m.P(x, 147), all);   // (a wider screen: the beam goes on)
+          for (float x = 1920; m.P(x, 0).x < vx + rw - 0.5f; x += 480) IronBeam(dl, m.P(x, 0), m.P(x + 480, 147), all); }
+        if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = 0; i < kTabCount; i++) if (inRect(mouse, kTabX - 60 + i * kTabStep, 0, 120, 147) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
+        if (!optOn) { UiKeyCap(dl, m.P(504, 58), "Q", s, fa); UiKeyCap(dl, m.P(1386, 58), "E", s, fa); }
         for (int i = 0; i < kTabCount; i++) {
-            float cx = x0 + 58 + i * 118 + 48; bool open = i == menuTab;
-            UiMedallion(dl, m.P(cx, 50), open, i, s);
-            SpacedText(dl, 14 * s, m.P(cx, 98), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i], 0.16f);
-            if (click && inRect(mouse, cx - 48, 14, 96, 100) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }
+            const float cx = kTabX + i * kTabStep; const bool open = i == menuTab;
+            UiCaps(dl, (open ? 23 : 20) * s, m.P(cx, 132), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i]);
+            if (click && inRect(mouse, cx - 60, 0, 120, 147) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }
         }
-        if (menuTab == 1) {   // Skills: the points to spend instead of level and gold
-            const bool web = skillWeb.on(); std::string n = std::to_string(web ? bag.gold - webProg.cost(skillWeb) : skillProg.available(skillTrees)); float nw = SpacedWidth(24 * s, n.c_str(), 0.02f) / s;
-            SpacedText(dl, 24 * s, m.P(1920 - 64, 51), col(pal::textBright, fa), n.c_str(), 0.02f, 1);
-            SpacedText(dl, 21 * s, m.P(1920 - 64 - nw - 8, 52), col(pal::text, fa), web ? "Lumen" : "Skill points", 0.02f, 1);
-        } else {   char g[32]; std::snprintf(g, sizeof g, "%d", bag.gold); char lv[16]; std::snprintf(lv, sizeof lv, "%d", skillWeb.on() ? webProg.count() : bag.level); const char* cur = skillWeb.on() ? "Lumen" : "gold";
-            float x = 1920 - 64; float gw = SpacedWidth(21 * s, cur, 0.02f) / s, nw = SpacedWidth(21 * s, g, 0.02f) / s;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), cur, 0.02f, 1); x -= gw + 8;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textBright, fa), g, 0.02f, 1); x -= nw + 14;
-            dl->AddCircle(m.P(x, 50), 6.5f * s, col(pal::metalHi, fa), 20, 1.6f * s); dl->AddCircleFilled(m.P(x, 50), 2.2f * s, col(pal::metalHi, fa)); x -= 36;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textBright, fa), lv, 0.02f, 1); x -= SpacedWidth(21 * s, lv, 0.02f) / s + 8;
-            SpacedText(dl, 21 * s, m.P(x, 50), col(pal::textMuted, fa), skillWeb.on() ? "Skills lit" : "Level", 0.02f, 1);
+        {   const bool web = skillWeb.on(); const std::string n = web ? std::to_string(menuTab == 1 ? bag.gold - webProg.cost(skillWeb) : bag.gold) + " Lumen" : menuTab == 1 ? std::to_string(skillProg.available(skillTrees)) + " skill points" : std::to_string(bag.gold) + " gold";
+            SpacedText(dl, 24 * s, m.P(1848, 57), col(pal::text, fa), n.c_str(), 0, 1); IronMark(dl, "mark_light", m.P(1848 - SpacedWidth(24 * s, n.c_str(), 0) / s - 27, 57), s, all);
+            const std::string l = web ? std::to_string(webProg.count()) + " skills lit" : "Level " + std::to_string(bag.level); SpacedText(dl, 24 * s, m.P(72, 57), col(pal::textMuted, fa), l.c_str(), 0, 0);
         }
         // ---- the tab
         if (menuTab == 2 && menuTabWas != 2) mapOpenedFresh = true;   // (the map opens on him, or the quest marker)
         menuTabWas = menuTab;
-        std::vector<std::pair<const char*, const char*>> keys = { { "TAB", "Close" } }; if (!optOn) keys.push_back({ "Q / E", "Switch tab" });
-        if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "CLICK", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "F", "Equip / use" }); keys.push_back({ "SHIFT", "Compare" }); keys.push_back({ "DRAG", "Turn the hero" }); }
-        else if (menuTab == 3) MenuQuests(dl, m, mouse, click);
-        else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); if (skillWeb.on()) keys.push_back({ "WHEEL", "Zoom" }); else keys.push_back({ "1 - 6", "Switch tree" }); }
-        else if (menuTab == 4) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "ENTER", "Select" }); } if (!menuOn) return; }
-        else if (menuTab == 2) { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "DRAG", "Move" }); keys.push_back({ "WHEEL", "Zoom" }); keys.push_back({ "RIGHT CLICK", "Set your own marker" }); }
-        else MenuSoon(dl, m, kTabs[menuTab]);
-        float kx = 72; for (auto& k2 : keys) { float w = UiKeyCap(dl, m.P(kx, 1050), k2.first, s, 15) / s; SpacedText(dl, 18 * s, m.P(kx + w + 8, 1050), col(pal::text, fa), k2.second, 0.02f, 0); kx += w + 8 + SpacedWidth(18 * s, k2.second, 0.02f) / s + 30; }
+        std::vector<std::pair<std::string, std::string>> keys = { { "Tab", "Close" } }; if (!optOn) keys.push_back({ "Q / E", "Switch tab" });
+        if (menuTab == 0) { MenuInventory(dl, m, mouse, click, rclick); keys.push_back({ "Click", menuHeld.on ? "Place" : "Pick up" }); if (menuHeld.on) keys.push_back({ "R", "Turn" }); keys.push_back({ "Shift", "Compare" }); keys.push_back({ "Drag", "Turn the hero" }); }
+        else if (menuTab == 3) { MenuQuests(dl, m, mouse, click); keys.push_back({ "W / S", "Choose" }); }
+        else if (menuTab == 1) { MenuSkills(dl, m, mouse, click); if (skillWeb.on()) { keys.push_back({ "Wheel", "Zoom" }); keys.push_back({ "Drag", "Move" }); } else keys.push_back({ "1 - 6", "Switch tree" }); }
+        else if (menuTab == 4) { const bool opt = optOn; MenuSystem(dl, m, mouse, click); if (!opt && !optOn) { keys.push_back({ "W / S", "Choose" }); keys.push_back({ "Enter", "Select" }); } if (!menuOn) return; if (optOn) keys.clear(); }
+        else { MenuMap(dl, m, mouse, click, rclick); keys.push_back({ "Drag", "Move" }); keys.push_back({ "Wheel", "Zoom" }); keys.push_back({ "Right click", "Set your own marker" }); }
+        UiKeyHints(dl, m.P(72, 1045), keys, s, 0, fa);
     }
 
-void App::MenuSoon(ImDrawList* dl, const MenuSpace& m, const char* tab) {   // a tab not built yet: its panel, its name, a line
-        const float s = m.s;
-        UiPanel(dl, m.P(560, 300), m.P(1360, 700), s);
-        UiPlate(dl, m.P(960, 360), tab, s, 0.5f);
-        SpacedText(dl, 26 * s, m.P(960, 480), col(pal::textBright), "Being built", 0.06f);
-        SpacedText(dl, 19 * s, m.P(960, 530), col(pal::textMuted), "Lorey has drawn this one; it comes in a later step.", 0.02f);
-        UiCrest(dl, m.P(960, 610), 60 * s, col(pal::crest, 0.25f));
-    }
+void App::IronBeam(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 tint) { IronLoad(); IronQuads(dl, ironFind("tabs_0"), { { std::round(a.x), std::round(a.y), std::round(b.x), std::round(b.y), 0, 0, 0.25f, 1 } }, tint); }   // a plain piece of it
 
 void App::MenuSlot(ImDrawList* dl, const MenuSpace& m, EquipSlot sl, ImVec2 mouse, bool& click) {
         float x, y, w, h; slotBox(sl, x, y, w, h); const float s = m.s;
         const ItemDef* d = items.find(bag.eq[sl]); bool over = inRect(mouse, x, y, w, h) && menuMouse;
         const ItemDef* held = menuHeld.on ? items.find(menuHeld.it.id) : nullptr; bool fits = held && slotTakes(sl, held->kind);
-        if (d) { dl->AddRectFilled(m.P(x, y), m.P(x + w, y + h), col(0x1F1F1F, 0.85f)); dl->AddRect(m.P(x, y), m.P(x + w, y + h), col(pal::line, over || fits ? 0.95f : 0.55f), 0.f, 0, 1.f); MenuItemIcon(dl, *d, m.P(x + 8, y + 8), m.P(x + w - 8, y + h - 8)); }
+        IronBox(dl, over || fits ? "slot_on" : d ? "slot_full" : "slot", m.P(x, y), m.P(x + w, y + h), s);
+        if (d) MenuItemIcon(dl, *d, m.P(x + 12, y + 12), m.P(x + w - 12, y + h - 12));
         else {
-            dl->AddRectFilled(m.P(x, y), m.P(x + w, y + h), col(0x0A0A0A, 0.55f)); dashedRect(dl, m.P(x, y), m.P(x + w, y + h), col(pal::line, over || fits ? 0.8f : 0.35f), 4 * s, 1);
             ItemDef ghost; ghost.icon = sl == EquipSlot::Helmet ? ItemIcon::Helmet : sl == EquipSlot::Chest ? ItemIcon::Coat : sl == EquipSlot::Hands ? ItemIcon::Gloves : sl == EquipSlot::Legs ? ItemIcon::Trousers : sl == EquipSlot::Feet ? ItemIcon::Boots : sl == EquipSlot::Weapon ? ItemIcon::Sword : sl == EquipSlot::Support ? ItemIcon::Shield : ItemIcon::Ring;
-            ghost.tint = 0x3A3A3A; MenuItemIcon(dl, ghost, m.P(x + 14, y + 14), m.P(x + w - 14, y + h - 14), 0.5f);
+            ghost.tint = 0x3A3A3A; MenuItemIcon(dl, ghost, m.P(x + 15, y + 15), m.P(x + w - 15, y + h - 15), 0.45f);
         }
-        if (fits) for (int i = 1; i <= 3; i++) dl->AddRect(m.P(x - i * 2.f, y - i * 2.f), m.P(x + w + i * 2.f, y + h + i * 2.f), col(pal::glow, 0.08f), 0.f, 0, 2.f * s);
         if (over && click) { MenuSlotClick(sl); click = false; }
         if (over && d && !menuHeld.on) menuTip = d, menuTipSlot = (int)sl, menuTipAt = ImVec2(x + w, y);
     }
@@ -311,61 +291,42 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         const float s = m.s; menuTip = nullptr; menuTipSlot = -1;
         Pack& p = bag.pack;
         // ---- equipment: the hero in the middle, the slots around him
-        UiPanel(dl, m.P(72, 148), m.P(772, 1008), s);
-        UiPlate(dl, m.P(102, 194), "EQUIPMENT", s);
-        UiArtLoad();
+        UiPanel(dl, m.P(72, 162), m.P(771, 1008), s); UiTitle(dl, m.P(108, 147), "Equipment", s);
+        UiArtLoad(); dl->AddRectFilled(m.P(276, 228), m.P(564, 630), col(0x070708)); for (int i = 0; i < 6; i++) dl->AddEllipseFilled(m.P(420, 420), ImVec2((144 - i * 22) * s, (190 - i * 29) * s), col(0x0A0A0B + 0x050505 * i, 1), 0, 40);   // (a dark niche; steps of light, no smooth glow)
+        IronBox(dl, "frame_thin", m.P(276, 228), m.P(564, 630), s);   // (his blade may reach over it)
         if (MenuHeroDraw(dl, m, mouse)) {}   // (him, live; no body model: the still picture, or the crest)
-        else if (uiHero.srv) { float k = std::min(216.f / uiHero.w, 316.f / uiHero.h); float w = uiHero.w * k, h = uiHero.h * k; dl->AddImage((ImTextureID)(intptr_t)uiHero.srv.Get(), m.P(102 + 320 - w * 0.5f, 224 + 292 - h * 0.5f), m.P(102 + 320 + w * 0.5f, 224 + 292 + h * 0.5f)); }
-        else { UiGlow(dl, m.P(422, 516), 150 * s, pal::glow, 0.18f); UiCrest(dl, m.P(422, 516), 190 * s, col(pal::crest, 0.16f)); }
+        else if (uiHero.srv) { const float k = std::min(270.f / uiHero.w, 378.f / uiHero.h), w = uiHero.w * k, h = uiHero.h * k; dl->AddImage((ImTextureID)(intptr_t)uiHero.srv.Get(), m.P(420 - w * 0.5f, 612 - h), m.P(420 + w * 0.5f, 612)); }
+        else UiLantern(dl, m.P(420, 420), "crest", s, 0.25f);
         for (int i = 0; i < (int)EquipSlot::Count; i++) MenuSlot(dl, m, (EquipSlot)i, mouse, click);
-        auto nameOf = [&](EquipSlot sl) { const ItemDef* d = items.find(bag.eq[sl]); return d ? d->name : std::string(); };
-        auto label = [&](float x, float y, const char* t, float align) { SpacedText(dl, 13 * s, m.P(x, y), col(pal::textMuted), t, 0.2f, align); };
-        auto name = [&](float x, float y, const std::string& t, float align) { SpacedText(dl, 18 * s, m.P(x, y), col(pal::text), t.c_str(), 0.02f, align); };
-        { std::string h = nameOf(EquipSlot::Helmet); SpacedText(dl, 17 * s, m.P(422, 318), col(h.empty() ? pal::textMuted : pal::text), (h.empty() ? std::string("Helmet: empty") : h).c_str(), 0.02f); }
-        auto nameBeside = [&](float x, float y, const std::string& t, float align) {   // (beside its box, in front of him: a long name on two lines, a dark edge so it reads over him)
-            std::string l[2] = { t, "" }; size_t sp = t.rfind(' ');
-            if (sp != std::string::npos && SpacedWidth(18 * s, t.c_str(), 0.02f) > 110 * s) { l[0] = t.substr(0, sp); l[1] = t.substr(sp + 1); }
-            const int n = l[1].empty() ? 1 : 2;
-            for (int i = 0; i < n; i++) {
-                const float ly = y + (n == 2 ? (i ? 11.f : -11.f) : 0.f);
-                for (auto& o : { ImVec2(-1.5f, 0), ImVec2(1.5f, 0), ImVec2(0, -1.5f), ImVec2(0, 1.5f) }) SpacedText(dl, 18 * s, m.P(x + o.x, ly + o.y), col(0x080808, 0.8f), l[i].c_str(), 0.02f, align);
-                name(x, ly, l[i], align);
-            }
-        };
-        label(122, 274, "WEAPON", 0); name(122, 498, nameOf(EquipSlot::Weapon), 0);
-        label(722, 274, "SUPPORT", 1); name(722, 498, nameOf(EquipSlot::Support), 1);
-        label(122, 566, "CHEST", 0); nameBeside(230, 626, nameOf(EquipSlot::Chest), 0);
-        label(122, 694, "LEGS", 0); nameBeside(230, 746, nameOf(EquipSlot::Legs), 0);
-        label(722, 566, "HANDS", 1); nameBeside(614, 626, nameOf(EquipSlot::Hands), 1);
-        label(722, 694, "FEET", 1); nameBeside(614, 746, nameOf(EquipSlot::Feet), 1);
-        { int worn = 0; for (EquipSlot r : { EquipSlot::Ring1, EquipSlot::Ring2, EquipSlot::Ring3 }) worn += !bag.eq[r].empty(); char t[48]; std::snprintf(t, sizeof t, "RINGS  -  %d OF 3 WORN", worn); label(422, 794, t, 0.5f); }
+        auto fitted = [&](float cx, float cy, const std::string& t, float size, uint32_t c, float room) { const float w = SpacedWidth(size * s, t.c_str(), 0) / s; SpacedText(dl, size * s * std::min(1.f, room / std::max(1.f, w)), m.P(cx, cy), col(c), t.c_str(), 0); };
+        auto under = [&](EquipSlot sl, float y, const char* none) { float x, sy, w, h; slotBox(sl, x, sy, w, h); const ItemDef* d = items.find(bag.eq[sl]); fitted(x + w * 0.5f, y, d ? d->name : none, 20, d ? pal::text : pal::textMuted, 158); };
+        under(EquipSlot::Weapon, 467, "Weapon"); under(EquipSlot::Support, 467, "Support"); under(EquipSlot::Chest, 611, "Chest"); under(EquipSlot::Hands, 611, "Hands"); under(EquipSlot::Legs, 743, "Legs"); under(EquipSlot::Feet, 743, "Feet");
+        fitted(309, 645, "Helmet", 18, pal::textMuted, 90); fitted(459, 645, "Rings", 18, pal::textMuted, 200);
         // the numbers
-        dl->AddLine(m.P(102, 868), m.P(742, 868), col(pal::line, 0.18f), 1);
+        UiRule(dl, m.P(108, 762), 624 * s, s);
         {
-            float maxH = playRules.maxHealth, maxS = playRules.maxStamina, maxM = playRules.maxMana;   // (with what he wears: UpdatePlayRules)
+            const float maxH = playRules.maxHealth, maxS = playRules.maxStamina, maxM = playRules.maxMana;   // (with what he wears: UpdatePlayRules)
             char v[6][32];
             std::snprintf(v[0], 32, "%.0f / %.0f", std::max(0.f, play.health), maxH); std::snprintf(v[1], 32, "%.0f", maxS); std::snprintf(v[2], 32, "%.0f", maxM);
             { const ItemDef* wi = items.find(bag.eq[EquipSlot::Weapon]); std::snprintf(v[3], 32, "%.0f", wi ? bag.weaponDamage(items, *wi) : 0.f); }   // (with his attributes)
-            std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block)); std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
+            std::snprintf(v[4], 32, "%.0f", bag.total(items, &ItemStats::armor)); std::snprintf(v[5], 32, "%.0f%%", bag.total(items, &ItemStats::block));
             const char* L[6] = { "Health", "Stamina", "Mana", "Damage", "Armor", "Block" };
-            for (int i = 0; i < 6; i++) { float x = 102 + (i % 3) * 222.f, y = 892 + (i / 3) * 30.f; SpacedText(dl, 19 * s, m.P(x, y), col(pal::textMuted), L[i], 0.02f, 0); SpacedText(dl, 19 * s, m.P(x + 196, y), col(pal::text), v[i], 0.02f, 1); }
+            for (int i = 0; i < 6; i++) { const float x = 108 + (i % 3) * 216.f, y = 792 + (i / 3) * 42.f; SpacedText(dl, 22 * s, m.P(x, y), col(pal::textMuted), L[i], 0, 0); SpacedText(dl, 27 * s, m.P(x + 192, y - 2), col(pal::text), v[i], 0, 1); }
             for (int a = 0; a < AttrCount; a++) {
-                float x = 102 + a * 108.f, y = 944; dl->AddRect(m.P(x, y), m.P(x + 100, y + 52), col(pal::line, 0.22f), 0.f, 0, 1.f);
-                SpacedText(dl, 13 * s, m.P(x + 50, y + 13), col(pal::textMuted), attrName(a), 0.14f);
-                char n[8]; std::snprintf(n, sizeof n, "%d", bag.attrTotal(items, a)); SpacedText(dl, 24 * s, m.P(x + 50, y + 35), col(pal::text), n, 0.02f);
+                const float x = 108 + a * 105.f; IronBox(dl, "slot", m.P(x, 882), m.P(x + 99, 972), s); std::string nm = attrName(a); for (size_t q = 1; q < nm.size(); q++) nm[q] = (char)std::tolower((unsigned char)nm[q]);
+                UiCaps(dl, 19 * s, m.P(x + 49, 901), col(pal::textMuted), nm.c_str()); SpacedText(dl, 38 * s, m.P(x + 49, 937), col(pal::text), std::to_string(bag.attrTotal(items, a)).c_str(), 0);
             }
         }
         // ---- the pack
-        UiPanel(dl, m.P(812, 148), m.P(1848, 1008), s);
-        UiPlate(dl, m.P(842, 194), "PACK", s);
-        { char t[48]; std::snprintf(t, sizeof t, "%d of %d spaces used", p.spacesUsed(items), p.cols * p.rows); SpacedText(dl, 18 * s, m.P(1818, 194), col(pal::textMuted), t, 0.02f, 1);
-          float kg = HeroLoad(), lim = bag.carryLimit(items); char w[48]; std::snprintf(w, sizeof w, "Weight %.0f / %.0f", kg, lim);
-          SpacedText(dl, 18 * s, m.P(1818 - SpacedWidth(18 * s, t, 0.02f) / s - 44, 194), kg > lim ? col(pal::worse) : col(pal::textMuted), w, 0.02f, 1); }   // (over: he only walks, slowly)
+        UiPanel(dl, m.P(810, 162), m.P(1848, 1008), s); UiTitle(dl, m.P(840, 147), "Pack", s);
+        { char t[48]; std::snprintf(t, sizeof t, "%d of %d spaces used", p.spacesUsed(items), p.cols * p.rows); SpacedText(dl, 20 * s, m.P(1758, 215), col(pal::textMuted), t, 0, 1);
+          const float kg = HeroLoad(), lim = bag.carryLimit(items); char w[48]; std::snprintf(w, sizeof w, "Weight %.0f / %.0f", kg, lim); SpacedText(dl, 20 * s, m.P(894, 215), kg > lim ? col(pal::worse) : col(pal::textMuted), w, 0, 0); }   // (over: he only walks, slowly)
         const float gx = kGridX, gy = kGridY, C = kCell;
-        dl->AddRectFilled(m.P(gx, gy), m.P(gx + p.cols * C, gy + p.rows * C), col(0x141414, 0.6f));
-        for (int i = 1; i < p.cols; i++) dl->AddLine(m.P(gx + i * C, gy), m.P(gx + i * C, gy + p.rows * C), col(pal::line, 0.09f), 1);
-        for (int j = 1; j < p.rows; j++) dl->AddLine(m.P(gx, gy + j * C), m.P(gx + p.cols * C, gy + j * C), col(pal::line, 0.09f), 1);
-        dl->AddRect(m.P(gx - 1, gy - 1), m.P(gx + p.cols * C + 1, gy + p.rows * C + 1), col(pal::line, 0.3f), 0.f, 0, 1.f);
+        {   // the spaces, in one go
+            IronLoad(); const int k = ironFind("slot"); const IronDef& sd = ironDefs()[k]; std::vector<SliceQuad> all;
+            for (int j = 0; j < p.rows; j++) for (int i = 0; i < p.cols; i++) { const ImVec2 a = m.P(gx + i * C, gy + j * C), b = m.P(gx + (i + 1) * C, gy + (j + 1) * C); const auto q = nineSlice(ironTex[k].w, ironTex[k].h, sd.bx, sd.by, std::round(a.x), std::round(a.y), std::round(b.x), std::round(b.y), bigPixel(s)); all.insert(all.end(), q.begin(), q.end()); }
+            IronQuads(dl, k, all, IM_COL32_WHITE);
+        }
         bool overGrid = inRect(mouse, gx, gy, p.cols * C, p.rows * C);
         if (overGrid && menuMouse) { menuCurFX = (mouse.x - gx) / C; menuCurFY = (mouse.y - gy) / C; menuCurX = std::clamp((int)menuCurFX, 0, p.cols - 1); menuCurY = std::clamp((int)menuCurFY, 0, p.rows - 1); }
         bool cursorOn = (overGrid && menuMouse) || !menuMouse;
@@ -373,22 +334,21 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
         if (menuDropAsk >= 0 && menuDropAsk != hover) menuDropAsk = -1;
         for (int i = 0; i < (int)p.items.size(); i++) {
             const PackItem& it = p.items[i]; const ItemDef* d = items.find(it.id); int w = d ? it.w(*d) : 1, h = d ? it.h(*d) : 1;
-            ImVec2 a = m.P(gx + it.x * C + 2, gy + it.y * C + 2), b = m.P(gx + (it.x + w) * C - 2, gy + (it.y + h) * C - 2); bool hv = i == hover;
-            dl->AddRectFilled(a, b, hv ? col(pal::line, 0.16f) : col(0x262626, 0.85f)); dl->AddRect(a, b, hv ? col(pal::textBright) : col(pal::line, 0.32f), 0.f, 0, 1.f);
-            if (d) MenuItemTurned(dl, *d, it.turned, ImVec2(a.x + 6 * s, a.y + 6 * s), ImVec2(b.x - 6 * s, b.y - 6 * s), 1);
-            if (it.count > 1) { char n[8]; std::snprintf(n, sizeof n, "%d", it.count); SpacedText(dl, 18 * s, ImVec2(b.x - 6 * s, b.y - 11 * s), col(pal::textBright), n, 0, 1); }
+            const ImVec2 a = m.P(gx + it.x * C, gy + it.y * C), b = m.P(gx + (it.x + w) * C, gy + (it.y + h) * C); IronBox(dl, i == hover ? "slot_on" : "slot_full", a, b, s);
+            if (d) MenuItemTurned(dl, *d, it.turned, ImVec2(a.x + 9 * s, a.y + 9 * s), ImVec2(b.x - 9 * s, b.y - 9 * s), 1);
+            if (it.count > 1) { char n[8]; std::snprintf(n, sizeof n, "%d", it.count); UiHudText(dl, 25 * s, ImVec2(b.x - 8 * s, b.y - 15 * s), 0xFFF8E6, n, 1, s); }
         }
-        if (!menuMouse && !menuHeld.on && hover < 0) { ImVec2 a = m.P(gx + menuCurX * C + 2, gy + menuCurY * C + 2); dl->AddRect(a, ImVec2(a.x + (C - 4) * s, a.y + (C - 4) * s), col(pal::textBright, 0.8f), 0.f, 0, 1.5f * s); }
+        if (!menuMouse && !menuHeld.on && hover < 0) IronBox(dl, "slot_on", m.P(gx + menuCurX * C, gy + menuCurY * C), m.P(gx + (menuCurX + 1) * C, gy + (menuCurY + 1) * C), s);
         if (overGrid && click) { MenuGridClick(menuCurX, menuCurY); click = false; }
         if (overGrid && rclick && hover >= 0) { MenuUseOrWear(hover); rclick = false; }
         if (hover >= 0) { const PackItem& it = p.items[hover]; const ItemDef* d = items.find(it.id); if (d) { menuTip = d; menuTipAt = ImVec2(gx + (it.x + it.w(*d)) * C, gy + it.y * C); } }
         // ---- the quick items (keys 1 to 4): put a usable item on one; right click clears it
-        SpacedText(dl, 13 * s, m.P(gx, kQuickY - 14), col(pal::textMuted), "QUICK ITEMS  -  1 TO 4", 0.2f, 0);
+        SpacedText(dl, 20 * s, m.P(840, kQuickY - 20), col(pal::textMuted), "Quick items, 1 to 4", 0, 0);
         for (int q = 0; q < 4; q++) {
-            float x = quickX(q), y = kQuickY; const ItemDef* d = items.find(bag.quick[q]); bool over = inRect(mouse, x, y, C, C) && menuMouse;
-            if (d) { dl->AddRectFilled(m.P(x, y), m.P(x + C, y + C), col(0x1F1F1F, 0.85f)); dl->AddRect(m.P(x, y), m.P(x + C, y + C), col(pal::line, over ? 0.9f : 0.5f), 0.f, 0, 1.f); MenuItemIcon(dl, *d, m.P(x + 8, y + 8), m.P(x + C - 8, y + C - 8), bag.pack.countOf(d->id) > 0 ? 1.f : 0.35f); char n[8]; std::snprintf(n, sizeof n, "%d", bag.pack.countOf(d->id)); SpacedText(dl, 17 * s, m.P(x + C - 5, y + C - 11), col(pal::textBright), n, 0, 1); }
-            else { dl->AddRectFilled(m.P(x, y), m.P(x + C, y + C), col(0x0A0A0A, 0.55f)); dashedRect(dl, m.P(x, y), m.P(x + C, y + C), col(pal::line, over ? 0.8f : 0.35f), 4 * s, 1); }
-            char k[4] = { (char)('1' + q), 0 }; SpacedText(dl, 13 * s, m.P(x + 8, y + 11), col(pal::textMuted), k, 0, 0);
+            float x = quickX(q), y = kQuickY; const ItemDef* d = items.find(bag.quick[q]); const float Q = kQuick; bool over = inRect(mouse, x, y, Q, Q) && menuMouse;
+            IronBox(dl, over ? "slot_on" : d ? "slot_full" : "slot", m.P(x, y), m.P(x + Q, y + Q), s);
+            if (d) { MenuItemIcon(dl, *d, m.P(x + 15, y + 15), m.P(x + Q - 15, y + Q - 15), bag.pack.countOf(d->id) > 0 ? 1.f : 0.35f); UiHudText(dl, 25 * s, m.P(x + Q - 8, y + Q - 17), 0xFFF8E6, std::to_string(bag.pack.countOf(d->id)).c_str(), 1, s); }
+            char k[4] = { (char)('1' + q), 0 }; SpacedText(dl, 18 * s, m.P(x + 12, y + 16), col(pal::textMuted), k, 0, 0);
             if (over && click && menuHeld.on) {
                 const ItemDef* hd = items.find(menuHeld.it.id);
                 if (hd && !itemKindWorn(hd->kind) && (hd->st.health > 0 || hd->st.stamina > 0 || hd->st.mana > 0)) { for (auto& o : bag.quick) if (o == hd->id) o.clear(); bag.quick[q] = hd->id; MenuReturnHeld(); UiSnd(&PlayerSounds::pauseConfirm, &PlayerSounds::uiClick); }
@@ -396,7 +356,7 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
                 click = false;
             }
             if (over && rclick && d) { bag.quick[q].clear(); rclick = false; }
-            if (over && d && !menuHeld.on) { menuTip = d; menuTipAt = ImVec2(x + C, y); }
+            if (over && d && !menuHeld.on) { menuTip = d; menuTipSlot = 100 + q; }
         }
         // ---- the held item: under the pointer (or the cursor), where it would go shown on the grid
         if (menuHeld.on) {
@@ -406,26 +366,22 @@ void App::MenuInventory(ImDrawList* dl, const MenuSpace& m, ImVec2 mouse, bool& 
                 if (cursorOn) {
                     int x, y; MenuHeldPlace(w, h, x, y); int n = 0;
                     for (int i = 0; i < (int)p.items.size(); i++) { const ItemDef* od = items.find(p.items[i].id); int ow = od ? p.items[i].w(*od) : 1, oh = od ? p.items[i].h(*od) : 1; if (x < p.items[i].x + ow && p.items[i].x < x + w && y < p.items[i].y + oh && p.items[i].y < y + h) n++; }
-                    dl->AddRectFilled(m.P(gx + x * C + 1, gy + y * C + 1), m.P(gx + (x + w) * C - 1, gy + (y + h) * C - 1), n > 1 ? IM_COL32(200, 60, 50, 60) : col(0xFFFFFF, 0.08f));
-                    dl->AddRect(m.P(gx + x * C + 1, gy + y * C + 1), m.P(gx + (x + w) * C - 1, gy + (y + h) * C - 1), n > 1 ? IM_COL32(220, 90, 80, 200) : col(pal::textBright, 0.6f), 0.f, 0, 1.5f * s);
+                    const bool bad = n > 1; dl->AddRectFilled(m.P(gx + x * C, gy + y * C), m.P(gx + (x + w) * C, gy + (y + h) * C), bad ? IM_COL32(200, 60, 50, 70) : col(0xF4EFE2, 0.10f)); UiSquare(dl, m.P(gx + x * C, gy + y * C), m.P(gx + (x + w) * C, gy + (y + h) * C), bigPixel(s), bad ? col(pal::worse) : col(pal::textBright));
                 }
                 int px, py; MenuHeldPlace(w, h, px, py);
                 ImVec2 c = menuMouse ? ImGui::GetIO().MousePos : m.P(gx + (px + w * 0.5f) * C, gy + (py + h * 0.5f) * C);
-                ImVec2 a(c.x - w * C * s * 0.5f + 4 * s, c.y - h * C * s * 0.5f + 4 * s), b(c.x + w * C * s * 0.5f - 4 * s, c.y + h * C * s * 0.5f - 4 * s);
-                dl->AddRectFilled(a, b, col(0x262626, 0.7f)); dl->AddRect(a, b, col(pal::textBright, 0.8f), 0.f, 0, 1.f);
-                MenuItemTurned(dl, *d, menuHeld.it.turned, ImVec2(a.x + 6 * s, a.y + 6 * s), ImVec2(b.x - 6 * s, b.y - 6 * s), 0.9f);
-                if (menuHeld.it.count > 1) { char n[8]; std::snprintf(n, sizeof n, "%d", menuHeld.it.count); SpacedText(dl, 18 * s, ImVec2(b.x - 6 * s, b.y - 11 * s), col(pal::textBright), n, 0, 1); }
+                const ImVec2 a(c.x - w * C * s * 0.5f, c.y - h * C * s * 0.5f), b(c.x + w * C * s * 0.5f, c.y + h * C * s * 0.5f);
+                IronBox(dl, "slot_on", a, b, s, IM_COL32(255, 255, 255, 215));
+                MenuItemTurned(dl, *d, menuHeld.it.turned, ImVec2(a.x + 9 * s, a.y + 9 * s), ImVec2(b.x - 9 * s, b.y - 9 * s), 1);
+                if (menuHeld.it.count > 1) { char n[8]; std::snprintf(n, sizeof n, "%d", menuHeld.it.count); UiHudText(dl, 25 * s, ImVec2(b.x - 8 * s, b.y - 15 * s), 0xFFF8E6, n, 1, s); }
             }
         }
-        // ---- the tooltip (Shift: what is worn beside it)
-        if (menuTip) {
-            const ItemDef* worn = menuTipSlot >= 0 ? nullptr : bag.wornFor(items, *menuTip);
-            float tx = menuTipAt.x + 8, ty = menuTipAt.y; float h = MenuTooltipHeight(*menuTip, worn);
-            if (tx + 340 > 1900) tx = menuTipAt.x - 8 - 340;
-            ty = std::min(ty, 1060 - h);
-            MenuTooltip(dl, m, *menuTip, worn, tx, ty, menuTipSlot < 0 && menuDropAsk >= 0);
-            if (worn && ImGui::GetIO().KeyShift) { float wx = tx + 350 > 1900 - 340 ? tx - 350 : tx + 350; MenuTooltip(dl, m, *worn, nullptr, wx, ty, false, "WORN NOW"); }
-        }
+        // ---- what it does, on its own slab (Shift: what is worn above it)
+        const ItemDef* tip = menuTip ? menuTip : menuHeld.on ? items.find(menuHeld.it.id) : nullptr;
+        if (!tip) { IronBox(dl, "slab", m.P(1212, 696), m.P(1815, 969), s); SpacedText(dl, 21 * s, m.P(1513, 832), col(pal::textMuted), "Point at something to see what it is.", 0); return; }
+        const ItemDef* worn = menuTip && menuTipSlot >= 0 && menuTipSlot < 100 ? nullptr : bag.wornFor(items, *tip);
+        const float top = MenuTooltip(dl, m, *tip, worn, 969, menuTip && menuTipSlot < 0 && menuDropAsk >= 0, menuHeld.on ? "In your hand" : nullptr);
+        if (worn && ImGui::GetIO().KeyShift) MenuTooltip(dl, m, *worn, nullptr, top - 12, false, "Worn now");
     }
 // an item's icon in its box, turned a quarter when it lies turned in the pack
 void App::MenuItemTurned(ImDrawList* dl, const ItemDef& d, bool turned, ImVec2 a, ImVec2 b, float alpha) {
@@ -436,60 +392,32 @@ void App::MenuItemTurned(ImDrawList* dl, const ItemDef& d, bool turned, ImVec2 a
     }
 
 static std::string fmtNum(float v, bool percent) { char t[32]; if (std::fabs(v - std::round(v)) < 1e-3f) std::snprintf(t, sizeof t, percent ? "%.0f%%" : "%.0f", v); else std::snprintf(t, sizeof t, percent ? "%.1f%%" : "%.1f", v); return t; }
-float App::MenuTooltipHeight(const ItemDef& d, const ItemDef* worn) {
-        float h = 18 + 30 + 22 + 25 + (float)itemLines(d, worn).size() * 29;
-        bool needs = false; for (int a : d.needs) needs |= a > 0; if (needs) h += 28;
-        bool sc = false; for (float v : d.st.scale) sc |= v > 0.001f; if (sc) h += 28;
-        if (!d.flavour.empty()) h += 12 + 26 * (1 + (float)d.flavour.size() / 34);
-        return h + 14 + 26 + 18;
-    }
-void App::MenuTooltip(ImDrawList* dl, const MenuSpace& m, const ItemDef& d, const ItemDef* worn, float x, float y, bool dropAsk, const char* heading) {
-        const float s = m.s, w = 340, h = MenuTooltipHeight(d, worn);
-        UiPanel(dl, m.P(x, y), m.P(x + w, y + h), s);
-        float cy = y + 18 + 14;
-        if (heading) { SpacedText(dl, 12 * s, m.P(x + w - 20, cy - 2), col(pal::textMuted), heading, 0.2f, 1); }
-        SpacedText(dl, 22 * s, m.P(x + 20, cy), col(pal::textBright), d.name.c_str(), 0.03f, 0); cy += 28;
-        std::string sub = (d.line.empty() ? std::string(itemKindLabel(d.kind)) : d.line) + "  -  " + std::to_string(d.w) + " x " + std::to_string(d.h) + " spaces";
-        SpacedText(dl, 17 * s, m.P(x + 20, cy), col(pal::textMuted), sub.c_str(), 0.02f, 0); cy += 22;
-        dl->AddLine(m.P(x + 20, cy), m.P(x + w - 20, cy), col(pal::line, 0.25f), 1); cy += 25;
-        for (const ItemLine& l : itemLines(d, worn)) {
-            SpacedText(dl, 19 * s, m.P(x + 20, cy), col(pal::textMuted), l.label.c_str(), 0.02f, 0);
-            std::string v = fmtNum(l.value, l.percent);
-            SpacedText(dl, 19 * s, m.P(x + w - 76, cy), col(pal::text), v.c_str(), 0.02f, 1);
-            if (l.hasDiff) { bool better = l.lowerBetter ? l.diff < 0 : l.diff > 0; std::string dd = (l.diff > 0 ? "+" : "") + fmtNum(l.diff, l.percent); SpacedText(dl, 19 * s, m.P(x + w - 20, cy), col(better ? pal::better : pal::worse), dd.c_str(), 0.02f, 1); }
-            cy += 29;
+// an item on a stone slab, its lower edge at `bottom`, as high as it needs (273 at least); returns its upper edge
+float App::MenuTooltip(ImDrawList* dl, const MenuSpace& m, const ItemDef& d, const ItemDef* worn, float bottom, bool dropAsk, const char* heading) {
+        const float s = m.s, x = 1212, w = 603, L = x + 27, R = x + w - 27; const std::vector<ItemLine> ls = itemLines(d, worn);
+        bool scales = false, needs = false, ok = true; std::string sc = "Scales with", nd = "Needs"; static const char* full[] = { "Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma" };
+        for (int a = 0; a < AttrCount; a++) { if (d.st.scale[a] > 0.001f) { sc += std::string(scales ? ", " : " ") + full[a] + " " + scaleGrade(d.st.scale[a]); scales = true; } if (d.needs[a] > 0) { nd += std::string(needs ? ", " : " ") + std::to_string(d.needs[a]) + " " + full[a]; needs = true; ok &= bag.attrs[a] >= d.needs[a]; } }
+        const std::vector<std::string> fl = d.flavour.empty() ? std::vector<std::string>() : UiWrap(d.flavour, 23 * s, (R - L) * s); const bool keys = !heading;
+        const float h = std::max(273.f, std::ceil((84 + (float)((ls.size() + 1) / 2) * 32 + (scales ? 32 : 0) + (needs ? 32 : 0) + (float)fl.size() * 28 + (fl.empty() ? 0 : 6) + (keys ? 60 : 18)) / 3) * 3), y = bottom - h;
+        UiShadow(dl, m.P(x, y), m.P(x + w, y + h), s, 0.6f); IronBox(dl, "slab", m.P(x, y), m.P(x + w, y + h), s);
+        const std::string sub = heading ? std::string(heading) : d.line.empty() ? std::string(itemKindLabel(d.kind)) : d.line; const float sw = SpacedWidth(20 * s, sub.c_str(), 0); SpacedText(dl, 20 * s, m.P(R, y + 38), col(pal::textMuted), sub.c_str(), 0, 1);
+        { const float nw = UiCapsWidth(33 * s, d.name.c_str()), room = (R - L - 18) * s - sw; UiCaps(dl, 33 * s * std::min(1.f, room / std::max(1.f, nw)), m.P(L, y + 36), col(pal::textBright), d.name.c_str(), 0); }
+        float cy = y + 82;
+        for (size_t i = 0; i < ls.size(); i++) {   // two beside each other
+            const ItemLine& l = ls[i]; const float lx = i % 2 ? L + 291 : L; const bool better = l.lowerBetter ? l.diff < 0 : l.diff > 0; std::string dd = l.hasDiff ? (l.diff > 0 ? "+" : "") + fmtNum(l.diff, l.percent) : "";
+            SpacedText(dl, 21 * s, m.P(lx, cy), col(pal::textMuted), l.label.c_str(), 0, 0); SpacedText(dl, 26 * s, m.P(lx + 200, cy - 1), col(pal::text), fmtNum(l.value, l.percent).c_str(), 0, 1); if (!dd.empty()) SpacedText(dl, 24 * s, m.P(lx + 208, cy - 1), col(better ? pal::better : pal::worse), dd.c_str(), 0, 0);
+            if (i % 2 || i + 1 == ls.size()) cy += 32;
         }
-        {   // its scaling: a letter an attribute (E low .. S high), how much he hits with it now
-            std::string t = "Scaling"; bool any = false;
-            for (int a = 0; a < AttrCount; a++) if (d.st.scale[a] > 0.001f) { t += std::string("  ") + attrName(a) + " " + scaleGrade(d.st.scale[a]); any = true; }
-            if (any) {
-                SpacedText(dl, 17 * s, m.P(x + 20, cy), col(pal::textMuted), t.c_str(), 0.02f, 0);
-                if (d.kind == ItemKind::Weapon) { std::string now = "hits for " + fmtNum(std::round(bag.weaponDamage(items, d)), false); SpacedText(dl, 17 * s, m.P(x + w - 20, cy), col(pal::text), now.c_str(), 0.02f, 1); }
-                cy += 28;
-            }
-        }
-        bool needs = false; for (int a : d.needs) needs |= a > 0;
-        if (needs) {
-            std::string t = "Needs"; bool ok = true;
-            for (int a = 0; a < AttrCount; a++) if (d.needs[a] > 0) { t += std::string(" ") + attrName(a) + " " + std::to_string(d.needs[a]); ok &= bag.attrs[a] >= d.needs[a]; }
-            float tw = SpacedWidth(17 * s, t.c_str(), 0.02f) / s;
-            SpacedText(dl, 17 * s, m.P(x + 20, cy), col(pal::textMuted), t.c_str(), 0.02f, 0);
-            SpacedText(dl, 17 * s, m.P(x + 20 + tw + 8, cy), col(ok ? pal::better : pal::worse), ok ? "(you have it)" : "(not yet: weaker)", 0.02f, 0); cy += 28;
-        }
-        if (!d.flavour.empty()) {   // the flavour line, wrapped
-            cy += 12; std::string line, word; std::istringstream ws(d.flavour);
-            auto flush = [&]() { SpacedText(dl, 18 * s, m.P(x + 20, cy), col(pal::text, 0.85f), line.c_str(), 0.02f, 0); cy += 26; line.clear(); };
-            while (ws >> word) { std::string t = line.empty() ? word : line + " " + word; if (SpacedWidth(18 * s, t.c_str(), 0.02f) / s > w - 40 && !line.empty()) { flush(); line = word; } else line = t; }
-            if (!line.empty()) flush();
-        }
-        cy += 14;
-        float kx = x + 20;
-        auto key = [&](const char* k, const char* what) { float kw = UiKeyCap(dl, m.P(kx, cy), k, s, 14) / s; SpacedText(dl, 17 * s, m.P(kx + kw + 6, cy), col(pal::text), what, 0.02f, 0); kx += kw + 6 + SpacedWidth(17 * s, what, 0.02f) / s + 18; };
-        if (!heading) {
+        auto fit = [&](const std::string& t, uint32_t c, float room) { const float tw = SpacedWidth(21 * s, t.c_str(), 0) / s; SpacedText(dl, 21 * s * std::min(1.f, room / std::max(1.f, tw)), m.P(L, cy), col(c), t.c_str(), 0, 0); };
+        if (scales) { const std::string now = d.kind == ItemKind::Weapon ? "hits for " + fmtNum(std::round(bag.weaponDamage(items, d)), false) : ""; const float nw = SpacedWidth(21 * s, now.c_str(), 0) / s; fit(sc, pal::textMuted, R - L - nw - 14); SpacedText(dl, 21 * s, m.P(R, cy), col(pal::text), now.c_str(), 0, 1); cy += 32; }
+        if (needs) { if (!ok) { nd += ". You have"; bool f = false; for (int a = 0; a < AttrCount; a++) if (d.needs[a] > bag.attrs[a]) { nd += std::string(f ? ", " : " ") + std::to_string(bag.attrs[a]); f = true; } nd += ": weaker until then"; } fit(nd + ".", ok ? pal::better : pal::worse, R - L); cy += 32; }
+        if (!fl.empty()) { cy += 6; for (const std::string& l : fl) { SpacedText(dl, 23 * s, m.P(L, cy), col(pal::text), l.c_str(), 0, 0); cy += 28; } }
+        if (keys) {
+            float kx = L - 3; auto key = [&](const char* k, const char* what) { const float kw = UiKeyCap(dl, m.P(kx, y + h - 33), k, s) / s; SpacedText(dl, 21 * s, m.P(kx + kw + 9, y + h - 34), col(pal::text), what, 0, 0); kx += kw + 9 + SpacedWidth(21 * s, what, 0) / s + 27; };
             if (itemKindWorn(d.kind)) key("F", "Equip"); else if (d.st.health > 0 || d.st.stamina > 0 || d.st.mana > 0) key("F", "Use");
-            key("X", dropAsk ? "Again to drop" : "Drop");
-            if (d.w != d.h) key("R", "Turn");
+            key("X", dropAsk ? "Again to drop it" : "Drop"); if (d.w != d.h) key("R", "Turn");
         }
+        return y;
     }
 
 // ---------------------------------------------------------------- what he wears shows: his texture, his weapons
