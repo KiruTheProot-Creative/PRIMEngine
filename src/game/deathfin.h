@@ -18,7 +18,9 @@ struct DeathFinisher : FinisherDef {
 // own: the hero's finishers (the Shifter's are those, with the roles swapped). False: not readable, the list stays as it was
 bool loadDeathFinishers(const std::string& text, const std::vector<FinisherDef>& own, std::vector<DeathFinisher>& list, std::string* error = nullptr);
 // which of them this enemy can play on this hero: both have the clip, he is about the size it was made for, the Shifter only his own
-std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& heroClips, const std::vector<std::string>& foeClips, double foeSize, bool shifter);
+std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& heroClips, const std::vector<std::string>& foeClips, double foeSize, bool shifter, const std::string& prefix = "");
+// the attacker's clip under his kind's own prefix (skel_fin_look: skelshield_fin_look), if he has that one; else its name as written
+std::string deathClip(const DeathFinisher& d, const std::vector<std::string>& foeClips, const std::string& prefix);
 
 // clips an older version of a model lacks, taken from another version with the very same parts (body_v44 from body_v47): how many
 int borrowClips(struct MeshModel& m, const MeshModel& from, const std::vector<std::string>& names);

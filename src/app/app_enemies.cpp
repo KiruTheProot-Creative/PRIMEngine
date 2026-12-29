@@ -40,18 +40,23 @@ void App::EnemyFinished(uint32_t id) {   // the finisher is over: he lies there 
     }
 
 // ---------------------------------------------------------------- being hit, dying
-void App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from) {
-        if (!ShifterMayHit(o)) return;   // (it was only watching: gone, or it fights now)
-        auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || SceneWaits(o.id)) return; EnemyRt& r = it->second; if (r.markT > 0) dmg *= 1 + SkillFx("mark_damage") / 100;
+float App::EnemyHurt(const WorldObject& o, float dmg, float stagger, V3 at, V3 from, bool breaks) {
+        if (!ShifterMayHit(o)) return -1;   // (it was only watching: gone, or it fights now)
+        auto it = enemyRt.find(o.id); const EnemyDef* d = enemyBook.find(o.enemy.type); if (it == enemyRt.end() || !d || SceneWaits(o.id)) return -1; EnemyRt& r = it->second; if (r.markT > 0) dmg *= 1 + SkillFx("mark_damage") / 100;
         V3 to{ from.x - r.pos.x, 0, from.z - r.pos.z }; const double l = std::max(1e-6, std::hypot(to.x, to.z)), h = r.heading * 3.14159265358979 / 180;
         const double fw = (to.x * std::sin(h) + to.z * std::cos(h)) / l, rt = (to.x * std::cos(h) - to.z * std::sin(h)) / l;
-        const unsigned keep = r.run.sounds; const EnemyState was = r.run.st; const float took = enemyHit(*d, r.run, dmg, stagger, std::fabs(fw) >= std::fabs(rt) ? (fw >= 0 ? 0 : 1) : (rt > 0 ? 3 : 2)); if (took < 0) return; CodexMeet(*d);
+        const unsigned keep = r.run.sounds; const EnemyState was = r.run.st; const float took = enemyHit(*d, r.run, dmg, stagger, std::fabs(fw) >= std::fabs(rt) ? (fw >= 0 ? 0 : 1) : (rt > 0 ? 3 : 2), breaks); if (took < 0) return -1; CodexMeet(*d);
+        if (took == 0 && dmg > 0 && r.run.st == EnemyState::Block) {   // on his shield: sparks, and it pushes him
+            r.shove = to * (-(r.run.part == 4 ? 2.8 : 1.5) / l); ParticleSettings sp; sp.rate = 0; sp.burst = r.run.part == 4 ? 34 : 16; sp.life = 0.3f; sp.spread = 90; sp.speed = 4; sp.gravity = -8; sp.size0 = 0.05f; sp.size1 = 0.01f; sp.glow = 4; sp.shape = PShape::Spark; SpawnFx(sp, at, normalize(V3{ to.x, l * 0.4, to.z }), 0xFFD890);
+            for (int k = 0; k < EnemyDef::SOUNDS; k++) if (r.run.sounds & (1u << k)) EnemySound(*d, r, k); r.run.sounds = 0; return 0;
+        }
         if (was != EnemyState::Stagger && r.run.st == EnemyState::Stagger) r.run.kneelMul = 1 + SkillFx("stun_time") / 100;
         r.run.sounds |= keep; r.pops.push_back({ took, 0, at }); r.shove = to * (-(r.run.st == EnemyState::Hit || r.run.st == EnemyState::Stagger ? 2.6 : 1.0) / l);
         if (d->blood) SpawnBlood(at, normalize(V3{ -to.x, l * 0.7, -to.z }) * 1.7, r.run.down() ? 40 : 18, 0.9);
         ParticleSettings ps; ps.rate = 0; ps.burst = d->blood ? 0 : r.run.down() ? 26 : 12; ps.life = 0.45f; ps.spread = 75; ps.speed = 2.6f; ps.gravity = -9; ps.size0 = 0.07f; ps.size1 = 0.02f; ps.additive = false; ps.glow = 0; SpawnFx(ps, at, normalize(V3{ -to.x, l * 0.6, -to.z }), 0xCFC4A6);   // (chips of bone)
         for (int k = 0; k < EnemyDef::SOUNDS; k++) if (r.run.sounds & (1u << k)) EnemySound(*d, r, k); r.run.sounds = 0;
         if (r.run.died) { r.run.died = false; EnemyDied(o, *d); }
+        return took;
     }
 void App::EnemyDied(const WorldObject& o, const EnemyDef& d, bool now) {   // for good (until he rests): his Lumen, the events
         if (auto ar = enemyRt.find(o.id); ar != enemyRt.end() && !ar->second.arrows.empty()) { int back = 0; for (const std::string& id : ar->second.arrows) if (std::rand() % 100 < (int)SkillFx("arrow_recover")) back += bag.pack.add(items, id, 1) == 0; ar->second.arrows.clear(); if (back) Toast(back == 1 ? "An arrow pulled out" : std::to_string(back) + " arrows pulled out"); }
@@ -106,6 +111,7 @@ void App::EnemiesReturn() {   // he rested, or came back to life: they all stand
     }
 bool App::EnemySlotSound(const EnemyDef& d, int k, V3 at) {   // no sound of his own set: the timing file's for his model (its name, or how it begins), all of them at once
         const std::map<std::string, std::vector<std::string>>* m = nullptr; size_t n = 0; for (const auto& kv : clipSounds.enemySlots) if (kv.first.size() > n && d.model.rfind(kv.first, 0) == 0) { m = &kv.second; n = kv.first.size(); }
+        if (k == EnemyDef::Block || k == EnemyDef::GuardBreak) if (const ClipSoundKind* q = clipSounds.find(k == EnemyDef::Block ? "shield_block" : "shield_bash_hit")) { PlaySoundIn(SND_ENEMIES, q->sounds, 1, &at); return true; }   // (a shield is a shield)
         if (!m) return false; auto i = m->find(enemySoundName(k)); if (i == m->end()) return false; bool any = false;
         for (const std::string& set : i->second) { if (k == EnemyDef::Hurt && set.rfind("sword_hit", 0) == 0) continue; if (const ClipSoundKind* q = clipSounds.find(set)) { PlaySoundIn(SND_ENEMIES, q->sounds, 1, &at); any = true; } } return any;   // (the blade's own sound is played by the blade)
     }
@@ -123,7 +129,7 @@ void App::EnemyHits() {   // his blade (swept since the last frame) or his shiel
             if (!hit) continue; r.swingBy = heroCombat.swing;
             const V3 th{ player.feet.x - r.pos.x, 0, player.feet.z - r.pos.z }; const double hh = r.heading * 3.14159265358979 / 180; const bool behind = (th.x * std::sin(hh) + th.z * std::cos(hh)) / std::max(1e-6, length(th)) < -0.35, parried = r.run.st == EnemyState::Stagger && r.run.byParry;
             float dm = 1, sm = 1; std::string use; HeroHitNumbers(heroCombat.move, dm, sm, use, behind, r.run.st == EnemyState::Stagger || r.run.st == EnemyState::Down);
-            const EnemyDef* ed = enemyBook.find(o.enemy.type); BladeSound(isShieldMove(heroCombat.move), !ed || ed->blood, where); float hurt = moveDamage(heroCombat.move) * dm, stag = moveStun(heroCombat.move) * sm; const Move by = heroCombat.move; if (!TwinTakes(r, by, hurt, stag, player.feet)) { if (heroCombat.move != by) return; continue; } EnemyHurt(o, hurt, stag, where, player.feet); SkillUse(use); HeroHitLands(by, &o, where);
+            const EnemyDef* ed = enemyBook.find(o.enemy.type); const bool breaks = isShieldMove(heroCombat.move) || HeroTwoHanded() || moveFactor((int)heroCombat.move) > 1.45f; const bool caught = enemyShielded(r.run) && !behind && !breaks; if (!caught) BladeSound(isShieldMove(heroCombat.move), !ed || ed->blood, where); float hurt = moveDamage(heroCombat.move) * dm, stag = moveStun(heroCombat.move) * sm; const Move by = heroCombat.move; if (!TwinTakes(r, by, hurt, stag, player.feet)) { if (heroCombat.move != by) return; continue; } if (EnemyHurt(o, hurt, stag, where, player.feet, breaks) == 0 && r.run.st == EnemyState::Block) continue; SkillUse(use); HeroHitLands(by, &o, where);
             if (parried && isShieldMove(by) && ed && Learned("bash_knockdown")) if (auto em = meshModels.find(ed->model); em != meshModels.end() && enemyKnock(*ed, em->second, r.run)) { r.heading = std::atan2(th.x, th.z) * 180 / 3.14159265358979; r.shove = { 0, 0, 0 }; }   // (Counterweight: over he goes)
             if (by == Move::Spin && HeroTwoHanded() && ed && !ed->boss) r.shove = r.shove * 2.4;
         }
@@ -141,7 +147,8 @@ void App::EnemyStrike(const WorldObject& o, EnemyRt& r, const EnemyDef& d) {   /
             ParticleSettings ps; ps.rate = 0; ps.burst = 34; ps.life = 0.35f; ps.spread = 180; ps.speed = 5; ps.gravity = -8; ps.size0 = 0.06f; ps.size1 = 0.01f; ps.glow = 4; ps.shape = PShape::Spark; SpawnFx(ps, at, { 0, 1, 0 }, 0xFFD890);
             EnemySound(d, r, EnemyDef::Stagger); ClipEvent("parry_works", at); SkillUse("shield"); return;
         }
-        HurtPlayer(!r.own.empty() && r.twin ? shiftSet.trueDamage * twinDamage(r.twin->cut.move) : r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name, o.id);
+        HurtPlayer(!r.own.empty() && r.twin ? shiftSet.trueDamage * twinDamage(r.twin->cut.move) : r.run.part > 0 && a.later > 0 ? a.later : a.damage, r.pos, d.name, o.id, a.feel);
+        if (a.bodyAll) if (const ClipSoundKind* q = clipSounds.find("wolf_bite")) { const V3 at = player.feet + V3{ 0, 1, 0 }; PlaySoundIn(SND_ENEMIES, q->sounds, 1, &at); }
     }
 
 void App::EnemiesStep(double dt) {
@@ -171,7 +178,7 @@ void App::EnemiesStep(double dt) {
             if (const Cutscene* sc = SceneOf(*d); sc && SceneWaits(o.id)) { ScenePose(o, r, *d, *sc, m, dt); continue; }   // (before his fight: the scene has him)
             if (deathFin.which >= 0 && deathFin.victim == o.id) {   // he finishes the hero: to his mark, his clip
                 double q = std::min(1.0, deathFin.t / 0.2); q = q * q * (3 - 2 * q); r.pos = deathFin.vFrom + (deathFin.feet - deathFin.vFrom) * q; r.heading = deathFin.vYawFrom + std::remainder(deathFin.yaw / D - deathFin.vYawFrom, 360.0) * q; r.off = 0;
-                r.run.st = EnemyState::Idle; r.run.active = false; r.run.clip = deathFins[deathFin.which].hero; r.run.ct = deathFin.t; r.own.clear(); r.pops.clear(); EnemyPose(o, r, *d, m, dt); continue;
+                r.run.st = EnemyState::Idle; r.run.active = false; r.run.clip = deathFoeClip; r.run.ct = deathFin.t; r.own.clear(); r.pops.clear(); EnemyPose(o, r, *d, m, dt); continue;
             }
             if (r.run.st == EnemyState::Finished) {   // a finisher on him: where and how its clip has him
                 if (heroFin.victim == o.id && heroFin.which >= 0 && heroFin.which < (int)finishers.size()) {
@@ -197,21 +204,32 @@ void App::EnemiesStep(double dt) {
             // in each other: they make room
             if (!r.run.down() && !r.run.hidden) {
                 auto shift = [&](V3& at, V3 by, double w, double h) { V3 v = by, b0 = at; bool g = true; at = world->moveBox(at, v, w, h, 1, g, 0, 0); at.y = b0.y; }; V3 a, b;
-                if (!heroSwim && !heroLedge && !player.flying && bodiesApart(r.pos, d->boss ? 0.42 * d->size : 0.3, player.feet, std::max(0.2, (double)player.halfW), 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(player.feet, b, player.halfW, player.height); }
+                if (!heroSwim && !heroLedge && !player.flying && bodiesApart(r.pos, d->boss ? 0.42 * d->size : m.sz > m.sy * 1.2 ? 0.5 : 0.3, player.feet, std::max(0.2, (double)player.halfW), 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(player.feet, b, player.halfW, player.height); }
                 for (auto& kv : enemyRt) if (kv.first != o.id && !kv.second.run.down() && bodiesApart(r.pos, 0.42, kv.second.pos, 0.42, 1.5, 0.5, a, b)) { shift(r.pos, a, 0.28, 1.7); shift(kv.second.pos, b, 0.28, 1.7); }
             }
             for (auto& p : r.pops) p.age += (float)dt; r.pops.erase(std::remove_if(r.pops.begin(), r.pops.end(), [](const TrainingDummy::Pop& p) { return p.age > 1.2f; }), r.pops.end());
             EnemyPose(o, r, *d, m, dt);
             // his blade against the hero
             if (twin && r.twin->cut.move == Move::Bash) { if (r.run.active && r.struck != r.run.swing && !play.dead() && !FinisherOn()) TwinBash(r); continue; }
-            const bool bodyHits = r.run.active && r.run.part == 0 && r.run.atk >= 0 && r.run.atk < (int)d->attacks.size() && !d->attacks[r.run.atk].body.empty();   // (with his shoulder)
-            if (bodyHits && r.struck != r.run.swing && !play.dead() && !FinisherOn()) { int bone = -1; for (int i = 0; i < (int)m.parts.size(); i++) if (m.parts[i].name == d->attacks[r.run.atk].body) bone = i; for (const BodyBox& b : r.body) if (b.part == bone && r.struck != r.run.swing && sphereHits(b.c, 0.15 + std::max({ length(b.x), length(b.y), length(b.z) }), player.feet, player.height, player.halfW)) EnemyStrike(o, r, *d); }
+            const bool bodyHits = r.run.active && r.run.atk >= 0 && r.run.atk < (int)d->attacks.size() && d->attacks[r.run.atk].bodyHit(r.run.part);   // (with his shoulder, his shield arm, his teeth)
+            if (bodyHits && r.struck != r.run.swing && !play.dead() && !FinisherOn()) { if (BodyHitsHero(r, m, d->attacks[r.run.atk].body)) EnemyStrike(o, r, *d); }
             else if (r.run.active && !bodyHits && r.struck != r.run.swing && r.bladeOn && r.bladeWas && !play.dead() && !FinisherOn() && (bladeHits(r.blade0[0], r.blade0[1], r.blade1[0], r.blade1[1], player.feet, player.height, player.halfW) || HeroCutBy(r.blade0, r.blade1))) EnemyStrike(o, r, *d);
         }
         for (auto it = enemyRt.begin(); it != enemyRt.end();) { if (seen.count(it->first)) { ++it; continue; } enemyEyesFx.erase(it->first); it = enemyRt.erase(it); }
         LumenStep(dt); BossStep(dt);
     }
 
+bool App::BodyHitsHero(const EnemyRt& r, const MeshModel& m, const std::string& bones) const {   // one of these bones (head+jaw) touches him
+        for (size_t a = 0; a < bones.size();) { size_t b = bones.find('+', a); if (b == std::string::npos) b = bones.size(); const std::string n = bones.substr(a, b - a); a = b + 1;
+            for (const BodyBox& x : r.body) if (x.part >= 0 && x.part < (int)m.parts.size() && m.parts[x.part].name == n && sphereHits(x.c, 0.15 + std::max({ length(x.x), length(x.y), length(x.z) }), player.feet, player.height, player.halfW)) return true; }
+        return false;
+    }
+ComPtr<ID3D11ShaderResourceView> App::EnemyFur(const EnemyDef& d, uint32_t id) {   // the picture this one wears (the project's enemies folder); none: his model's own
+        if (d.furs.empty()) return {}; const std::string& f = d.furs[(id * 2654435761u >> 8) % d.furs.size()]; auto it = enemyFurs.find(projectDir + f); if (it != enemyFurs.end()) return it->second;
+        ComPtr<ID3D11ShaderResourceView>& v = enemyFurs[projectDir + f]; int w = 0, h = 0; std::vector<uint8_t> px; if (!readImage(projectDir + "/enemies/" + f, w, h, px) || w <= 0 || h <= 0) { LogW("An enemy's picture is missing: enemies/" + f); return {}; }
+        D3D11_TEXTURE2D_DESC t{}; t.Width = (UINT)w; t.Height = (UINT)h; t.MipLevels = 1; t.ArraySize = 1; t.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; t.SampleDesc.Count = 1; t.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // (like the model's own)
+        D3D11_SUBRESOURCE_DATA sd{ px.data(), (UINT)w * 4, 0 }; ComPtr<ID3D11Texture2D> tx; if (SUCCEEDED(dev->CreateTexture2D(&t, &sd, &tx))) dev->CreateShaderResourceView(tx.Get(), nullptr, &v); return v;
+    }
 void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const MeshModel& m, double dt) {   // his body as it is now, his sword, his eyes
         const int c = m.findClip(r.run.clip); std::vector<double> pose = m.pose(c, 0);
         if (c >= 0) { const double L = std::max(0.02, (double)m.clips[c].length); const EnemyState st = r.run.st; const bool loop = st == EnemyState::Idle ? r.run.clip != d.prefix + "idle_skull" : st == EnemyState::Chase || st == EnemyState::Guard || st == EnemyState::Pile || st == EnemyState::Home || (st == EnemyState::Down && r.run.part == 1) || (st == EnemyState::Stagger && r.run.clip == d.prefix + "stunned");
@@ -220,6 +238,11 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         if (r.run.cut && r.lastPose.size() == pose.size()) { r.fromPose = r.lastPose; r.fade = 1; } r.run.cut = false;
         if (r.fade > 0 && r.fromPose.size() == pose.size()) { const double k = r.fade * r.fade * (3 - 2 * r.fade); for (size_t i = 0; i < m.parts.size() && i * 9 + 8 < pose.size(); i++) partMix(&pose[i * 9], &r.fromPose[i * 9], k, m.parts[i].order); r.fade = std::max(0.0, r.fade - dt / (r.run.st == EnemyState::Hit || r.run.st == EnemyState::Collapse || r.run.st == EnemyState::Stagger ? 0.07 : 0.16)); }
         r.lastPose = pose; r.at = WorldObject{}; r.at.id = o.id; r.at.model = d.model; r.at.kind = ObjKind::Prop; r.at.pos = r.pos + V3{ 0, r.off, 0 }; r.at.yaw = r.heading + 180; r.at.scale = r.scale; if (isShifter(o.id)) { const ShiftStand& t = shiftStand[o.id - kShifterId]; r.at.pos = r.at.pos + t.spot.side * (t.spot.shift * t.out); r.at.roll = ShifterRoll(r.at.yaw, o.id); }   // (leaning out from behind its cover)
+        if (m.sz > m.sy * 1.2 && length(r.pos - player.feet) < 30) {   // on four legs: along the slope he stands on
+            double want = 0, ya, yb; const double h = r.heading * 3.14159265358979 / 180, u = m.sz * r.scale * 0.3; const V3 f{ std::sin(h) * u, 0, std::cos(h) * u };
+            if (r.ground && enemyFloor(*world, r.pos + f, 0.9, 1.1, ya) && enemyFloor(*world, r.pos - f, 0.9, 1.1, yb)) want = std::clamp(std::atan2(ya - yb, 2 * u) * 57.29578, -32.0, 32.0);
+            r.slope += (want - r.slope) * std::min(1.0, dt * 9); r.at.pitch = -r.slope;
+        }
         auto W = [&](V3 q) { return objectPoint(r.at, m.frame(), { (q.x - m.lo.x) * m.unitScale, (q.y - m.lo.y) * m.unitScale, (q.z - m.lo.z) * m.unitScale }); };
         // the sword in his hand, and its blade's line (no sword picked, or no line on it: as long as Lorey's starter sword)
         r.blade0[0] = r.blade1[0]; r.blade0[1] = r.blade1[1]; r.bladeWas = r.bladeOn; r.bladeOn = false; r.sword = false;
@@ -227,8 +250,24 @@ void App::EnemyPose(const WorldObject& o, EnemyRt& r, const EnemyDef& d, const M
         WeaponDef own; const WeaponDef* wd = EnemyWeapon(d, m, own) ? &own : nullptr; auto wm = wd ? meshModels.find(wd->model) : meshModels.end();
         if (wm != meshModels.end() && placeWeapon(m, pose, r.at, wd->hand, wm->second, wd->grip, r.swordAt)) { r.sword = true; if (length(wd->bladeTip - wd->bladeBase) > 1e-6) { r.blade1[0] = weaponPoint(wm->second, r.swordAt, wd->bladeBase); r.blade1[1] = weaponPoint(wm->second, r.swordAt, wd->bladeTip); r.bladeOn = true; } }
         r.shield = false; if (isShifter(o.id) && shiftForm >= 3 && !HeroTwoHanded() && !HeroShield().empty()) for (const WeaponDef& w : game.weapons) if (w.name == HeroShield()) if (auto sm = meshModels.find(w.model); sm != meshModels.end()) r.shield = placeWeapon(m, pose, r.at, w.hand, sm->second, w.grip, r.shieldAt);   // (his shield, too)
+        auto shm = d.shield.empty() ? meshModels.end() : meshModels.find(d.shield); WeaponMount sha; V3 shg{ 0, 0, 0 };
+        if (shm != meshModels.end()) {   // on his right forearm, its face outward (Lorey's place for it, 2026-12-29)
+            const MeshModel& q = shm->second; const double u = q.unitScale * 16; sha.bone = "r_lower_arm"; sha.pos = { -3.4, -3.8, 0 }; sha.rot = { 0, 90, 0 }; shg = { q.sx * 8, q.sy * 8, std::clamp(-q.lo.z * u, 0.0, q.sz * 16) }; r.shield = placeWeapon(m, pose, r.at, sha, q, shg, r.shieldAt);
+        }
+        // falling apart, he lets go of them: they lie where they fall, and come back to him if he rises
+        if (r.run.st == EnemyState::Collapse && !r.dropped && r.run.ct * 24 >= 7 && !d.boss && !isShifter(o.id) && d.prefix.rfind("skel", 0) == 0) {
+            r.dropped = true; r.loose.clear(); r.looseAcc = 0; const double h = r.heading * 3.14159265358979 / 180; const V3 f{ std::sin(h), 0, std::cos(h) }, sd{ f.z, 0, -f.x }; DeathArm a;
+            if (r.sword && ArmFrom(r.swordAt, sd * -0.8 + f * 0.3 + V3{ 0, 0.8, 0 }, f * 2.0 + V3{ 0, 1.3, 0 }, a)) r.loose.push_back(a); if (r.shield && ArmFrom(r.shieldAt, sd * 0.9 + V3{ 0, 0.8, 0 }, f * -2.4, a)) r.loose.push_back(a);
+        }
+        if (r.dropped) {
+            if (r.run.st == EnemyState::Rise && r.run.ct < 1.7) {   // (drawn back into his hands)
+                const double k0 = std::clamp((r.run.ct - 0.5) / 1.2, 0.0, 1.0), k = k0 * k0 * (3 - 2 * k0);
+                for (const DeathArm& a : r.loose) { if (r.sword && wm != meshModels.end() && a.at.model == r.swordAt.model) r.swordAt = blendWeapon(wm->second, a.at, r.swordAt, wd->grip, k); else if (r.shield && shm != meshModels.end() && a.at.model == r.shieldAt.model) r.shieldAt = blendWeapon(shm->second, a.at, r.shieldAt, shg, k); }
+            } else if (r.run.down()) { ArmsFall(r.loose, r.looseAcc, dt); for (const DeathArm& a : r.loose) { if (r.sword && a.at.model == r.swordAt.model) r.swordAt = a.at; else if (r.shield && a.at.model == r.shieldAt.model) r.shieldAt = a.at; } r.bladeOn = false; }
+            else { r.dropped = false; r.loose.clear(); }
+        }
         if (!r.bladeOn && grip >= 0) { const V3 j = m.jointRest(grip); const std::vector<V3> q = m.partCarry(pose, grip, { j, j + V3{ 0, 0, -21.3 } * (1 / (16 * m.unitScale)) }); r.blade1[0] = W(q[0]); r.blade1[1] = W(q[1]); r.bladeOn = true; }
-        if (NpcSeen(r.pos) || !r.posed || scene.on || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose), isShifter(o.id) ? shiftHair : -1); r.gpu.mesh = true; r.gpu.tex = isShifter(o.id) ? shiftSkin : GpuModel(d.model).tex; r.posed = true; }
+        if (NpcSeen(r.pos) || !r.posed || scene.on || length(r.pos - player.feet) < 12) { UploadMeshVerts(r.gpu, m, m.posedFrom(pose), isShifter(o.id) ? shiftHair : -1); r.gpu.mesh = true; auto fur = EnemyFur(d, o.id); if (isShifter(o.id)) r.gpu.tex = shiftSkin; else if (fur) r.gpu.tex = fur; else r.gpu.tex = GpuModel(d.model).tex; r.posed = true; }
         if (length(r.pos - player.feet) < 8 || !d.cape.empty()) r.body = bodyBoxes(m, pose, nullptr, nullptr, r.at); else r.body.clear();   // his bones, for blades
         CapeStep(r, d, m, dt);
         // the eyes: a small steady glow in front of each
@@ -286,8 +325,10 @@ void App::EnemiesWindow() {
         for (const auto& kv : meshModels) {   // models made for it: one click
             if (kv.first.empty() || kv.first[0] == '@' || !looksLikeEnemy(kv.second)) continue; bool used = false; for (const EnemyDef& e : enemyBook.list) used |= e.model == kv.first; if (used) continue; any = true;
             ImGui::PushID(kv.first.c_str()); if (ImGui::Button(("Make one from\n" + kv.first).c_str(), ImVec2(-FLT_MIN, 0))) {
-                std::string nm = Lower(kv.first).find("skelet") != std::string::npos ? "Skeleton" : kv.first; EnemyDef d = enemyFromModel(kv.second, nm); d.model = kv.first; d.id = enemyBook.freeId(nm);
+                std::string nm = Lower(kv.first).find("skelet") != std::string::npos ? "Skeleton" : kv.first; { std::string px; looksLikeEnemy(kv.second, &px); if (px == "skelshield_") nm = "Shield skeleton"; else if (px == "skelgreat_") nm = "Greatsword skeleton"; else if (px == "wolf_") nm = kv.second.findClip("wolf_rise") >= 0 ? "Bone wolf" : "Wolf"; } EnemyDef d = enemyFromModel(kv.second, nm); d.model = kv.first; d.id = enemyBook.freeId(nm);
                 for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && d.weapon.empty() && Lower(w.name).find("great") == std::string::npos) d.weapon = w.name; for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && Lower(w.name).find("basic") != std::string::npos) d.weapon = w.name; if (d.boss) for (const auto& q : meshModels) if (q.second.clips.empty() && Lower(q.first).find("blade") != std::string::npos) d.weapon = "model:" + q.first; LoadEnemyMoves();
+                if (d.prefix == "skelgreat_") for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && Lower(w.name).find("great") != std::string::npos) { d.weapon = w.name; if (Lower(w.name).find("iron") != std::string::npos) break; } if (d.prefix == "wolf_") d.weapon.clear();
+                if (d.prefix == "skelshield_") for (const auto& q : meshModels) if (q.second.clips.empty() && Lower(q.first).find("shield") != std::string::npos && (d.shield.empty() || Lower(q.first).find("round") != std::string::npos)) d.shield = q.first;
                 enemyBook.list.push_back(d); enemySel = (int)enemyBook.list.size() - 1; save = true; }
             ImGui::PopID();
         }
@@ -302,6 +343,9 @@ void App::EnemiesWindow() {
             Prop("Model"); if (ImGui::BeginCombo("##enm", d.model.empty() ? "(none)" : d.model.c_str())) { for (const auto& kv : meshModels) if (!kv.second.clips.empty() && ImGui::Selectable(kv.first.c_str(), kv.first == d.model)) { d.model = kv.first; looksLikeEnemy(kv.second, &d.prefix); if (d.attacks.empty()) d.attacks = enemyFromModel(kv.second, d.name).attacks; for (WorldObject& o : objects) if (o.kind == ObjKind::Enemy && o.enemy.type == d.id) o.model = d.model; save = true; } ImGui::EndCombo(); }
             Prop("Sword"); if (ImGui::BeginCombo("##enw", d.weapon.empty() ? "(none: he still cuts)" : d.weapon.c_str())) { if (ImGui::Selectable("(none)", d.weapon.empty())) { d.weapon.clear(); save = true; } for (const WeaponDef& w : game.weapons) if (w.kind == WeaponKind::Sword && ImGui::Selectable(w.name.c_str(), w.name == d.weapon)) { d.weapon = w.name; save = true; } ImGui::SeparatorText("Any model, as his own sword"); for (const auto& kv : meshModels) if (kv.second.clips.empty() && kv.second.sy > 0.8 && kv.second.sx < kv.second.sy && ImGui::Selectable((kv.first + "##m").c_str(), "model:" + kv.first == d.weapon)) { d.weapon = "model:" + kv.first; save = true; } ImGui::EndCombo(); }
             CodexLoad(); if (codexBook.on()) { const int pg = codexBook.find(d.codex), by = codexBook.pageOf("", d.name, d.model, d.id); auto nm = [&](int q) { return q < 0 ? std::string("none") : codexBook.pages[q].name.empty() ? codexBook.pages[q].key : codexBook.pages[q].name; }; Prop("Codex page"); if (ImGui::BeginCombo("##encx", (d.codex == "none" ? std::string("(none)") : pg >= 0 ? nm(pg) : "By its name: " + nm(by)).c_str())) { if (ImGui::Selectable("By its name", d.codex.empty())) { d.codex.clear(); save = true; } if (ImGui::Selectable("(none)", d.codex == "none")) { d.codex = "none"; save = true; } for (int q = 0; q < (int)codexBook.pages.size(); q++) if (ImGui::Selectable(nm(q).c_str(), pg == q)) { d.codex = codexBook.pages[q].key; save = true; } ImGui::EndCombo(); } }
+            if (m && m->findClip(d.prefix + "block") >= 0) { Prop("Shield"); if (ImGui::BeginCombo("##ensh", d.shield.empty() ? "(none)" : d.shield.c_str())) { if (ImGui::Selectable("(none)", d.shield.empty())) { d.shield.clear(); save = true; } for (const auto& kv : meshModels) if (!kv.first.empty() && kv.first[0] != '@' && kv.second.clips.empty() && Lower(kv.first).find("shield") != std::string::npos && ImGui::Selectable(kv.first.c_str(), kv.first == d.shield)) { d.shield = kv.first; save = true; } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("On his right forearm. He raises it when you swing: light blows are caught, a heavy one, a greatsword\nor a shield bash breaks his guard, from the side or behind it doesn't help him."); }
+            if (!d.boss) { Prop("Furs"); if (ImGui::BeginCombo("##enfu", d.furs.empty() ? "(his model's own picture)" : (std::to_string(d.furs.size()) + " pictures").c_str())) { std::vector<std::string> fs_; for (const VfsEntry& e : vfsList(projectDir + "/enemies")) if (!e.dir && Lower(e.name).size() > 4 && Lower(e.name).substr(e.name.size() - 4) == ".png") fs_.push_back(e.name); if (fs_.empty()) ImGui::TextDisabled("Put pictures for his model into the project's enemies folder"); for (const std::string& f : fs_) { auto at = std::find(d.furs.begin(), d.furs.end(), f); bool on = at != d.furs.end(); if (ImGui::Checkbox(f.c_str(), &on)) { if (on) d.furs.push_back(f); else d.furs.erase(at); save = true; } } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each one you place wears one of these, at random but always the same one."); }
+            if (m && m->findClip(d.prefix + "howl") >= 0) { Prop("Howls"); if (ImGui::Checkbox("##enho", &d.howls)) save = true; }
             Prop("Cape"); if (ImGui::BeginCombo("##encp", d.cape.empty() ? "(none)" : d.cape.c_str())) { if (ImGui::Selectable("(none)", d.cape.empty())) { d.cape.clear(); save = true; } for (const auto& kv : meshModels) if (CapeOf(kv.first) && ImGui::Selectable(kv.first.c_str(), kv.first == d.cape)) { d.cape = kv.first; save = true; } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("A cape model: a grid hanging down, its outside in the left half of its picture, its inside in the right half.\nIt moves by itself (Options > World > Cape physics).");
             if (d.boss) { const ItemDef* it = items.find(d.leaves); Prop("Leaves behind"); if (ImGui::BeginCombo("##enlv", it ? it->name.c_str() : d.leaves.empty() ? "(nothing)" : d.leaves.c_str())) { if (ImGui::Selectable("(nothing)", d.leaves.empty())) { d.leaves.clear(); save = true; } for (const ItemDef& q : items.defs) if (q.kind == ItemKind::Weapon) { ImGui::PushID(q.id.c_str()); if (ImGui::Selectable(q.name.c_str(), q.id == d.leaves)) { d.leaves = q.id; save = true; } ImGui::PopID(); } ImGui::EndCombo(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("After his end his sword stands in the floor; the hero pulls it out and gets this item."); if (!it && !d.weapon.empty() && ImGui::Button("Make his sword an item")) { BossItem(d); save = true; } }
             if (d.weapon.empty()) Hint("Pick your Basic Sword here so it shows in his hand (the swords come from the Item maker).");

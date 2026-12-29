@@ -26,18 +26,18 @@ bool App::BeginDeathFinisher(uint32_t killer, const std::string& cause) {   // c
             for (auto* m : { &*hm, &*em }) for (const auto& kv : meshModels) if (kv.first != m->first && titleStandIn(kv.first, m->first)) if (const int n = borrowClips(m->second, kv.second, m == &*hm ? hc : fc); n > 0) LogI("Enemy finishers: " + m->first + " borrows " + std::to_string(n) + " clips from " + kv.first);
         }
         auto names = [](const MeshModel& m) { std::vector<std::string> v; for (const AnimClip& c : m.clips) v.push_back(c.name); return v; };
-        const std::vector<int> fits = deathFinishersFor(deathFins, names(hm->second), names(em->second), d->size, shifter); if (fits.empty()) return false;
+        const std::vector<int> fits = deathFinishersFor(deathFins, names(hm->second), names(em->second), d->size, shifter, d->prefix); if (fits.empty()) return false;
         V3 fw{ player.feet.x - r.pos.x, 0, player.feet.z - r.pos.z }; const double l = length(fw); fw = l > 1e-3 ? fw * (1 / l) : V3{ std::sin(r.heading * 3.14159265358979 / 180), 0, std::cos(r.heading * 3.14159265358979 / 180) }; const double yaw = std::atan2(fw.x, fw.z), pxb = HeroBodyScale() / 16.0;
         // the hero stays where he is, the killer steps to his mark: where there is room for all of it
         std::vector<double> room; std::string s; for (int i : fits) { const V3 at = player.feet - fw * (deathFins[i].offPx * pxb); double y; room.push_back(enemyFloor(*world, at, 1.05, 1.3, y) && std::fabs(y - player.feet.y) < 0.6 ? finisherRoom(*world, at, yaw, deathFins[i]) : 0.0); s += " " + deathFins[i].name + " " + std::to_string((int)(room.back() * 100)) + "%"; }
         static std::mt19937 dice{ std::random_device{}() }; const int w = finisherPick(fits, room, deathUsed, dice()); double have = 0; for (size_t k = 0; k < fits.size(); k++) if (fits[k] == w) have = room[k];
         LogI("An enemy's finisher: room for" + s + (w >= 0 && have > 0.95 ? "; plays " + deathFins[w].name : "; too little room, the usual death")); if (w < 0 || have <= 0.95) return false;
         if ((int)deathUsed.size() <= w) deathUsed.resize(w + 1, 0); deathUsed[w]++;
-        const DeathFinisher& fd = deathFins[w]; DeathReset(); FinisherRun& f = deathFin; f.which = w; f.victim = killer;
-        f.L = std::max({ 0.1f, hm->second.clips[hm->second.findClip(fd.victim)].length, em->second.clips[em->second.findClip(fd.hero)].length });
+        const DeathFinisher& fd = deathFins[w]; DeathReset(); deathFoeClip = deathClip(fd, names(em->second), d->prefix); FinisherRun& f = deathFin; f.which = w; f.victim = killer;
+        f.L = std::max({ 0.1f, hm->second.clips[hm->second.findClip(fd.victim)].length, em->second.clips[em->second.findClip(deathFoeClip)].length });
         f.yaw = yaw; f.vPos = player.feet; f.feet = player.feet - fw * (fd.offPx * pxb); f.feet.y = player.feet.y; f.vFrom = r.pos; f.vYawFrom = r.heading;
         static std::string why; why = cause; play.cause = why.c_str(); play.health = 0;   // (his life is over now: the clip shows it, then the death itself comes)
-        r.run.st = EnemyState::Idle; r.run.t = 0; r.run.active = false; r.run.clip = fd.hero; r.run.ct = 0; r.run.cut = true; r.shove = { 0, 0, 0 }; r.own.clear();
+        r.run.st = EnemyState::Idle; r.run.t = 0; r.run.active = false; r.run.clip = deathFoeClip; r.run.ct = 0; r.run.cut = true; r.shove = { 0, 0, 0 }; r.own.clear();
         if (menuOn) CloseGameMenu(); wheelOn = false; combatCancel(heroCombat); bowCancel(heroBow); heroRollOn = false; heroLockId = 0; blood.clear();
         JourneyFell();   // (one life: written down at once, leaving now doesn't bring him back)
         return true;
@@ -64,25 +64,31 @@ void App::DeathFinPose(const MeshModel& m, std::vector<double>& pose, double dt)
         if (f.t >= f.L - 1e-4f || deathBlackT > 0.6) { play.health = 0; deathFin = FinisherRun{}; deathBlack = 1; finFlash = 0; heroCombat = CombatState{}; deathSkip = false; finCamW = 0; }   // (the death itself: the next step)
     }
 
+bool App::ArmFrom(const WorldObject& w, V3 vel, V3 spin, DeathArm& a) {   // a weapon let go: a loose thing, from where it is
+        FrameRef fr = ModelOf(w); if (!fr) return false; a.at = w; std::vector<Box3> mb = GpuModel(w.model).boxes; if (mb.empty() || mb.size() > 24) mb = { { { 0, 0, 0 }, { fr->sx, fr->sy, fr->sz } } };
+        a.b = makeBody(mb, objectStretch(w, *fr).x, 4, a.mid); V3 ax, ay, az; turnAxes(w.yaw, w.pitch, w.roll, ax, ay, az); a.b.q = quatFromAxes(ax, ay, az); a.b.pos = objectPoint(w, *fr, a.mid);
+        a.b.vel = vel; a.b.angVel = spin; a.b.bounce = 0.2; a.b.friction = 0.7; a.b.asleep = false; return true;
+    }
+void App::ArmsFall(std::vector<DeathArm>& arms, double& acc, double dt) {
+        bool any = false; for (const DeathArm& a : arms) any |= !a.b.asleep; if (!any) return;
+        PhysWorld w; w.solid = [this](int x, int y, int z) { return SolidAt(x, y, z); }; for (const Box3& b : world->objectSolids) if (length((b.lo + b.hi) * 0.5 - arms[0].b.pos) < 8) w.boxes.push_back(b);
+        std::vector<RigidBody*> bs; for (DeathArm& a : arms) bs.push_back(&a.b); acc = std::min(acc + dt, 5 / 120.0); while (acc >= 1 / 120.0) { physStep(bs, w, 1 / 120.0); acc -= 1 / 120.0; }
+        for (DeathArm& a : arms) if (FrameRef f = ModelOf(a.at)) { V3 ax, ay, az; quatAxes(a.b.q, ax, ay, az); axesToTurn(ax, ay, az, a.at.yaw, a.at.pitch, a.at.roll); turnAxes(a.at.yaw, a.at.pitch, a.at.roll, ax, ay, az); const V3 k = objectStretch(a.at, *f); V3 d = a.mid - f->pivot; d = { d.x * k.x, d.y * k.y, d.z * k.z }; a.at.pos = a.b.pos - (ax * d.x + ay * d.y + az * d.z); }
+    }
+
 void App::DeathArms() {   // (after his weapons were placed) from the blow on they lie on the ground, not in his hands
         if (deathFin.which < 0) return; const DeathFinisher& fd = deathFins[deathFin.which];
         if (!deathDropped && fd.drop >= 0 && deathFin.t * 24 >= fd.drop) {
             deathDropped = true; if (heroDraw.toHand() > 0.5) { const V3 fw{ std::sin(deathFin.yaw), 0, std::cos(deathFin.yaw) }; int k = 0;
                 for (const WorldObject& w : heroWeapons) {
-                    FrameRef fr = ModelOf(w); if (!fr) continue; DeathArm a; a.at = w; std::vector<Box3> mb = GpuModel(w.model).boxes; if (mb.empty() || mb.size() > 24) mb = { { { 0, 0, 0 }, { fr->sx, fr->sy, fr->sz } } };
-                    a.b = makeBody(mb, objectStretch(w, *fr).x, 4, a.mid); V3 ax, ay, az; turnAxes(w.yaw, w.pitch, w.roll, ax, ay, az); a.b.q = quatFromAxes(ax, ay, az); a.b.pos = objectPoint(w, *fr, a.mid);
-                    const V3 side{ fw.z, 0, -fw.x }; a.b.vel = fw * 0.9 + side * (k++ % 2 ? 1.1 : -1.1) + V3{ 0, 1.2, 0 }; a.b.angVel = side * 2.6 + V3{ 0, 1.7, 0 }; a.b.bounce = 0.2; a.b.friction = 0.7; a.b.asleep = false; deathArms.push_back(a);
+                    const V3 side{ fw.z, 0, -fw.x }; DeathArm a; if (ArmFrom(w, fw * 0.9 + side * (k++ % 2 ? 1.1 : -1.1) + V3{ 0, 1.2, 0 }, side * 2.6 + V3{ 0, 1.7, 0 }, a)) deathArms.push_back(a);
                 } }
         }
         if (deathDropped && heroDraw.toHand() > 0.5) heroWeapons.clear();
     }
 
 void App::DeathStep(double dt) {   // each step of play: what fell, the light on its way, the black, the screen's time
-        if (!deathArms.empty()) {
-            PhysWorld w; w.solid = [this](int x, int y, int z) { return SolidAt(x, y, z); }; w.boxes = {}; for (const Box3& b : world->objectSolids) if (length((b.lo + b.hi) * 0.5 - deathArms[0].b.pos) < 8) w.boxes.push_back(b);
-            std::vector<RigidBody*> bs; for (DeathArm& a : deathArms) bs.push_back(&a.b); deathArmAcc = std::min(deathArmAcc + dt, 5 / 120.0); while (deathArmAcc >= 1 / 120.0) { physStep(bs, w, 1 / 120.0); deathArmAcc -= 1 / 120.0; }
-            for (DeathArm& a : deathArms) if (FrameRef f = ModelOf(a.at)) { V3 ax, ay, az; quatAxes(a.b.q, ax, ay, az); axesToTurn(ax, ay, az, a.at.yaw, a.at.pitch, a.at.roll); turnAxes(a.at.yaw, a.at.pitch, a.at.roll, ax, ay, az); const V3 k = objectStretch(a.at, *f); V3 d = a.mid - f->pivot; d = { d.x * k.x, d.y * k.y, d.z * k.z }; a.at.pos = a.b.pos - (ax * d.x + ay * d.y + az * d.z); }
-        }
+        ArmsFall(deathArms, deathArmAcc, dt);
         if (deathFin.which >= 0) {
             const DeathFinisher& fd = deathFins[deathFin.which]; auto e = enemyRt.find(deathFin.victim); if (e != enemyRt.end()) deathGlowAt = e->second.pos + V3{ 0, e->second.tall * 0.62, 0 };
             if (deathLight.on) deathLight.step(dt * 1.7, deathGlowAt);

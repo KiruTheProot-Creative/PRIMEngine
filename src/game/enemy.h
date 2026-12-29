@@ -21,10 +21,13 @@ struct EnemyAttack {
     float lunge = 0;                                 // winding up too far away, he comes this fast (model pixels a second)
     bool heavy = false;                              // lands with a thud on the strike's last frame
     float later = 0;                                 // the damage of its later parts (0: the same)
-    std::string body;                                // its first part hits with this bone, not the blade (a shoulder)
+    std::string body;                                // its first part hits with this bone, not the blade (a shoulder); several: head+jaw
+    bool bodyAll = false;                            // ... and so do all its parts (a beast's teeth)
+    float feel = 1;                                  // how much harder it feels than it hurts (a shield bash: little damage, but he staggers)
+    bool bodyHit(int part) const { return !body.empty() && (part == 0 || bodyAll); }
 };
 struct EnemyDef {
-    enum Snd { Notice, Step, Swing, Thud, Hurt, Stagger, Fall, Rise, Skull, Vanish, Appear, Dodge, Burn, SOUNDS };
+    enum Snd { Notice, Step, Swing, Thud, Hurt, Stagger, Fall, Rise, Skull, Vanish, Appear, Dodge, Burn, Howl, Block, GuardBreak, SOUNDS };
     std::string id, name, model, prefix = "skel_", weapon;   // weapon: a sword of the project (Player > weapons), in his hand
     float size = 1;                                  // against the hero's pixels
     float health = 70, poise = 100;                  // poise: this much stagger and he is on his knee
@@ -40,6 +43,9 @@ struct EnemyDef {
     SoundUse music;                                  // plays while he fights
     SoundUse talkMusic;                              // a boss with a scene before the fight (cutscene.h): plays while he talks
     std::string codex;                               // its page in the codex by the page's drawing ("": found by its name, "none": it has none)
+    std::string shield;                              // a shield's model on his right forearm (with <prefix>block clips he raises it when the hero swings)
+    std::vector<std::string> furs;                   // other pictures for his model (files in the project's enemies folder): each one placed wears one of them
+    bool howls = false;                              // now and then, standing about (<prefix>howl)
     std::string cape;                                // a cape model on his back (cape.h)
     std::string leaves;                              // a boss: the item he leaves behind; his sword stays in the floor, the hero pulls it out
     bool blood = false;                              // he bleeds: from hits and in finishers (else splinters of bone)
@@ -71,7 +77,8 @@ struct EnemyBook {
     bool save(const std::string& path) const; bool load(const std::string& path);
 };
 
-enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished, Dodge, Blink, Down };   // (Down, v44: knocked over by a shield - part 0 he falls, 1 he lies there, 2 he gets up)
+enum class EnemyState { Idle, Notice, Chase, Guard, Attack, Hit, Stagger, Collapse, Pile, Rise, Home, Finished, Dodge, Blink, Down, Block };   // (Down, v44: knocked over by a shield - part 0 he falls, 1 he lies there, 2 he gets up)
+//   // (Block: behind his shield - part 0 it comes up, 1 it is up, 2 it caught a blow, 3 it goes down, 4 a heavy blow broke through)
 //   // (Finished: the hero's finisher plays on him; then he lies as it left him, for good. Blink: gone in smoke, back somewhere else)
 struct EnemySenses {
     double dist = 1e9, up = 0;                       // to the hero, flat (blocks); how much higher he is
@@ -104,7 +111,7 @@ struct EnemyRun {
     double wake = -1; unsigned sounds = 0; bool died = false;             // this step: the sounds to play (1 << Snd); he just died for good
     uint32_t rng = 1; float rnd() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; }
     float kneelMul = 1; bool byParry = false;        // this time he stays on his knee this many times as long; it was a parry that brought him there
-    double dodgeWait = 3, blinkWait = 6, farT = 0; int threats = 0, dodgeAt = 3, hurts = 0; bool hidden = false, leap = false, back = false, quick = false;   // hidden: in no place at all; leap (this step): he needs a new place; back: he is there again; quick: his next windup is shorter
+    double dodgeWait = 3, blinkWait = 6, farT = 0; int threats = 0, dodgeAt = 3, hurts = 0; double blockWait = 0, howlT = 30; bool hidden = false, leap = false, back = false, quick = false;   // hidden: in no place at all; leap (this step): he needs a new place; back: he is there again; quick: his next windup is shorter
     bool down() const { return st == EnemyState::Collapse || st == EnemyState::Pile || st == EnemyState::Finished; }
     bool awake() const { return !down() && st != EnemyState::Idle && st != EnemyState::Home; }
     bool fair() const { return set && !down() && !hidden; }     // can be hit, locked on
@@ -115,7 +122,9 @@ inline float enemyHealth(const EnemyDef& d, const EnemyRun& r) { return d.health
 inline float enemyPoise(const EnemyDef& d, const EnemyRun& r) { return d.poise * r.firm > 1 ? d.poise * r.firm : 1.f; }
 void enemyStep(const EnemyDef& d, const MeshModel& m, EnemyRun& r, const EnemySenses& s, double pxBlocks, double dt);
 // a blow: damage, how hard it staggers, from which side (0 ahead, 1 behind, 2 left, 3 right). What it really took (-1: he can't be hit now)
-float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side);
+// breaks: heavy enough to go through a raised shield (a light one from the front is caught: 0)
+float enemyHit(const EnemyDef& d, EnemyRun& r, float dmg, float stagger, int side, bool breaks = false);
+inline bool enemyShielded(const EnemyRun& r) { return r.st == EnemyState::Block && ((r.part == 0 && r.t > 0.1) || r.part == 1 || r.part == 2); }
 bool enemyKnock(const EnemyDef& d, const MeshModel& m, EnemyRun& r);   // (v44) a shield after a parry: he falls over backwards, lies there, gets up. False: he can't (a boss, no clips for it)
 void enemyParried(EnemyRun& r);                      // his blade knocked away: on his knee
 double enemyKneels(const EnemyDef& d, const MeshModel& m, float mul = 1);                    // from his poise breaking until he stands again (seconds)

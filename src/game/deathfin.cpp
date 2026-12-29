@@ -49,9 +49,14 @@ int borrowClips(MeshModel& m, const MeshModel& from, const std::vector<std::stri
     return n;
 }
 
-std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& hc, const std::vector<std::string>& fc, double size, bool shifter) {
+std::string deathClip(const DeathFinisher& d, const std::vector<std::string>& fc, const std::string& prefix) {
+    const size_t u = d.hero.find('_'); if (prefix.empty() || prefix.rfind("skel", 0) != 0 || d.hero.rfind("skel_", 0) != 0) return d.hero;
+    const std::string own = prefix + d.hero.substr(u + 1); return std::find(fc.begin(), fc.end(), own) != fc.end() ? own : d.hero;
+}
+
+std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& hc, const std::vector<std::string>& fc, double size, bool shifter, const std::string& prefix) {
     std::vector<int> v; auto in = [](const std::vector<std::string>& l, const std::string& s) { return std::find(l.begin(), l.end(), s) != l.end(); };
-    for (int i = 0; i < (int)list.size(); i++) { const DeathFinisher& d = list[i]; if ((d.enemy == "shifter") == shifter && in(hc, d.victim) && in(fc, d.hero) && std::fabs(size / std::max(0.01f, d.size) - 1) < 0.08) v.push_back(i); }
+    for (int i = 0; i < (int)list.size(); i++) { const DeathFinisher& d = list[i]; if ((d.enemy == "shifter") == shifter && in(hc, d.victim) && in(fc, deathClip(d, fc, prefix)) && std::fabs(size / std::max(0.01f, d.size) - 1) < 0.08) v.push_back(i); }
     return v;
 }
 

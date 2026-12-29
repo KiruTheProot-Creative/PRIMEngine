@@ -32,14 +32,14 @@ float App::HeroBlock(float dmg, V3 from, bool hasFrom) {   // behind his raised 
         SkillUse("shield"); if (!clipSounds.clips.count(heroCombatClips.blockHit)) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);   // (else the block's own sound, on its clip)
         return dmg - kept;
     }
-void App::HurtPlayer(float dmg, V3 from, const std::string& by, uint32_t striker) {
+void App::HurtPlayer(float dmg, V3 from, const std::string& by, uint32_t striker, float feel) {
         if (!playMode || play.dead() || deathFin.which >= 0 || playerInvuln > 0 || dmg <= 0) return;
         if (SceneOn()) return;
         if (heroSt.invulnerable) return;   // (in the middle of a roll: nothing hurts)
         dmg = HeroBlock(dmg, from, true); if (dmg <= 0.01f) return;
         if (striker && play.health - dmg * playRules.damageTaken <= 0 && BeginDeathFinisher(striker, "defeated by " + by)) return;   // (sure to kill: past his roll, his parry and his shield)
         play.health -= dmg * playRules.damageTaken; play.hurtFlash = 0.4; playerInvuln = 0.8f; ClipEvent("hero_is_cut", player.feet + V3{ 0, 1.1, 0 }); if (play.health > 0) GameSnd(&PlayerSounds::hurt, SND_MOVEMENT);
-        if (play.health > 0) HeroHitReact(dmg * playRules.damageTaken * difficultyFelt(journeyHard), from, true);
+        if (play.health > 0) HeroHitReact(dmg * playRules.damageTaken * difficultyFelt(journeyHard) * feel, from, true);
         V3 k = player.feet - from; k.y = 0; double l = std::sqrt(k.x * k.x + k.z * k.z); if (l > 1e-3) { player.vel.x += k.x / l * 6; player.vel.z += k.z / l * 6; } player.vel.y = std::max(player.vel.y, 4.0); player.onGround = false;
         if (play.health <= 0) { play.health = 0; static std::string why; why = "defeated by " + by; play.cause = why.c_str(); }
     }

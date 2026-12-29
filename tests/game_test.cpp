@@ -2462,6 +2462,29 @@ int main() {
             && back[i].minHeight == pre[i].minHeight && back[i].maxHeight == pre[i].maxHeight && std::fabs(back[i].fullness - pre[i].fullness) < 1e-4 && std::fabs(back[i].density - pre[i].density) < 1e-4;
         CHECK(pre.size() >= 6 && same, "forest presets: %zu ready-made, saved and read back (names and blocks with spaces too)", pre.size());
     }
+    {   // the shield skeleton, the greatsword one, the wolves: their clips' own words, the shield, teeth, the file
+        MeshModel m; auto clip = [&](const std::string& n, float fr) { AnimClip c; c.name = n; c.length = fr / 24; m.clips.push_back(c); };
+        for (const char* c : { "idle", "run", "walk", "guard", "guard_walk", "guard_back", "collapse", "notice", "stagger", "stunned", "hit_front", "hit_back", "hit_left", "hit_right", "block" }) clip(std::string("skelshield_") + c, 48);
+        clip("skelshield_block_enter", 6); clip("skelshield_block_hit", 12); clip("skelshield_block_exit", 8); clip("skelshield_guard_broken", 42); for (const char* a : { "slash", "bash" }) for (const char* p : { "_windup", "_strike", "_recover" }) clip(std::string("skelshield_") + a + p, 10);
+        EnemyDef d = enemyFromModel(m, "Shield"); const EnemyAttack* b = nullptr; for (auto& a : d.attacks) if (a.clip == "bash") b = &a;
+        CHECK(!d.blood && d.eyes && d.size > 1.2f && d.health == 80 && d.poise == 110 && b && b->feel > 2 && b->bodyHit(0) && !b->bodyHit(1), "shield skeleton: known by its clips, bone like the first, a bash that staggers");
+        const double px = 0.06, dt = 1 / 60.0; int up = 0, tries = 0, held = 0; float light = -1, side = -1, heavy = -1, open = -1; bool again = false;
+        for (uint32_t seed = 1; seed < 41; seed++) {
+            EnemyRun r; enemyStart(d, r, false, false, seed); r.st = EnemyState::Guard; r.wait = 5; EnemySenses s; s.sees = true; s.dist = 2; s.mayAttack = false; tries++; s.swung = true; enemyStep(d, m, r, s, px, dt); s.swung = false;
+            if (r.st != EnemyState::Block) continue; up++; for (int k = 0; k < 12; k++) enemyStep(d, m, r, s, px, dt); if (!enemyShielded(r)) continue; held++;
+            const float hp = r.hp; light = enemyHit(d, r, 10, 20, 0); const bool caught = r.hp == hp && r.st == EnemyState::Block && r.part == 2; if (!caught) light = 99; for (int k = 0; k < 40; k++) enemyStep(d, m, r, s, px, dt); again |= r.st == EnemyState::Block && r.part == 1;
+            EnemyRun q = r; q.part = 1; q.st = EnemyState::Block; side = enemyHit(d, q, 10, 20, 2); q = r; q.part = 1; q.st = EnemyState::Block; heavy = enemyHit(d, q, 30, 40, 0, true); const bool broke = q.part == 4 && q.hp == hp; for (int k = 0; k < 24; k++) enemyStep(d, m, q, s, px, dt); open = broke ? enemyHit(d, q, 10, 1, 0) : -5;
+            for (int k = 0; k < 400 && q.st == EnemyState::Block; k++) enemyStep(d, m, q, s, px, dt); if (q.st == EnemyState::Block) open = -9;
+        }
+        CHECK(up > tries / 2 && up < tries && held > 5 && light == 0 && again && side == 10 && heavy == 0 && std::fabs(open - 10 * d.openDamage) < 0.01f, "shield skeleton: raises it as the hero swings (%d of %d); a light blow is caught (%.0f), one from the side is not (%.0f), a heavy one breaks his guard and he stands open (%.0f)", up, tries, light, side, open);
+        MeshModel w; auto wc = [&](const std::string& n, float fr) { AnimClip c; c.name = n; c.length = fr / 24; w.clips.push_back(c); }; for (const char* c : { "idle", "run", "walk", "trot", "guard", "collapse", "notice", "idle_sniff", "howl" }) wc(std::string("wolf_") + c, 40); for (const char* a : { "bite", "snap_1", "snap_2", "leap" }) for (const char* p : { "_windup", "_strike" }) wc(std::string("wolf_") + a + p, 8); for (const char* a : { "bite", "snap_2", "leap" }) wc(std::string("wolf_") + a + "_recover", 12);
+        EnemyDef wolf = enemyFromModel(w, "Wolf"); wc("wolf_rise", 84); const EnemyDef bone = enemyFromModel(w, "Bone wolf");
+        CHECK(wolf.attacks.size() == 3 && wolf.blood && !wolf.eyes && wolf.howls && !bone.blood && bone.eyes && !bone.howls && wolf.attacks[1].bodyHit(1) && wolf.size == 1.25f, "wolves: teeth in every part of an attack; the bone wolf has no blood, eyes that glow, no howl");
+        { EnemyRun r; enemyStart(wolf, r, false, false, 9); EnemySenses s; s.dist = 99; bool sniff = false, howl = false, heard = false; for (int k = 0; k < 60 * 120; k++) { enemyStep(wolf, w, r, s, px, dt); sniff |= r.clip == "wolf_idle_sniff"; howl |= r.clip == "wolf_howl"; heard |= (r.sounds >> EnemyDef::Howl) & 1; }
+          r.st = EnemyState::Home; s.home = 20; s.dist = 99; enemyStep(wolf, w, r, s, px, dt); const bool trots = r.clip == "wolf_trot"; s.home = 2; enemyStep(wolf, w, r, s, px, dt); CHECK(sniff && howl && heard && trots && r.clip == "wolf_walk", "wolves: sniff about, howl now and then, trot home and walk the last bit"); }
+        EnemyBook bk, b2; wolf.id = "wolf"; wolf.furs = { "grey one.png", "brown.png" }; d.id = "sh"; d.shield = "Round shield"; bk.list = { wolf, d }; const std::string at = (std::filesystem::temp_directory_path() / "enemies_types.txt").string(); bk.save(at); b2.load(at); const EnemyDef* w2 = b2.find("wolf"), * d2 = b2.find("sh");
+        CHECK(w2 && d2 && w2->furs == wolf.furs && w2->howls && w2->attacks[1].bodyAll && w2->attacks[1].body == "head+jaw" && d2->shield == "Round shield" && !d2->blood && d2->attacks.back().feel == d.attacks.back().feel, "new enemies: furs, shield, teeth kept in the file");
+    }
     {   // an enemy finishes the hero: the file, the roles, who can play what, the black, the lines
         const std::string js = R"({"fps":24,"finishers":{
           "the_look":{"enemy":"walker","attacker_clip":"w_fin_look","hero_clip":"die_look","frames":77,"attacker_px_to_hero_px":1.276,"hero_start":{"position":[0,0,-31.0],"yaw_deg":180},
