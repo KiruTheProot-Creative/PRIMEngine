@@ -1139,6 +1139,8 @@ void App::Toolbar() {
                 for (int i = 0; i < 4; i++) { char b[32]; snprintf(b, sizeof b, "%d x %d", BENCH_RES[i][0], BENCH_RES[i][1]); if (i) ImGui::SameLine(); ImGui::RadioButton(b, &benchRes, i); }
                 if (ImGui::Button("Start")) { ImGui::CloseCurrentPopup(); StartBench(); }
                 ImGui::SameLine(); if (ImGui::Button("Cost check")) { ImGui::CloseCurrentPopup(); StartBench(false, true); }
+                ImGui::SameLine(); if (ImGui::Button("Driver test")) { ImGui::CloseCurrentPopup(); DriverTestStart(0); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Why the graphics driver keeps the processor busy: about 10 minutes, hands off. The program restarts by itself\ntwice and shows the result at the end (also in logs/driver_test.txt). The window has to stay in front.");
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("What each effect costs: standing at the start, every effect turned off in turn\n(about a minute) - what the graphics card and the processor save. Your settings stay as they are.");
                 ImGui::SeparatorText("Replays: your own play, played back");
                 if (ImGui::Button("Record a replay")) { ImGui::CloseCurrentPopup(); StartRecording(); }

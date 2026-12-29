@@ -161,6 +161,7 @@ inline void Log(const std::string& line) { LogI(line); if (g_shotLog.empty()) re
 }
 #define HR(x) do { HRESULT _hr = (x); if (FAILED(_hr)) Fatal("Direct3D call failed: " #x, _hr); } while (0)
 
+std::string MemoryLine();   // app_drivertest.cpp
 inline std::string ExeDir() { char p[MAX_PATH]; GetModuleFileNameA(nullptr, p, MAX_PATH); std::string s(p); return s.substr(0, s.find_last_of("\\/") + 1); }
 inline std::string ReadShader(const char* file) {
     for (const char* rel : { "shaders\\", "..\\shaders\\", "..\\..\\shaders\\" }) {
@@ -1942,7 +1943,12 @@ struct App {
                    std::vector<std::pair<std::string, std::pair<double, double>>> costRes;
                    double cascSum = 0, upSum = 0, triViewSum = 0, triSunSum = 0; int noteN = 0;
                    bool replay = false; std::string replayPath, replayName; double chunkSum = 0, lodSum = 0, partSum = 0; double costWait = 0;
-                   std::map<std::string, std::pair<int, double>> slow; } bench;   // slow: single things that took long (a hitch's name): how often, the longest
+                   std::map<std::string, std::pair<int, double>> slow; bool driver = false; } bench;   // slow: single things that took long (a hitch's name): how often, the longest
+    // the driver test (app_drivertest.cpp)
+    struct DriverTest { int variant = 0, phase = -1, frames = 0; bool quick = false, away = false, shot = false; double t = 0, sun = 0, stepT = 99, driver0 = 0, all0 = 0; float hour = 12, light = 12, maps = 12; std::chrono::steady_clock::time_point at0; } drv;
+    int driverVariant = -1; std::string drvDir; std::wstring nextStart; bool frameBuffer = false; ComPtr<ID3D11Buffer> tbFrame; ComPtr<ID3D11ShaderResourceView> tbFrameSRV;   // frameBuffer: the shaders read the frame's numbers from a buffer, not from constants
+    void SetFrame(const FrameCB& f) { ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &f, 0, 0); if (tbFrame) ctx->UpdateSubresource(tbFrame.Get(), 0, nullptr, &f, 0, 0); }
+    void DriverTestStart(int variant, bool quick = false); void DriverTestStep(double dt); void DriverTestNext(int variant); void DriverTestResume(); void DriverTestDraw(ImDrawList* dl);
     void SlowNote(const std::string& what, double ms) { if (ms >= 60) LogW(what + ": " + std::to_string((int)ms) + " ms"); if (ms < 8 || !bench.on) return; auto& s = bench.slow[what]; s.first++; s.second = std::max(s.second, ms); }
     struct SlowTimer { App* a; std::string what; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();   // (times its scope: a hitch gets a name in the benchmark's report)
         ~SlowTimer() { a->SlowNote(what, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } };   // replay: a recorded play session played back instead of the flight

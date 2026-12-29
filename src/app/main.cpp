@@ -208,6 +208,9 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
         std::error_code ec; fs::create_directories(dir, ec); app.shotDir = fs::absolute(dir).string(); g_shotLog = app.shotDir + "/log.txt";
         std::ofstream(g_shotLog, std::ios::trunc).close();
     }
+    if (const size_t dt = args.find("--drivertest "); dt != std::string::npos) {   // (the driver test goes on: which round, the project - its path as Windows has it)
+        const std::wstring w = GetCommandLineW(); const size_t at = w.find(L"--drivertest ") + 13; app.driverVariant = (int)(w[at] - L'0'); if (at + 2 < w.size()) app.drvDir = fs::path(w.substr(at + 2)).u8string();
+    }
     logName("Main"); { const std::string at = app.shotDir.empty() ? ExeDir() + "logs" : app.shotDir + "/logs"; if (!mc::logOpen(at)) { char t[MAX_PATH] = {}; GetTempPathA(MAX_PATH, t); mc::logOpen(std::string(t) + "PRIMEngine logs"); } LogI(ReportHead("starts") + (args.empty() ? std::string() : ", with: " + args)); if (!mc::logLastEnded()) LogW("The last run did not end properly: it crashed, or was ended from outside"); }
     if (app.shotDir.empty()) app.DetectBuiltGame();   // a .pak next to it (or in it): this is a built game - straight into it, no editor
     WNDCLASSA wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = hi; wc.hCursor = LoadCursor(nullptr, IDC_ARROW); wc.lpszClassName = "PRIMEngineWnd"; RegisterClassA(&wc);
@@ -218,6 +221,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     app.Init(); app.LogStart();
     g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
     if (!app.shotDir.empty()) { int code = 0; if (app.perfCheck) code = app.RunPerfCheck(); else if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); mc::logClose("Done"); return code; }
+    LogI("Memory after the start: " + MemoryLine()); app.DriverTestResume();
     HangStart();
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
@@ -235,5 +239,9 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     app.ShutdownAudio();   // (the sounds stopped before they are freed: closing used to crash in XAudio now and then)
     app.workers.reset();
     app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); mc::logClose("Closed");
+    if (!app.nextStart.empty()) {   // (the driver test: the next round)
+        wchar_t exe[MAX_PATH] = {}; GetModuleFileNameW(nullptr, exe, MAX_PATH); std::wstring line = L"\"" + std::wstring(exe) + L"\" " + app.nextStart; STARTUPINFOW si{}; si.cb = sizeof si; PROCESS_INFORMATION pi{};
+        if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, fs::path(exe).parent_path().c_str(), &si, &pi)) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    }
     return 0;
 }

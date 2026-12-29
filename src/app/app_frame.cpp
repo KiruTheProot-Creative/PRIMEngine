@@ -876,6 +876,12 @@ int App::RunQuickLook() {
                 Log(std::string("title screen: New Game ") + (titleOn ? "never finished" : played ? "burned away and started the game" : "closed without starting the game"));
                 if (titleOn) { titleProblem = "New Game never finished"; CloseTitle(); } else if (!played) titleProblem = "New Game didn't start the game";
                 if (playMode) StopPlay();
+                {   // the driver test, in fast motion: every step measured, the settings back as they were
+                    const Settings was = settings; if (world && !titleOn) { DriverTestStart(0, true); int f = 0; const auto t0 = std::chrono::steady_clock::now(); for (; f < 4000 && bench.driver && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 60; f++) { FrameBody(1 / 30.0); swap->Present(0, 0); retired.clear(); }
+                        std::ifstream in(ExeDir() + "logs/driver_test.txt"); std::string l; int lines = 0; while (std::getline(in, l)) { lines += l.find("of a core") != std::string::npos; Log("  " + l); }
+                        const bool ok = lines == 12 && !bench.on && settings.bounce == was.bounce && settings.rayTracing == was.rayTracing && settings.timeOfDay == was.timeOfDay; Log("driver test: " + std::to_string(lines) + " of 12 steps in " + std::to_string(f) + " frames" + (ok ? "" : " FAILED")); if (!ok) titleProblem = "the driver test didn't go through"; bench = Bench{}; settings = was; }
+                    else Log("driver test: no world open, skipped");
+                }
                 titleBlackIn = 0;
             }
         }
@@ -1469,6 +1475,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (bench.loading) { if (bench.replay) ReplayPlace(); else BenchPlace();
                 if (!loadingOn) { bench.loading = false; bench.on = true; bench.t = 0; playClock = 0;
                     Toast(bench.replay ? "Replay benchmark: " + bench.replayName + " - hands off ..." : bench.cost ? "Cost check: each effect off in turn, hands off ..." : "Benchmark: 30 seconds, hands off ..."); } }   // (loaded: now the flight / the replay)
+            else if (bench.on && bench.driver) DriverTestStep(dt);
             else if (bench.on && bench.cost) CostStep();   // (the cost check: standing still, one effect off after the other)
             else if (bench.on && !bench.replay) { bench.t += dt; BenchPlace(); if (bench.t >= BENCH_LEN) FinishBench(); }   // (the benchmark's flight: the camera where it should be now)
             CookBakeStep();
@@ -1504,7 +1511,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         if (showSettings) SettingsWindow();
         Popups(); PopupsWatch();
         ScreenSoundsWatch();
-        TitleBlackFade((float)dt);
+        TitleBlackFade((float)dt); DriverTestDraw(ImGui::GetForegroundDrawList());
         ImGui::Render();
         GpuBegin();   // (each mark: the graphics card's time and the processor's)
 
@@ -1528,7 +1535,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
 
 void App::Frame(double dt) {
         const auto began = std::chrono::steady_clock::now(); frameMarks.clear(); CpuMark("sound and music");
-        FrameBody(dt); StateWatch();
+        FrameBody(dt); StateWatch(); if (drv.shot) { drv.shot = false; SaveShot(ExeDir() + "logs/driver_test_" + std::to_string(drv.variant) + ".png"); }
         CpuMark("waiting for the screen (VSync) or the card");
         const HRESULT shown = swap->Present(settings.vsync ? 1 : 0, (!settings.vsync && tearing) ? DXGI_PRESENT_ALLOW_TEARING : 0);
         PresentWatch(shown); CoverWatch(); HearWatch();

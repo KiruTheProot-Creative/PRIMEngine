@@ -378,7 +378,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             float reach = (float)sunMapReach(std::clamp(settings.shadowDistance, 24.f, 512.f), settings.renderDistance, CS);   // (only blocks throw shadows, no far copies: farther out the maps would be empty, and all of them coarser)
             const bool slices = cascNext && cascStatic && !noFades && vrEye < 0 && !cookBake.on && info.lightStyle != LightStyle::Hunters; if (!slices && !cookBake.on) sunBuild.on = false; std::vector<SunMapState> sunMaps(CASCADES);
             const float split[CASCADES] = { 0.08f, 0.2f, 0.45f, 1.0f };
-            V3 L{ fc.sunDir[0], fc.sunDir[1], fc.sunDir[2] }, up = std::fabs(L.y) > 0.99 ? V3{ 0, 0, 1 } : V3{ 0, 1, 0 };
+            FrameCB mapSun = fc; if (bench.driver && bench.on) { SkyParams(mapSun, drv.maps); }   // (the driver test: the maps' sun apart from the light's)
+            V3 L{ mapSun.sunDir[0], mapSun.sunDir[1], mapSun.sunDir[2] }, up = std::fabs(L.y) > 0.99 ? V3{ 0, 0, 1 } : V3{ 0, 1, 0 };
             V3 zx = L * -1.0, xx = normalize(cross(up, zx)), yx = cross(zx, xx);
             {   // how far outside a map things may still shadow into it: about how long a tall tree's (24 blocks) shadow is at this sun - 16 blocks at
                 // midday, the full margin with a low sun (64 everywhere drew ~93 blocks around you into the nearest map every frame)
@@ -590,8 +591,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.wet2[2] = (float)(int)info.lightStyle;   // the lighting style (block.hlsl lightStyle())
         fc.wet2[0] = weather.puddles * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f); fc.wet2[1] = std::clamp((weather.wetness - 0.15f) * 1.4f, 0.f, 1.f) * E.atmosphere * (E.cold > 0.5f ? 0.f : 1.f);
         fc.weather2[0] = weather.snowCover * E.atmosphere; fc.weather2[1] = weather.flash * E.atmosphere * settings.flashes; fc.weather2[2] = W.wind; fc.weather2[3] = skyMap ? 1.f : 0.f;
-        ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
+        SetFrame(fc); UploadFlickers();   // (flickering lamp blocks: how bright each is now)
         ID3D11Buffer* cbs[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->VSSetConstantBuffers(0, 2, cbs); ctx->PSSetConstantBuffers(0, 2, cbs);
+        if (tbFrameSRV) { ctx->VSSetShaderResources(120, 1, tbFrameSRV.GetAddressOf()); ctx->PSSetShaderResources(120, 1, tbFrameSRV.GetAddressOf()); }
         { ID3D11ShaderResourceView* vx[5] = { texArray.Get(), voxReady ? voxSRV.Get() : nullptr, voxReady ? voxPalSRV.Get() : nullptr, brickSRV.Get(), objVoxSRV.Get() }; ctx->PSSetShaderResources(29, 5, vx);
           ID3D11ShaderResourceView* ve = voxReady ? voxEmptySRV.Get() : nullptr; ctx->PSSetShaderResources(57, 1, &ve); }   // reflection rays' blocks and objects (57: where they are all empty)
         CpuMark("setup: choosing far copies");
@@ -761,7 +763,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             for (int c = 0; c < CASCADES; c++) {
                 if (!cascUpd[c]) continue;   // (kept from a frame before)
                 sunBlocksMark = c == 0 ? "shadows: sun - blocks, near map" : "shadows: sun - blocks, far maps";
-                FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
+                FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, cvp[c]); SetFrame(cf);
                 drawMaxDist = fc.cascR[c] + sunCasterMargin + CS;   // (only chunks near enough to cast into this map: with a low sun it reached the whole render distance - every forest out there, and every new chunk at the edge drew it again)
                 ID3D11PixelShader* cut = c >= 2 ? nullptr : psShadowCut.Get();   // (far maps: leaves and glass shadow whole - their holes are smaller than a pixel there)
                 if (info.lightStyle == LightStyle::Hunters) {   // HUNTERS: only characters (what moves) cast the sun's shadow - the blocks never do
@@ -797,7 +799,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             }
             if (sunBuild.on && !sunBuild.ready && cascNext && !cookBake.on) {   // the next map: a slice of it
                 SunBuild& b = sunBuild; GpuMark("shadows: sun - next map, a slice"); const uint64_t tri0 = triSun; const V3 dc = camPos - b.cam; const XMMATRIX m = XMMatrixTranslation((float)dc.x, (float)dc.y, (float)dc.z) * XMLoadFloat4x4(&b.vp);
-                FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, m); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0); ctx->OMSetRenderTargets(0, nullptr, cascNextDSV.Get()); if (b.fresh) { ctx->ClearDepthStencilView(cascNextDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0); b.fresh = false; }
+                FrameCB cf = fc; XMStoreFloat4x4(&cf.shadowVP, m); SetFrame(cf); ctx->OMSetRenderTargets(0, nullptr, cascNextDSV.Get()); if (b.fresh) { ctx->ClearDepthStencilView(cascNextDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0); b.fresh = false; }
                 ID3D11PixelShader* cut = b.c >= 2 ? nullptr : psShadowCut.Get(); int left = 90; std::vector<I3> part;
                 while (b.at < b.list.size() && left > 0 && triSun - tri0 < 220000) { const int pass = b.list[b.at].second; part.clear(); while (b.at < b.list.size() && b.list[b.at].second == pass && left > 0 && part.size() < 16) { part.push_back(b.list[b.at++].first); left--; } ctx->PSSetShader(pass ? cut : nullptr, nullptr, 0); drawChunkList(m, pass, part); }
                 if (b.at >= b.list.size() && left > 0) {   // then the things that stand still
@@ -806,7 +808,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 }
                 sunSliceMost = std::max(sunSliceMost, triSun - tri0);
             }
-            ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+            SetFrame(fc);
             sunMarks = false; drawMaxDist = 0;
         }
         {   // shadows of the few lights that cast them (a cube each, spotlights one view)
@@ -823,7 +825,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 for (const ShadowCaster& sc : casters) if (sc.render) for (int f = 0; f < (sc.type == 1 ? 1 : 6); f++) {
                     lightShadowOwner = sc.owner; lightShadowAt = sc.at;
                     int sl = sc.slot * 6 + f; XMMATRIX m = XMLoadFloat4x4(&lshVP[sl]);
-                    FrameCB cf = fc; cf.shadowVP = lshVP[sl]; ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
+                    FrameCB cf = fc; cf.shadowVP = lshVP[sl]; SetFrame(cf);
                     if (sc.redoStatic) {   // its blocks (and what never moves), baked
                         ctx->OMSetRenderTargets(0, nullptr, lshStaticDSV[sl].Get()); ctx->ClearDepthStencilView(lshStaticDSV[sl].Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
                         shadowPart = 1;
@@ -842,7 +844,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     }
                 }
                 lightShadowPass = false; lightShadowOwner = 0;
-                ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+                SetFrame(fc);
                 if (facesNow >= 4) {   // what a side costs here (the processor): the next frames' budget
                     double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lshT0).count() / facesNow;
                     lshMsPerFace = lshMsPerFace <= 0 ? ms : lshMsPerFace * 0.9 + ms * 0.1;
@@ -854,13 +856,13 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         GpuMark("roofs map");
         if (occRender) {   // the roofs map: opaque things seen from straight above (true darkness)
             ID3D11ShaderResourceView* n1[1] = {}; ctx->PSSetShaderResources(18, 1, n1);
-            FrameCB cf = fc; XMStoreFloat4x4(&cf.skyVP, occBase); ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &cf, 0, 0);
+            FrameCB cf = fc; XMStoreFloat4x4(&cf.skyVP, occBase); SetFrame(cf);
             ctx->OMSetRenderTargets(0, nullptr, occDSV.Get()); ctx->ClearDepthStencilView(occDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
             D3D11_VIEWPORT sv{ 0, 0, 1024, 1024, 0, 1 }; ctx->RSSetViewports(1, &sv);
             ctx->RSSetState(rsShadow.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsSkyMap.Get(), nullptr, 0);
             ctx->PSSetShader(nullptr, nullptr, 0); lightShadowPass = true; drawChunks(occBase, 0, false); lightShadowPass = false;
             ctx->OMSetRenderTargets(0, nullptr, nullptr);
-            ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+            SetFrame(fc);
         }
         { ID3D11ShaderResourceView* oc = info.trueDark ? occSRV.Get() : nullptr; ctx->PSSetShaderResources(18, 1, &oc);
           ID3D11ShaderResourceView* sv = info.trueDark && skyVolValid ? skyVolSRV.Get() : nullptr; ctx->PSSetShaderResources(26, 1, &sv);
@@ -903,7 +905,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             for (int i = 0; i < 4; i++) mc.clipPlane[i] = fc.mirror[i];    // nothing behind the mirror
             mc.refl[3] = 0;
             mc.wet2[0] = 0; mc.weather[0] = 0;   // (no puddles or drop rings in it: the floor that would have them is the mirror itself)
-            ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &mc, 0, 0);
+            SetFrame(mc);
             SetClusterMode(false, 0, std::min(frameLightCount, 16));   // the clusters fit the camera's view, not the mirror's: the nearest lights instead (16: a half-size, blurred reflection - the far ones don't show in it)
             const float black[4] = { 0, 0, 0, 1 };
             ctx->OMSetRenderTargets(1, mirRTV.GetAddressOf(), mirDSV.Get()); ctx->ClearRenderTargetView(mirRTV.Get(), black); ctx->ClearDepthStencilView(mirDSV.Get(), D3D11_CLEAR_DEPTH, 1.f, 0);
@@ -928,7 +930,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             ctx->PSSetShader(psCutout.Get(), nullptr, 0); drawChunks(mvp, 1, false);
             drawMaxDist = 0; mirrorFar = false; mirrorCullAxis = -1;
             ctx->PSSetShaderResources(0, 5, none);
-            ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+            SetFrame(fc);
             SetClusterMode(true, 0, std::min(frameLightCount, 32));
         }
 
@@ -1183,10 +1185,10 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         { D3D11_VIEWPORT lv{ 0, 0, (float)lowW, (float)lowH, 0, 1 }; ctx->RSSetViewports(1, &lv); }
         ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psVolumeLow.Get(), nullptr, 0);
         { ID3D11ShaderResourceView* v4[4] = { reflSRV.Get(), shadows ? shadowSRV.Get() : nullptr, depthSRV.Get(), noiseSRV.Get() }; ctx->PSSetShaderResources(0, 4, v4); }
-        if (fogGridNow) { FrameCB f2 = fc; f2.lookFog[3] = 0; ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &f2, 0, 0); }   // (the grid has the lights' glow already)
+        if (fogGridNow) { FrameCB f2 = fc; f2.lookFog[3] = 0; SetFrame(f2); }   // (the grid has the lights' glow already)
         ctx->Draw(3, 0);
         if (fc.hill[0] > 0 && psHillFog) { ctx->OMSetBlendState(bsAir.Get(), nullptr, 0xFFFFFFFF); ctx->PSSetShader(psHillFog.Get(), nullptr, 0); ctx->Draw(3, 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); }   // the fog in the hills, in front of the clouds
-        if (fogGridNow) ctx->UpdateSubresource(cbFrame.Get(), 0, nullptr, &fc, 0, 0);
+        if (fogGridNow) SetFrame(fc);
         ctx->RSSetViewports(1, &v);
         ctx->OMSetRenderTargets(1, volRTV.GetAddressOf(), nullptr); ctx->PSSetShader(psVolume.Get(), nullptr, 0);   // the picture through it, full size
         { ID3D11ShaderResourceView* vl = volLowSRV.Get(); ctx->PSSetShaderResources(41, 1, &vl); }
