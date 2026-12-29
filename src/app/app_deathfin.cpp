@@ -21,6 +21,10 @@ bool App::BeginDeathFinisher(uint32_t killer, const std::string& cause) {   // c
         const EnemyDef* d = enemyBook.find(o->enemy.type); if (!d) return false; auto em = meshModels.find(d->model); if (em == meshModels.end()) return false; EnemyRt& r = e->second;
         const bool shifter = isShifter(killer); if (shifter && shiftForm < 3) return false;   // (only when it has his face)
         if (std::fabs(r.pos.y - player.feet.y) > 0.8) return false;
+        {   // an older version of a model in use: the clips it lacks from a newer one of the project
+            std::vector<std::string> hc, fc; for (const DeathFinisher& q : deathFins) { hc.push_back(q.victim); fc.push_back(q.hero); }
+            for (auto* m : { &*hm, &*em }) for (const auto& kv : meshModels) if (kv.first != m->first && titleStandIn(kv.first, m->first)) if (const int n = borrowClips(m->second, kv.second, m == &*hm ? hc : fc); n > 0) LogI("Enemy finishers: " + m->first + " borrows " + std::to_string(n) + " clips from " + kv.first);
+        }
         auto names = [](const MeshModel& m) { std::vector<std::string> v; for (const AnimClip& c : m.clips) v.push_back(c.name); return v; };
         const std::vector<int> fits = deathFinishersFor(deathFins, names(hm->second), names(em->second), d->size, shifter); if (fits.empty()) return false;
         V3 fw{ player.feet.x - r.pos.x, 0, player.feet.z - r.pos.z }; const double l = length(fw); fw = l > 1e-3 ? fw * (1 / l) : V3{ std::sin(r.heading * 3.14159265358979 / 180), 0, std::cos(r.heading * 3.14159265358979 / 180) }; const double yaw = std::atan2(fw.x, fw.z), pxb = HeroBodyScale() / 16.0;

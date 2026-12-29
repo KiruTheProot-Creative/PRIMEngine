@@ -2480,6 +2480,8 @@ int main() {
         const auto w1 = deathFinishersFor(l, hc, fc, 1.276, false), w2 = deathFinishersFor(l, hc, fc, 1.6, false), w3 = deathFinishersFor(l, hc, fc, 1, true), w4 = deathFinishersFor(l, {}, fc, 1.276, false);
         CHECK(w1.size() == 1 && l[w1[0]].hero == "w_fin_look" && w2.empty() && w3.size() == 1 && l[w3[0]].hero == "fin_kneel_hero" && w4.empty(), "death finishers: only with both clips, at his size, the Shifter his own");
         std::vector<DeathFinisher> keep = l; CHECK(!loadDeathFinishers("{ no", finisherList(), keep) && !loadDeathFinishers("{}", finisherList(), keep) && keep.size() == 3, "death finishers: a broken file changes nothing");
+        { MeshModel m4, m5, other; for (MeshModel* m : { &m4, &m5, &other }) { m->parts.resize(2); m->parts[0].name = "root"; m->parts[1].name = m == &other ? "tail" : "head"; } AnimClip c; c.name = "die_look"; c.length = 3; m5.clips = { c }; other.clips = { c };
+          const int none = borrowClips(m4, other, hc), one = borrowClips(m4, m5, hc), again = borrowClips(m4, m5, hc); CHECK(none == 0 && one == 1 && again == 0 && m4.findClip("die_look") >= 0, "an older model borrows a clip from a newer one with the same parts, once"); }
         CHECK(deathLine(0, 0) == 0 && deathLine(1.3, 0) == 1 && deathLine(1.3, 1) == 0 && deathLine(2.4, 1) == 1 && kDeathScreen > 3, "death screen: the big line, a second later the small one");
         CHECK(titleWorldOf("", { "-0- GAMEPLAY", "-0- Menu map" }) == "-0- Menu map", "title world: found with a number before its name");
     }

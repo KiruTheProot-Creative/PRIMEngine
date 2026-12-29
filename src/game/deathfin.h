@@ -20,6 +20,9 @@ bool loadDeathFinishers(const std::string& text, const std::vector<FinisherDef>&
 // which of them this enemy can play on this hero: both have the clip, he is about the size it was made for, the Shifter only his own
 std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& heroClips, const std::vector<std::string>& foeClips, double foeSize, bool shifter);
 
+// clips an older version of a model lacks, taken from another version with the very same parts (body_v44 from body_v47): how many
+int borrowClips(struct MeshModel& m, const MeshModel& from, const std::vector<std::string>& names);
+
 // the death screen (seconds since he died, or since the finisher's black): its two lines, how far each has come up
 constexpr double kDeathScreen = 4.6;                  // at least so long before he comes back ...
 constexpr double kDeathWait = 2.2;                    // ... a key may end it from here on

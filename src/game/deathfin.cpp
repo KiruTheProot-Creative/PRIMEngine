@@ -1,5 +1,6 @@
 #include "deathfin.h"
 #include "../core/json.h"
+#include "meshmodel.h"
 #include <algorithm>
 #include <cmath>
 
@@ -39,6 +40,13 @@ bool loadDeathFinishers(const std::string& text, const std::vector<FinisherDef>&
     }
     if (out.empty()) { if (error) *error = "no finisher in it"; return false; }
     list = std::move(out); return true;
+}
+
+int borrowClips(MeshModel& m, const MeshModel& from, const std::vector<std::string>& names) {
+    if (&m == &from || m.parts.empty() || m.parts.size() != from.parts.size()) return 0; int n = 0;
+    for (size_t i = 0; i < m.parts.size(); i++) if (m.parts[i].name != from.parts[i].name) return 0;
+    for (const std::string& c : names) if (m.findClip(c) < 0) if (const int k = from.findClip(c); k >= 0) { m.clips.push_back(from.clips[k]); n++; }
+    return n;
 }
 
 std::vector<int> deathFinishersFor(const std::vector<DeathFinisher>& list, const std::vector<std::string>& hc, const std::vector<std::string>& fc, double size, bool shifter) {
