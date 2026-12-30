@@ -57,7 +57,7 @@ EnemyDef enemyFromModel(const MeshModel& m, const std::string& name) {
     d.blood = !bony(d.prefix); if (bony(d.prefix)) { d.size = SKEL_SIZE; d.speed = SKEL_SPEED; }
     const bool shield = d.prefix == "skelshield_", great = d.prefix == "skelgreat_", wolf = d.prefix == "wolf_";   // (Lorey's numbers, 2026-12-29)
     if (shield) { d.health = 80; d.poise = 110; d.lumen = 14; } if (great) { d.health = 110; d.poise = 150; d.lumen = 20; d.pause0 = 0.8f; d.pause1 = 1.9f; }
-    if (wolf) { const bool bone = has(m, "wolf_rise"); d.size = 1.25f; d.health = bone ? 40.f : 45.f; d.poise = 60; d.lumen = bone ? 7 : 5; d.kneel = 1.4f; d.sight = 18; d.hearing = 7; d.lose = 34; d.pause0 = 0.6f; d.pause1 = 1.8f; d.atOnce = 2; d.call = 16; d.blood = !bone; d.eyes = bone; d.howls = !bone; }
+    if (wolf) { const bool bone = has(m, "wolf_rise"); d.size = 1.25f; d.health = bone ? 40.f : 45.f; d.poise = 60; d.lumen = bone ? 7 : 5; d.kneel = 2.2f; d.sight = 18; d.hearing = 7; d.lose = 34; d.pause0 = 0.6f; d.pause1 = 1.8f; d.atOnce = 2; d.call = 16; d.blood = !bone; d.eyes = bone; d.howls = !bone; }
     if (d.prefix == "lord_") { d.boss = true; d.eyes = false; d.size = 1.3f; d.health = 2500; d.poise = 250; d.lumen = 750; d.kneel = 3.2f; d.sight = 18; d.hearing = 8; d.lose = 80; d.pause0 = 0.4f; d.pause1 = 1.2f; d.atOnce = 1; d.call = 0; }   // (the first boss)
     std::vector<std::string> names;
     for (const AnimClip& c : m.clips) {
@@ -371,6 +371,11 @@ bool enemyBlinkSpot(const World& w, V3 from, V3 home, double leash, V3 hero, dou
 }
 double finisherRoom(const World& w, V3 feet, double yaw, const FinisherDef& f) {
     const V3 fw{ std::sin(yaw), 0, std::cos(yaw) }, rt{ fw.z, 0, -fw.x }; double clear = 1;
+    if (f.left > 0) {   // the whole of it: they roll about in it, on level ground
+        int all = 0, bad = 0; const double e = 0.26; auto steps = [](double a, double b) { return std::max(1, (int)std::ceil((b - a) / 0.5)); }; const double a0 = std::min(0.0, e - f.behind), a1 = std::max(0.0, f.room.x - e), s0 = std::min(0.0, e - f.left), s1 = std::max(0.0, f.room.y - e); const int na = steps(a0, a1), ns = steps(s0, s1);
+        for (int i = 0; i <= na; i++) for (int k = 0; k <= ns; k++) { const V3 p = feet + fw * (a0 + (a1 - a0) * i / na) + rt * (s0 + (s1 - s0) * k / ns); double y; all++; if (!enemyFloor(w, p, 1.05, 1.3, y) || std::fabs(y - feet.y) > 0.6 || !w.boxFree({ p.x, y + 0.45, p.z }, e, std::max(1.0, f.room.z - 0.45))) bad++; }
+        return bad ? std::min(0.99, 1 - (double)bad / all) : 1;
+    }
     for (double s : { 0.0, f.room.y > 0.7 ? f.room.y : 0.0 }) for (double a = 0.4; a <= f.room.x + 1e-6; a += 0.4) {
         const V3 p = feet + fw * a + rt * s; double y; if (enemyFloor(w, p, 1.05, 1.3, y) && w.boxFree({ p.x, y + 0.45, p.z }, 0.26, std::max(1.2, f.room.z - 0.45))) continue;
         clear = std::min(clear, (a - 0.4) / f.room.x); break;

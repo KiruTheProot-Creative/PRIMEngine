@@ -240,12 +240,14 @@ bool loadFinishers(const Json& j, std::vector<FinisherDef>& list, std::string* e
         else { d.name = kv.first; for (char& c : d.name) if (c == '_') c = ' '; if (!d.name.empty()) d.name[0] = (char)std::toupper((unsigned char)d.name[0]); }
         d.hero = f["hero_clip"].str(); d.victim = f["victim_clip"].str();
         d.weapon = f["weapon"].str(); d.split = f.has("split"); if (d.hero == "fin_pole_hero") { d.behind = 8; d.room = { 2, 0.8, 3.5 }; } if (d.hero == "fin_headsman_hero") { d.behind = 0.7f; d.room = { 1.6, 1.3, 2 }; }
+        d.needsShield = f["needs_shield"].num() != 0;
+        if (const Json& rm = f["room_blocks"]; rm.type == Json::Object) { auto n = [&](const char* k, double usual) { return std::clamp(rm[k].num(usual), 0.0, 12.0); }; d.room = { n("ahead", 1.5), n("right", 0.6), n("high", 2) }; d.left = (float)std::max(0.1, n("left", 0.6)); d.behind = (float)n("behind", 0); }
         const Json& vs = f["victim_start"]; if (vs.has("position")) d.offPx = (float)-v3(vs["position"]).z;
         const Json& ev = f["events"];
         if (ev.has("end_offset_hero")) d.endPx = v3(ev["end_offset_hero"]);
         if (f.has("victim_px_to_hero_px")) d.victimPx = std::clamp((float)f["victim_px_to_hero_px"].num(1), 0.1f, 10.f);
         d.eyesOut = { -1, -1 }; if (ev["eyes_out"].size() >= 2) d.eyesOut = { (float)ev["eyes_out"][0].num(), (float)ev["eyes_out"][1].num() };
-        d.marks.clear(); for (const auto& q : ev.o) if (q.second.type == Json::Number) d.marks.push_back({ (int)q.second.num(), q.first });
+        d.marks.clear(); for (const auto& q : ev.o) { if (q.second.type == Json::Number) d.marks.push_back({ (int)q.second.num(), q.first }); else if (q.second.type == Json::Array) for (const Json& x : q.second.a) if (x.type == Json::Number && q.first != "eyes_out" && q.first != "end_offset_hero" && q.first != "head_velocity" && q.first != "head_spin_deg_s") d.marks.push_back({ (int)x.num(), q.first }); }   // (more than one stab: a list of frames)
         if (ev.has("head_velocity")) d.cutVel = v3(ev["head_velocity"]);
         if (ev.has("head_spin_deg_s")) d.cutSpin = v3(ev["head_spin_deg_s"]);
         d.hitStops.clear(); for (const Json& x : ev["hit_stop"].a) if (x.size() >= 2) d.hitStops.push_back({ (int)x[0].num(), (int)x[1].num() });

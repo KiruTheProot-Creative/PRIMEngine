@@ -103,6 +103,7 @@ struct TrainingDummy {
 // stands at (0, 0, -off) in the hero's frame (model pixels), turned to face him; at the end the hero has moved by `end` (his own frame)
 struct FinisherDef {
     std::string weapon; bool split = false; float behind = 0;   // "greatsword": only with one; split: the victim falls apart in two halves; behind: this much room he needs at his back (blocks)
+    bool needsShield = false; float left = 0;                 // (v50) only with a shield worn; room to his left too: then all of it is looked at (room, left, behind), level ground and nothing in it
     std::string name, hero, victim; float offPx = 17; V3 endPx{ 0, 0, 0 };
     V3 cutVel{ 0, 0, 0 }, cutSpin{ 0, 0, 0 };   // a part the clip cuts off (its size keys drop to 0: the head): how it flies (px/s, deg/s, the hero's frame: +x his right, -z ahead)
     // the events (Lorey's finishers JSON; frames at 24 fps, counted in the clips)
