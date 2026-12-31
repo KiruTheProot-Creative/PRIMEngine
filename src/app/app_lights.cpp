@@ -16,7 +16,7 @@ ComPtr<ID3D11Buffer> App::MakeStructured(UINT count, UINT stride, ComPtr<ID3D11S
 void App::MakeLightResources() {
         lightBuf = MakeStructured(MAXLIGHTS, sizeof(LightGpu), lightSRV); hudLightBuf = MakeStructured(HUDLIGHTS, sizeof(LightGpu), hudLightSRV);
         clusterBuf = MakeStructured(CLN, 8, clusterSRV); clusterIdxBuf = MakeStructured(CLN * 24, 4, clusterIdxSRV); clusterIdxCap = CLN * 24; lshVPBuf = MakeStructured(LSH_MAX * 6, 64, lshVPSRV);
-        { D3D11_BUFFER_DESC d{}; d.ByteWidth = sizeof(ClusterCB); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &cbCluster)); }
+        NumberBuffer(sizeof(ClusterCB), cbCluster, clusterNumSRV);
         auto depthArray = [&](UINT size, UINT n, ComPtr<ID3D11Texture2D>& tex, ComPtr<ID3D11DepthStencilView>* dsvs, ComPtr<ID3D11ShaderResourceView>& srv) {
             D3D11_TEXTURE2D_DESC d{}; d.Width = d.Height = size; d.MipLevels = 1; d.ArraySize = n; d.Format = DXGI_FORMAT_R32_TYPELESS; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
             HR(dev->CreateTexture2D(&d, nullptr, &tex));
@@ -670,7 +670,7 @@ void App::CollectLights() {
 
 void App::SetClusterMode(bool clustered, int start, int count) {
         ClusterCB c{ { clustered ? 1.f : 0.f, (float)CLX, (float)CLY, (float)CLZ }, { (float)start, (float)count, CL_NEAR, std::log(CL_FAR / CL_NEAR) } };
-        ctx->UpdateSubresource(cbCluster.Get(), 0, nullptr, &c, 0, 0); ctx->PSSetConstantBuffers(11, 1, cbCluster.GetAddressOf());
+        ctx->UpdateSubresource(cbCluster.Get(), 0, nullptr, &c, 0, 0); ctx->PSSetShaderResources(124, 1, clusterNumSRV.GetAddressOf());
     }
 
 void App::BindLightBuffers(bool hud) {

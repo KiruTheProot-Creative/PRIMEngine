@@ -3,7 +3,7 @@
 // shading, an atmospheric sky with a sun disc and glow, fog that takes the sky's colour, filmic tonemapping.
 
 // The frame's numbers in three blocks, sorted by how often they change (src/core/framesplit.h says why; the same order there)
-cbuffer Frame : register(b0)   // the camera, the drawing pass
+tbuffer Frame : register(t121)   // the camera, the drawing pass
 {
     row_major float4x4 gViewProj;                   // camera at the origin (positions are relative to the camera)
     row_major float4x4 gShadowVP;                   // camera-relative position -> shadow map
@@ -28,7 +28,7 @@ cbuffer Frame : register(b0)   // the camera, the drawing pass
     float4 gAA;                                     // anti-aliasing: x how far along an edge it looks (pixels), y how strong; z a frame number (0..63: noise that changes each frame)
     float4 gLookFog;                                // the look's air: x fog thickness, y height (world Y) it thins above, z over how many blocks (0: everywhere), w lights in the air
 };
-cbuffer FrameRare : register(b3)   // settings, the look of a place
+tbuffer FrameRare : register(t122)   // settings, the look of a place
 {
     float4 gProj;                                   // x tan(fov/2), y aspect
     float4 gDepth;                                  // x near, y far plane, z/w picture size in pixels
@@ -88,7 +88,7 @@ float3 probeLight(float3 rel, float3 n, bool leakCheck, out float wsum);   // (l
 // the world's lighting style (gWet2.z): 0 CLASSIC, 1 UE (physically based), 2 PRIME (GameCube: soft painted light), 3 HUNTERS (DS: stepped)
 int lightStyle() { return (int)round(gWet2.z); }
 float lookFogAt(float y) { return gLookFog.x * (gLookFog.z > 0.01 ? exp(-max(y - gLookFog.y, 0) / gLookFog.z) : 1); }
-cbuffer ChunkCB : register(b1)
+tbuffer ChunkCB : register(t123)
 {
     float4 gOffset;                 // where the mesh's (0,0,0) is, relative to the camera (a chunk's origin)
     float4 gAxisX, gAxisY, gAxisZ;  // the mesh's axes: objects are turned and sized; 1,0,0 / 0,1,0 / 0,0,1 for the world's chunks
@@ -109,7 +109,7 @@ StructuredBuffer<uint2> gClusters : register(t20);      // per cluster: where it
 StructuredBuffer<uint> gClusterIdx : register(t21);     // the lists (light numbers)
 Texture2DArray<float> gLightShadow : register(t22);     // shadows of a few lights: 6 slices each (a cube; spotlights use the first)
 StructuredBuffer<ShadowVP> gLightShadowVP : register(t23);
-cbuffer ClusterCB : register(b11)
+tbuffer ClusterCB : register(t124)
 {
     float4 gCl0;   // x 1 = use the clusters, 0 = just go through a list; y, z grid across / down; w distance slices
     float4 gCl1;   // x list start, y list length; z nearest slice (blocks), w log(farthest / nearest)
@@ -259,7 +259,7 @@ float3 glowTint(float w)   // b.w: a glowing face's colour, 0xRRGGBB as a number
 }
 Texture2DArray gEmitTex : register(t14);        // emission maps, one per texture layer (black: nothing glows)
 Texture2D gMeshEmit : register(t15);            // the emission map of the model being drawn
-cbuffer MeshMatCB : register(b4)   // the material of the model being drawn (same numbers as a texture's), and its fake shine
+tbuffer MeshMatCB : register(t125)   // the material of the model being drawn (same numbers as a texture's), and its fake shine
 {
     float4 gMM0; float4 gMM1;
     float4 gFS0;          // fake shine: x 0 off / 1 picture / 2 glint lights, y strength, z 1 fixed to the world / 0 to the camera, w a mask picture

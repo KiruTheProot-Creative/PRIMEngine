@@ -30,7 +30,7 @@ void App::DrawGrass(const XMMATRIX& vp) {
         Upload(grassBuf.Get(), inst.data(), inst.size() * sizeof(GrassInstGpu));
         ctx->IASetInputLayout(nullptr); ctx->RSSetState(rsNoCull.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vsGrass.Get(), nullptr, 0); ctx->PSSetShader(psGrass.Get(), nullptr, 0);
-        ctx->VSSetShaderResources(56, 1, grassSRV.GetAddressOf()); ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
+        ctx->VSSetShaderResources(56, 1, grassSRV.GetAddressOf()); ctx->VSSetShaderResources(123, 1, chunkSRV.GetAddressOf());
         size_t at = 0;
         for (int k = LOTS - 1; k >= 0; k--) { if (lot[k].empty()) continue;   // (each lot only as many blades as it can need)
             ChunkCB cc{}; cc.offset[0] = (float)at; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
@@ -318,7 +318,7 @@ void App::Init() {
             { "TEXCOORD", 6, DXGI_FORMAT_R32_UINT, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 } };      // (an overlay texture)
         HR(dev->CreateInputLayout(el, 8, vb->GetBufferPointer(), vb->GetBufferSize(), &layout));
         auto cb = [&](UINT size, ComPtr<ID3D11Buffer>& out) { D3D11_BUFFER_DESC d{}; d.ByteWidth = size; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, &out)); };
-        MakeFrameBlocks(); cb(sizeof(ChunkCB), cbChunk); cb(sizeof(PreviewCB), cbPreview); cb(sizeof(MeshMatCB), cbMeshMat); cb(sizeof(VisorCB), cbVisor); cb(sizeof(LookCB), cbLook);
+        MakeFrameBlocks(); NumberBuffer(sizeof(ChunkCB), cbChunk, chunkSRV); cb(sizeof(PreviewCB), cbPreview); NumberBuffer(sizeof(MeshMatCB), cbMeshMat, meshMatSRV); cb(sizeof(VisorCB), cbVisor); cb(sizeof(LookCB), cbLook);
 
         D3D11_RASTERIZER_DESC rd{}; rd.FillMode = D3D11_FILL_SOLID; rd.CullMode = D3D11_CULL_BACK; rd.FrontCounterClockwise = FALSE; rd.DepthClipEnable = TRUE; HR(dev->CreateRasterizerState(&rd, &rsCull));
         rd.CullMode = D3D11_CULL_FRONT; HR(dev->CreateRasterizerState(&rd, &rsCullFront));   // mirrored views turn every triangle around
@@ -556,7 +556,7 @@ void App::BindModelTex(const ModelGpu& g, const std::string& model, float glowNo
             }
             ID3D11ShaderResourceView* two[2] = { pic, mask }; ctx->PSSetShaderResources(27, 2, two);
         }
-        ctx->UpdateSubresource(cbMeshMat.Get(), 0, nullptr, &d, 0, 0); ctx->PSSetConstantBuffers(4, 1, cbMeshMat.GetAddressOf());
+        ctx->UpdateSubresource(cbMeshMat.Get(), 0, nullptr, &d, 0, 0); ctx->PSSetShaderResources(125, 1, meshMatSRV.GetAddressOf());
     }
 
 bool App::MaterialSliders(TexMaterial& m, const std::string& key) {

@@ -67,7 +67,7 @@ void App::DrawHeroPicture(ID3D11RenderTargetView* rtv, ID3D11DepthStencilView* d
         PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, XMMatrixLookToLH(XMVectorZero(), XMVectorSet(0, 0, -1, 0), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH((float)cam.fovY, w / h, 0.05f, 600));
         pc.light[0] = 0.5f; pc.light[1] = 0.75f; pc.light[2] = 0.6f;
         ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
-        ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
+        ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->VSSetShaderResources(123, 1, chunkSRV.GetAddressOf());
         ctx->IASetInputLayout(layout.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vsPreview.Get(), nullptr, 0); ctx->PSSetShader(psPreview.Get(), nullptr, 0);
         ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());

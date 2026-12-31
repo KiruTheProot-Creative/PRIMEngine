@@ -19,9 +19,12 @@ float App::BloomNorm() const {   // a wider glow (the look's size) weighs the bl
 
 // ---------------------------------------------------------------- the frame's numbers (framesplit.h)
 static size_t blockSize(int b) { size_t n = 0; for (const FramePiece& p : framePieces(b)) n += p.size; return n; }
+void App::NumberBuffer(size_t size, ComPtr<ID3D11Buffer>& b, ComPtr<ID3D11ShaderResourceView>& v) {   // numbers for the shaders, read as a tbuffer
+        D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)size; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE; HR(dev->CreateBuffer(&d, nullptr, b.ReleaseAndGetAddressOf()));
+        D3D11_SHADER_RESOURCE_VIEW_DESC q{}; q.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; q.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; q.Buffer.FirstElement = 0; q.Buffer.NumElements = (UINT)(size / 16); HR(dev->CreateShaderResourceView(b.Get(), &q, v.ReleaseAndGetAddressOf()));
+    }
 void App::MakeFrameBlocks() {
-        for (int b = 0; b < 3; b++) { D3D11_BUFFER_DESC d{}; d.ByteWidth = (UINT)blockSize(b); d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = b == 2 ? D3D11_BIND_SHADER_RESOURCE : D3D11_BIND_CONSTANT_BUFFER; HR(dev->CreateBuffer(&d, nullptr, (b == 0 ? cbFrame : b == 1 ? cbRare : tbWorld).ReleaseAndGetAddressOf())); frameWas[b].clear(); }
-        D3D11_SHADER_RESOURCE_VIEW_DESC v{}; v.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER; v.Buffer.FirstElement = 0; v.Buffer.NumElements = (UINT)(blockSize(2) / 16); HR(dev->CreateShaderResourceView(tbWorld.Get(), &v, &tbWorldSRV));
+        NumberBuffer(blockSize(0), cbFrame, viewSRV); NumberBuffer(blockSize(1), cbRare, rareSRV); NumberBuffer(blockSize(2), tbWorld, tbWorldSRV); for (auto& w : frameWas) w.clear();
     }
 void App::SetFrame(const FrameCB& f) {
         ID3D11Buffer* to[3] = { cbFrame.Get(), cbRare.Get(), tbWorld.Get() };
@@ -31,8 +34,7 @@ void App::SetFrame(const FrameCB& f) {
         }
     }
 void App::BindFrame(bool vertex) {
-        ID3D11Buffer* a[2] = { cbFrame.Get(), cbChunk.Get() }; ctx->PSSetConstantBuffers(0, 2, a); ctx->PSSetConstantBuffers(3, 1, cbRare.GetAddressOf()); ctx->PSSetShaderResources(120, 1, tbWorldSRV.GetAddressOf());
-        if (vertex) { ctx->VSSetConstantBuffers(0, 2, a); ctx->VSSetConstantBuffers(3, 1, cbRare.GetAddressOf()); ctx->VSSetShaderResources(120, 1, tbWorldSRV.GetAddressOf()); }
+        ID3D11ShaderResourceView* a[4] = { tbWorldSRV.Get(), viewSRV.Get(), rareSRV.Get(), chunkSRV.Get() }; ctx->PSSetShaderResources(120, 4, a); if (vertex) ctx->VSSetShaderResources(120, 4, a);
     }
 void App::SkyParams(FrameCB& fc, float hour) {
         auto mix = [](const float a[3], const float b[3], float t, float o[3]) { for (int i = 0; i < 3; i++) o[i] = a[i] + (b[i] - a[i]) * t; };

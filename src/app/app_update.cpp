@@ -382,7 +382,7 @@ void App::RenderViewer() {   // into its own picture, with simple light (no worl
         pc.light[0] = -0.45f; pc.light[1] = 0.8f; pc.light[2] = -0.4f;
         ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
         ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf());
-        ctx->VSSetConstantBuffers(1, 1, cbChunk.GetAddressOf());
+        ctx->VSSetShaderResources(123, 1, chunkSRV.GetAddressOf());
         ctx->IASetInputLayout(layout.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->VSSetShader(vsPreview.Get(), nullptr, 0); ctx->PSSetShader(psPreview.Get(), nullptr, 0);
         ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());

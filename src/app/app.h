@@ -708,7 +708,7 @@ struct App {
     std::map<std::string, ComPtr<ID3D11ShaderResourceView>> shinePics;   // fake shine pictures and masks (the project's "shine" folder), loaded once
     std::string ShineDir() const { return projectDir + "/shine"; }
     ID3D11ShaderResourceView* ShinePic(const std::string& file);
-    void UnbindModelMat() { MeshMatCB z{}; ctx->UpdateSubresource(cbMeshMat.Get(), 0, nullptr, &z, 0, 0); ctx->PSSetConstantBuffers(4, 1, cbMeshMat.GetAddressOf()); }
+    void UnbindModelMat() { MeshMatCB z{}; ctx->UpdateSubresource(cbMeshMat.Get(), 0, nullptr, &z, 0, 0); ctx->PSSetShaderResources(125, 1, meshMatSRV.GetAddressOf()); }
     static std::string ModelMatKey(const std::string& model) { return "model:" + model; }
     // binds a model's own picture (if it is an imported one) and its material
     const ModelEmit& ModelEmitOf(const std::string& model);
@@ -1985,7 +1985,8 @@ struct App {
     struct DriverTest { int variant = 0, phase = -1, frames = 0; bool quick = false, away = false, shot = false; double t = 0, sun = 0, stepT = 99, driver0 = 0, all0 = 0; float hour = 12, light = 12, maps = 12; std::chrono::steady_clock::time_point at0; } drv;
     int driverVariant = -1; std::string drvDir; std::wstring nextStart;
     // the frame's numbers to the card: three blocks (framesplit.h), each only when something in it changed
-    ComPtr<ID3D11Buffer> cbRare, tbWorld; ComPtr<ID3D11ShaderResourceView> tbWorldSRV; std::vector<uint8_t> frameWas[3];
+    ComPtr<ID3D11Buffer> cbRare, tbWorld; ComPtr<ID3D11ShaderResourceView> tbWorldSRV, viewSRV, rareSRV, chunkSRV, clusterNumSRV, meshMatSRV;   // (the shaders' numbers as plain buffers, not constants: framesplit.h)
+    void NumberBuffer(size_t size, ComPtr<ID3D11Buffer>& b, ComPtr<ID3D11ShaderResourceView>& v); std::vector<uint8_t> frameWas[3];
     void MakeFrameBlocks(); void SetFrame(const FrameCB& f); void BindFrame(bool vertex = true);   // (app_render.cpp)
     void DriverTestStart(int variant, bool quick = false); void DriverTestStep(double dt); void DriverTestNext(int variant); void DriverTestResume(); void DriverTestDraw(ImDrawList* dl);
     void SlowNote(const std::string& what, double ms) { if (ms >= 60) LogW(what + ": " + std::to_string((int)ms) + " ms"); if (ms < 8 || !bench.on) return; auto& s = bench.slow[what]; s.first++; s.second = std::max(s.second, ms); }

@@ -107,7 +107,7 @@ static void testFrameSplit() {   // the frame's numbers: the shader's three bloc
 #define NAMED(member, name, n) { #name, n },
     const std::vector<std::pair<std::string, int>> want[3] = { { FRAME_VIEW(NAMED) }, { FRAME_RARE(NAMED) }, { FRAME_WORLD(NAMED) } };
 #undef NAMED
-    const char* heads[3] = { "cbuffer Frame : register(b0)", "cbuffer FrameRare : register(b3)", "tbuffer FrameWorld : register(t120)" };
+    const char* heads[3] = { "tbuffer Frame : register(t121)", "tbuffer FrameRare : register(t122)", "tbuffer FrameWorld : register(t120)" };
     for (int b = 0; b < 3; b++) {
         const size_t i = s.find(heads[b]), j = s.find("};", i); std::vector<std::pair<std::string, int>> got; std::istringstream ls(i == std::string::npos ? "" : s.substr(i, j - i)); std::string l;
         while (std::getline(ls, l)) { l = l.substr(0, l.find("//")); const size_t k = l.find("float4"), e = l.find(';'); if (k == std::string::npos || e == std::string::npos) continue; int n = l.compare(k, 8, "float4x4") == 0 ? 4 : 1; std::string nm = l.substr(l.find(' ', k) + 1, e - l.find(' ', k) - 1); if (const size_t q = nm.find('['); q != std::string::npos) { n *= std::atoi(nm.c_str() + q + 1); nm.resize(q); } got.push_back({ nm, n }); }

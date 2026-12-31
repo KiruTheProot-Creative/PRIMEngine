@@ -1,9 +1,12 @@
 // framesplit.h : how the frame's numbers for the shaders (FrameCB, app.h) are sorted: by how often they change. They used to be one block of
 // constants; a graphics driver watches constants and builds a faster version of a shader for values that seem to stay - with the sun moving,
 // its colours stay ALMOST the same, and the driver built and threw away versions without end (five cores busy, NVIDIA).
-//   VIEW  constants (b0): the camera, the drawing pass
-//   RARE  constants (b3): settings and the look of a place - the driver may well build versions for these
-//   WORLD a plain buffer (t120, a tbuffer in the shader: read the same way): sun, sky, weather, clocks - never taken for fixed
+//   VIEW  (t121): the camera, the drawing pass
+//   RARE  (t122): settings and the look of a place
+//   WORLD (t120): sun, sky, weather, clocks
+// All of them plain buffers now (a tbuffer in the shader: read the same way), never taken for fixed: with only WORLD so, the driver was calm
+// while the camera stood and built versions again as soon as he walked (4 cores, stops of 60 to 200 ms, 17 GB of saved shaders). The same for
+// the numbers of a chunk or model (t123), the lamps' clusters (t124) and a model's material (t125)
 // X(member of FrameCB, name in block.hlsl, how many float4). The same order as in the shader (a test compares them).
 #pragma once
 #define FRAME_VIEW(X) \
