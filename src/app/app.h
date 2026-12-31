@@ -1656,9 +1656,9 @@ struct App {
 
     // ---- screenshots: walk with these keys
     // ---- his cockpit (app_cockpit.cpp)
-    struct alignas(16) CockpitCB { float vp[16]; float sun[4], sky[4], flash[4], ahead[4]; };
+    struct alignas(16) CockpitCB { float vp[16]; float sun[4], sky[4], flash[4], ahead[4], window[4]; };
     ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psHudDepth; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
-    Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
+    CockpitWindow cabinWindow; Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
     bool CockpitOn() const { return mechOn && mechCockpit && cabinOk && playMode && !player.flying; } void CockpitStep(const CockpitNow& n, double dt); void DrawCockpit(const FrameCB& fc); bool CockpitSees(V3 dir) const;
     void CabinAxes(V3& right, V3& back) const { const double h = mech.heading + mech.torso * 3.14159265358979 / 180; right = V3{ std::cos(h), 0, -std::sin(h) }; back = V3{ -std::sin(h), 0, -std::cos(h) }; }
     // ---- the mech (E1; app_mech.cpp)

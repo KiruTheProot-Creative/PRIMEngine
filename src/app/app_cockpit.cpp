@@ -7,7 +7,7 @@ static V3 InCabin(V3 d, V3 right, V3 back) { return { -dot(d, right), d.y, dot(d
 void App::CockpitStep(const CockpitNow& n, double dt) {
         cabinOk = pilotOk = false; if (!mechCockpit || mechDef.cockpitModel.empty()) return;
         auto ci = meshModels.find(mechDef.cockpitModel); if (ci == meshModels.end() || ci->second.raw.empty()) return; const MeshModel& cm = ci->second;
-        cabin.step(n, dt); cabinFlash = std::max(0.f, cabinFlash - (float)dt * 14); std::vector<double> cp = cm.pose(-1, 0); cabin.pose(cm, cp);
+        cabinWindow = cockpitWindow(cm); cabin.step(n, dt); cabinFlash = std::max(0.f, cabinFlash - (float)dt * 14); std::vector<double> cp = cm.pose(-1, 0); cabin.pose(cm, cp);
         auto shaken = [&](std::vector<MeshVert> v) { for (MeshVert& q : v) { const V3 p = cockpitPoint(cabin, V3{ q.p[0], q.p[1], q.p[2] }); q.p[0] = (float)p.x; q.p[1] = (float)p.y; q.p[2] = (float)p.z; } return v; };
         std::vector<MeshVert> cv = shaken(cm.posedFrom(cp)); int pane = -1; for (size_t i = 0; i < cm.parts.size(); i++) if (Lower(cm.parts[i].name) == "glass") pane = (int)i;
         if (pane >= 0 && cm.vpart.size() == cv.size()) for (size_t i = 0; i < cv.size(); i++) if (cm.vpart[i] == pane) { cv[i].p[0] = cv[i].p[1] = 0; cv[i].p[2] = 40; }   // (the window pane: clear - cracks can go there later)
@@ -23,8 +23,8 @@ void App::CockpitStep(const CockpitNow& n, double dt) {
     }
 
 bool App::CockpitSees(V3 d) const {   // is this way out of the pilot's eyes through his window, not into the cabin? (lines drawn over the picture)
-        if (!CockpitOn()) return true; V3 r, b; CabinAxes(r, b); const V3 c = InCabin(d, r, b); if (c.z > -1e-3) return false; const V3 h = c * (-29.5 / c.z);
-        const double half1 = h.y > -4 ? 20.5 - 11 * std::clamp((h.y + 4) / 14, 0.0, 1.0) : 20.5; return h.y < 9.8 && h.y > -9.2 && std::fabs(h.x) < half1;
+        if (!CockpitOn()) return true; V3 r, b; CabinAxes(r, b); const V3 c = InCabin(d, r, b); if (c.z > -1e-3) return false; const CockpitWindow& w = cabinWindow; const V3 h = c * (w.z / c.z);
+        const double belt = w.bottom + (w.top - w.bottom) * 0.45, across = w.half * (1 - 0.54 * std::clamp(h.y > belt ? (h.y - belt) / (w.top - belt) : 0.0, 0.0, 1.0)); return h.y < w.top && h.y > w.low && std::fabs(h.x) < across;
     }
 
 void App::DrawCockpit(const FrameCB& fc) {
@@ -32,7 +32,7 @@ void App::DrawCockpit(const FrameCB& fc) {
         CockpitCB c{}; const XMMATRIX toWorld((float)-right.x, (float)-right.y, (float)-right.z, 0, 0, 1, 0, 0, (float)back.x, (float)back.y, (float)back.z, 0, 0, 0, 0, 1);   // the cabin's x (his left), y, z (back), as rows; its size doesn't matter: his eyes are at 0
         XMStoreFloat4x4((XMFLOAT4X4*)c.vp, toWorld * view * XMMatrixPerspectiveFovLH(XMConvertToRadians(72), (float)rw / std::max(1, rh), 0.4f, 160.f) * jitM);
         const float* sun = fc.sunDir; const V3 sd{ sun[0], sun[1], sun[2] }, sc = InCabin(sd, right, back); cabinSunDir = sd; c.sun[0] = (float)sc.x; c.sun[1] = (float)sc.y; c.sun[2] = (float)sc.z; c.sun[3] = cabinSun; c.sky[1] = 0.5f;
-        c.flash[0] = cabinFlash * 2.6f; c.flash[1] = cabinFlash * 1.7f; c.flash[2] = cabinFlash * 0.8f; const V3 ah = back * -1.0; c.ahead[0] = (float)ah.x; c.ahead[2] = (float)ah.z;
+        c.flash[0] = cabinFlash * 2.6f; c.flash[1] = cabinFlash * 1.7f; c.flash[2] = cabinFlash * 0.8f; const V3 ah = back * -1.0; c.ahead[0] = (float)ah.x; c.ahead[2] = (float)ah.z; c.window[0] = (float)cabinWindow.half; c.window[1] = (float)cabinWindow.top; c.window[2] = (float)cabinWindow.bottom; c.window[3] = (float)cabinWindow.z;
         ctx->UpdateSubresource(cbCockpit.Get(), 0, nullptr, &c, 0, 0); ctx->VSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); ctx->PSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); BindFrame();
         ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), dsv.Get()); D3D11_VIEWPORT v{ 0, 0, (float)rw, (float)rh, 0, 0.002f }; ctx->RSSetViewports(1, &v); ctx->RSSetState(rsNoCull.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsCockpit.Get(), nullptr, 0); ctx->PSSetShader(psCockpit.Get(), nullptr, 0);

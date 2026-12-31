@@ -27,6 +27,9 @@ V3 cockpitPoint(const Cockpit& c, V3 p);
 void pilotHands(const MeshModel& cabin, const std::vector<double>& cabinPose, const MeshModel& pilot, const std::vector<double>& pilotPose, std::vector<MeshReach>& reach);
 // a flat face of the cabin's model that a picture goes on: its corners from the pilot's upper left, clockwise
 struct CockpitScreen { bool on = false; V3 c[4]; };
+// his window: half as wide as it is, its top and bottom, how far ahead; low: what the pilot sees down to over his dashboard
+struct CockpitWindow { double half = 20.5, top = 10, bottom = -16, z = -29.5, low = -9.2; };
+CockpitWindow cockpitWindow(const MeshModel& m);
 CockpitScreen cockpitScreen(const MeshModel& m, const std::string& part);
 
 } // namespace mc

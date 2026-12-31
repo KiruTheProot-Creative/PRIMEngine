@@ -42,13 +42,20 @@ void Cockpit::pose(const MeshModel& m, std::vector<double>& p) const {
         a = normalize(a); const double c = std::cos(deg * RAD), s = std::sin(deg * RAD), t = 1 - c;
         const double r00 = c + a.x * a.x * t, r10 = a.y * a.x * t + a.z * s, r20 = a.z * a.x * t - a.y * s, r21 = a.z * a.y * t + a.x * s, r22 = c + a.z * a.z * t;
         add(n, std::atan2(r21, r22) / RAD, std::asin(std::clamp(-r20, -1.0, 1.0)) / RAD, std::atan2(r10, r00) / RAD); };   // (as turns about x, then y, then z)
-    needle("gauge_speed", { -0.558, 0.070, 0.827 }, -speed.x + 0.0); needle("gauge_power", { 0.558, 0.070, 0.827 }, -power.x);
+    auto dial = [&](const char* n, double deg) { const int i = part(m, n); if (i >= 0) needle(n, { m.jointRest(i).x > 0 ? -0.558 : 0.558, 0.070, 0.827 }, deg); };   // (a dial faces him from the side it is on)
+    dial("gauge_speed", -speed.x); dial("gauge_power", -power.x);
+    if (part(m, "ignition_key") >= 0) { add("ignition_key", 90, 0, 0); add("lever_main", 48, 0, 0); }   // (started with a key: while he runs it is turned, and the handle is pulled)
 }
 void pilotHands(const MeshModel& cabin, const std::vector<double>& cp, const MeshModel& pilot, const std::vector<double>& pp, std::vector<MeshReach>& reach) {
     for (int i = 0; i < 2; i++) {
         const int st = part(cabin, i ? "stick_aim" : "stick_move"), hand = part(pilot, i ? "r_hand" : "l_hand"); if (st < 0 || hand < 0) continue; const int mid = pilot.parts[hand].parentPart, root = mid >= 0 ? pilot.parts[mid].parentPart : -1; if (root < 0) continue;
         const V3 grip{ i ? -9.6 : 9.6, -8.8, -9.8 }, now = cabin.partCarry(cp, st, { grip })[0]; MeshReach r; r.root = root; r.mid = mid; r.end = hand; r.weight = 1; r.target = pilot.partCarry(pp, hand, { pilot.jointRest(hand) })[0] + (now - grip); reach.push_back(r);
     }
+}
+CockpitWindow cockpitWindow(const MeshModel& m) {
+    CockpitWindow w; const int g = part(m, "glass"), mid = part(m, "screen_mech"); if (g < 0 || m.vpart.size() != m.raw.size()) return w; double x = 0, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (size_t i = 0; i < m.raw.size(); i++) if (m.vpart[i] == g) { const float* p = m.raw[i].p; x = std::max(x, (double)std::fabs(p[0])); y0 = std::min(y0, (double)p[1]); y1 = std::max(y1, (double)p[1]); z0 = std::min(z0, (double)p[2]); z1 = std::max(z1, (double)p[2]); }
+    if (x < 1) return w; w.half = x - 0.5; w.top = y1 - 0.7; w.bottom = y0 + 1; w.z = (z0 + z1) / 2; w.low = mid >= 0 && std::fabs(m.jointRest(mid).x) < 2 ? -9.2 * (w.z / -29.5) : w.bottom; return w;   // (a screen in the middle stands in the way)
 }
 CockpitScreen cockpitScreen(const MeshModel& m, const std::string& name) {
     CockpitScreen s; const int p = part(m, name.c_str()); if (p < 0 || m.vpart.size() != m.raw.size()) return s; double best = -1e9;

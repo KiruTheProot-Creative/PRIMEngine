@@ -4435,6 +4435,7 @@ tbuffer CockpitCB : register(t126)
     float4 gCpSky;                  // x how open the sky is out there; y the lamp's strength
     float4 gCpFlash;                // rgb light from outside, just now (his guns)
     float4 gCpAhead;                // xyz the world's way out of the window
+    float4 gCpWindow;               // half as wide as it is, its top, its bottom, how far ahead (z)
 };
 struct CpOut { float4 pos : SV_Position; float3 uvl : TEXCOORD0; float3 n : NORMAL; float3 p : TEXCOORD1; };
 CpOut VS_Cockpit(VSIn i)
@@ -4450,14 +4451,15 @@ float4 PS_Cockpit(CpOut i, bool front : SV_IsFrontFace) : SV_Target
     float3 n = normalize(front ? i.n : -i.n);
     // the sun: only where its ray leaves through the window (eight sided: wide in the middle, narrow at the top and the bottom)
     float sun = 0;
-    if (gCpSun.w > 0.001 && gCpSun.z < -0.02 && i.p.z > -29)
+    if (gCpSun.w > 0.001 && gCpSun.z < -0.02 && i.p.z > gCpWindow.w + 0.5)
     {
-        float2 h = i.p.xy + gCpSun.xy * ((-29.5 - i.p.z) / gCpSun.z);
-        float across = h.y > -4 ? lerp(20.5, 9.5, saturate((h.y + 4) / 14)) : lerp(20.5, 9.0, saturate((-4 - h.y) / 12));
-        sun = saturate((across - abs(h.x)) * 0.8) * saturate((10.0 - h.y) * 0.8) * saturate((h.y + 12.0) * 0.8) * gCpSun.w * saturate(dot(n, gCpSun.xyz));
+        float2 h = i.p.xy + gCpSun.xy * ((gCpWindow.w - i.p.z) / gCpSun.z);
+        float wide = gCpWindow.x, belt = lerp(gCpWindow.z, gCpWindow.y, 0.45);
+        float across = lerp(wide, wide * 0.46, h.y > belt ? saturate((h.y - belt) / (gCpWindow.y - belt)) : saturate((belt - h.y) / (belt - gCpWindow.z)));
+        sun = saturate((across - abs(h.x)) * 0.8) * saturate((gCpWindow.y - h.y) * 0.8) * saturate((h.y - gCpWindow.z) * 0.8) * gCpSun.w * saturate(dot(n, gCpSun.xyz));
     }
     // the sky, coming in through the window: from the front, weaker toward the back
-    float3 w = float3(clamp(i.p.x, -14, 14), clamp(i.p.y, -6, 8), -30) - i.p; float d = length(w); w /= max(d, 1e-3);
+    float3 w = float3(clamp(i.p.x, -gCpWindow.x * 0.7, gCpWindow.x * 0.7), clamp(i.p.y, -6, 8), gCpWindow.w - 0.5) - i.p; float d = length(w); w /= max(d, 1e-3);
     float sky = saturate(dot(n, w) * 0.65 + 0.35) / (1 + d * d / 500);
     float3 skyIn = gAmbient.rgb * skyAt(gCpAhead.xyz * 5);
     float3 c = skyIn * (sky * 2.2 + 0.24 * (0.7 + 0.3 * n.y)) + gSunColor.rgb * (sun + gCpSun.w * sky * 0.09);
