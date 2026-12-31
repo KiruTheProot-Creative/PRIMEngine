@@ -448,26 +448,34 @@ const std::string& App::HeroShield() const {
 static ArmorPicture armorPictureFrom(const std::string& path) { ArmorPicture p; if (!readImage(path, p.w, p.h, p.rgba)) p = ArmorPicture{}; return p; }
 static int64_t fileStamp(const std::string& path) { std::error_code ec; auto t = std::filesystem::last_write_time(path, ec); return ec ? 0 : (int64_t)t.time_since_epoch().count(); }
 void App::HeroSkinStep() {   // (each frame his body is drawn) the texture made again when what he wears, or one of its pictures, changes
-        if (!Dressed() || game.player.bodyModel.empty()) { if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); } heroSkinKey.clear(); return; }
+        if (!Dressed() || game.player.bodyModel.empty()) { if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); } if (skinJob.valid()) skinJob.get(); heroSkinKey.clear(); return; }
+        const bool wait = heroSkinKey.empty() || !shotDir.empty();   // (the first time he must not stand there undressed)
+        if (skinJob.valid()) { if (!wait && skinJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return; HeroSkinTake(skinJob.get()); }
         if (uiClock - heroSkinCheckAt < 0.5) return;   // (twice a second: a picture saved in a paint program shows up in play)
         heroSkinCheckAt = uiClock;
         static const EquipSlot slotOf[ArmorParts] = { EquipSlot::Helmet, EquipSlot::Chest, EquipSlot::Hands, EquipSlot::Legs, EquipSlot::Feet };
-        const KeeperLook& look = KeeperNow(); std::string key = game.player.bodyModel + "|" + std::to_string(look.hair) + "," + std::to_string(look.eyes); bool any = look.repaints();   // (his own hair and eyes, under what he wears)
-        for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); std::string f = d && !d->skin.empty() ? ArmorDir() + "/" + d->skin : ""; key += "|" + f; if (!f.empty()) { key += ":" + std::to_string(fileStamp(f)); any = true; } }
-        for (int p = 0; p < ArmorParts; p++) key += "|" + std::to_string(fileStamp(ArmorDir() + "/" + armorMaskFile(p)));
-        if (key == heroSkinKey) return;
-        heroSkinKey = key; heroSkinPic = ArmorPicture{};   // (none: his own texture as it is)
-        if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); }   // (this frame may still draw with it)
-        if (!any) return;   // (nothing with a set picture worn: his own texture)
+        const KeeperLook look = KeeperNow(); const std::string head = game.player.bodyModel + "|" + std::to_string(look.hair) + "," + std::to_string(look.eyes);   // (his own hair and eyes, under what he wears)
+        std::array<std::string, ArmorParts> worn, mask; for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); if (d && !d->skin.empty()) worn[p] = ArmorDir() + "/" + d->skin; mask[p] = ArmorDir() + "/" + armorMaskFile(p); }
         auto mi = meshModels.find(game.player.bodyModel); if (mi == meshModels.end()) return;
-        const MeshModel& m = mi->second;
-        ArmorPicture body; body.w = m.tw; body.h = m.th; body.rgba = m.tex; if (!body.ok()) return; repaintKeeper(body, look);
-        armorMasksFound = 0; for (int p = 0; p < ArmorParts; p++) { armorMasks[p] = armorPictureFrom(ArmorDir() + "/" + armorMaskFile(p)); armorMasksFound += armorMasks[p].ok(); }
+        if (!skinBody || skinBodyOf != game.player.bodyModel || skinBodyFrom != (const void*)mi->second.tex.data() || skinBody->w != mi->second.tw || skinBody->h != mi->second.th) { auto b = std::make_shared<ArmorPicture>(); b->w = mi->second.tw; b->h = mi->second.th; b->rgba = mi->second.tex; skinBody = b; skinBodyOf = game.player.bodyModel; skinBodyFrom = mi->second.tex.data(); }
+        auto make = [look, head, worn, mask, was = heroSkinKey, plain = skinBody]() {
+            SkinMade r; r.key = head; bool any = look.repaints();
+            for (int p = 0; p < ArmorParts; p++) { r.key += "|" + worn[p]; if (!worn[p].empty()) { r.key += ":" + std::to_string(fileStamp(worn[p])); any = true; } }
+            for (int p = 0; p < ArmorParts; p++) r.key += "|" + std::to_string(fileStamp(mask[p]));
+            if (r.key == was) return r; r.masks = ArmorParts;
+            if (!any || !plain->ok()) return r;   // (nothing with a set picture worn: his own texture)
+            ArmorPicture body = *plain; repaintKeeper(body, look); std::array<ArmorPicture, ArmorParts> masks, sets; std::array<const ArmorPicture*, ArmorParts> use{}; r.masks = 0;
+            for (int p = 0; p < ArmorParts; p++) { masks[p] = armorPictureFrom(mask[p]); r.masks += masks[p].ok(); if (!worn[p].empty()) { sets[p] = armorPictureFrom(worn[p]); if (sets[p].ok()) use[p] = &sets[p]; } }
+            ArmorPicture out; if (composeArmor(body, masks, use, out) == 0) { if (!look.repaints()) return r; out = body; }
+            r.pic = std::move(out); return r;
+        };
+        if (wait) HeroSkinTake(make()); else skinJob = std::async(std::launch::async, make);
+    }
+void App::HeroSkinTake(SkinMade&& s) {
+        if (s.masks < 0) return; LogD("The hero's texture made again (armor, hair, eyes)"); heroSkinKey = s.key; heroSkinPic = std::move(s.pic); armorMasksFound = s.masks;
+        if (heroSkinSRV) { titleOld.push_back(heroSkinSRV); heroSkinSRV.Reset(); }   // (this frame may still draw with it)
         if (armorMasksFound < ArmorParts && !armorMasksTold) { armorMasksTold = true; Toast("Armor: put mask_helmet.png ... mask_feet.png in the project's armor folder"); }
-        std::array<ArmorPicture, ArmorParts> sets; std::array<const ArmorPicture*, ArmorParts> use{};
-        for (int p = 0; p < ArmorParts; p++) { const ItemDef* d = items.find(bag.eq[slotOf[p]]); if (d && !d->skin.empty()) { sets[p] = armorPictureFrom(ArmorDir() + "/" + d->skin); if (sets[p].ok()) use[p] = &sets[p]; } }
-        ArmorPicture out; if (composeArmor(body, armorMasks, use, out) == 0) { if (!look.repaints()) return; out = body; }
-        heroSkinPic = out;
+        const ArmorPicture& out = heroSkinPic; if (!out.ok()) return;
         D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)out.w; d.Height = (UINT)out.h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;   // (like the model's own)
         D3D11_SUBRESOURCE_DATA sd{ out.rgba.data(), (UINT)out.w * 4, 0 };
         ComPtr<ID3D11Texture2D> t; if (SUCCEEDED(dev->CreateTexture2D(&d, &sd, &t))) dev->CreateShaderResourceView(t.Get(), nullptr, &heroSkinSRV);

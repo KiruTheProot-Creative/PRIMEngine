@@ -122,6 +122,9 @@ void App::DrawHitbox(ImDrawList* dl) {   // F4: his hitbox (each part of him), a
     }
 
 void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero animator (heroanim.h), whole (third person)
+        struct Steps { std::vector<std::pair<const char*, double>> v; const char* now = "his pose"; std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();   // (a slow one is named: which part of it)
+            void next(const char* n) { const auto q = std::chrono::steady_clock::now(); v.push_back({ now, std::chrono::duration<double, std::milli>(q - t).count() }); t = q; now = n; }
+            ~Steps() { next(""); double all = 0; for (auto& k : v) all += k.second; if (all < 15) return; std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; }); std::string s; for (size_t i = 0; i < v.size() && i < 4; i++) { char b[80]; snprintf(b, sizeof b, "%s%.0f ms %s", i ? ", " : "", v[i].second, v[i].first); s += b; } LogW("The hero's update took long: " + s); } } steps;
         heroLanternOn0 = heroLanternOn; bodyReady = false; heroAnimOn = false; heroLanternOn = false;
         const PlayerRules& r = game.player; if (r.bodyModel.empty() || player.flying || play.dead()) return;
         GpuModel(r.bodyModel); auto mi = meshModels.find(r.bodyModel); if (mi == meshModels.end() || mi->second.raw.empty()) return; const MeshModel& m = mi->second;
@@ -184,6 +187,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             }
         }
         heroPoseLast = pose;
+        steps.next("sword and shield");
         {   // sword and shield: the stance, attacks, block, parry, bash (over the hero animator's pose)
             CombatInput ci; ci.armed = HeroArmed(WeaponKind::Sword); ci.shield = HeroArmed(WeaponKind::Shield);
             bool caster = HeroArmed(WeaponKind::Staff) || HeroArmed(WeaponKind::Wand);
@@ -218,6 +222,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 heroSwingSeen = heroCombat.swing; heroMoveSeen = heroCombat.move;
             }
         }
+        steps.next("bow, casting, finisher");
         if (HeroBowWeapon()) {   // the bow: draw, aim, loose (over the pose); his upper body turned to the aim
             BowInput bi; bi.armed = HeroArmed(WeaponKind::Bow) && !heroLedge && !heroSwim && !heroSt.rolling && !FinisherOn(); bi.attack = heroKeyAttack && !heroSt.rolling; bi.idleOff = m.findClip("bow_guard") >= 0;
             bi.guard = heroLocked && m.findClip("bow_guard") >= 0; bi.letDown = heroKeyLower;
@@ -258,9 +263,12 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 heroFin = FinisherRun{}; heroCombat = CombatState{}; finFlash = 0;
             }
         }
+        steps.next("where he looks");
         HeroLooks(m, pose, dt);
         if (deathFin.which >= 0) DeathFinPose(m, pose, dt);   // (an enemy finishes him)
+        steps.next("the clips' sounds");
         HeroClipSounds(m, dt);
+        steps.next("weapons, IK, his corners");
         heroRollOn = heroSt.rolling; heroRollVel = heroSt.rolling && dt > 1e-5 ? heroRollDir * (heroSt.rollMove / dt) : V3{ 0, 0, 0 };
         heroAnimOn = true;
         std::vector<char> ikOn(m.ik.size(), 0);   // an IK chain bends its limb when the animation moves its target away from where it rests
@@ -313,6 +321,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
                 at.pos = at.pos + (want3 - objectPoint(at, fr, l));
             }
         }
+        steps.next("hitbox");
         heroBoxes = bodyBoxes(m, pose, &ikOn, &reach, at); heroBoxesFeet = player.feet;   // his hitbox, as he is drawn
         {   // taking hold of an edge: the last bit to it is a quick pull, not a jump
             V3 mid = at.pos; for (const BodyBox& b : heroBoxes) if (m.parts[b.part].name == "torso") mid = b.c;
@@ -324,10 +333,14 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
             heroMidPrev = mid + heroPull; heroPull = heroPull * std::exp(-dt / 0.045);
         }
         HeroRoom(m, dt);
+        steps.next("his texture");
         HeroSkinStep();   // (armor is texture: his own with the worn sets on it)
+        steps.next("to the card");
         UploadMeshVerts(bodyFull, m, v, HeroLook(m)); bodyFull.mesh = true; bodyFull.tex = heroSkinSRV ? heroSkinSRV : GpuModel(r.bodyModel).tex;
         bodyAt = at; bodyReady = true; if (deathFin.which >= 0) FinisherBlood(deathFins[deathFin.which], m, pose, at, deathFin);
+        steps.next("the lantern");
         LanternStep(m, pose, at, &ikOn, &reach, dt);
+        steps.next("weapons in place, root motion");
         heroWeapons.clear();   // where they are: put away, in his hand, or on the way between (turning about the grip in his hand)
         bool swordOut = false, shieldOut = false, bowOut = false;
         for (const Carried& c : carried) {
@@ -372,6 +385,7 @@ void App::UpdateBody(double dt) {   // the hero's body model, posed by the hero 
         if (heroCombat.active && heroCombat.move != Move::None && heroCombat.move != Move::Bash && !swordOut && !bladeWarned) {
             bladeWarned = true; Toast("The sword has no blade line yet, so it can't hit anything: Item maker > the sword > Blade: along its length");
         }
+        steps.next("training dummies, arrows");
         UpdateDummies(dt);
         UpdateArrows(dt);
     }

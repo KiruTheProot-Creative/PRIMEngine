@@ -502,7 +502,10 @@ struct App {
     void PlayGearTab(); bool GearTest() const { return game.playGear.on && !gameOnly && journeySlot < 0; }   // (a play test, not a journey)
     void ItemsWindow(); void LoadItems(); void SaveItems();
     // armor is texture (app_menu.cpp): his texture with the worn sets on it, through the project's armor masks; his weapons from the worn items
-    ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; std::array<ArmorPicture, ArmorParts> armorMasks; int armorMasksFound = 0; bool armorMasksTold = false;
+    ComPtr<ID3D11ShaderResourceView> heroSkinSRV; std::string heroSkinKey; double heroSkinCheckAt = -10; int armorMasksFound = 0;
+    struct SkinMade { std::string key; ArmorPicture pic; int masks = -1; };   // (masks -1: nothing has changed)
+    std::future<SkinMade> skinJob; void HeroSkinTake(SkinMade&& s); std::shared_ptr<const ArmorPicture> skinBody; std::string skinBodyOf;   // his texture with his armor on, made beside the game: reading the pictures is no reason to wait
+    const void* skinBodyFrom = nullptr; bool armorMasksTold = false;
     std::string ArmorDir() const { std::error_code ec; std::string b = projectDir + "/teneram_armor_folder/armor"; return std::filesystem::exists(projectDir + "/armor", ec) || !std::filesystem::exists(b, ec) ? projectDir + "/armor" : b; }
     void HeroSkinStep(); const std::string& HeroSword() const; const std::string& HeroShield() const;
     void HeroHitNumbers(Move mv, float& dmgMul, float& stunMul, std::string& use, bool behind = false, bool stunned = false) const; float HeroBlock(float dmg, V3 from, bool hasFrom); bool overloaded = false;
