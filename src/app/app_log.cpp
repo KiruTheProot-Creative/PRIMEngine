@@ -36,13 +36,20 @@ std::string App::FrameSteps(size_t most) const {   // what took the time in this
 void App::FrameLog(std::chrono::steady_clock::time_point began) {   // at the end of each frame
         const auto now = std::chrono::steady_clock::now(); const double ms = std::chrono::duration<double, std::milli>(now - began).count(), gap = logFrameEnd.time_since_epoch().count() ? std::chrono::duration<double, std::milli>(began - logFrameEnd).count() : 0; logFrameEnd = now; char b[400];
         const bool front = GetForegroundWindow() == hwnd && !asleep; logFrames++; if (front) logWorst = std::max(logWorst, ms + gap); logSum += ms + gap;
+        if (uiClock - optAt > 1 || uiClock < optAt) {   // an option changed: its name, from what to what
+            optAt = uiClock; std::map<std::string, std::string> is; for (const OptionDef& d : optionDefs()) if (d.type == OptType::Slider || d.type == OptType::Toggle || d.type == OptType::Choice) is[d.key] = optionText(settings, d);
+            if (!optWas.empty() && !bench.on && !bench.loading) for (auto& kv : is) if (auto o = optWas.find(kv.first); o != optWas.end() && o->second != kv.second && kv.first != "time_of_day") LogI("Option: " + kv.first + " " + o->second + " -> " + kv.second); optWas = std::move(is);
+        }
         // a slow one: named at once, but not every one of a slow stretch
         const double most = loadingOn || bench.loading ? 1500 : 90; if (gap > 150 && front) { snprintf(b, sizeof b, "%.0f ms between two frames (Windows' messages, or the PC slept)", gap); LogW(b); }
         if (ms > most) { if (uiClock - logSlowAt > 0.7 || ms > 400) { const std::string more = logSlowMore ? " (and " + std::to_string(logSlowMore) + " more slow ones since the last line)" : ""; snprintf(b, sizeof b, "Slow frame: %.0f ms: ", ms); const std::string s = b + FrameSteps(6) + more; if (ms > 250) LogW(s); else LogD(s); logSlowAt = uiClock; logSlowMore = 0; } else logSlowMore++; }
         if (logTenAt.time_since_epoch().count() == 0) logTenAt = now; const double sec = std::chrono::duration<double>(now - logTenAt).count(); logCard = sec > 8.5; if (sec < 10) return;
         PROCESS_MEMORY_COUNTERS pm{}; pm.cb = sizeof pm; K32GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm); unsigned long long card = 0; { ComPtr<IDXGIDevice> dx; ComPtr<IDXGIAdapter> ad; ComPtr<IDXGIAdapter3> a3; DXGI_QUERY_VIDEO_MEMORY_INFO vi{}; if (SUCCEEDED(dev.As(&dx)) && SUCCEEDED(dx->GetAdapter(&ad)) && SUCCEEDED(ad.As(&a3)) && SUCCEEDED(a3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vi))) card = vi.CurrentUsage; }
         const V3 p = playMode ? player.feet : camPos; snprintf(b, sizeof b, "%.0f fps, slowest %.0f ms; memory %.0f MB, card %.0f MB; %zu chunks, %zu objects, %zu sounds; sun maps %d whole, %d in slices; heard %u keys, %u clicks, %u mouse moves, the slowest %u ms late; at %.0f %.0f %.0f%s; the card works %.1f ms on a picture", logFrames / sec, logWorst, pm.WorkingSetSize / 1048576.0, card / 1048576.0, gpu.size(), objects.size(), voices.size(), sunWhole - logSunWhole, sunSwaps - logSunSwaps, heard.keys, heard.clicks, heard.raw + heard.moves, heard.late, p.x, p.y, p.z, front ? "" : " (in the background)", gpuT.total); heard.keys = heard.clicks = heard.raw = heard.moves = heard.late = heard.rawWas = 0;
-        LogD(b); logSunWhole = sunWhole; logSunSwaps = sunSwaps; logTenAt = now; logFrames = 0; logWorst = 0; logSum = 0;
+        LogD(b); if (front && gpuT.total > 0.1) {   // where the card's time goes: its slowest steps
+            std::vector<std::pair<double, std::string>> v; for (auto& kv : gpuT.ms) if (kv.second >= 0.15) v.push_back({ kv.second, kv.first }); std::sort(v.rbegin(), v.rend()); std::string s; for (size_t i = 0; i < v.size() && i < 9; i++) { char t[24]; snprintf(t, sizeof t, "%.1f ", v[i].first); s += (i ? ", " : "") + (t + v[i].second); } if (!s.empty()) LogD("The card, ms: " + s);
+        }
+        logSunWhole = sunWhole; logSunSwaps = sunSwaps; logTenAt = now; logFrames = 0; logWorst = 0; logSum = 0;
     }
 
 void App::LogWindow() {

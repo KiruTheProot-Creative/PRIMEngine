@@ -1674,14 +1674,16 @@ void App::DrawVrEyes() {   // over everything: both eyes side by side, fitted to
 void App::StartBench(bool vr, bool cost) {
         if (playMode || !world) return;
         bench = Bench{}; bench.vr = vr; bench.cost = cost; bench.keepS = settings; bench.loading = true; bench.keepFeet = player.feet; bench.keepYaw = player.yaw; bench.keepPitch = player.pitch; bench.keepFly = player.flying;
+        if (cost && !vr) { bench.start = player.feet; bench.yaw0 = player.yaw; } else {   // (a cost check: where he stands and looks, so by the water it is the water that is measured)
         bench.start = info.hasSpawn ? info.spawn + V3{ 0, 0.5, 0 } : player.feet; bench.yaw0 = info.hasSpawn ? info.spawnYaw : player.yaw;
+        }
         Capture(false); BenchPlace();   // (at the start of the flight: everything around it loaded first, the same way every run)
         BeginLoading();
     }
 
 void App::BenchPlace() {   // where the camera is now on the flight
         double t = bench.t, PI = 3.14159265358979; V3 f{ std::sin(bench.yaw0), 0, std::cos(bench.yaw0) };
-        V3 pos = bench.start; double yaw = bench.yaw0, pitch = -0.08;
+        V3 pos = bench.start; double yaw = bench.yaw0, pitch = bench.cost && !bench.vr && !bench.driver ? bench.keepPitch : -0.08;
         if (t < 8) yaw = bench.yaw0 + t / 8 * 2 * PI;
         else if (t < 19) { double u = (t - 8) / 11; u = u * u * (3 - 2 * u); pos = bench.start + f * (u * 80); }
         else { double u = std::min(1.0, (t - 19) / 11); double e = u * u * (3 - 2 * u); pos = bench.start + f * (80 * (1 - e)) + V3{ 0, 24 * std::sin(e * PI), 0 }; yaw = bench.yaw0 + PI * std::min(1.0, u * 3); pitch = -0.25; }
@@ -1923,8 +1925,8 @@ void App::FinishCost() {
         for (size_t i = 1; i + 1 < bench.costRes.size(); i++) v.push_back({ g0 - bench.costRes[i].second.first, c0 - bench.costRes[i].second.second, bench.costRes[i].first });
         std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
         char b[256]; std::string res;
-        snprintf(b, sizeof b, "Cost check%s: standing at the start, each effect turned off in turn\neverything on: graphics card %.2f ms, processor %.2f ms a frame (start %.2f, end %.2f: the drift)\n\n",
-                 bench.vr ? " (VR)" : "", g0, c0, bench.costRes.front().second.first, bench.costRes.back().second.first); res += b;
+        snprintf(b, sizeof b, "Cost check%s: standing at %.0f %.0f %.0f, each effect turned off in turn\neverything on: graphics card %.2f ms, processor %.2f ms a frame (start %.2f, end %.2f: the drift)\n\n",
+                 bench.vr ? " (VR)" : "", bench.start.x, bench.start.y, bench.start.z, g0, c0, bench.costRes.front().second.first, bench.costRes.back().second.first); res += b;
         res += "  saves (graphics card)   processor   turned off\n";
         for (auto& e : v) { snprintf(b, sizeof b, "  %6.2f ms  %4.0f%%        %6.2f ms   %s\n", std::get<0>(e), g0 > 0 ? std::get<0>(e) / g0 * 100 : 0.0, std::get<1>(e), std::get<2>(e).c_str()); res += b; }
         snprintf(b, sizeof b, "\n(differences under ~0.05 ms are measuring noise)\ndrawn at %d x %d%s", bench.vr ? VrW() : BENCH_RES[benchRes][0], bench.vr ? VrH() : BENCH_RES[benchRes][1], bench.vr ? " per eye (both eyes)" : ""); res += b;

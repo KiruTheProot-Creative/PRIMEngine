@@ -63,7 +63,7 @@ void GiveBackMemory() {   // what lies in the memory chips only because it was r
 }
 
 void App::DriverTestStart(int variant, bool quick) {
-        if (playMode || !world) return; StartBench(false, true); bench.driver = true; drv = DriverTest{}; drv.variant = variant; drv.quick = quick; drv.light = drv.maps = drv.hour = settings.timeOfDay;
+        if (playMode || !world) return; StartBench(false, true); if (info.hasSpawn) { bench.start = info.spawn + V3{ 0, 0.5, 0 }; bench.yaw0 = info.spawnYaw; } bench.driver = true; drv = DriverTest{}; drv.variant = variant; drv.quick = quick; drv.light = drv.maps = drv.hour = settings.timeOfDay;
         std::error_code ec; std::filesystem::create_directories(std::filesystem::u8path(ExeDir() + "logs"), ec); char b[200];
         if (!variant) { std::ofstream(std::filesystem::u8path(drvFile()), std::ios::trunc) << "PRIMEngine driver test, build " << PRIM_BUILD << "\n"; snprintf(b, sizeof b, "a day in %.0f minutes, shadows %d at %d, reflections %d, bounce %d, render distance %d", settings.dayMinutes, settings.shadowQuality, settings.shadowRes, settings.reflections, settings.bounce, settings.renderDistance); drvWrite(b); }
         drvWrite(std::string("== ") + kVariants[std::clamp(variant, 0, 1)] + "; " + MemoryLine());
