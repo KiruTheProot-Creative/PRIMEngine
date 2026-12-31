@@ -112,8 +112,7 @@ void App::MechCamera(V3& eye, V3& fwd, double dt) {   // (dt 0: where it is, wit
         if (!mechCamSet) mechCamY = mech.feet.y; { const double up = (mech.feet.y - mechCamY) * std::min(1.0, dt * 8); mechCamY += up; mechSeen.feet.y += up; for (WorldObject& g : mechPic.gunCalm) g.pos.y += up; }   // (steps and slopes: the view glides)
         const V3 base{ mech.feet.x, mechCamY, mech.feet.z }; V3 want;
         if (mechCockpit && mechRig.cockpit >= 0) {   // 
-            const V3 rest = mechRig.m->jointRest(mechRig.cockpit), now = mech.point(mechDef, mechRig, mechRig.cockpit, rest); const double th = mech.heading + mech.torso / kDeg; const V3 f{ std::sin(th), 0, std::cos(th) }; const V3 calm = base + V3{ 0, rest.y * mech.px(mechDef), 0 } + f * (-rest.z * mech.px(mechDef));
-            (void)now; mechEye = calm;   // (his eyes stay calm: the cabin round him takes the shaking)
+            mechEye = mech.eyeAt(mechDef, mechRig, mechCamY);   // (his eyes stay calm: the cabin round him takes the shaking)
         } else {
             const V3 head = base + V3{ 0, 8.2 * k, 0 }; V3 e = d * (-(double)heroCamDist * 3.6 * k) + V3{ 0, 1.6 * k, 0 }; const double L = length(e); e = e * (1 / std::max(1e-6, L)); double at = L; Hit h; if (world->raycast(head, e, L + 0.5, h)) at = std::max(0.5, h.t - 0.5);
             mechCamAt = !mechCamSet || at < mechCamAt ? at : mechCamAt + (at - mechCamAt) * std::min(1.0, dt * 4); mechEye = head + e * mechCamAt;

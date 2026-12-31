@@ -2767,6 +2767,11 @@ int main() {
             Mech a, seen; MechCalm calm; a.place({ 0, 0, 0 }, 0); MechOrders o; o.go = 1; o.run = true; o.hasAim = true; double moved = 0, off = 0; V3 first; for (int k = 0; k < 300; k++) { o.aim = a.feet + V3{ 0, 6, 60 };
                 a.step(d, rig, c, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
                 calm.step(a, d, rig, o.aim, 0, 1 / 60.0, seen); if (k < 60) continue; const V3 at = seen.point(d, rig, rig.aim[0], body.jointRest(rig.aim[0])) - a.feet; if (k == 60) first = at; moved = std::max(moved, length(at - first)); V3 mz, dir; seen.kick[0] = 0; if (seen.muzzle(d, rig, 0, g, gun, mz, dir)) off = std::max(off, std::acos(std::min(1.0, dot(dir, normalize(o.aim - mz)))) * 57.3); }
+            {   // and the same with his torso turned: it turns about its own joint, not about the middle of him
+                MeshModel b2m = body; for (MeshPart& p : b2m.parts) if (p.name == "torso_aim") p.pivot[2] += 4; MechRig r2; r2.make(d, b2m); double slid = 0; V3 q0; for (int t = 0; t <= 90; t += 15) { Mech m2, s2; MechCalm c2; m2.place({ 3, 1, 2 }, 0.7); m2.torso = (float)t; const double th = 0.7 + t / 57.29578; const V3 f{ std::sin(th), 0, std::cos(th) }, r{ f.z, 0, -f.x };
+                    c2.step(m2, d, r2, m2.feet + V3{ 0, 6, 0 } + f * 100, 1, 1 / 60.0, s2); const V3 v = s2.point(d, r2, r2.aim[0], b2m.jointRest(r2.aim[0])) - m2.eyeAt(d, r2, 1), q{ dot(v, r), v.y, dot(v, f) }; if (!t) q0 = q; slid = std::max(slid, length(q - q0)); }
+                CHECK(slid < 0.02, "mech: turning his torso, his guns stay where they are in his cabin (they slide %.4f blocks)", slid);
+            }
             CHECK(moved < 1e-6 && off < 2, "mech: running, his guns move %.4f blocks in his cabin and point %.2f degrees off", moved, off);
         }
         MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");

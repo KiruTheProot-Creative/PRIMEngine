@@ -86,6 +86,7 @@ struct Mech {
     void step(const MechDef& d, const MechRig& rig, const MechClips& c, const MechBook& book, const MechOrders& o, double dt, const std::function<V3(V3 feet, V3& vel, bool& onGround)>& walk, const MechGround& ground);
     V3 point(const MechDef& d, const MechRig& rig, int part, V3 rest) const;   // a point of his model (pixels, at rest) where he has it now, in the world
     bool muzzle(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, V3& at, V3& dir) const;
+    V3 eyeAt(const MechDef& d, const MechRig& rig, double feetY) const;   // the pilot's eyes, calm: his cockpit as the torso carries it round, without the clips' leaning and shaking
     V3 gunRest(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, V3 p) const;   // a point of the gun's model -> his model at rest
 };
 // how the pilot sees his guns: fixed to his cabin, turning only about their own points (none of the clips' leaning and shaking: his eyes

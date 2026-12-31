@@ -146,6 +146,10 @@ static double toward(double a, double b, double by) { return a < b ? std::min(b,
 V3 Mech::point(const MechDef& d, const MechRig& rig, int part, V3 rest) const {
     if (!rig.m || part < 0 || pose.size() != rig.m->parts.size() * 9) return toWorld(d, rest); return toWorld(d, rig.m->partCarry(pose, part, { rest }, nullptr, &reach)[0]);
 }
+V3 Mech::eyeAt(const MechDef& d, const MechRig& rig, double feetY) const {   // (the torso turns about its own joint, which is not the middle of him)
+    V3 p = rig.m && rig.cockpit >= 0 ? rig.m->jointRest(rig.cockpit) : V3{ 0, 30, 0 }; if (rig.m && rig.torso >= 0) { const V3 j = rig.m->jointRest(rig.torso); const double a = torso / DEG, s = std::sin(a), c = std::cos(a), x = p.x - j.x, z = p.z - j.z; p.x = j.x + x * c + z * s; p.z = j.z - x * s + z * c; }
+    V3 w = toWorld(d, p); w.y += feetY - feet.y; return w;
+}
 V3 Mech::gunRest(const MechDef& d, const MechRig& rig, int s, const MechGun& g, V3 p) const {
     const V3 j = rig.m->jointRest(rig.socket[s]); return j + d.sockets[s].off + p - g.pivot + V3{ 0, 0, kick[s & 1] };   // (his back is +z)
 }
