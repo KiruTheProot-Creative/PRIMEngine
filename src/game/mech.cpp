@@ -181,7 +181,8 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     aimOk = o.hasAim && std::fabs(wantT - torso) < 3;
     for (size_t s = 0; s < rig.socket.size() && s < 2; s++) {
         const MechSocket& k = d.sockets[s]; if (rig.aim[s] < 0) continue; const V3 j = m.jointRest(rig.aim[s]); double wp = 0, wy = 0;
-        if (o.hasAim) { const V3 at = toWorld(d, m.partCarry(pose, rig.aim[s], { j })[0]), to = o.aim - at; const double th = heading + torso / DEG; const double fz = to.x * std::sin(th) + to.z * std::cos(th), rx = to.x * std::cos(th) - to.z * std::sin(th); wp = std::atan2(to.y, std::hypot(fz, rx)) * DEG; wy = std::atan2(rx, std::max(0.1, fz)) * DEG; }
+        if (o.hasAim) { const std::vector<V3> q = m.partCarry(pose, rig.aim[s], { j, j + V3{ 0, 0, -8 } }); const V3 at = toWorld(d, q[0]), lean = normalize(toWorld(d, q[1]) - at), to = o.aim - at; const double th = heading + torso / DEG; const double fz = to.x * std::sin(th) + to.z * std::cos(th), rx = to.x * std::cos(th) - to.z * std::sin(th); wp = std::atan2(to.y, std::hypot(fz, rx)) * DEG; wy = std::atan2(rx, std::max(0.1, fz)) * DEG;
+            wp -= std::asin(std::clamp(lean.y, -1.0, 1.0)) * DEG; wy -= std::atan2(lean.x * std::cos(th) - lean.z * std::sin(th), lean.x * std::sin(th) + lean.z * std::cos(th)) * DEG; }   // (his chassis leans when he runs, and rocks at every step: the guns hold against it)
         pitch[s] = (float)toward(pitch[s], std::clamp(wp, -(double)k.down, (double)k.up), d.gunSpeed * dt); side[s] = (float)toward(side[s], std::clamp(wy, -(double)k.side, (double)k.side), d.gunSpeed * dt);
         pose[rig.aim[s] * 9 + 3] += pitch[s]; pose[rig.aim[s] * 9 + 4] += side[s];
     }

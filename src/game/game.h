@@ -199,7 +199,7 @@ struct GameSettings {
     float titleLoop = 0;                              // where the title music starts again when it ends (seconds; 0: from the start)
     std::string titleWorld; TitleNight titleNight;     // the world behind the title (titleworld.h; empty: one called "menu..." or "title...", "none": the fog) and its times
     float titleBloom = 8.86f, titleBurnIn = 13.1f, titleMenuIn = 17.65f;   // timed to the music: the series blooms in, E1 starts burning in, the menu appears (seconds)
-    std::string titleSplash1 = "Made by Kiru", titleSplash2 = "Powered by Claude Code's E1-Engine", titleFranchise = "PROJECT", titleName = "LIGHTKEEPER";
+    std::string titleSplash1 = "Made by Kiru", titleSplash2 = "Powered by Claude Code's E1-Engine", titleFranchise = "PROJECT", titleName = "E1";
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };

@@ -1665,7 +1665,7 @@ struct App {
     void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
     void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
-    void MechCamera(V3& eye, V3& fwd); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
+    void MechCamera(V3& eye, V3& fwd, double dt); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
     int edSel = 0, edGun = -1, edGo = 0, edZone = -1; bool edFire[2] = { false, false }, edMarks = true, mechPicOn = false; float edAimYaw = 0, edAimPitch = 0, edYaw = 0.7f, edPitch = 0.25f, edDist = 1, edFlash[2] = { 0, 0 };
     std::string edFor, edModelWas; Mech edMech; MechRig edRig; MechClips edClips; MechPicture edPic; ImVec2 mechPicWant{ 0, 0 }; int mechPicW = 0, mechPicH = 0; V3 mechPicEye{ 0, 0, 0 }; XMMATRIX mechPicVP = XMMatrixIdentity();
     ComPtr<ID3D11RenderTargetView> mechPicRTV; ComPtr<ID3D11ShaderResourceView> mechPicSRV; ComPtr<ID3D11DepthStencilView> mechPicDSV;
