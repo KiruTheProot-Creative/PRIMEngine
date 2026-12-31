@@ -167,6 +167,8 @@ inline void Log(const std::string& line) { LogI(line); if (g_shotLog.empty()) re
 #define HR(x) do { HRESULT _hr = (x); if (FAILED(_hr)) Fatal("Direct3D call failed: " #x, _hr); } while (0)
 
 std::string MemoryLine();   // app_drivertest.cpp
+struct CardCache { std::string name; double mb = 0; };   // the graphics driver's file of ready made shaders for this program
+CardCache FindCardCache(); void ClearCardCacheIfAsked(); void GiveBackMemory();
 inline std::string ExeDir() { char p[MAX_PATH]; GetModuleFileNameA(nullptr, p, MAX_PATH); std::string s(p); return s.substr(0, s.find_last_of("\\/") + 1); }
 inline std::string ReadShader(const char* file) {
     for (const char* rel : { "shaders\\", "..\\shaders\\", "..\\..\\shaders\\" }) {
@@ -2021,7 +2023,7 @@ struct App {
     void BenchWindow();
     // ---- the frame cap: frames evenly spaced (a high-resolution timer, then a short spin for the last bit)
     std::chrono::steady_clock::time_point capPrev{}; HANDLE capTimer = nullptr;
-    void FrameCap(); void ShareCard(); int cardShared = -1; bool logCard = false, EditorRests() const; V3 restCam{ 0, 0, 0 }; double restAt = 0;   // (logCard: the log measures the card for a moment)
+    void FrameCap(); void ShareCard(); CardCache cardCache; bool cardCacheClear = false; int cardShared = -1; bool logCard = false, EditorRests() const; V3 restCam{ 0, 0, 0 }; double restAt = 0;   // (logCard: the log measures the card for a moment)
     // ---- frame times: the last few seconds as a graph, and the slow frames (spikes) with what took the time
     static constexpr int FRAMEHIST = 240; float frameHist[FRAMEHIST] = {}; int frameHistAt = 0, frameHistN = 0;
     struct Spike { double at = 0, ms = 0; std::vector<std::pair<double, std::string>> top; };

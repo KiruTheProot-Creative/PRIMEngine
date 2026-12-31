@@ -2,6 +2,7 @@
 // (screens, windows, questions, loading), slow frames and what took the time in them, a line every ten seconds; the Log window.
 #include "app.h"
 #include <psapi.h>
+#include <fstream>
 
 static std::string RegText(HKEY root, const char* key, const char* name) { char b[512] = {}; DWORD n = sizeof b - 1; return RegGetValueA(root, key, name, RRF_RT_REG_SZ, nullptr, b, &n) == ERROR_SUCCESS ? std::string(b) : std::string("?"); }
 void App::LogStart() {
@@ -47,6 +48,11 @@ void App::FrameLog(std::chrono::steady_clock::time_point began) {   // at the en
 void App::LogWindow() {
         if (!logWin) return; const float ui = settings.uiScale; ImGui::SetNextWindowSize(ImVec2(980 * ui, 460 * ui), ImGuiCond_FirstUseEver); if (!ImGui::Begin("Log", &logWin)) { ImGui::End(); return; }
         ImGui::Checkbox("Small things too", &logAll); ImGui::SameLine(); ImGui::SetNextItemWidth(220 * ui); ImGui::InputTextWithHint("##lf", "Find", &logFind); ImGui::SameLine(); if (ImGui::Button("Show the files")) ShellExecuteW(nullptr, L"open", fs::u8path(logPath()).parent_path().wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL); ImGui::SameLine(); ImGui::TextDisabled("logs/latest.log, written while it runs");
+        if (cardCache.mb > 1000) {   // the driver's saved shaders: old ones of every build pile up
+            ImGui::Text("The graphics driver keeps %.1f GB of ready made shaders for this program.", cardCache.mb / 1024); ImGui::SameLine();
+            if (ImGui::Checkbox("Clear them at the next start", &cardCacheClear)) { const fs::path ask = fs::u8path(ExeDir() + "logs/clear_shaders.txt"); if (cardCacheClear) std::ofstream(ask) << cardCache.name << "\n"; else { std::error_code e; fs::remove(ask, e); } }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The next start takes longer and the first minutes may stutter, then everything is ready again.");
+        }
         std::vector<LogEntry> got; logSeen = logTail(got, logSeen); for (LogEntry& e : got) logLines.push_back(std::move(e)); while (logLines.size() > 4000) logLines.pop_front();
         ImGui::BeginChild("##ll", ImVec2(0, 0), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar); const std::string find = Lower(logFind);
         for (const LogEntry& e : logLines) { if (e.level == LogLevel::Debug && !logAll) continue; if (!find.empty() && Lower(e.text).find(find) == std::string::npos) continue; ImGui::PushStyleColor(ImGuiCol_Text, e.level == LogLevel::Error ? ImVec4(1, 0.4f, 0.35f, 1) : e.level == LogLevel::Warn ? ImVec4(1, 0.8f, 0.35f, 1) : e.level == LogLevel::Debug ? ImVec4(0.6f, 0.6f, 0.62f, 1) : ImVec4(0.88f, 0.88f, 0.88f, 1)); ImGui::TextUnformatted(e.text.c_str()); ImGui::PopStyleColor(); }

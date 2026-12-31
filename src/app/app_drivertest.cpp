@@ -41,6 +41,27 @@ std::string MemoryLine() {   // what the program holds: in the memory chips now,
     char b[240]; snprintf(b, sizeof b, "%.0f MB in memory, %.0f MB held (%.0f MB in %d blocks over 16 MB, %.0f MB in blocks over 1 MB, %.0f MB in little ones)", pm.WorkingSetSize / 1048576.0, pm.PrivateUsage / 1048576.0, big, bigN, mid, tiny); return b;
 }
 
+// The driver keeps every shader it ever made ready in one file per program and lays the whole file into this program's memory at the start. With a new
+// build every hour it grew to 10 GB, read in at every start (5 to 17 s). It can be thrown away at any time: the driver makes again what it needs
+static std::wstring cacheDir() { wchar_t b[MAX_PATH] = {}; return GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH) ? std::wstring(b) + L"\\NVIDIA\\DXCache\\" : std::wstring(); }
+CardCache FindCardCache() {   // the biggest file of the driver's folder that lies in this program's memory: so it is surely this program's own
+    CardCache c; const std::wstring dir = cacheDir(); if (dir.empty()) return c; void* last = nullptr; MEMORY_BASIC_INFORMATION mi{};
+    for (char* p = nullptr; VirtualQuery(p, &mi, sizeof mi) == sizeof mi; p = (char*)mi.BaseAddress + mi.RegionSize) {
+        if (mi.State != MEM_COMMIT || mi.Type != MEM_MAPPED || mi.AllocationBase == last) continue; last = mi.AllocationBase; wchar_t n[1024] = {}; if (!K32GetMappedFileNameW(GetCurrentProcess(), mi.BaseAddress, n, 1023)) continue;
+        const std::filesystem::path f(n); if (f.extension() != L".nvph" || f.parent_path().filename() != L"DXCache") continue; std::error_code e; const double mb = (double)std::filesystem::file_size(dir + f.filename().wstring(), e) / 1048576.0; if (!e && mb > c.mb) { c.mb = mb; c.name = f.filename().u8string(); }
+    }
+    return c;
+}
+void ClearCardCacheIfAsked() {   // (before the driver is loaded: later it holds the file)
+    const std::string ask = ExeDir() + "logs/clear_shaders.txt"; std::string name; { std::ifstream f(std::filesystem::u8path(ask)); if (!f || !std::getline(f, name)) return; } std::error_code e; std::filesystem::remove(std::filesystem::u8path(ask), e);
+    if (name.size() < 6 || name.substr(name.size() - 5) != ".nvph" || name.find_first_of("/\\:") != std::string::npos || cacheDir().empty()) return;   // (nothing but a file of that folder)
+    const bool gone = std::filesystem::remove(std::filesystem::path(cacheDir()) / std::filesystem::u8path(name), e); LogI("The driver's saved shaders for this program: " + std::string(gone ? "cleared, this start makes them anew" : "could not be cleared (" + e.message() + ")"));
+}
+void GiveBackMemory() {   // what lies in the memory chips only because it was read once: other programs can have it. What is needed comes back by itself
+    PROCESS_MEMORY_COUNTERS_EX pm{}; pm.cb = sizeof pm; K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof pm); if (pm.WorkingSetSize < pm.PrivateUsage + (1500ull << 20)) return;
+    if (SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1)) LogI("Gave back memory that was only read once: " + MemoryLine());
+}
+
 void App::DriverTestStart(int variant, bool quick) {
         if (playMode || !world) return; StartBench(false, true); bench.driver = true; drv = DriverTest{}; drv.variant = variant; drv.quick = quick; drv.light = drv.maps = drv.hour = settings.timeOfDay;
         std::error_code ec; std::filesystem::create_directories(std::filesystem::u8path(ExeDir() + "logs"), ec); char b[200];

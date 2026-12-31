@@ -218,10 +218,13 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR cmd, int) {
     AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
     app.hwnd = CreateWindowA(wc.lpszClassName, App::kEngineName, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top, nullptr, nullptr, hi, nullptr);
     RECT cr; GetClientRect(app.hwnd, &cr); app.cw = std::max<int>(2, cr.right); app.ch = std::max<int>(2, cr.bottom);
+    if (app.shotDir.empty()) ClearCardCacheIfAsked();
     app.Init(); app.LogStart();
     g_crashDir = app.shotDir;   // (the quick look's folder: its crash report goes there too)
     if (!app.shotDir.empty()) { int code = 0; if (app.perfCheck) code = app.RunPerfCheck(); else if (app.quickLook) code = app.RunQuickLook(); else app.RunScreenshots(); app.ShutdownAudio(); app.FreeDrawLists(); ImGui_ImplDX11_Shutdown(); ImGui_ImplWin32_Shutdown(); ImGui::DestroyContext(); mc::logClose("Done"); return code; }
-    LogI("Memory after the start: " + MemoryLine()); app.DriverTestResume();
+    LogI("Memory after the start: " + MemoryLine()); app.cardCache = FindCardCache();
+    if (!app.cardCache.name.empty()) { char b[200]; snprintf(b, sizeof b, "The driver's saved shaders for this program: %.0f MB (%s)", app.cardCache.mb, app.cardCache.name.c_str()); if (app.cardCache.mb > 4000) LogW(std::string(b) + ": old ones pile up, the start gets slow. The Log window has a button to clear them"); else LogI(b); }
+    GiveBackMemory(); app.DriverTestResume();
     HangStart();
     auto last = std::chrono::steady_clock::now();
     for (bool run = true; run;) {
