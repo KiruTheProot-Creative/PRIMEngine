@@ -6,8 +6,15 @@ static const double kDeg = 180 / 3.14159265358979;
 
 // ---------------------------------------------------------------- the project's mechs
 void App::LoadMechs() {
-        mechBook = MechBook{}; std::string t; if (vfsRead(projectDir + "/mechs.txt", t)) mechBook.read(t); mechDirty = false; mechFor.clear(); edFor.clear(); edSel = 0; edGun = -1;
+        mechBook = MechBook{}; std::string t; if (vfsRead(projectDir + "/mechs.txt", t)) mechBook.read(t); mechDirty = false; mechFor.clear(); edFor.clear(); edSel = 0; edGun = -1; if (GuessCockpits()) mechDirty = true;
         if (!mechBook.mechs.empty()) LogI("Mechs: " + std::to_string(mechBook.mechs.size()) + ", guns: " + std::to_string(mechBook.guns.size()));
+    }
+bool App::GuessCockpits() {   // a mech without a cockpit: "Mech01_cockpit..." goes to the mech whose model is called "Mech01..."; the pilot: whoever has a "pilot_idle" ("-": none, on purpose)
+        bool ch = false; for (MechDef& d : mechBook.mechs) for (const auto& kv : meshModels) {
+            const MeshModel& m = kv.second; auto has = [&](const char* n) { for (const MeshPart& p : m.parts) if (p.name == n) return true; return false; }; const std::string n = Lower(kv.first); const size_t at = n.find("cockpit");
+            if (d.cockpitModel.empty() && at != std::string::npos && has("stick_move")) { std::string who = n.substr(0, at); while (!who.empty() && (who.back() == '_' || who.back() == ' ' || who.back() == '-')) who.pop_back(); if (!who.empty() && Lower(d.model).rfind(who, 0) == 0) { d.cockpitModel = kv.first; ch = true; } }
+            if (d.pilotModel.empty() && m.findClip("pilot_idle") >= 0) { d.pilotModel = kv.first; ch = true; } }
+        return ch;
     }
 void App::SaveMechs() { if (projectDir.empty()) return; std::ofstream f(fs::u8path(projectDir + "/mechs.txt"), std::ios::binary); f << mechBook.text(); mechDirty = false; mechFor.clear(); }
 bool App::MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was) {   // his bones and clips, worked out again when he is another one
@@ -194,7 +201,7 @@ void App::MechWindow() {
             touch(ImGui::SliderFloat("Starts and stops", &d.starts, 0.5f, 2.5f, "%.2f x")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How fast he gets going and stops: 1 as animated, higher is lighter"); touch(ImGui::Checkbox("Feet on the ground (IK)", &d.feetIK));
         }
         if (ImGui::CollapsingHeader("First person")) {
-            touch(PickName("Cockpit", d.cockpitModel, bodies, "none")); touch(PickName("Pilot", d.pilotModel, bodies, "none")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's cockpit and pilot files: import them first. 0 0 0 in both is the pilot's eyes");
+            if (touch(PickName("Cockpit", d.cockpitModel, bodies, "none")) && d.cockpitModel.empty()) d.cockpitModel = "-"; if (touch(PickName("Pilot", d.pilotModel, bodies, "none")) && d.pilotModel.empty()) d.pilotModel = "-"; if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's cockpit and pilot files: import them first. 0 0 0 in both is the pilot's eyes");
             ImGui::TextDisabled("F2 in play. How much it shakes: Options, Screen shake");
         }
         const std::vector<std::string> bones = [&] { std::vector<std::string> v; auto mi = meshModels.find(d.model); if (mi != meshModels.end()) for (const MeshPart& p : mi->second.parts) v.push_back(p.name); return v; }();

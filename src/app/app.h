@@ -1669,7 +1669,7 @@ struct App {
     MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
     double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen; const Mech& MechShown() const { return mechCockpit ? mechSeen : mech; }
     std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
-    void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
+    bool GuessCockpits(); void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
     void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
     void MechCamera(V3& eye, V3& fwd, double dt); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
