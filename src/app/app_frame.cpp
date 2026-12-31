@@ -1638,7 +1638,7 @@ void App::Frame(double dt) {
         PresentWatch(shown); CoverWatch(); HearWatch();
         if (FAILED(shown) && !presentBad) { presentBad = true; char t[160]; snprintf(t, sizeof t, "the graphics card stopped answering (0x%08X, reason 0x%08X)", (unsigned)shown, (unsigned)dev->GetDeviceRemovedReason()); HangNote(t); LogE(t); }
         CpuMark("letting go of old pictures"); retired.clear();
-        CpuMark("frame cap (waiting on purpose)"); FrameCap();
+        CpuMark("frame cap (waiting on purpose)"); FrameCap(); ShareCard();
         CpuEnd(); NoteFrame(); BenchNote(); frameMarks.push_back({ nullptr, std::chrono::steady_clock::now() }); FrameLog(began); g_where = "window messages";
     }
 
@@ -1781,8 +1781,19 @@ void App::BenchWindow() {
         ImGui::End();
     }
 
+void App::ShareCard() {   // other programs first on the graphics card, or everyone alike (a benchmark measures the card, so: alike)
+        const int want = settings.shareCard && !bench.on && !bench.loading && !perfCheck; if (want == cardShared || !dev) return; cardShared = want;
+        ComPtr<IDXGIDevice> dx; HRESULT a = E_FAIL; if (SUCCEEDED(dev.As(&dx))) a = dx->SetGPUThreadPriority(want ? -5 : 0);
+        long b = -1; if (HMODULE g = GetModuleHandleW(L"gdi32.dll")) { using Fn = long(WINAPI*)(HANDLE, int); if (auto f = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(g, "D3DKMTSetProcessSchedulingPriorityClass")))) b = f(GetCurrentProcess(), want ? 1 : 2); }   // (1 below normal, 2 normal)
+        LogI(std::string("The graphics card: ") + (want ? "other programs go first" : "shared alike") + (SUCCEEDED(a) ? "" : " (Windows said no to the first way)") + (b == 0 ? "" : " (Windows said no to the second way)"));
+    }
+bool App::EditorRests() const {   // the editor lies open and nobody touches anything
+        if (!settings.shareCard || playMode || screen != Screen::Game || !shotDir.empty() || bench.on || bench.loading || perfCheck || viewerOpen || scene.on || previewPlatforms || uiClock - restAt < 3) return false;
+        LASTINPUTINFO li{ sizeof li, 0 }; return GetLastInputInfo(&li) && GetTickCount() - li.dwTime > 3000;
+    }
 void App::FrameCap() {
-        int cap = settings.maxFps; auto now = std::chrono::steady_clock::now();
+        if (length(player.feet - restCam) > 1e-4) { restCam = player.feet; restAt = uiClock; }   // (flying with a controller)
+        int cap = settings.maxFps; if (EditorRests()) cap = cap > 0 ? std::min(cap, 30) : 30; auto now = std::chrono::steady_clock::now();
         if (cap <= 0) { capPrev = now; return; }
         auto period = std::chrono::nanoseconds((long long)(1e9 / cap)); std::chrono::steady_clock::time_point target = capPrev + std::chrono::duration_cast<std::chrono::steady_clock::duration>(period);
         if (now >= target) { capPrev = now; return; }   // (late already: no waiting, and no catching up)

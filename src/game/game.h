@@ -39,6 +39,7 @@ struct Settings {
     float fov = 70, mouseSensitivity = 1.f, uiScale = 1.f;
     float soundVolume = 1.f;   // all sounds
     bool vsync = true;
+    bool shareCard = true;     // other programs go first on the graphics card (a video on the second screen); the editor rests at 30 pictures a second while nobody touches anything
     bool blockPreview = true;  // see-through preview where the next block goes
     float timeOfDay = 10.f;    // hours, 0 .. 24
     bool dayCycle = false;     // the sun moves (one day = dayMinutes)

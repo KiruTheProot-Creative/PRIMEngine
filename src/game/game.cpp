@@ -52,6 +52,7 @@ bool Settings::load(const std::string& path) {
         if (k == "render_distance") f >> renderDistance; else if (k == "vertical_distance") f >> verticalDistance; else if (k == "distant_detail") f >> distantDetail; else if (k == "target_fps") f >> targetFps; else if (k == "max_fps") f >> maxFps; else if (k == "hide_hidden") { int v; f >> v; hideHidden = v != 0; }
         else if (k == "fov") f >> fov; else if (k == "mouse_sensitivity") f >> mouseSensitivity; else if (k == "sound_volume") f >> soundVolume; else if (k == "ui_scale") f >> uiScale;
         else if (k == "vsync") { int v; f >> v; vsync = v != 0; }
+        else if (k == "share_card") { int v; f >> v; shareCard = v != 0; }
         else if (k == "block_preview") { int v; f >> v; blockPreview = v != 0; }
         else if (k == "time_of_day") f >> timeOfDay;
         else if (k == "day_minutes") f >> dayMinutes;
@@ -146,7 +147,7 @@ bool Settings::load(const std::string& path) {
 bool Settings::save(const std::string& path) const {
     SafeOut f(std::filesystem::u8path(path)); if (!f) return false;
     f << "render_distance " << renderDistance << "\nvertical_distance " << verticalDistance << "\ndistant_detail " << distantDetail << "\ntarget_fps " << targetFps << "\nmax_fps " << maxFps << "\nhide_hidden " << (hideHidden ? 1 : 0) << "\nfov " << fov << "\nmouse_sensitivity " << mouseSensitivity << "\nsound_volume " << soundVolume
-      << "\nui_scale " << uiScale << "\nvsync " << (vsync ? 1 : 0) << "\nblock_preview " << (blockPreview ? 1 : 0)
+      << "\nui_scale " << uiScale << "\nvsync " << (vsync ? 1 : 0) << "\nshare_card " << (shareCard ? 1 : 0) << "\nblock_preview " << (blockPreview ? 1 : 0)
       << "\ntime_of_day " << timeOfDay << "\nday_cycle " << (dayCycle ? 1 : 0) << "\nday_minutes " << dayMinutes << "\nshadows " << shadowQuality << "\nshadow_distance " << shadowDistance << "\nshadow_soft " << shadowSoft << "\nshadow_softness " << shadowSoftness
       << "\ncloud_cover " << cloudCover << "\nground_fog " << groundFog << "\ncloud_shadows " << (cloudShadows ? 1 : 0)
       << "\nbloom " << bloom << "\nswaying " << (swaying ? 1 : 0) << "\nreflections " << reflections << "\nreflect_res " << reflectRes << "\nanti_alias " << antiAlias << "\nrender_scale " << renderScale << "\nupscaler " << upscaler << "\nrender_mode " << renderMode << "\nds_height " << dsHeight << "\nds_bottom " << dsBottom << "\nup_sharpness " << upSharp << "\npixel_shadows " << pixelShadows << "\nprobes " << probes << "\nshow_fps " << (showFps ? 1 : 0)

@@ -14,7 +14,7 @@ Field field(Settings& s, const std::string& k) {
     Field r;
     if (k == "volume") r.f = &s.soundVolume; else if (k == "vol_weapons") r.f = &s.volWeapons; else if (k == "vol_movement") r.f = &s.volMovement;
     else if (k == "vol_enemies") r.f = &s.volEnemies; else if (k == "vol_world") r.f = &s.volWorld; else if (k == "vol_menus") r.f = &s.volMenus; else if (k == "vol_music") r.f = &s.volMusic;
-    else if (k == "fullscreen") r.b = &s.fullscreen; else if (k == "vsync") r.b = &s.vsync; else if (k == "brightness") r.f = &s.brightness; else if (k == "screen_shake") r.f = &s.screenShake; else if (k == "flashes") r.f = &s.flashes;
+    else if (k == "fullscreen") r.b = &s.fullscreen; else if (k == "vsync") r.b = &s.vsync; else if (k == "share_card") r.b = &s.shareCard; else if (k == "brightness") r.f = &s.brightness; else if (k == "screen_shake") r.f = &s.screenShake; else if (k == "flashes") r.f = &s.flashes;
     else if (k == "fov") r.f = &s.fov; else if (k == "ui_scale") r.f = &s.uiScale;
     else if (k == "render_distance") r.i = &s.renderDistance; else if (k == "vertical_distance") r.i = &s.verticalDistance; else if (k == "distant_detail") r.i = &s.distantDetail; else if (k == "target_fps") r.i = &s.targetFps; else if (k == "max_fps") r.i = &s.maxFps; else if (k == "hide_hidden") r.b = &s.hideHidden;
     else if (k == "shadows") r.i = &s.shadowQuality; else if (k == "shadow_res") r.i = &s.shadowRes; else if (k == "shadow_distance") r.f = &s.shadowDistance;
@@ -67,6 +67,7 @@ const std::vector<OptionDef>& optionDefs() {
           p.tip = "Sets the heavy graphics options at once (shadows, light, reflections, distance, render scale...). Change one by hand and it says Custom."; v.push_back(p); }
         v.push_back(toggle("fullscreen", "Fullscreen", D, "Screen", "Borderless, over the whole screen."));
         v.push_back(toggle("vsync", "VSync", D, "Screen", "Waits for the screen: no tearing, frame rate up to the screen's."));
+        v.push_back(toggle("share_card", "Share the graphics card", D, "Screen", "Other programs go first: a video on a second screen keeps running smoothly."));
         v.push_back(choice("render_scale", "Render scale", D, "Screen", { "33% (ultra performance)", "50% (performance)", "58% (balanced)", "67% (quality)", "75%", "85%", "100% (the screen's own)", "125%", "150%", "200% (supersampled)" },
                            { 0.33f, 0.5f, 0.58f, 0.67f, 0.75f, 0.85f, 1.f, 1.25f, 1.5f, 2.f },
                            "The 3D world is drawn this much of the screen's size, then fitted to it. Below 100%: faster (the upscaler rebuilds the detail). Above 100%: the smoothest edges there are, but heavy. The HUD and menus always stay sharp."));

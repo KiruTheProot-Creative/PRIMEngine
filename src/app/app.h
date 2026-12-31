@@ -1190,7 +1190,7 @@ struct App {
         std::chrono::steady_clock::time_point t, frameStart, lastEnd; const char* cur = nullptr; bool rec = false, had = false;
         std::map<std::string, double> acc, ms; double total = 0;
     } cpuT;
-    bool GpuOn() const { return settings.showFps || settings.targetFps > 0 || bench.on; }   // (auto resolution goes by the graphics card's time)
+    bool GpuOn() const { return settings.showFps || settings.targetFps > 0 || bench.on || logCard; }   // (auto resolution goes by the graphics card's time)
     void CpuMark(const char* step);
     void CpuBegin();
     void CpuEnd();
@@ -2021,7 +2021,7 @@ struct App {
     void BenchWindow();
     // ---- the frame cap: frames evenly spaced (a high-resolution timer, then a short spin for the last bit)
     std::chrono::steady_clock::time_point capPrev{}; HANDLE capTimer = nullptr;
-    void FrameCap();
+    void FrameCap(); void ShareCard(); int cardShared = -1; bool logCard = false, EditorRests() const; V3 restCam{ 0, 0, 0 }; double restAt = 0;   // (logCard: the log measures the card for a moment)
     // ---- frame times: the last few seconds as a graph, and the slow frames (spikes) with what took the time
     static constexpr int FRAMEHIST = 240; float frameHist[FRAMEHIST] = {}; int frameHistAt = 0, frameHistN = 0;
     struct Spike { double at = 0, ms = 0; std::vector<std::pair<double, std::string>> top; };
