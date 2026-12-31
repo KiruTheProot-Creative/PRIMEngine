@@ -853,8 +853,8 @@ struct App {
     std::vector<LightGpu> frameLights; int frameLightCount = 0;
     struct ShadowCaster { V3 rel; double range; int type; V3 dir; double cosCone; int slot; float nearZ = 0.05f; bool render = false; bool redoStatic = false; uint32_t owner = 0; V3 at{ 0, 0, 0 }; };   // render: its map is drawn this frame   // nearZ: a lamp block's view starts outside its own block
     std::vector<ShadowCaster> casters; XMFLOAT4X4 lshVP[LSH_MAX * 6];
-    struct LampProxy { V3 p; double range; V3 col; float nearZ = 0.9f; V3 half{ 0, 0, 0 }; V3 eye{ 0, 0, 0 }; GlowAnimSettings anim; uint32_t seed = 0; };   // anim: its blocks' glow animation (the light goes with it)   // nearZ: a lamp block's shadow view starts this far out (outside its own block); half: a glowing box (its surface shines); eye: where its shadow view is
-    std::vector<LampProxy> lampProxies, realLamps; V3 lampScanAt{ 1e9, 0, 0 }; double lampScanAge = 99; int lampDropNow = -1;
+    struct LampProxy { V3 p; double range; V3 col; float nearZ = 0.9f; V3 half{ 0, 0, 0 }; V3 eye{ 0, 0, 0 }; GlowAnimSettings anim; uint32_t seed = 0; int clear = 0; };   // clear: its free sides (shadowplan.h)   // anim: its blocks' glow animation (the light goes with it)   // nearZ: a lamp block's shadow view starts this far out (outside its own block); half: a glowing box (its surface shines); eye: where its shadow view is
+    struct LampClear { uint64_t sig = 0; int bits = 0; I3 hi{ 0, 0, 0 }; }; std::unordered_map<I3, LampClear, I3Hash> lampClear; std::vector<LampProxy> lampProxies, realLamps; V3 lampScanAt{ 1e9, 0, 0 }; double lampScanAge = 99; int lampDropNow = -1;
     void Upload(ID3D11Buffer* b, const void* data, size_t bytes);
     ComPtr<ID3D11Buffer> MakeStructured(UINT count, UINT stride, ComPtr<ID3D11ShaderResourceView>& srv);
     void MakeLightResources();

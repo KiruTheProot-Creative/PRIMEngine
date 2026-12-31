@@ -118,6 +118,13 @@ std::vector<App::LampProxy> App::RealLampLights(I3 k0, I3 k1, bool mergeMany) {
                     bool one = bx.n == 1;
                     lp.eye = one ? bx.eye : c; lp.nearZ = one && bx.out ? 0.12f : (float)(big + 0.05);   // its shadow view: in front of a lamp set into a wall, else from its middle, starting just past it
                     lp.anim = bx.anim; lp.seed = bx.seed;
+                    {   // its free sides: looked at again only when the chunks round it changed
+                        const I3 a{ bx.x0, bx.y0, bx.z0 }, b{ bx.x1, bx.y1, bx.z1 }, c0 = chunkOf(a.x - 3, a.y - 3, a.z - 3), c1 = chunkOf(b.x + 3, b.y + 3, b.z + 3); uint64_t sig = 7;
+                        for (int y = c0.y; y <= c1.y; y++) for (int z = c0.z; z <= c1.z; z++) for (int x = c0.x; x <= c1.x; x++) { const Chunk* q = world->chunk({ x, y, z }); sig = sig * 1000003u + (q ? q->version + 1 : 0); }
+                        if (lampClear.size() > 4096) lampClear.clear(); LampClear& e = lampClear[a];
+                        if (e.sig != sig || e.hi.x != b.x || e.hi.y != b.y || e.hi.z != b.z) { e.sig = sig; e.hi = b; e.bits = lampClearSides(a, b, [&](int x, int y, int z) { const BlockId v = world->get(x, y, z); return v != AIR; }); }
+                        lp.clear = e.bits;
+                    }
                     out.push_back(lp);
                 }
             } else {   // very many (a lit wall far and wide): merged into fewer point lights, bigger cells until there are not too many
@@ -509,7 +516,7 @@ bool App::AroundLight(const WorldObject& o) const {   // (drawing a light's shad
     }
 
 void App::CollectLights() {
-        struct L { V3 p; double range; V3 col; int type; V3 dir; double cosCone; V3 half; bool objOnly; bool shadow; double dist; bool lamp = false; float nearZ = 0.05f; V3 eye{ 0, 0, 0 }; bool hasEye = false; uint32_t owner = 0; bool own = false; };   // owner: the object it belongs to (it throws no shadow in its own light); own: a Light object (first in line for a shadow map)   // type 3: a glowing box (half), its shadow view at eye   // lamp: a real lamp block
+        struct L { V3 p; double range; V3 col; int type; V3 dir; double cosCone; V3 half; bool objOnly; bool shadow; double dist; bool lamp = false; float nearZ = 0.05f; V3 eye{ 0, 0, 0 }; bool hasEye = false; uint32_t owner = 0; bool own = false; int clear = 0; };   // owner: the object it belongs to (it throws no shadow in its own light); own: a Light object (first in line for a shadow map)   // type 3: a glowing box (half), its shadow view at eye   // lamp: a real lamp block
         std::vector<L> all;
         auto dist = [&](V3 p) { V3 d = p - camPos; return std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); };
         auto simple = [&](V3 p, double range, V3 col) { all.push_back({ p, range, col, 0, { 0, -1, 0 }, -1, { 0, 0, 0 }, false, false, dist(p) }); };
@@ -572,7 +579,7 @@ void App::CollectLights() {
                     if (lp.anim.on()) f *= glowAt(lp.anim, GlowTime(), lp.seed);   // (blinking, pulsing lamp blocks: their light with them)
                     if (!flickers.marks.empty() && lp.half.x <= 0.6 && lp.half.y <= 0.6 && lp.half.z <= 0.6) f *= FlickNow(ifloor(lp.p.x), ifloor(lp.p.y), ifloor(lp.p.z));   // (a marked lamp: flickering - never merged with others, so a single block)
                 }   // (dark for a moment: it stays in the list, unlit - so it keeps its baked shadow and never bakes it again when it comes back on)
-                bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, LampBlocks() >= 2, dd, true, lp.nearZ, lp.eye, box }); }
+                bool box = lp.half.x > 0; all.push_back({ lp.p, lp.range, lp.col * (f * f * (3 - 2 * f)), box ? 3 : 0, { 0, -1, 0 }, -1, lp.half, false, LampBlocks() >= 2, dd, true, lp.nearZ, lp.eye, box }); all.back().clear = box ? lp.clear : 0; }
         }
         if (playMode && bladeLit > 0.01f) simple(bladeAt, 9, V3{ 1.0, 0.40, 0.10 } * (3.2 * bladeLit * flickerAt(Flicker::Candle, animTime * 1.6, 3)));   // (the fire along a boss's blade)
         if (sceneLit.on) for (L& l : all) if (l.owner || l.lamp || l.objOnly) { float red = 0; const double k = SceneTorch(l.p, &red), m = std::max({ l.col.x, l.col.y, l.col.z }); l.col = (l.col + (V3{ m, m * 0.055, m * 0.03 } - l.col) * (double)red) * k; }   // (a boss's scene: the room's lights out, then red)
@@ -650,7 +657,7 @@ void App::CollectLights() {
             if (l.dist - l.range - hl > 200) continue;
             V3 r = l.p - camPos; LightGpu g{};
             g.pos[0] = (float)r.x; g.pos[1] = (float)r.y; g.pos[2] = (float)r.z; g.pos[3] = (float)l.range;
-            g.col[0] = (float)l.col.x; g.col[1] = (float)l.col.y; g.col[2] = (float)l.col.z; g.col[3] = (float)(l.type + (l.objOnly ? 8 : 0) + ((l.lamp ? l.shadow : !l.objOnly) ? 16 : 0) + (l.lamp && cookLitOn ? 32 : 0));   // 32: the cooked world's lamp (its baked light takes over far away)   // 16: its shadow through the blocks
+            g.col[0] = (float)l.col.x; g.col[1] = (float)l.col.y; g.col[2] = (float)l.col.z; g.col[3] = (float)(l.type + (l.objOnly ? 8 : 0) + ((l.lamp ? l.shadow : !l.objOnly) ? 16 : 0) + (l.lamp && cookLitOn ? 32 : 0) + l.clear * 64);   // 32: the cooked world's lamp (its baked light takes over far away)   // 16: its shadow through the blocks
             g.dir[0] = (float)l.dir.x; g.dir[1] = (float)l.dir.y; g.dir[2] = (float)l.dir.z; g.dir[3] = (float)l.cosCone;
             g.ext[0] = (float)l.half.x; g.ext[1] = (float)l.half.y; g.ext[2] = (float)l.half.z; g.ext[3] = -1;
             V3 eyeR = (l.hasEye ? l.eye : l.p) - camPos;

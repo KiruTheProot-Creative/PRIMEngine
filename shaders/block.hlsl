@@ -189,9 +189,16 @@ float cookLitFar(float3 rel)   // 0 near (the lamps' own light), 1 far (baked)
     return saturate((length(rel) - gCookLitO.w) / max(gCookLitS.w - gCookLitO.w, 1));
 }
 static float3 sFlatN = 0;   // the block's own face direction (before generated bumps), set while a block is lit (0: not known)
+// a lamp block's sides with nothing in front of them for 3 blocks (shadowplan.h worked them out): seen from there, nothing can stand in the
+// light's first blocks, so nobody has to look (that look, for every lamp at every pixel, was more than half of a lit room's cost)
+bool lampSideFree(LightData L, float3 rel, int sides)
+{
+    int3 hi = int3(rel > L.pos.xyz + L.ext.xyz), lo = int3(rel < L.pos.xyz - L.ext.xyz);
+    return (((hi.x | (lo.x << 1)) | ((hi.y | (lo.y << 1)) << 2) | ((hi.z | (lo.z << 1)) << 4)) & sides) != 0;
+}
 void evalLight(LightData L, float3 rel, float3 n, float3 v, float pw, bool object, inout float3 dif, inout float3 spec)
 {
-    int kind = (int)round(L.col.w); bool cooked = kind >= 32; kind -= cooked ? 32 : 0; bool voxSh = kind >= 16; kind -= voxSh ? 16 : 0; bool objOnly = kind >= 8; int type = kind & 7;
+    int kind = (int)round(L.col.w); int freeSides = kind >> 6; kind &= 63; bool cooked = kind >= 32; kind -= cooked ? 32 : 0; bool voxSh = kind >= 16; kind -= voxSh ? 16 : 0; bool objOnly = kind >= 8; int type = kind & 7;
     if (objOnly && !object) return;
     float keepNear = cooked && !object ? 1 - cookLitFar(rel) : 1;   // a lamp block in the cooked world: far away its baked light takes over
     if (keepNear <= 0) return;
@@ -217,8 +224,8 @@ void evalLight(LightData L, float3 rel, float3 n, float3 v, float pw, bool objec
     if (voxSh && att > 0 && gCl0.x > 0.5)   // (the helmet / arm cannon and other small passes: their shadow maps are enough)
     {
         if (L.ext.w < 0) att *= voxShadow(pixSnap(rel, nf) + nf * 0.04, lp, type == 3, true);   // no shadow map (too far, too many, or not drawn yet): its shadow from the blocks between, all the way
-        else if (type == 3 && (((uint)gVoxM.w) & 5u) == 5u)   // a glowing box with a shadow map: only its first blocks (what the map starts too late to see) - no light along the inside of walls, or out of a side against a block
-            att *= voxLineBlocked(lp, lp + (rel - lp) * (min(d - 0.1, 3.0) / max(d, 1e-3))) ? 0 : 1;
+        else if (type == 3 && (((uint)gVoxM.w) & 5u) == 5u && !lampSideFree(L, rel, freeSides))   // a glowing box with a shadow map: only its first blocks (what the map starts too late to see) - no light along the inside of walls, or out of a side against a block
+            att *= voxLineBlocked(lp, lp + (rel - lp) * (min(d - 0.1, 2.9) / max(d, 1e-3))) ? 0 : 1;
     }
     float3 c = L.col.rgb * att * keepNear;
     dif += c * saturate(dot(n, Lv) * 0.85 + 0.15);   // a little light wraps round edges, softer look
@@ -660,7 +667,7 @@ float3 rainLit(float3 rel)
         [loop] for (uint j = 0; j < min(cl.y, 8u); j++)
         {
             LightData L = gLightBuf[gClusterIdx[cl.x + j]];
-            int kind = (int)round(L.col.w); if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; int type = kind & 7;
+            int kind = (int)round(L.col.w) & 63; if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; int type = kind & 7;
             float3 lp = L.pos.xyz;
             if (type == 2) { float3 a = lp - L.ext.xyz, ab = L.ext.xyz * 2; lp = a + ab * saturate(dot(rel - a, ab) / max(dot(ab, ab), 1e-4)); }
             if (type == 3) lp = clamp(rel, lp - L.ext.xyz, lp + L.ext.xyz);
@@ -2285,7 +2292,7 @@ float4 fogCell(float3 rel, float3 dir, float t, float sunIn, float3 yc)   // sun
         [loop] for (uint j = 0; j < min(cl.y, 12u); j++)
         {
             LightData L = gLightBuf[gClusterIdx[cl.x + j]];
-            int kind = (int)round(L.col.w); if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; if (kind >= 8) continue; int type = kind & 7;
+            int kind = (int)round(L.col.w) & 63; if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; if (kind >= 8) continue; int type = kind & 7;
             float3 lp = L.pos.xyz;
             if (type == 2) { float3 a = lp - L.ext.xyz, ab = L.ext.xyz * 2; lp = a + ab * saturate(dot(rel - a, ab) / max(dot(ab, ab), 1e-4)); }
             if (type == 3) lp = clamp(rel, lp - L.ext.xyz, lp + L.ext.xyz);
@@ -2464,7 +2471,7 @@ float4 PS_VolumeLow(SkyOut i) : SV_Target   // a smaller picture: what the air a
             [loop] for (uint j = 0; j < min(cl.y, 12u); j++)
             {
                 LightData L = gLightBuf[gClusterIdx[cl.x + j]];
-                int kind = (int)round(L.col.w); if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; if (kind >= 8) continue; int type = kind & 7;
+                int kind = (int)round(L.col.w) & 63; if (kind >= 32) kind -= 32; if (kind >= 16) kind -= 16; if (kind >= 8) continue; int type = kind & 7;
                 float3 lp = L.pos.xyz;
                 if (type == 2) { float3 a = lp - L.ext.xyz, ab = L.ext.xyz * 2; lp = a + ab * saturate(dot(rel - a, ab) / max(dot(ab, ab), 1e-4)); }
                 if (type == 3) lp = clamp(rel, lp - L.ext.xyz, lp + L.ext.xyz);   // a glowing box: its nearest point

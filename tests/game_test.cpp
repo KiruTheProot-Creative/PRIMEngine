@@ -2737,6 +2737,22 @@ int main() {
         bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
         CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
     }
+    {   // lamps: a side called free never has a block in the light's first 3 blocks (or light would come through walls); a lamp in a ceiling is free below
+        uint32_t seed = 9; auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; }; int wrong = 0, freeN = 0, looked = 0;
+        for (int round = 0; round < 400; round++) {
+            std::set<std::tuple<int, int, int>> blocks; const int many = (int)(rnd() * 14); for (int i = 0; i < many; i++) blocks.insert({ (int)std::floor(rnd() * 11) - 4, (int)std::floor(rnd() * 11) - 5, (int)std::floor(rnd() * 11) - 5 });
+            const I3 lo{ 0, 0, 0 }, hi{ (int)(rnd() * 3), 0, (int)(rnd() * 2) }; for (int x = lo.x; x <= hi.x; x++) for (int z = lo.z; z <= hi.z; z++) blocks.erase({ x, 0, z });
+            const int bits = lampClearSides(lo, hi, [&](int x, int y, int z) { return blocks.count({ x, y, z }) > 0; });
+            const double L0[3] = { -0.06, -0.06, -0.06 }, H0[3] = { hi.x + 1.06, 1.06, hi.z + 1.06 };
+            for (int k = 0; k < 60; k++) {
+                const double p[3] = { rnd() * 24 - 11, rnd() * 24 - 11, rnd() * 24 - 11 }; int s = 0; for (int a = 0; a < 3; a++) s |= (p[a] > H0[a] ? 1 : p[a] < L0[a] ? 2 : 0) << (a * 2); looked++; if (!(s & bits)) continue; freeN++;
+                double q[3], d[3], len = 0; for (int a = 0; a < 3; a++) { q[a] = std::clamp(p[a], L0[a], H0[a]); d[a] = p[a] - q[a]; len += d[a] * d[a]; } len = std::sqrt(len); const double go = std::min(len - 0.1, 2.9);
+                for (double t = 0; t <= go; t += 0.02) if (blocks.count({ (int)std::floor(q[0] + d[0] / len * t), (int)std::floor(q[1] + d[1] / len * t), (int)std::floor(q[2] + d[2] / len * t) })) { wrong++; break; }
+            }
+        }
+        const int roof = lampClearSides(I3{ 0, 18, 0 }, I3{ 2, 18, 0 }, [](int, int y, int) { return y == 18 || y < 0; });
+        CHECK(wrong == 0 && freeN > looked / 10 && (roof & 8) && !(roof & 1), "lamps: %d of %d looks through free sides, %d with a block in the way; in a ceiling: free below, not along it", freeN, looked, wrong);
+    }
     {   // a mech (E1): he walks at his clips' speed, his feet stay on the ground, his torso and guns keep their limits, he fires; his file
         MeshModel body, gun; MechDef d; MechGun g; MechClips c; demoMech(body, gun, d, g, c); MechBook book; book.mechs.push_back(d); book.guns.push_back(g); book.use = d.name; MechRig rig; rig.make(d, body);
         CHECK(rig.legs() && d.sockets.size() == 2 && d.zones.size() >= 3, "mech: legs found, %d sockets, %d damage zones", (int)d.sockets.size(), (int)d.zones.size());

@@ -2,6 +2,7 @@
 // Lamp shadow maps: which ones get drawn this frame, within the frame's budget (map sides). Plain C++ (tested on Linux).
 // First the ones that have never been baked (nearest first), then the ones whose blocks changed, then the ones with something
 // moving near them (the nearest every frame, the others by how long they have waited) - so lamps near a platform or an enemy can never starve the rest of their first bake.
+#include "../core/math.h"
 #include <cstdint>
 #include <vector>
 
@@ -9,6 +10,17 @@ namespace mc {
 
 struct LshNeed { int faces = 6; bool baked = true; bool changed = false; bool moving = false; bool lastLook = false; int waited = 0; };   // in order, nearest first
 struct LshPlan { bool render = false; bool bake = false; };
+// a box of lamp blocks (lo..hi, both in it): which of its six sides (+x -x +y -y +z -z: bits 1 2 4 8 16 32) have no block within `reach` in
+// front of them, as wide as the light's first `reach` blocks can go. A spot beyond such a side has a clear way for that long
+template <class Solid> int lampClearSides(I3 lo, I3 hi, Solid solid, int reach = 3) {
+    int bits = 0; const int a[3] = { lo.x, lo.y, lo.z }, b[3] = { hi.x, hi.y, hi.z };
+    for (int side = 0; side < 6; side++) {
+        const int ax = side / 2; int p[3] = { a[0] - reach, a[1] - reach, a[2] - reach }, q[3] = { b[0] + reach, b[1] + reach, b[2] + reach }; if (side & 1) { p[ax] = a[ax] - reach; q[ax] = a[ax] - 1; } else { p[ax] = b[ax] + 1; q[ax] = b[ax] + reach; }
+        bool open = true; for (int y = p[1]; y <= q[1] && open; y++) for (int z = p[2]; z <= q[2] && open; z++) for (int x = p[0]; x <= q[0] && open; x++) open = !solid(x, y, z);
+        if (open) bits |= 1 << side;
+    }
+    return bits;
+}
 std::vector<LshPlan> planLampShadows(const std::vector<LshNeed>& needs, int budget, bool loading);   // loading: the world stands still - only bakes
 
 // the maps' slots: a lamp that has one keeps it; a new one takes an empty slot (else the one whose lamp has been gone longest).
