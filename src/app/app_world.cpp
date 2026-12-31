@@ -740,7 +740,7 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
         const ModelGpu& g = use ? *use : dg != doorGpu.end() ? dg->second : GpuModel(o.model);
         BindModelTex(g, o.model, ObjGlow(o));   // the imported model's own picture, and the model's material (its glow animation now)
         ID3D11RasterizerState* rsWas = nullptr; bool twoSided = o.kind == ObjKind::Door && g.mesh;   // imported door halves are often one-sided: seen from behind they had holes
-        if (twoSided) { ctx->RSGetState(&rsWas); if (rsWas == rsCull.Get() || rsWas == rsCullFront.Get()) ctx->RSSetState(rsNoCull.Get()); }   // (shadow passes keep theirs)
+        if (twoSided) { ctx->RSGetState(&rsWas); if (rsWas == rsCull.Get() || rsWas == rsCullFront.Get() || (rsCullFrontCut && rsWas == rsCullFrontCut.Get())) ctx->RSSetState(rsNoCull.Get()); }   // (shadow passes keep theirs)
         struct RsBack { ID3D11DeviceContext* c; ID3D11RasterizerState*& s; bool on; ~RsBack() { if (on) { c->RSSetState(s); if (s) s->Release(); } } } rsBack{ ctx.Get(), rsWas, twoSided };
         V3 k = objectStretch(o, *m);   // doors: stretched to Width x Height
         V3 ax, ay, az; turnAxes(o.yaw, o.pitch, o.roll, ax, ay, az); ax = ax * k.x; ay = ay * k.y; az = az * k.z;   // (tilted and rolled only by a cutscene)

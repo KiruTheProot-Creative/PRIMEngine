@@ -342,7 +342,7 @@ MirrorPlane App::FloorMirror() {
         floorAge += ImGui::GetIO().DeltaTime; V3 dm = camPos - floorAt;
         if (floorAge < 0.25 && dm.x * dm.x + dm.y * dm.y + dm.z * dm.z < 1) return floorPlane.valid && camPos.y > floorPlane.coord + 0.05 ? floorPlane : MirrorPlane{};
         floorAge = 0; floorAt = camPos; floorPlane = MirrorPlane{};
-        std::unordered_map<BlockId, float> shineOf; std::map<int, float> score;   // height (sixteenths) -> how much shiny floor there is
+        std::unordered_map<BlockId, float> shineOf; std::map<int, float> score; std::set<int> solidAt;   // height (sixteenths) -> how much shiny floor there is
         V3 fw = player.forward(); bool wet = weather.wetness > 0.3f && envState.now.atmosphere > 0.5f;
         int cx = ifloor(camPos.x), cy = ifloor(camPos.y), cz = ifloor(camPos.z), R = 32;
         for (int z = cz - R; z <= cz + R; z += 2) for (int x = cx - R; x <= cx + R; x += 2) {   // (every other column: a quarter of the work, the same answer)
@@ -364,13 +364,14 @@ MirrorPlane App::FloorMirror() {
                             if (nb == AIR || nb == UNKNOWN || reg.get(nb).render != Render::Opaque || (na != AIR && na != UNKNOWN && reg.get(na).render == Render::Opaque)) s = 0; }
                     }
                 }
-                if (s > 0 && (above == AIR || reg.get(above).render != Render::Opaque)) score[(int)std::lround((y + top) * 16)] += s / (1 + hd / 10);
+                if (s > 0 && (above == AIR || reg.get(above).render != Render::Opaque)) { const int at = (int)std::lround((y + top) * 16); score[at] += s / (1 + hd / 10); if (d.liquid != 1) solidAt.insert(at); }
                 break;   // only the topmost thing in this column below you
             }
         }
         float best = 0; int bestH = 0; for (auto& kv : score) if (kv.second > best) { best = kv.second; bestH = kv.first; }
         if (best < 4) return MirrorPlane{};
         double h = bestH / 16.0; if (camPos.y < h + 0.05) return MirrorPlane{};
+        floorWater = true; for (int k = bestH - 3; k <= bestH + 3; k++) if (solidAt.count(k)) floorWater = false;   // (a lake and nothing else as high that shines)
         floorPlane.valid = true; floorPlane.axis = 1; floorPlane.sign = 1; floorPlane.coord = h; floorPlane.center = { camPos.x, h, camPos.z }; floorPlane.dist = camPos.y - h;
         return floorPlane;
     }

@@ -259,6 +259,14 @@ int App::RunQuickLook() {
                         settings.showFps = true; gpuT.ms.clear(); for (int f = 0; f < 30; f++) { GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear(); CollectMeshes(); } settings.showFps = keepShow;
                         Log(std::string("lake, ") + (how ? "with rays: " : "with the mirror picture: ") + std::to_string(gpuT.ms["water"]) + " ms, the mirror view " + std::to_string(gpuT.ms["mirror view"]) + " ms, mirror " + (lastMirror.valid ? "on" : "off"));
                     }
+                    {   // the mirrored world drawn only where the lake shows: the same picture as with all of it (twice, to know what the waves change by themselves); and nothing drawn looking away
+                        settings.planarFloors = true; decltype(Pic::px) pic[3]; double ms[3] = {}; settings.showFps = true;
+                        for (int k = 0; k < 3; k++) { mirrorNarrow = k == 2; floorAge = 9; take(ls, k == 2 ? "lake_cut" : "lake_whole", LightStyle::Classic, false); pic[k] = pics.back().px; pics.pop_back(); gpuT.ms.clear(); for (int f = 0; f < 20; f++) { GpuBegin(); RenderWorld(backRTV.Get()); GpuEnd(); swap->Present(0, 0); retired.clear(); } ms[k] = gpuT.ms["mirror view"]; }
+                        auto differ = [&](int i, int j) { size_t off = 0; const size_t n = std::min(pic[i].size(), pic[j].size()); for (size_t q = 0; q < n; q++) off += std::abs((int)pic[i][q] - (int)pic[j][q]) > 12; return n ? 100.0 * (double)off / (double)n : 100.0; };
+                        const double alone = differ(0, 1), cut = differ(1, 2); char l[240]; snprintf(l, sizeof l, "lake, the mirror only where it shows: %.3f %% of the picture differs (by itself %.3f %%), the mirror view %.2f ms instead of %.2f", cut, alone, ms[2], ms[1]); Log(l);
+                        if (cut > alone * 3 + 0.2 && quickProblem.empty()) quickProblem = "the lake's mirror cut to where it shows changes the picture";
+                        DemoShot away = ls; away.target = { ls.eye.x, ls.eye.y + 3, ls.eye.z - 12 }; floorAge = 9; take(away, "lake_away", LightStyle::Classic, false); pics.pop_back(); Log(std::string("looking away from the lake: the mirror is ") + (lastMirror.valid ? "STILL DRAWN" : "not drawn")); if (lastMirror.valid && quickProblem.empty()) quickProblem = "the lake's mirror is drawn though no water shows"; settings.showFps = keepShow; mirrorNarrow = true;
+                    }
                     settings.planarFloors = true;   // the foam round the banks, close: along your own bank and round a stone; then from above
                     put(px - 7, gy, pz - 8, S); put(px - 7, gy + 1, pz - 8, S); put(px - 6, gy, pz - 8, S);
                     take(DemoShot{ "shore", { px - 11.5, gy + 2.7, pz - 12.5 }, { px - 6.5, gy + 0.5, pz - 7.0 }, 13.0f }, "lake_foam", LightStyle::Classic, false);

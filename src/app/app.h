@@ -890,7 +890,7 @@ struct App {
     void UpdateVoxels();
     // ---- the shiny floor (or water) near you, reflected exactly: the height with the most shiny tops (water, polished
     // blocks, wet ground in the rain) in front of you; looked for a few times a second
-    MirrorPlane floorPlane; double floorAge = 99; V3 floorAt{ 1e9, 0, 0 };
+    MirrorPlane floorPlane; bool floorWater = false, mirrorNarrow = true; ComPtr<ID3D11RasterizerState> rsCullFrontCut; double floorAge = 99; V3 floorAt{ 1e9, 0, 0 };
     MirrorPlane FloorMirror();
     // true darkness, block by block: sky light around you spreads like Minecraft's (15 under the open sky, one less per
     // block sideways or up, through anything that is not a full opaque block) - so it goes round corners and into cave

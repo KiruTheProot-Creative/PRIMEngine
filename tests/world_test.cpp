@@ -1,6 +1,9 @@
 #include <algorithm>
 // World core tests: chunks at negative coordinates, far away blocks, streaming, saving, ray casts, collision.
 #include "../src/world/world.h"
+#include "../src/world/mirrorrect.h"
+#include <cmath>
+#include <random>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -126,6 +129,22 @@ int main() {
         World w(reg); flat(w, reg); for (int i = 0; i < 200; i++) w.stream({ 0, 0, 0 }, 4, 2, 5); size_t full = w.loadedCount(); World o(reg); flat(o, reg); o.stream({ 0, 0, 0 }, 4, 2, 100000);
         w.unloadChunk({ 1, 0, 1 }); w.stream({ 0, 0, 0 }, 4, 2, 5); bool again = w.loadedCount() == full; w.stream({ 0, 0, 0 }, 5, 2, 100000);
         CHECK(full == o.loadedCount() && again && w.loadedCount() > full, "chunks a few at a time end up all there (%d)", (int)full);
+    }
+    {   // where a lake shows on the screen: every spot of it in view lies in the rectangle, the narrowed view agrees, nothing when it is out of view
+        std::mt19937 r(5); std::uniform_real_distribution<float> u(0, 1); int inView = 0, missed = 0, wrong = 0, empty = 0, falseEmpty = 0;
+        for (int t = 0; t < 4000; t++) {
+            const float yaw = u(r) * 6.283f, pitch = (u(r) - 0.5f) * 2.8f, cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch), h = 1.4f, w = h * 9 / 16, zn = 0.05f, zf = 900;
+            const float F[3] = { sy * cp, sp, cy * cp }, R[3] = { cy, 0, -sy }, U[3] = { -sy * sp, cp, -cy * sp }, A = zf / (zf - zn), B = -zn * A; float m[16];
+            for (int k = 0; k < 3; k++) { m[k * 4] = R[k] * w; m[k * 4 + 1] = U[k] * h; m[k * 4 + 2] = F[k] * A; m[k * 4 + 3] = F[k]; } m[12] = m[13] = m[15] = 0; m[14] = B;
+            ScreenRect q; const float x = (u(r) - 0.5f) * 200, z = (u(r) - 0.5f) * 200, y = -0.3f - u(r) * 20; q.addSquare(m, x, z, 16, y); float c[16]; q.narrow(m, c); bool any = false;
+            for (int k = 0; k < 60; k++) {
+                const float px = x + u(r) * 16, pz = z + u(r) * 16; auto at = [&](const float* a, int j) { return px * a[j] + y * a[4 + j] + pz * a[8 + j] + a[12 + j]; };
+                const float W = at(m, 3); if (W < 0.05f) continue; const float X = at(m, 0) / W, Y = at(m, 1) / W; if (std::fabs(X) > 1 || std::fabs(Y) > 1) continue; any = true; inView++;
+                if (!q.any || X < q.x0 - 1e-3f || X > q.x1 + 1e-3f || Y < q.y0 - 1e-3f || Y > q.y1 + 1e-3f) missed++; else if (std::fabs(at(c, 0) / at(c, 3)) > 1.01f || std::fabs(at(c, 1) / at(c, 3)) > 1.01f) wrong++;
+            }
+            empty += !q.any; falseEmpty += any && !q.any;
+        }
+        CHECK(inView > 5000 && missed == 0 && wrong == 0 && empty > 1000 && falseEmpty == 0, "a lake's place on the screen (%d spots, %d missed, %d wrong, %d views without it)", inView, missed, wrong, empty);
     }
     return fails ? 1 : 0;
 }

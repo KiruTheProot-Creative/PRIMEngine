@@ -1,5 +1,6 @@
 // app_render.cpp : part of App (app.h)
 #include "app.h"
+#include "../world/mirrorrect.h"
 
 bool App::BoxVisible(const XMMATRIX& vp, float x0, float y0, float z0, float s) {
         int out[6] = {};
@@ -526,6 +527,16 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             fc.minLight[0] = (float)mc.x * ml * 0.45f; fc.minLight[1] = (float)mc.y * ml * 0.45f; fc.minLight[2] = (float)mc.z * ml * 0.45f; fc.minLight[3] = ReflScale();
         }
         if (!lastMirror.valid && settings.reflections > 0 && settings.planarFloors) { lastMirror = FloorMirror(); fc.planar[0] = lastMirror.valid ? 1.f : 0.f; }
+        ScreenRect mirrorRect; bool mirrorCut = false;   // a lake: where on the screen it can show. Only that much of the mirrored world is drawn - nothing when no water is in view
+        if (fc.planar[0] > 0.5f && floorWater && mirrorNarrow) {
+            XMFLOAT4X4 v4; XMStoreFloat4x4(&v4, vp); const double h = lastMirror.coord;
+            for (auto& kv : gpu) {
+                const I3& c = kv.first; if (!kv.second.nW || kv.second.fadeGone || h < c.y * (double)CS - 0.3 || h > (c.y + 1) * (double)CS + 0.3 || hizHiddenChunks.count(c)) continue;
+                const float x = (float)(c.x * (double)CS - camPos.x), z = (float)(c.z * (double)CS - camPos.z), y = (float)(h - camPos.y);
+                mirrorRect.addSquare(&v4._11, x - 0.5f, z - 0.5f, (float)CS + 1, y - 0.25f); mirrorRect.addSquare(&v4._11, x - 0.5f, z - 0.5f, (float)CS + 1, y + 0.25f); if (mirrorRect.whole()) break;
+            }
+            mirrorRect.widen(0.11f); mirrorCut = mirrorRect.any && !mirrorRect.whole(); if (!mirrorRect.any) { lastMirror = MirrorPlane{}; fc.planar[0] = 0; }
+        }
         fc.planar[2] = reflRain > 0.3f ? 0.5f : 1.f;   // the mirror view's size (of its half-size picture): a quarter in the rain - the ripples blur it anyway   // no mirror block: the shiny floor or water near you
         if (lastMirror.valid) {
             float n[3] = { 0, 0, 0 }; n[lastMirror.axis] = (float)lastMirror.sign;
@@ -630,7 +641,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
         UploadChunkOrigins();
         bool fadePS = false;   // (the depth pass: the fading pixel shader is on right now)
-        static std::vector<std::pair<float, std::remove_reference_t<decltype(*gpu.begin())>*>> viewOrder; bool viewSorted = false, seenReady = false;
+        static std::vector<std::pair<float, std::remove_reference_t<decltype(*gpu.begin())>*>> viewOrder; bool viewSorted = false, seenReady = false, mirrorReady = false;
         bool objOnly = false; size_t objLo = 0, objHi = (size_t)-1;   // (a slice of one of the sun's maps: only these objects, no blocks)
         auto drawChunks = [&](const XMMATRIX& m, int pass, bool counting, bool cave = false) {   // cave: the camera's own view (cave culling applies)
             if (sunMarks) GpuMark(sunBlocksMark);
@@ -639,7 +650,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ChunkCB id{ { instOff[0], instOff[1], instOff[2], 1 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &id, 0, 0);   // (w 1: the world's blocks - their lamp light is baked in)
                 UINT st = 16, of = 0; ctx->IASetVertexBuffers(1, 1, instBuf.GetAddressOf(), &st, &of);
             }
-            if (cave && !viewSorted) {   // the camera's view: the nearest first, so what they hide is thrown out early (leaves above all) - put in order once a frame
+            if ((cave || mirrorCullAxis >= 0) && !viewSorted) {   // the camera's view: the nearest first, so what they hide is thrown out early (leaves above all) - put in order once a frame
                 viewSorted = true; viewOrder.clear(); viewOrder.reserve(gpu.size());
                 for (auto& kv : gpu) { double x = (kv.first.x + 0.5) * CS - camPos.x, y = (kv.first.y + 0.5) * CS - camPos.y, z = (kv.first.z + 0.5) * CS - camPos.z; if (kv.second.nO || kv.second.nC || kv.second.nW) viewOrder.push_back({ (float)(x * x + y * y + z * z), &kv }); }
                 std::sort(viewOrder.begin(), viewOrder.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -693,8 +704,25 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 const FaceRange whole{ 0, s.g ? s.g->nW : 0 }; const FaceRange* r = pass == 0 ? s.rO : pass == 1 ? s.rC : &whole;
                 for (int i = 0; i < k; i++) { ctx->DrawIndexedInstanced(r[i].count, 1, r[i].first, 0, s.inst); triView += r[i].count / 3; viewDraws++; }
             }
+            // the mirror's view: the chunks worked out once too, for its three passes
+            struct MSeen { const GpuChunk* g; float ox, oy, oz; }; static std::vector<MSeen> mseen; const bool mirrored = mirrorCullAxis >= 0 && !cave && oneList && shadowPart == 0 && !objOnly;
+            if (mirrored && !mirrorReady) {
+                mirrorReady = true; mseen.clear();
+                for (auto& vo : viewOrder) {
+                    const I3 c = vo.second->first; const GpuChunk& g = vo.second->second; if ((!g.nO && !g.nC) || (mirrorFar && g.fadeGone)) continue;
+                    const float ox = (float)(c.x * (double)CS - camPos.x), oy = (float)(c.y * (double)CS - camPos.y), oz = (float)(c.z * (double)CS - camPos.z);
+                    if (drawMaxDist > 0 && (ox + 8) * (ox + 8) + (oy + 8) * (oy + 8) + (oz + 8) * (oz + 8) > drawMaxDist * drawMaxDist) continue;
+                    if (BehindMirror(ox, oy, oz, (float)CS) || !BoxVisible(m, ox, oy, oz, (float)CS)) continue; mseen.push_back({ &g, ox, oy, oz });
+                }
+            }
+            if (mirrored) for (const MSeen& s : mseen) {
+                const GpuChunk& g = *s.g; const UINT n = pass == 0 ? g.nO : g.nC; if (!n) continue;
+                if (fadeDepthPass && pass == 0) { const bool f = instCpu[(size_t)g.inst * 4 + 3] > 1.5f; if (f != fadePS) { fadePS = f; ctx->PSSetShader(f ? psFadeDepth.Get() : nullptr, nullptr, 0); } }
+                const UINT stride = sizeof(Vtx), off = 0; ctx->IASetVertexBuffers(0, 1, pass == 0 ? g.vbO.GetAddressOf() : g.vbC.GetAddressOf(), &stride, &off); ctx->IASetIndexBuffer(pass == 0 ? g.ibO.Get() : g.ibC.Get(), pass == 0 ? g.ixO : g.ixC, 0);
+                drawSides(pass == 0 ? g.sortO : g.sortC, n, s.ox, s.oy, s.oz, (float)CS, g.inst);
+            }
             auto any = gpu.begin();
-            if (shadowPart != 2 && !objOnly && !listed) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
+            if (shadowPart != 2 && !objOnly && !listed && !mirrored) for (size_t vi = 0; cave ? vi < viewOrder.size() : any != gpu.end(); vi++) {
                 auto& kv = cave ? *viewOrder[vi].second : *any; if (!cave) ++any;
                 const GpuChunk& g = kv.second; UINT n = pass == 0 ? g.nO : pass == 1 ? g.nC : g.nW; if (!n) continue;
                 if (cave && caveOn && !CaveIn(kv.first)) { if (counting) caveHidden++; continue; }
@@ -943,6 +971,13 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                     drawMaxDist = drawMaxDist > 0 ? std::min(drawMaxDist, 96.f) : 96.f; mirrorFar = false; }
             }
             mirrorCullAxis = lastMirror.axis; mirrorCullSign = (float)lastMirror.sign; mirrorCullW = fc.mirror[3];   // (what's behind the mirror: not drawn at all)
+            if (mirrorCut) {   // only where the lake shows
+                XMFLOAT4X4 a, b; XMStoreFloat4x4(&a, mvp); mirrorRect.narrow(&a._11, &b._11); mvp = XMLoadFloat4x4(&b);
+                if (!rsCullFrontCut) { D3D11_RASTERIZER_DESC rd{}; rsCullFront->GetDesc(&rd); rd.ScissorEnable = TRUE; HR(dev->CreateRasterizerState(&rd, &rsCullFrontCut)); }
+                D3D11_RECT sr{ (LONG)std::floor((mirrorRect.x0 * 0.5f + 0.5f) * mv.Width), (LONG)std::floor((0.5f - mirrorRect.y1 * 0.5f) * mv.Height), (LONG)std::ceil((mirrorRect.x1 * 0.5f + 0.5f) * mv.Width), (LONG)std::ceil((0.5f - mirrorRect.y0 * 0.5f) * mv.Height) };
+                ctx->RSSetScissorRects(1, &sr); ctx->RSSetState(rsCullFrontCut.Get());
+            }
+            mirrorReady = false;
             ctx->PSSetShader(nullptr, nullptr, 0); fadeDepthPass = true; drawChunks(mvp, 0, false); fadeDepthPass = false;   // its depth first (cheap), so the lighting runs once a pixel - not for every wall behind it (as the main view does)
             ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
             ctx->PSSetShader(psOpaque.Get(), nullptr, 0); drawChunks(mvp, 0, false);
