@@ -47,6 +47,7 @@
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/mech.h"
+#include "../game/cockpit.h"
 #include "../game/platform.h"
 #include "../game/particles.h"
 #include "../game/events.h"
@@ -1654,13 +1655,19 @@ struct App {
     void UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumped);
 
     // ---- screenshots: walk with these keys
+    // ---- his cockpit (app_cockpit.cpp)
+    struct alignas(16) CockpitCB { float vp[16]; float sun[4], sky[4], flash[4], ahead[4]; };
+    ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psHudDepth; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
+    Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
+    bool CockpitOn() const { return mechOn && mechCockpit && cabinOk && playMode && !player.flying; } void CockpitStep(const CockpitNow& n, double dt); void DrawCockpit(const FrameCB& fc); bool CockpitSees(V3 dir) const;
+    void CabinAxes(V3& right, V3& back) const { const double h = mech.heading + mech.torso * 3.14159265358979 / 180; right = V3{ std::cos(h), 0, -std::sin(h) }; back = V3{ -std::sin(h), 0, -std::cos(h) }; }
     // ---- the mech (E1; app_mech.cpp)
     struct MechTracer { V3 from, dir; double len = 0; float t = 0; bool heavy = false; };
     struct MechGlow { V3 at; float t = 0, range = 8, k = 2; };                    // a muzzle's flash, an impact's
-    struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; };
+    struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; WorldObject gunCalm[2]; };   // gunCalm: as the pilot sees them - fixed to his cabin
     MechBook mechBook; bool mechDirty = false, mechWin = false, mechOn = false, mechCockpit = false, mechCamSet = false, mechDemoFire = false; MechClips mechDemo;   // mechOn: he is driven now, instead of a hero
     MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
-    V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0;
+    double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen; const Mech& MechShown() const { return mechCockpit ? mechSeen : mech; }
     std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
     void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);

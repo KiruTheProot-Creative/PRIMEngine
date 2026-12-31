@@ -1,0 +1,65 @@
+// cockpit.cpp : what moves in a mech's cockpit (cockpit.h)
+#include "cockpit.h"
+#include <algorithm>
+#include <cmath>
+
+namespace mc {
+
+static const double PI2 = 6.28318530717959, RAD = 3.14159265358979 / 180;
+void Spring::step(double to, double hz, double damp, double dt) {
+    const double w = PI2 * hz; const int n = std::max(1, (int)std::ceil(dt * 480)); dt /= n;
+    for (int i = 0; i < n; i++) { v += (w * w * (to - x) - 2 * damp * w * v) * dt; x += v * dt; }
+}
+void Cockpit::step(const CockpitNow& n, double dt) {
+    move[0].step(-12 * std::clamp((double)n.go, -1.0, 1.0), 6, 0.8, dt); move[1].step(12 * std::clamp((double)n.turn, -1.0, 1.0), 6, 0.8, dt);     // (forward: -x; to the right, his -x side: +z)
+    aim[0].step(10 * std::clamp((double)n.aimPitch, -1.0, 1.0), 6, 0.8, dt); aim[1].step(10 * std::clamp((double)n.aimYaw, -1.0, 1.0), 6, 0.8, dt);   // (up: pulled back)
+    lever.step(-25 * std::clamp((double)n.speed, -1.0, 1.0), 4, 1, dt);
+    for (int i = 0; i < 2; i++) { const bool on = n.onSpot && (i ? n.turn > 0.2f : n.turn < -0.2f); pedal[i].step(on ? -10 : n.braking ? -5 : 0, 4, 1, dt); }
+    speed.step(60 - 120 * std::clamp((double)std::fabs(n.speed), 0.0, 1.0), 3, 0.45, dt); power.step(60 - 120 * std::clamp((double)n.power, 0.0, 1.0), 3, 0.45, dt);
+    for (int i = 0; i < 3; i++) { off[i].step(0, 5, 0.5, dt); turn[i].step(0, 5, 0.5, dt); }
+}
+void Cockpit::kick(V3 a, V3 d) {
+    const double k = PI2 * 5 / 0.54631;                    // (a spring of 5 a second, damping 0.5: a push of this size gets it exactly that far)
+    off[0].v += a.x * k; off[1].v += a.y * k; off[2].v += a.z * k; turn[0].v += d.x * k; turn[1].v += d.y * k; turn[2].v += d.z * k;
+}
+void Cockpit::event(const std::string& e, bool run, bool heavy) {
+    if (e == "step_l" || e == "step_r") { const double s = e == "step_l" ? -1 : 1; kick({ 0, run ? -0.6 : -0.35, 0 }, { 0, 0, s * (run ? 0.5 : 0.3) }); }   // (down on the side of the foot that lands)
+    else if (e == "land") kick({ 0, -0.7, 0 }, { -0.5, 0, 0 }); else if (e == "land_hard") kick({ 0, -1.2, 0 }, { -1, 0, 0 });
+    else if (e == "gun_l" || e == "gun_r") { if (heavy) kick({ 0, 0, 0.7 }, { 0.8, e == "gun_l" ? -0.3 : 0.3, 0 }); else kick({ 0, 0, 0.08 }, { 0, 0, 0 }); }
+}
+V3 Cockpit::shaken() const { V3 o = V3{ off[0].x, off[1].x, off[2].x } * (double)shake; const double l = length(o); return l > 1.5 ? o * (1.5 / l) : o; }
+V3 Cockpit::tilted() const { auto c = [&](double a) { return std::clamp(a * shake, -3.0, 3.0); }; return { c(turn[0].x), c(turn[1].x), c(turn[2].x) }; }
+V3 cockpitPoint(const Cockpit& c, V3 p) {
+    const V3 t = c.tilted() * RAD; double s = std::sin(t.x), k = std::cos(t.x); p = { p.x, p.y * k - p.z * s, p.y * s + p.z * k }; s = std::sin(t.y); k = std::cos(t.y); p = { p.x * k + p.z * s, p.y, -p.x * s + p.z * k };
+    s = std::sin(t.z); k = std::cos(t.z); return V3{ p.x * k - p.y * s, p.x * s + p.y * k, p.z } + c.shaken();
+}
+static int part(const MeshModel& m, const char* n) { for (size_t i = 0; i < m.parts.size(); i++) if (m.parts[i].name == n) return (int)i; return -1; }
+void Cockpit::pose(const MeshModel& m, std::vector<double>& p) const {
+    auto add = [&](const char* n, double x, double y, double z) { const int i = part(m, n); if (i < 0 || (size_t)i * 9 + 5 >= p.size()) return; p[i * 9 + 3] += x; p[i * 9 + 4] += y; p[i * 9 + 5] += z; };
+    add("stick_move", move[0].x, 0, move[1].x); add("stick_aim", aim[0].x, 0, aim[1].x); add("throttle", lever.x, 0, 0); add("pedal_l", pedal[0].x, 0, 0); add("pedal_r", pedal[1].x, 0, 0);
+    // a needle turns about the way its dial faces (Lorey's file; mirrored: x and the angle the other way round)
+    auto needle = [&](const char* n, V3 a, double deg) {
+        a = normalize(a); const double c = std::cos(deg * RAD), s = std::sin(deg * RAD), t = 1 - c;
+        const double r00 = c + a.x * a.x * t, r10 = a.y * a.x * t + a.z * s, r20 = a.z * a.x * t - a.y * s, r21 = a.z * a.y * t + a.x * s, r22 = c + a.z * a.z * t;
+        add(n, std::atan2(r21, r22) / RAD, std::asin(std::clamp(-r20, -1.0, 1.0)) / RAD, std::atan2(r10, r00) / RAD); };   // (as turns about x, then y, then z)
+    needle("gauge_speed", { -0.558, 0.070, 0.827 }, -speed.x + 0.0); needle("gauge_power", { 0.558, 0.070, 0.827 }, -power.x);
+}
+void pilotHands(const MeshModel& cabin, const std::vector<double>& cp, const MeshModel& pilot, const std::vector<double>& pp, std::vector<MeshReach>& reach) {
+    for (int i = 0; i < 2; i++) {
+        const int st = part(cabin, i ? "stick_aim" : "stick_move"), hand = part(pilot, i ? "r_hand" : "l_hand"); if (st < 0 || hand < 0) continue; const int mid = pilot.parts[hand].parentPart, root = mid >= 0 ? pilot.parts[mid].parentPart : -1; if (root < 0) continue;
+        const V3 grip{ i ? -9.6 : 9.6, -8.8, -9.8 }, now = cabin.partCarry(cp, st, { grip })[0]; MeshReach r; r.root = root; r.mid = mid; r.end = hand; r.weight = 1; r.target = pilot.partCarry(pp, hand, { pilot.jointRest(hand) })[0] + (now - grip); reach.push_back(r);
+    }
+}
+CockpitScreen cockpitScreen(const MeshModel& m, const std::string& name) {
+    CockpitScreen s; const int p = part(m, name.c_str()); if (p < 0 || m.vpart.size() != m.raw.size()) return s; double best = -1e9;
+    for (size_t t = 0; t + 5 < m.idx.size(); t += 3) {     // two triangles of one flat face, big enough, the nearest to the pilot
+        const uint32_t* q = &m.idx[t]; if (m.vpart[q[0]] != p) continue; auto at = [&](uint32_t i) { return V3{ m.raw[i].p[0], m.raw[i].p[1], m.raw[i].p[2] }; };
+        const V3 n0 = cross(at(q[1]) - at(q[0]), at(q[2]) - at(q[0])), n1 = cross(at(q[4]) - at(q[3]), at(q[5]) - at(q[3])); const double area = (length(n0) + length(n1)) / 2; if (area < 30 || dot(normalize(n0), normalize(n1)) < 0.999) continue;
+        const V3 n = normalize(n0); if (n.z < 0.4) continue; std::vector<V3> c; for (int k = 0; k < 6; k++) { const V3 v = at(q[k]); bool have = false; for (const V3& o : c) have |= length(o - v) < 1e-3; if (!have) c.push_back(v); } if (c.size() != 4) continue;
+        const V3 mid = (c[0] + c[1] + c[2] + c[3]) * 0.25; const double nearer = dot(mid, n); if (nearer <= best) continue; best = nearer; s.on = true;
+        const V3 right = normalize(cross(n, V3{ 0, 1, 0 })), up = cross(right, n); for (const V3& v : c) { const bool r = dot(v - mid, right) > 0, u = dot(v - mid, up) > 0; s.c[u ? (r ? 1 : 0) : (r ? 2 : 3)] = v; }
+    }
+    return s;
+}
+
+} // namespace mc

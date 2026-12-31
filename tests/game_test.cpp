@@ -22,6 +22,7 @@
 #include "../src/game/objects.h"
 #include "../src/game/meshmodel.h"
 #include "../src/game/mech.h"
+#include "../src/game/cockpit.h"
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
@@ -2754,6 +2755,19 @@ int main() {
             MechClips none; const int n = measureClips(body, rig, none); const MechClipInfo* w = none.find("mech_walk"), * told = c.find("mech_walk"); Mech a; a.place({ 0, 0, 0 }, 0); MechOrders o; o.go = 1;
             for (int k = 0; k < 240; k++) a.step(d, rig, none, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
             CHECK(n > 0 && w && told && std::fabs(w->speed - told->speed) < told->speed * 0.25f && a.feet.z > 6, "mech: %d clips measured, walking %.1f px/s (the file says %.1f), %.1f blocks in 4 s", n, w ? (double)w->speed : 0, told ? (double)told->speed : 0, a.feet.z);
+        }
+        {   // his cockpit: the sticks follow, one step shakes it as far as it should and it is quiet before the next, never more than 1.5 pixels
+            MeshModel cab; demoCabin(cab); Cockpit k; CockpitNow n; n.go = 1; n.turn = 1; for (int i = 0; i < 120; i++) k.step(n, 1 / 60.0); std::vector<double> p = cab.pose(-1, 0); k.pose(cab, p); int st = -1; for (size_t i = 0; i < cab.parts.size(); i++) if (cab.parts[i].name == "stick_move") st = (int)i;
+            const V3 top = cab.partCarry(p, st, { V3{ 9.6, -6, -9.8 } })[0]; CHECK(top.z < -11 && top.x < 8.5, "cockpit: walking and turning right, the stick leans forward and right (%.1f, %.1f)", top.x, top.z);
+            for (double fps : { 30.0, 240.0 }) { Cockpit q; q.event("step_l", false, false); double low = 0; for (int i = 0; i < (int)fps; i++) { q.step(CockpitNow{}, 1 / fps); low = std::min(low, q.shaken().y); } CHECK(std::fabs(low + 0.35) < 0.05 && std::fabs(q.shaken().y) < 0.01, "cockpit: a step at %.0f fps shakes it %.2f, then quiet", fps, low); }
+            Cockpit w; double most = 0; for (int i = 0; i < 200; i++) { w.event("land_hard", false, false); w.event("gun_l", false, true); w.step(CockpitNow{}, 1 / 60.0); most = std::max(most, length(w.shaken())); } CHECK(most <= 1.5 + 1e-9, "cockpit: never shaken more than %.2f", most); w.shake = 0; CHECK(length(w.shaken()) == 0, "cockpit: the shaking can be turned off");
+            const CockpitScreen sc = cockpitScreen(cab, "screen_mech"); CHECK(sc.on && sc.c[0].x > sc.c[1].x && sc.c[0].y > sc.c[3].y, "cockpit: the middle screen's face found, its first corner at the pilot's upper left");
+        }
+        {   // first person: his guns stay where they are in his cabin while he walks (they slid about), and still point at the target
+            Mech a, seen; MechCalm calm; a.place({ 0, 0, 0 }, 0); MechOrders o; o.go = 1; o.run = true; o.hasAim = true; double moved = 0, off = 0; V3 first; for (int k = 0; k < 300; k++) { o.aim = a.feet + V3{ 0, 6, 60 };
+                a.step(d, rig, c, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
+                calm.step(a, d, rig, o.aim, 0, 1 / 60.0, seen); if (k < 60) continue; const V3 at = seen.point(d, rig, rig.aim[0], body.jointRest(rig.aim[0])) - a.feet; if (k == 60) first = at; moved = std::max(moved, length(at - first)); V3 mz, dir; seen.kick[0] = 0; if (seen.muzzle(d, rig, 0, g, gun, mz, dir)) off = std::max(off, std::acos(std::min(1.0, dot(dir, normalize(o.aim - mz)))) * 57.3); }
+            CHECK(moved < 1e-6 && off < 2, "mech: running, his guns move %.4f blocks in his cabin and point %.2f degrees off", moved, off);
         }
         MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");
     }

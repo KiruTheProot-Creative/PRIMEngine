@@ -2784,6 +2784,8 @@ float3 lookGrade(float3 c)   // warmth, colourfulness, colours in the shadows an
 float4 PS_LumLog(SkyOut i) : SV_Target
 {
     float2 uv = i.ndc * float2(0.5, -0.5) + 0.5;
+    // (a mech's cockpit: the eye goes by the world outside, not by the dark cabin round it)
+    int2 dq = int2(uv * gDepth.zw); if (gSceneDepth.Load(int3(dq, 0)) < 0.0021) { uv = 0.5 + (uv - 0.5) * float2(0.45, 0.3); uv.y -= 0.06; }
     float3 c = gHdr.SampleLevel(gClamp, uv, 0).rgb * gFogRange.z;
     float l = clamp(log2(max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4)), -12, 8);
     float w = 1 - 0.75 * saturate(dot(i.ndc, i.ndc) * 0.5);
@@ -4422,4 +4424,46 @@ PSOut PS_Grass(GOut i)
     o.indirect = float4(max(albedo * gAmbient.rgb * (0.55 + 0.45 * sv) * lerp(0.5, 1, i.h), 0), 0);   // (only the sky's part: never below 0 - ambient occlusion takes it away again)
     o.albedo = float4(albedo, 1);
     return o;
+}
+
+// ---------------------------------------------------------------- a mech's cockpit (app_cockpit.cpp): its own space (20 a block, 0 0 0 the pilot's
+// eyes, front -z, his left +x), drawn in the nearest slice of depth. Lit by itself: the sky and the sun through its window, a lamp, his guns' flashes
+tbuffer CockpitCB : register(t126)
+{
+    row_major float4x4 gCpVP;       // that space -> the screen
+    float4 gCpSun;                  // xyz towards the sun, w how much of it gets here
+    float4 gCpSky;                  // x how open the sky is out there; y the lamp's strength
+    float4 gCpFlash;                // rgb light from outside, just now (his guns)
+    float4 gCpAhead;                // xyz the world's way out of the window
+};
+struct CpOut { float4 pos : SV_Position; float3 uvl : TEXCOORD0; float3 n : NORMAL; float3 p : TEXCOORD1; };
+CpOut VS_Cockpit(VSIn i)
+{
+    CpOut o; float kind = floor(i.layer / 16384); o.uvl = float3(i.uv, i.layer - kind * 16384);
+    o.p = meshToRel(i.pos); o.pos = mul(float4(o.p, 1), gCpVP);
+    float3 nl = unpackNormal(i.normal); o.n = normalize(gAxisX.xyz * nl.x + gAxisY.xyz * nl.y + gAxisZ.xyz * nl.z);
+    return o;
+}
+float4 PS_Cockpit(CpOut i, bool front : SV_IsFrontFace) : SV_Target
+{
+    float4 t = albedoAt(i.uvl); clip(t.a - 0.5);
+    float3 n = normalize(front ? i.n : -i.n);
+    // the sun: only where its ray leaves through the window (eight sided: wide in the middle, narrow at the top and the bottom)
+    float sun = 0;
+    if (gCpSun.w > 0.001 && gCpSun.z < -0.02 && i.p.z > -29)
+    {
+        float2 h = i.p.xy + gCpSun.xy * ((-29.5 - i.p.z) / gCpSun.z);
+        float across = h.y > -4 ? lerp(20.5, 9.5, saturate((h.y + 4) / 14)) : lerp(20.5, 9.0, saturate((-4 - h.y) / 12));
+        sun = saturate((across - abs(h.x)) * 0.8) * saturate((10.0 - h.y) * 0.8) * saturate((h.y + 12.0) * 0.8) * gCpSun.w * saturate(dot(n, gCpSun.xyz));
+    }
+    // the sky, coming in through the window: from the front, weaker toward the back
+    float3 w = float3(clamp(i.p.x, -14, 14), clamp(i.p.y, -6, 8), -30) - i.p; float d = length(w); w /= max(d, 1e-3);
+    float sky = saturate(dot(n, w) * 0.65 + 0.35) / (1 + d * d / 500);
+    float3 skyIn = gAmbient.rgb * skyAt(gCpAhead.xyz * 5);
+    float3 c = skyIn * (sky * 2.2 + 0.24 * (0.7 + 0.3 * n.y)) + gSunColor.rgb * (sun + gCpSun.w * sky * 0.09);
+    // the lamp under the roof, and the guns outside
+    float3 l = float3(0, 7.2, -23.5) - i.p; float ld = length(l); l /= max(ld, 1e-3);
+    c += float3(1, 0.80, 0.55) * gCpSky.y * (saturate(dot(n, l) * 0.8 + 0.2) / (1 + ld * ld / 160));
+    c += gCpFlash.rgb * sky;
+    return float4(hdrSafe(t.rgb * c), 1);
 }

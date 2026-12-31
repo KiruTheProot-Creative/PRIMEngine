@@ -39,7 +39,7 @@ std::string MechBook::text() const {   // a word, then its value; "mech" and "gu
     for (const MechGun& g : guns) f << "gun " << g.name << "\n model_r " << g.modelR << "\n model_l " << g.modelL << "\n pivot " << v3(g.pivot) << "\n muzzle " << v3(g.muzzle) << "\n rpm " << g.rpm << "\n spin " << g.spinUp << " " << g.spinDown << " " << g.barrelTurn
         << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n";
     for (const MechDef& d : mechs) {
-        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit
+        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel
           << "\n leg_l " << d.leg[0].thigh << "|" << d.leg[0].shin << "|" << d.leg[0].foot << "\n leg_r " << d.leg[1].thigh << "|" << d.leg[1].shin << "|" << d.leg[1].foot
           << "\n turns " << d.torsoMax << " " << d.torsoSpeed << " " << d.gunSpeed << " " << d.walkTurn << " " << d.starts << " " << (d.feetIK ? 1 : 0) << "\n";
         for (const std::string& s : d.steps) f << " step " << s << "\n";
@@ -62,7 +62,7 @@ void MechBook::read(const std::string& t) {
         }
         else if (d) {
             MechSocket* s = d->sockets.empty() ? nullptr : &d->sockets.back(); MechZone* z = d->zones.empty() ? nullptr : &d->zones.back(); int n = 1;
-            if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
+            if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "cabin") d->cockpitModel = v; else if (k == "pilot") d->pilotModel = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
             else if (k == "turns") { q >> d->torsoMax >> d->torsoSpeed >> d->gunSpeed >> d->walkTurn >> d->starts >> n; d->feetIK = n != 0; } else if (k == "step") d->steps.push_back(v);
             else if (k == "socket") { d->sockets.push_back({}); d->sockets.back().name = v; } else if (k == "zone") { d->zones.push_back({}); d->zones.back().name = v; }
             else if (s && k == "bone") s->bone = v; else if (s && k == "aim") s->aim = v; else if (s && k == "mount") s->gun = v; else if (s && k == "at") v3(s->off); else if (s && k == "turn") { q >> s->up >> s->down >> s->side >> n; s->left = n != 0; }
@@ -125,6 +125,18 @@ int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c) {
         c.by[m.clips[ci].name] = q; done++;
     }
     return done;
+}
+
+void MechCalm::step(const Mech& a, const MechDef& d, const MechRig& rig, V3 aim, double feetY, double dt, Mech& seen) {
+    if (!rig.m) return; const MeshModel& m = *rig.m; seen.feet = V3{ a.feet.x, feetY, a.feet.z }; seen.heading = a.heading; seen.torso = a.torso; for (int i = 0; i < 2; i++) { seen.kick[i] = a.kick[i]; seen.barrel[i] = a.barrel[i]; seen.spin[i] = a.spin[i]; }
+    seen.reach.clear(); seen.pose = m.pose(-1, 0); if (rig.torso >= 0) seen.pose[rig.torso * 9 + 4] += a.torso;
+    for (size_t s = 0; s < rig.aim.size() && s < 2; s++) {
+        if (rig.aim[s] < 0) continue; const MechSocket& k = d.sockets[s]; const V3 to = aim - seen.point(d, rig, rig.aim[s], m.jointRest(rig.aim[s])); const double th = a.heading + a.torso / DEG, fz = to.x * std::sin(th) + to.z * std::cos(th), rx = to.x * std::cos(th) - to.z * std::sin(th);
+        const double wp = std::clamp(std::atan2(to.y, std::hypot(fz, rx)) * DEG, -(double)k.down, (double)k.up), wy = std::clamp(std::atan2(rx, std::max(0.1, fz)) * DEG, -(double)k.side, (double)k.side), most = on ? d.gunSpeed * dt : 1e9;
+        pitch[s] += (float)std::clamp(wp - pitch[s], -most, most); side[s] += (float)std::clamp(wy - side[s], -most, most);
+        seen.pitch[s] = pitch[s]; seen.side[s] = side[s]; seen.pose[rig.aim[s] * 9 + 3] += pitch[s]; seen.pose[rig.aim[s] * 9 + 4] += side[s];
+    }
+    on = true;
 }
 
 // ---------------------------------------------------------------- one step
@@ -269,15 +281,15 @@ bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int s, c
 }
 
 // ---------------------------------------------------------------- a stand-in made of plain boxes, with clips worked out here
-void demoMech(MeshModel& m, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c) {
-    m = MeshModel{}; gun = MeshModel{}; m.name = "demo_mech"; gun.name = "demo_gun"; m.unitScale = gun.unitScale = 1.0 / 16;
-    auto part = [](MeshModel& q, const char* n, int up, V3 piv) { MeshPart p{}; p.name = n; for (int i = 0; i < 16; i++) p.parent[i] = i % 5 == 0; for (int k = 0; k < 3; k++) { p.t[k] = p.r[k] = p.pre[k] = 0; p.s[k] = 1; } p.pivot[0] = piv.x; p.pivot[1] = piv.y; p.pivot[2] = piv.z; p.parentPart = up; q.parts.push_back(p); return (int)q.parts.size() - 1; };
-    auto box = [](MeshModel& q, int p, V3 a, V3 b, int col) {
+static int part(MeshModel& q, const char* n, int up, V3 piv) { MeshPart p{}; p.name = n; for (int i = 0; i < 16; i++) p.parent[i] = i % 5 == 0; for (int k = 0; k < 3; k++) { p.t[k] = p.r[k] = p.pre[k] = 0; p.s[k] = 1; } p.pivot[0] = piv.x; p.pivot[1] = piv.y; p.pivot[2] = piv.z; p.parentPart = up; q.parts.push_back(p); return (int)q.parts.size() - 1; }
+static void box(MeshModel& q, int p, V3 a, V3 b, int col) {
         static const int F[6][4][3] = { { { 1, 0, 0 }, { 1, 1, 0 }, { 1, 1, 1 }, { 1, 0, 1 } }, { { 0, 0, 1 }, { 0, 1, 1 }, { 0, 1, 0 }, { 0, 0, 0 } }, { { 0, 1, 0 }, { 0, 1, 1 }, { 1, 1, 1 }, { 1, 1, 0 } }, { { 0, 0, 1 }, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 } }, { { 1, 0, 1 }, { 1, 1, 1 }, { 0, 1, 1 }, { 0, 0, 1 } }, { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } } };
         static const float N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
         for (int f = 0; f < 6; f++) { const uint32_t i0 = (uint32_t)q.raw.size(); for (int k = 0; k < 4; k++) { MeshVert v{}; const int* e = F[f][k]; v.p[0] = (float)(e[0] ? b.x : a.x); v.p[1] = (float)(e[1] ? b.y : a.y); v.p[2] = (float)(e[2] ? b.z : a.z); v.uv[0] = (col + 0.5f) / 4; v.uv[1] = 0.5f; for (int j = 0; j < 3; j++) v.n[j] = N[f][j]; q.raw.push_back(v); q.vpart.push_back((uint16_t)p); }
             const MeshVert &A = q.raw[i0], &B = q.raw[i0 + 1], &C = q.raw[i0 + 2]; const V3 x = cross(V3{ (double)B.p[0] - A.p[0], (double)B.p[1] - A.p[1], (double)B.p[2] - A.p[2] }, V3{ (double)C.p[0] - A.p[0], (double)C.p[1] - A.p[1], (double)C.p[2] - A.p[2] }); const bool ok = x.x * N[f][0] + x.y * N[f][1] + x.z * N[f][2] > 0;
-            for (int t : { 0, 1, 2, 0, 2, 3 }) q.idx.push_back(i0 + t); if (!ok) { const size_t n = q.idx.size(); std::swap(q.idx[n - 2], q.idx[n - 1]); std::swap(q.idx[n - 5], q.idx[n - 4]); } } };
+            for (int t : { 0, 1, 2, 0, 2, 3 }) q.idx.push_back(i0 + t); if (!ok) { const size_t n = q.idx.size(); std::swap(q.idx[n - 2], q.idx[n - 1]); std::swap(q.idx[n - 5], q.idx[n - 4]); } } }
+void demoMech(MeshModel& m, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c) {
+    m = MeshModel{}; gun = MeshModel{}; m.name = "demo_mech"; gun.name = "demo_gun"; m.unitScale = gun.unitScale = 1.0 / 16;
     for (MeshModel* q : { &m, &gun }) { q->tw = 4; q->th = 1; q->tex = { 60, 110, 70, 255, 70, 72, 78, 255, 150, 150, 155, 255, 220, 170, 60, 255 }; }
     const int root = part(m, "root", -1, { 0, 0, 0 }), hips = part(m, "hips", root, { 0, 19, 0 }); int th[2], sh[2], ft[2];
     for (int i = 0; i < 2; i++) { const double x = i ? -4.5 : 4.5; const std::string s = i ? "r_" : "l_"; th[i] = part(m, (s + "thigh").c_str(), hips, { x, 18, 0 }); sh[i] = part(m, (s + "shin").c_str(), th[i], { x, 11, 5 }); ft[i] = part(m, (s + "foot").c_str(), sh[i], { x, 3, 0 });
@@ -296,6 +308,13 @@ void demoMech(MeshModel& m, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c
         m.clips.push_back(a); MechClipInfo q; q.seconds = a.length; q.loop = loop; q.speed = turn || stride == 0 ? 0.f : (float)(stride / 2 / (a.length / 2) * 1.0) * 2; q.turn = turn * 50.f; if (stride != 0 || turn) { q.events.push_back({ 0.f, "step_l" }); q.events.push_back({ a.length / 2, "step_r" }); } c.by[n] = q; };
     clip("mech_idle", 24, 0, 0, 0, true); clip("mech_walk", 28, 12, 4, 0, true); clip("mech_run", 18, 18, 5, 0, true); clip("mech_back", 28, -9, 3, 0, true); clip("mech_turn_l", 18, 0, 2, 1, true); clip("mech_turn_r", 18, 0, 2, -1, true); clip("mech_fall", 24, 0, 3, 0, true);
     m.update(); gun.update(); d = MechDef{}; d.name = "Demo"; d.model = m.name; d.guess(m); g = MechGun{}; g.name = "Demo gun"; g.modelL = g.modelR = gun.name; for (MechSocket& s : d.sockets) s.gun = g.name;
+}
+
+void demoCabin(MeshModel& m) {
+    m = MeshModel{}; m.name = "demo_cabin"; m.unitScale = 1.0 / 16; m.tw = 4; m.th = 1; m.tex = { 60, 110, 70, 255, 70, 72, 78, 255, 150, 150, 155, 255, 220, 170, 60, 255 };
+    const int c = part(m, "cockpit", -1, { 0, 0, 0 }), h = part(m, "hull", c, { 0, 0, 0 }), g = part(m, "glass", c, { 0, 0, 0 }), a = part(m, "stick_aim", c, { -9.6, -13.6, -9.8 }), s = part(m, "stick_move", c, { 9.6, -13.6, -9.8 }), sc = part(m, "screen_mech", c, { 0, -14, -27 }), q = part(m, "gauge_speed", c, { 17.7, -0.6, -24.6 });
+    box(m, h, { -23, -28, -31 }, { 23, -10, -29 }, 1); box(m, h, { -23, 11, -31 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -31 }, { 23, -27, 12 }, 1); box(m, h, { 21, -28, -31 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -31 }, { -21, 14, 12 }, 0); box(m, h, { -23, -28, 11 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -29 }, { 23, -17, -24 }, 1);
+    box(m, g, { -21, -10, -30.2 }, { 21, 11, -30 }, 2); box(m, a, { -10.4, -13.4, -10.6 }, { -8.8, -6, -9 }, 3); box(m, s, { 8.8, -13.4, -10.6 }, { 10.4, -6, -9 }, 3); box(m, sc, { -5, -17, -23.9 }, { 5, -11, -23.4 }, 2); box(m, q, { 17.5, -0.6, -24.8 }, { 17.9, 1, -24.4 }, 3); m.update();
 }
 
 } // namespace mc

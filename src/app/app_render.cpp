@@ -1225,6 +1225,9 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         if (weather.boltAge < 0.45 && E.atmosphere > 0.5f) DrawBolt();
 
+        if (CockpitOn()) {
+            GpuMark("cockpit"); DrawCockpit(fc); ctx->PSSetShaderResources(0, 5, srvs); ctx->PSSetSamplers(0, 3, samps);
+        }
         if (cookBake.on && cookBake.grab) GrabProbeFace();   // (a room's reflection picture: without the fog)
         GpuMark("clouds, fog");
         // ---- clouds and ground fog over the picture (needs the depth: unbind it as a target first)
@@ -1354,7 +1357,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         if (adaptOn) {
             ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psLumLog.Get(), nullptr, 0);
             ctx->OMSetRenderTargets(1, lumRTV.GetAddressOf(), nullptr); D3D11_VIEWPORT lv{ 0, 0, 256, 256, 0, 1 }; ctx->RSSetViewports(1, &lv);
-            { ID3D11ShaderResourceView* h = volSRV.Get(); ctx->PSSetShaderResources(0, 1, &h); } ctx->Draw(3, 0); ctx->PSSetShaderResources(0, 1, none);
+            { ID3D11ShaderResourceView* h[3] = { volSRV.Get(), nullptr, depthSRV.Get() }; ctx->PSSetShaderResources(0, 3, h); } ctx->Draw(3, 0); ctx->PSSetShaderResources(0, 3, none);
             ctx->OMSetRenderTargets(0, nullptr, nullptr); ctx->GenerateMips(lumSRV.Get());
             int nx = 1 - adaptCur; ctx->PSSetShader(psAdapt.Get(), nullptr, 0);
             ctx->OMSetRenderTargets(1, adaptRTV[nx].GetAddressOf(), nullptr); D3D11_VIEWPORT av{ 0, 0, 1, 1, 0, 1 }; ctx->RSSetViewports(1, &av);

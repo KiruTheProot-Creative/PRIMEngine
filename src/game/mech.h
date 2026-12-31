@@ -39,6 +39,7 @@ struct MechZone { std::string name = "Torso"; float hp = 100; std::vector<std::s
 struct MechLeg { std::string thigh, shin, foot; };
 struct MechDef {
     std::string name = "Mech", model, clips; float scale = 4;   // scale 4: a 36 pixel mech is 9 blocks tall, and his pixels are as big as the blocks'
+    std::string cockpitModel, pilotModel;               // the cabin round the pilot's eyes, and the pilot (first person)
     std::string torso = "torso_aim", hips = "root", cockpit = "cockpit"; MechLeg leg[2] = { { "l_thigh", "l_shin", "l_foot" }, { "r_thigh", "r_shin", "r_foot" } };
     float torsoMax = 110, torsoSpeed = 120, gunSpeed = 90, walkTurn = 45, starts = 1.25f;   // degrees; degrees a second; starts: how much faster his starts and stops play
     bool feetIK = true;
@@ -87,10 +88,14 @@ struct Mech {
     bool muzzle(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, V3& at, V3& dir) const;
     V3 gunRest(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, V3 p) const;   // a point of the gun's model -> his model at rest
 };
+// how the pilot sees his guns: fixed to his cabin, turning only about their own points (none of the clips' leaning and shaking: his eyes
+// don't follow it either, so the guns seemed to slide about). Keeps where the guns look between steps
+struct MechCalm { bool on = false; float pitch[2] = { 0, 0 }, side[2] = { 0, 0 }; void step(const Mech& a, const MechDef& d, const MechRig& rig, V3 aim, double feetY, double dt, Mech& seen); };
 // the object to draw him (or his gun) as
 WorldObject mechObject(const Mech& a, const MechDef& d, const MeshModel& m);
 bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, WorldObject& out);
 // a small mech of plain boxes with walking clips of its own (tests, the quick look)
 void demoMech(MeshModel& body, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c);
+void demoCabin(MeshModel& cabin);                       // and a cockpit of boxes
 
 } // namespace mc
