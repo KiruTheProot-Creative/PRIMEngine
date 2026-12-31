@@ -540,7 +540,9 @@ static std::vector<fbx::M4> partMoves(const MeshModel& M, const std::vector<doub
     }
     if (reach) for (const MeshReach& r : *reach) {   // reaching for a point (a sword's grip on his back)
         int n = (int)parts.size(); if (r.root < 0 || r.mid < 0 || r.end < 0 || r.root >= n || r.mid >= n || r.end >= n || r.weight <= 0) continue;
-        V3 W = pivotOf(r.end); bendTo(r.root, r.mid, r.end, W + (r.target - W) * std::min(1.0, r.weight), -1);
+        V3 W = pivotOf(r.end); const std::vector<fbx::M4> was = r.keep ? moveBy : std::vector<fbx::M4>{};
+        bendTo(r.root, r.mid, r.end, W + (r.target - W) * std::min(1.0, r.weight), -1);
+        if (r.keep) { const V3 W2 = pivotOf(r.end); const fbx::M4 lean = turnAbout(W2, { 0, 1, 0 }, r.up), by = fbx::mul(lean, fbx::trans(W2 - W)); for (int p = 0; p < n; p++) if (under(r.end, p)) moveBy[p] = fbx::mul(by, was[p]); }
     }
     return moveBy;
 }

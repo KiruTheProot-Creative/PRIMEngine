@@ -29,7 +29,8 @@ void turnMix(double a[3], const double b[3], double w, int order);
 std::vector<double> poseBetween(const struct MeshModel& m, int clip, float time);
 void partMix(double* a, const double* b, double w, int order);
 struct PartBox { int part = -1; V3 c, x, y, z; };   // a posed part's box: its middle, and from it to three sides (file units)
-struct MeshReach { int root = -1, mid = -1, end = -1; V3 target{ 0, 0, 0 }; double weight = 0; };
+struct MeshReach { int root = -1, mid = -1, end = -1; V3 target{ 0, 0, 0 }; double weight = 0;
+    bool keep = false; V3 up{ 0, 1, 0 }; };   // keep: the end (a foot) stays turned as the pose has it, not with the limb - then leaned so its up is this one (the slope it stands on)
 struct AnimTrack { int part = 0, prop = 0, axis = 0; std::vector<float> time, value; };   // prop: 0 move, 1 turn, 2 size
 struct AnimClip { std::string name; float length = 0; std::vector<AnimTrack> tracks; };
 

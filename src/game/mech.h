@@ -1,0 +1,93 @@
+#pragma once
+// mech.h : a mech (E1). What he is made of (MechDef: his model, sockets, damage zones, limits), the guns that fit his sockets (MechGun), and
+// the mech himself in play (Mech): he only gets orders - walk, turn, aim, fire - whoever gives them. No Windows code here.
+//
+// Lorey's clips walk, turn and shake him; the engine moves only his torso (left, right), his guns (up, down) and his feet onto the ground.
+// The model's own space: pixels, front is -z, his left is +x (Blockbench files are mirrored once when they come in).
+#include "meshmodel.h"
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace mc {
+
+// ---------------------------------------------------------------- what the clips say about themselves (mech01_clips_v1.json)
+struct MechClipInfo {
+    float seconds = 1, speed = 0, turn = 0, from = 0; bool loop = false;   // speed: pixels a second (back: negative); turn: degrees a second, + to his left; from: the second of its loop it begins at
+    std::vector<float> dist;                                               // how far he has come, for every frame
+    std::vector<std::pair<float, std::string>> events;                     // seconds, "step_l" ...
+    float way(float t, float fps) const;                                   // how far at t seconds
+};
+struct MechClips { float fps = 24; std::map<std::string, MechClipInfo> by; bool parse(const std::string& text); const MechClipInfo* find(const std::string& n) const { auto i = by.find(n); return i == by.end() ? nullptr : &i->second; } };
+
+// ---------------------------------------------------------------- the parts
+struct MechGun {
+    std::string name = "Gun", modelR, modelL;            // (a right one and a left one)
+    V3 pivot{ 0, 0, 0 }, muzzle{ 0, 0, 0 };              // pixels: the point that sits on the socket; the muzzle moved from where its bone has it
+    float rpm = 600, spinUp = 1, spinDown = 2, barrelTurn = 1200;   // shots a minute; seconds until it fires, until it stands; how fast the barrels turn (degrees a second)
+    float damage = 5, range = 400, spread = 0.35f, kick = 0.6f;     // kick: pixels it jumps back
+    bool heavy = false, tracer = true;                   // heavy: the body takes the big recoil
+    std::string sndUp, sndFire, sndDown;                 // (sndFire: a loop while it fires; heavy guns: one shot)
+};
+struct MechSocket {
+    std::string name = "Left", bone = "l_socket", aim = "l_aim", gun; bool left = true;
+    V3 off{ 0, 0, 0 };                                   // moved from its bone (pixels)
+    float up = 30, down = 25, side = 10;                 // how far the gun may turn (degrees)
+};
+struct MechZone { std::string name = "Torso"; float hp = 100; std::vector<std::string> bones; };
+struct MechLeg { std::string thigh, shin, foot; };
+struct MechDef {
+    std::string name = "Mech", model, clips; float scale = 4;   // scale 4: a 36 pixel mech is 9 blocks tall, and his pixels are as big as the blocks'
+    std::string torso = "torso_aim", hips = "root", cockpit = "cockpit"; MechLeg leg[2] = { { "l_thigh", "l_shin", "l_foot" }, { "r_thigh", "r_shin", "r_foot" } };
+    float torsoMax = 110, torsoSpeed = 120, gunSpeed = 90, walkTurn = 45, starts = 1.25f;   // degrees; degrees a second; starts: how much faster his starts and stops play
+    bool feetIK = true;
+    std::vector<MechSocket> sockets; std::vector<MechZone> zones; std::vector<std::string> steps;   // steps: the sounds of his feet
+    void guess(const MeshModel& m);                      // sockets, zones and limbs by the bones' names
+    int zoneOf(const std::string& bone) const;           // -1: none
+};
+struct MechBook {
+    std::vector<MechDef> mechs; std::vector<MechGun> guns; std::string use;   // use: the one that is played
+    const MechDef* find(const std::string& n) const; const MechGun* gun(const std::string& n) const; const MechDef* played() const { const MechDef* d = find(use); return d ? d : mechs.empty() ? nullptr : &mechs[0]; }
+    std::string text() const; void read(const std::string& t);
+};
+
+// ---------------------------------------------------------------- in play
+struct MechOrders { float go = 0, turn = 0; bool run = false, hasAim = false; V3 aim{ 0, 0, 0 }; bool fire[2] = { false, false }; };   // go: 1 forward, -1 back; turn: 1 to his right; aim: the point in the world he should hit
+struct MechShot { int socket = 0; V3 from, dir; const MechGun* gun = nullptr; };
+using MechGround = std::function<bool(double x, double z, double fromY, double& y, V3& n)>;   // the ground under a point, looked for downwards from fromY
+struct MechRig {                                         // the model's bones by number, worked out once
+    const MeshModel* m = nullptr; int torso = -1, hips = -1, cockpit = -1, thigh[2] = { -1, -1 }, shin[2] = { -1, -1 }, foot[2] = { -1, -1 }; std::vector<int> socket, aim; std::vector<V3> sole[2]; std::vector<int> soleOf[2]; double leg[2] = { 0, 0 };
+    void make(const MechDef& d, const MeshModel& model); bool legs() const { return thigh[0] >= 0 && shin[0] >= 0 && foot[0] >= 0 && thigh[1] >= 0 && shin[1] >= 0 && foot[1] >= 0; }
+};
+struct Mech {
+    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land };
+    V3 feet{ 0, 0, 0 }, vel{ 0, 0, 0 }; double heading = 0; bool onGround = true;   // heading: radians, 0 looks toward +Z
+    Move move = Idle; std::string clip = "mech_idle"; float t = 0, run = 0; bool back = false; float press = 0;   // run: 0 walking .. 1 running
+    float torso = 0, pitch[2] = { 0, 0 }, side[2] = { 0, 0 }, spin[2] = { 0, 0 }, barrel[2] = { 0, 0 }, cool[2] = { 0, 0 }, kick[2] = { 0, 0 };   // degrees, + to his right / up
+    struct Add { std::string clip; float t = 0; }; std::vector<Add> adds;
+    struct Foot { bool down = false; V3 at{ 0, 0, 0 }, rest{ 0, 0, 0 }, n{ 0, 1, 0 }; double off = 0; } foot[2]; double hip = 0;   // at: where it stands; rest: what is left of holding it there; off: the ground there against his own height
+    float airT = 0, fallV = 0, slow = 1; bool aimOk = false;
+    std::vector<double> pose; std::vector<MeshReach> reach;   // the picture to draw
+    std::vector<std::string> events; std::vector<MechShot> shots;   // of this step
+    int rounds[2] = { 0, 0 };
+    std::vector<double> fromPose, fromClean, clean; float blendT = 0, blendN = 0; V3 airV{ 0, 0, 0 }; bool firing[2] = { false, false };   // (one clip out of another)
+
+    double px(const MechDef& d) const { return d.scale / 16.0; }   // blocks a pixel
+    V3 fwd() const { return { std::sin(heading), 0, std::cos(heading) }; }
+    V3 toWorld(const MechDef& d, V3 p) const { const double u = px(d); const V3 f = fwd(), r{ f.z, 0, -f.x }; return feet + f * (-p.z * u) + r * (-p.x * u) + V3{ 0, p.y * u, 0 }; }
+    V3 toModel(const MechDef& d, V3 w) const { const double u = 1 / px(d); const V3 f = fwd(), r{ f.z, 0, -f.x }, q = w - feet; return { -dot(q, r) * u, q.y * u, -dot(q, f) * u }; }
+    void place(V3 at, double head) { *this = Mech{}; feet = at; heading = head; }
+    // one step: his clips, where he goes (move: moves a box his size, false: something is in the way), his torso, guns and feet
+    void step(const MechDef& d, const MechRig& rig, const MechClips& c, const MechBook& book, const MechOrders& o, double dt, const std::function<V3(V3 feet, V3& vel, bool& onGround)>& walk, const MechGround& ground);
+    V3 point(const MechDef& d, const MechRig& rig, int part, V3 rest) const;   // a point of his model (pixels, at rest) where he has it now, in the world
+    bool muzzle(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, V3& at, V3& dir) const;
+    V3 gunRest(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, V3 p) const;   // a point of the gun's model -> his model at rest
+};
+// the object to draw him (or his gun) as
+WorldObject mechObject(const Mech& a, const MechDef& d, const MeshModel& m);
+bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, WorldObject& out);
+// a small mech of plain boxes with walking clips of its own (tests, the quick look)
+void demoMech(MeshModel& body, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c);
+
+} // namespace mc
