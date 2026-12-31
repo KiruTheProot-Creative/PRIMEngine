@@ -2750,6 +2750,11 @@ int main() {
             o.aim = a.feet - a.fwd() * 100; run(3); CHECK(most <= d.torsoMax + 0.01 && most > d.torsoMax - 5, "mech: his torso stops at %.0f degrees", (double)most); o.aim = a.feet + a.fwd() * 100 + V3{ 0, 300, 0 }; run(2); CHECK(a.pitch[0] <= d.sockets[0].up + 0.01f && a.pitch[0] > d.sockets[0].up - 2, "mech: his guns stop at %.0f degrees", (double)a.pitch[0]);
             shots = 0; o.fire[0] = o.fire[1] = true; run(3); const int fired = shots; o.fire[0] = o.fire[1] = false; run(0.2); shots = 0; run(1); CHECK(fired > 10 && shots == 0, "mech: %d shots in 3 s, %d after letting go", fired, shots);
         }
+        {   // a model that came without its .json: his speed is read from the animation, so he still walks
+            MechClips none; const int n = measureClips(body, rig, none); const MechClipInfo* w = none.find("mech_walk"), * told = c.find("mech_walk"); Mech a; a.place({ 0, 0, 0 }, 0); MechOrders o; o.go = 1;
+            for (int k = 0; k < 240; k++) a.step(d, rig, none, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
+            CHECK(n > 0 && w && told && std::fabs(w->speed - told->speed) < told->speed * 0.25f && a.feet.z > 6, "mech: %d clips measured, walking %.1f px/s (the file says %.1f), %.1f blocks in 4 s", n, w ? (double)w->speed : 0, told ? (double)told->speed : 0, a.feet.z);
+        }
         MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");
     }
     {   // the title timed to another theme: the series on its hit, LIGHTKEEPER on the next, the menu with the swell; saved with the game

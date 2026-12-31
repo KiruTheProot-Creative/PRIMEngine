@@ -15,6 +15,7 @@ bool App::MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& w
         std::string key = d.name + "|" + d.model + "|" + d.clips + "|" + std::to_string((size_t)&mi->second) + "|" + std::to_string(mi->second.raw.size()); for (const MechSocket& s : d.sockets) key += "|" + s.bone + "," + s.aim; key += d.torso + d.hips + d.cockpit; for (const MechLeg& l : d.leg) key += l.thigh + l.shin + l.foot;
         if (key == was) return true; was = key; rig.make(d, mi->second); c = MechClips{};
         if (mechDemo.by.size() && d.name == "Demo") c = mechDemo; else { std::string t; if (!d.clips.empty() && vfsRead(projectDir + "/" + d.clips, t) && !c.parse(t)) LogW("The mech's clips could not be read: " + d.clips); }
+        const int told = (int)c.by.size(), n = measureClips(mi->second, rig, c); LogI("Mech " + d.name + ": " + std::to_string(told) + " clips from " + (d.clips.empty() ? "no file" : d.clips) + ", " + std::to_string(n) + " measured from the animation" + (rig.legs() ? "" : ", NO LEGS found") + (c.find("mech_walk") ? ", walks " + std::to_string(c.find("mech_walk")->speed) + " px/s" : ", NO mech_walk clip"));
         return true;
     }
 bool App::MechActive() { const MechDef* d = playMode ? mechBook.played() : nullptr; if (!d || !MechReady(*d, mechRig, mechClips, mechFor)) return false; mechDef = *d; return true; }
@@ -25,6 +26,12 @@ void App::MechQuiet() { for (auto& v : mechGunV) { if (v) StopVoice(v); v = null
 void App::MechStop() { MechQuiet(); if (mechOn) mechPic.ok = false; mechOn = false; mechTracers.clear(); mechFlash.clear(); }
 void App::MechSize() {   // the engine's player is his box: the camera, zones and loading go by it
         const double k = mechDef.scale / 4; player.halfW = 1.25 * k; player.height = 8.2 * k; player.eyeH = 7.4 * k; player.stepH = 1.2 * k;
+    }
+
+void App::TakeMechClips(const std::string& path, const MeshModel& m) {   // an imported mech: the *clips*.json files beside his file come into the project too
+        if (m.findClip("mech_walk") < 0 || projectDir.empty()) return; std::error_code ec;
+        for (const auto& e : fs::directory_iterator(fs::u8path(path).parent_path(), ec)) { const std::string n = e.path().filename().u8string(); if (Lower(n).find("clip") == std::string::npos || ExtOf(n) != ".json") continue; fs::copy_file(e.path(), fs::u8path(projectDir) / e.path().filename(), fs::copy_options::overwrite_existing, ec); LogI("Taken along with " + m.name + ": " + n); }
+        mechFor.clear(); edFor.clear();
     }
 
 // ---------------------------------------------------------------- driving him
@@ -170,6 +177,7 @@ void App::MechWindow() {
             if (touch(PickName("Model", d.model, bodies))) { d.sockets.clear(); d.zones.clear(); auto mi = meshModels.find(d.model); if (mi != meshModels.end()) d.guess(mi->second); if (d.clips.empty()) { const std::vector<std::string> js = MechClipFiles(); if (!js.empty()) d.clips = js[0]; } edFor.clear(); }
             touch(PickName("Clip numbers", d.clips, MechClipFiles(), "none")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's .json that belongs to the animations: speeds, steps. It lies in the project's folder");
             touch(ImGui::DragFloat("Size", &d.scale, 0.02f, 0.5f, 20, "%.2f")); if (auto mi = meshModels.find(d.model); mi != meshModels.end()) ImGui::TextDisabled("%.1f blocks tall", mi->second.sy / mi->second.unitScale * d.scale / 16);
+            if (ready) { const MechClipInfo* w = edClips.find("mech_walk"); if (w && std::fabs(w->speed) > 0.5f) ImGui::TextDisabled("walks %.1f blocks a second", w->speed * d.scale / 16); else ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "He cannot walk: his model has no \"mech_walk\" animation, or no legs (l_thigh, l_shin, l_foot ...)"); }
             touch(ImGui::DragFloat("Torso turns up to", &d.torsoMax, 1, 0, 180, "%.0f deg")); touch(ImGui::DragFloat("Torso speed", &d.torsoSpeed, 1, 10, 720, "%.0f deg/s")); touch(ImGui::DragFloat("Gun speed", &d.gunSpeed, 1, 10, 720, "%.0f deg/s")); touch(ImGui::DragFloat("Turning while walking", &d.walkTurn, 0.5f, 5, 180, "%.0f deg/s"));
             touch(ImGui::SliderFloat("Starts and stops", &d.starts, 0.5f, 2.5f, "%.2f x")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How fast he gets going and stops: 1 as animated, higher is lighter"); touch(ImGui::Checkbox("Feet on the ground (IK)", &d.feetIK));
         }

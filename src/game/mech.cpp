@@ -100,6 +100,33 @@ void MechRig::make(const MechDef& d, const MeshModel& model) {
     }
 }
 
+int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c) {
+    int done = 0; if (rig.foot[0] < 0 || rig.foot[1] < 0 || rig.sole[0].empty() || rig.sole[1].empty()) return 0;
+    std::vector<std::pair<int, V3>> ask; for (int i = 0; i < 2; i++) for (size_t k = 0; k < rig.sole[i].size(); k++) ask.push_back({ rig.soleOf[i][k], rig.sole[i][k] });
+    const size_t left = rig.sole[0].size();
+    for (int ci = 0; ci < (int)m.clips.size(); ci++) {
+        const std::string n = low(m.clips[ci].name); if (n.rfind("mech_", 0) != 0 || c.by.count(m.clips[ci].name)) continue;
+        MechClipInfo q; q.seconds = std::max(0.05f, m.clips[ci].length); const bool still = n.find("walk") == std::string::npos && n.find("run") == std::string::npos && n.find("back") == std::string::npos && n.find("turn") == std::string::npos;
+        const bool part = n.find("start") != std::string::npos || n.find("stop") != std::string::npos, turns = n.find("turn") != std::string::npos, back = n.find("back") != std::string::npos; q.loop = !part && (!still || n == "mech_idle" || n == "mech_fall");
+        if (!still) {
+            const int N = std::max(2, (int)std::lround(q.seconds * c.fps)); double way = 0, angle = 0; std::vector<V3> was; bool down[2] = { true, true }; if (part) q.dist.push_back(0);
+            for (int f = 0; f <= N; f++) {
+                const std::vector<V3> at = m.carryAll(m.pose(ci, std::min(q.seconds * 0.9999f, q.seconds * f / N)), ask); double low1[2] = { 1e9, 1e9 }; for (size_t k = 0; k < at.size(); k++) low1[k >= left] = std::min(low1[k >= left], at[k].y);
+                if (f) {
+                    double best = 1e9; for (size_t k = 0; k < at.size(); k++) best = std::min(best, std::max(at[k].y, was[k].y)); double z = 0, a = 0; int held = 0;   // (the corners that stay on the ground)
+                    for (size_t k = 0; k < at.size(); k++) if (std::max(at[k].y, was[k].y) < best + 0.15) { z += at[k].z - was[k].z; const double r = at[k].x * at[k].x + at[k].z * at[k].z; if (r > 1) a += (at[k].z * (at[k].x - was[k].x) - at[k].x * (at[k].z - was[k].z)) / r; held++; }
+                    way += z / std::max(1, held); angle += a / std::max(1, held); if (part) q.dist.push_back((float)std::max((double)q.dist.back(), back ? -way : way));
+                    for (int i = 0; i < 2; i++) { if (!down[i] && low1[i] < 0.35) { down[i] = true; q.events.push_back({ q.seconds * f / N, i ? "step_r" : "step_l" }); } else if (down[i] && low1[i] > 0.9) down[i] = false; }
+                } else for (int i = 0; i < 2; i++) down[i] = low1[i] < 0.35;
+                was = at;
+            }
+            if (turns) q.turn = (float)(angle * DEG / q.seconds); else if (!part) q.speed = (float)(way / q.seconds);
+        }
+        c.by[m.clips[ci].name] = q; done++;
+    }
+    return done;
+}
+
 // ---------------------------------------------------------------- one step
 static float wrapT(float t, float n) { t = std::fmod(t, n); return t < 0 ? t + n : t; }
 static double toward(double a, double b, double by) { return a < b ? std::min(b, a + by) : std::max(b, a - by); }

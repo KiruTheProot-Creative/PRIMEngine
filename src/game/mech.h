@@ -60,6 +60,9 @@ struct MechRig {                                         // the model's bones by
     const MeshModel* m = nullptr; int torso = -1, hips = -1, cockpit = -1, thigh[2] = { -1, -1 }, shin[2] = { -1, -1 }, foot[2] = { -1, -1 }; std::vector<int> socket, aim; std::vector<V3> sole[2]; std::vector<int> soleOf[2]; double leg[2] = { 0, 0 };
     void make(const MechDef& d, const MeshModel& model); bool legs() const { return thigh[0] >= 0 && shin[0] >= 0 && foot[0] >= 0 && thigh[1] >= 0 && shin[1] >= 0 && foot[1] >= 0; }
 };
+// clips that say nothing about themselves (no .json beside the model): how fast he goes, turns and when his feet land, measured from the clip -
+// the foot on the ground slides back as fast as he should go forward. Returns how many were measured
+int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c);
 struct Mech {
     enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land };
     V3 feet{ 0, 0, 0 }, vel{ 0, 0, 0 }; double heading = 0; bool onGround = true;   // heading: radians, 0 looks toward +Z
