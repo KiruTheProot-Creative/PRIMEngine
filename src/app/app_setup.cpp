@@ -1084,7 +1084,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             return;
         }
         if (k == VK_F4 && !repeat && !(GetAsyncKeyState(VK_MENU) & 0x8000)) { showHitbox = !showHitbox; if (playMode) Toast(showHitbox ? "Hitbox shown (F4 hides it)" : "Hitbox hidden"); return; }
-        if (k == 'V' && mechOn && playMode && !paused && !repeat) { mechCockpit = !mechCockpit; mechCamSet = false; return; }   // from behind <-> his cockpit
+        if (k == VK_F2 && mechOn && playMode && !paused && !repeat) { mechCockpit = !mechCockpit; mechCamSet = false; return; }   // from behind <-> his cockpit
         if (BossHealthKey(k)) return;
         if (k == VK_F3) { showF3 = !showF3; return; }
         if (k == VK_F1) { hideHud = !hideHud; return; }
