@@ -137,7 +137,7 @@ void App::UpdateHelpers(double dt) {
         animTime += dt;
         if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); ShifterTake(false); PacksClear(); enemyRt.clear(); enemyEyesFx.clear(); lumenLights.clear(); lumenFx.ps.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
-        { SlowTimer st{ this, "the hero's body (UpdateBody)" }; UpdateBody(dt); }
+        { SlowTimer st{ this, "the hero's body (UpdateBody)" }; if (mechOn) { bodyReady = false; MechPose(mech, mechDef, mechRig, mechPic); } else UpdateBody(dt); }
         { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
         CpuMark("game: enemies");
         { SlowTimer st{ this, "enemies (EnemiesStep)" }; ShifterStep(dt); PacksStep(dt); EnemiesStep(dt); } CodexStep(dt); SignStep(dt); CpuMark("game: objects touched");

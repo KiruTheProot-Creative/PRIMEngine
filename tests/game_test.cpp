@@ -21,6 +21,7 @@
 #include "../src/game/forest.h"
 #include "../src/game/objects.h"
 #include "../src/game/meshmodel.h"
+#include "../src/game/mech.h"
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
@@ -2575,7 +2576,7 @@ int main() {
         CHECK(count(m0, true) == 0 && count(m0, false) == 0 && count(m5, true) > 300 && e5 > 50 && e5 < 160 * 90 / 4 && count(m1, true) == 160 * 90,
               "burn: none at first, half way %d black and %d glowing, all black at the end", count(m5, true), e5);
         // the title burning in: nothing, then embers, then white letters
-        const Rgba& word = art.pics[TitleArt::Title]; std::vector<float> wf = wordBurnField(word.w, word.h, 5); Rgba w0, w5, w1;
+        TitleArt wordArt; TitleTexts wordText; wordText.title = "LIGHTKEEPER"; makeTitleArt(font, wordText, 1920, 1080, wordArt); const Rgba& word = wordArt.pics[TitleArt::Title]; std::vector<float> wf = wordBurnField(word.w, word.h, 5); Rgba w0, w5, w1;
         burnIn(word, 0, wf, w0); burnIn(word, 0.5f, wf, w5); burnIn(word, 1, wf, w1);
         int ink = 0, inkEnd = 0, orange = 0, shown0 = 0;
         for (int i = 0; i < word.w * word.h; i++) { if (word.px[i * 4 + 3] > 128) ink++; if (w1.px[i * 4 + 3] > 128 && w1.px[i * 4 + 2] == 255) inkEnd++; if (w5.px[i * 4 + 3] > 64 && w5.px[i * 4 + 2] < 150) orange++; if (w0.px[i * 4 + 3] > 0) shown0++; }
@@ -2734,6 +2735,22 @@ int main() {
         std::vector<double> a(18, 0.0), b(18, 0.0); a[3] = 170; b[3] = -170; b[0] = 10; MeshModel mm; mm.parts.resize(2); heroPoseMix(mm, a, b, 0.5f);
         bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
         CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
+    }
+    {   // a mech (E1): he walks at his clips' speed, his feet stay on the ground, his torso and guns keep their limits, he fires; his file
+        MeshModel body, gun; MechDef d; MechGun g; MechClips c; demoMech(body, gun, d, g, c); MechBook book; book.mechs.push_back(d); book.guns.push_back(g); book.use = d.name; MechRig rig; rig.make(d, body);
+        CHECK(rig.legs() && d.sockets.size() == 2 && d.zones.size() >= 3, "mech: legs found, %d sockets, %d damage zones", (int)d.sockets.size(), (int)d.zones.size());
+        for (int land = 0; land < 2; land++) {   // flat; a hill of one in five
+            auto h = [&](double z) { return land ? std::max(0.0, z - 6) * 0.2 : 0.0; }; Mech a; a.place({ 0, 0, 0 }, 0); MechOrders o; o.hasAim = true; double sink = 0, way = 0; int shots = 0, stepsN = 0; float most = 0;
+            auto run = [&](double sec) { for (int k = 0; k < (int)(sec * 60); k++) { a.step(d, rig, c, book, o, 1 / 60.0, [&](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); if (at.y <= h(at.z) + 0.3) { at.y = h(at.z); v.y = 0; on = true; } else on = false; return at; },
+                    [&](double, double z, double, double& y, V3& n) { y = h(z); n = normalize(V3{ 0, 1, land && z > 6 ? -0.2 : 0.0 }); return true; });
+                shots += (int)a.shots.size(); for (auto& e : a.events) stepsN += e == "step_l" || e == "step_r"; most = std::max(most, std::fabs(a.torso)); for (int f = 0; f < 2; f++) if (a.foot[f].down) { std::vector<std::pair<int, V3>> ask; for (size_t q = 0; q < rig.sole[f].size(); q++) ask.push_back({ rig.soleOf[f][q], rig.sole[f][q] }); double lo = 9; for (const V3& q : body.carryAll(a.pose, ask, &a.reach)) { const V3 w = a.toWorld(d, q); lo = std::min(lo, w.y - h(w.z)); } sink = std::max(sink, std::fabs(lo)); } } };
+            o.aim = { 0, 6, 200 }; run(0.5); o.go = 1; run(4); way = a.feet.z; o.go = 0; run(1); CHECK(way > 8 && stepsN >= 4 && std::fabs(a.feet.x) < 0.01, "mech: %.1f blocks and %d steps in 4 s of walking", way, stepsN);
+            CHECK(sink < 0.7, "mech: his standing foot at most %.2f blocks off the %s", sink, land ? "hill" : "flat floor"); const V3 was = a.feet; o.go = -1; run(2); CHECK(a.feet.z < was.z - 2, "mech: backwards %.1f blocks", a.feet.z - was.z); o.go = 0; run(1);
+            const double h0 = a.heading; o.turn = 1; run(1); o.turn = 0; CHECK(a.heading > h0 + 0.2, "mech: turning right, %.2f", a.heading - h0); run(1);
+            o.aim = a.feet - a.fwd() * 100; run(3); CHECK(most <= d.torsoMax + 0.01 && most > d.torsoMax - 5, "mech: his torso stops at %.0f degrees", (double)most); o.aim = a.feet + a.fwd() * 100 + V3{ 0, 300, 0 }; run(2); CHECK(a.pitch[0] <= d.sockets[0].up + 0.01f && a.pitch[0] > d.sockets[0].up - 2, "mech: his guns stop at %.0f degrees", (double)a.pitch[0]);
+            shots = 0; o.fire[0] = o.fire[1] = true; run(3); const int fired = shots; o.fire[0] = o.fire[1] = false; run(0.2); shots = 0; run(1); CHECK(fired > 10 && shots == 0, "mech: %d shots in 3 s, %d after letting go", fired, shots);
+        }
+        MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");
     }
     {   // the title timed to another theme: the series on its hit, LIGHTKEEPER on the next, the menu with the swell; saved with the game
         GameSettings g; TitleState s; s.times.timeTo(g.titleBloom, g.titleBurnIn, g.titleMenuIn);

@@ -65,6 +65,7 @@ struct MeshModel {
     V3 jointRest(int part) const;                     // where a part's joint is at rest (file units): Blockbench keeps it as the pivot, FBX in the part's move from its parent
     V3 partPoint(const std::vector<double>& pose, int part) const;
     std::vector<V3> partCarry(const std::vector<double>& pose, int part, const std::vector<V3>& pts, const std::vector<char>* ikOn = nullptr, const std::vector<MeshReach>* reach = nullptr) const;   // points (file units, at rest) carried along with a part, in that pose (a sword in a hand)   // where a part's turning point is in that pose (a socket, a grip, an IK target)
+    std::vector<V3> carryAll(const std::vector<double>& pose, const std::vector<std::pair<int, V3>>& pts, const std::vector<MeshReach>* reach = nullptr) const;   // many points at once, each with its own part
     int openingClip(bool closing = false) const;     // "open", or one with that word in its name ("chest open"); closing: the same for "close"; -1: none
     float lidFront() const;                          // a chest's front, across from its lid's hinge: how far round from +Z (0, 90, 180 or -90 degrees)
     bool restClosed();                               // something that only opens and closes, built standing open: at rest as its opening begins. True: it was changed

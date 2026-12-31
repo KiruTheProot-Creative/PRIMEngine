@@ -143,7 +143,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     case Loop: {
         const MechClipInfo *a = info(clip), *b = back ? nullptr : info("mech_run"); run = (float)toward(run, o.run && b && want > 0 ? 1 : 0, dt / 0.35); const float r = b ? run : 0; const float L = a ? a->seconds : 1, LR = b ? b->seconds : 1;
         const float rate = ((1 - r) / L + r / LR) * slow, p0 = t / L, p1 = p0 + rate * fdt; speed = ((a ? a->speed : 0) * (1 - r) + (b ? b->speed : 0) * r) * slow; t = wrapT(p1, 1) * L;
-        if (want == (back ? -1 : 1) && press < 0.5f) break;
+        still = want == (back ? -1 : 1) && press < 0.5f ? 0.f : still + fdt; if (still < 0.07f) break;   // (a key let go for a moment is nothing)
         // stopping: with the next foot that comes down (or the one that just did)
         const std::string s = back ? "mech_back_stop_" : r > 0.5f ? "mech_run_stop_" : "mech_walk_stop_"; const float p = t / L, h = p * 2, whole = std::floor(h), part = h - whole; const bool right = ((int)whole & 1) != (part > 0.6f);
         const std::string n = s + (right ? "r" : "l"); const MechClipInfo* q = info(n); if (!q) { go(Idle, "mech_idle", 0, 0.3f); break; }
@@ -187,10 +187,11 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     }
     // ---- his feet on the real ground: a foot that is down stays where it came down; his hips sink so both reach
     if (d.feetIK && rig.legs() && onGround && ground && move != Fall) {
-        double off[2] = { 0, 0 }; V3 ankle[2], turned = V3{ 0, 1, 0 };
+        double off[2] = { 0, 0 }; V3 ankle[2];
+        std::vector<std::pair<int, V3>> ask; for (int i = 0; i < 2; i++) { ask.push_back({ rig.foot[i], m.jointRest(rig.foot[i]) }); for (size_t c1 = 0; c1 < rig.sole[i].size(); c1++) ask.push_back({ rig.soleOf[i][c1], rig.sole[i][c1] }); }
+        const std::vector<V3> got = m.carryAll(pose, ask); size_t gi = 0;
         for (int i = 0; i < 2; i++) {
-            Foot& q = foot[i]; std::vector<V3> pts{ m.jointRest(rig.foot[i]) }; ankle[i] = toWorld(d, m.partCarry(pose, rig.foot[i], pts)[0]);
-            double least = 1e9; V3 mid{ 0, 0, 0 }; const size_t ns = rig.sole[i].size(); for (size_t c1 = 0; c1 < ns; c1++) { const V3 p = m.partCarry(pose, rig.soleOf[i][c1], { rig.sole[i][c1] })[0]; least = std::min(least, p.y); mid = mid + p * (1.0 / ns); }
+            Foot& q = foot[i]; ankle[i] = toWorld(d, got[gi++]); double least = 1e9; V3 mid{ 0, 0, 0 }; const size_t ns = rig.sole[i].size(), g0 = gi; for (size_t c1 = 0; c1 < ns; c1++) { const V3 p = got[gi++]; least = std::min(least, p.y); mid = mid + p * (1.0 / ns); }
             const bool down = ns && least < 0.45; const V3 now = ankle[i];
             if (down && !q.down) q.at = now + q.rest;             // (where it is when it comes down)
             if (down) { V3 off2 = q.at - now; off2.y = 0; const double l = length(off2), most = 5 * u; if (l > most) { off2 = off2 * (most / l); q.at = now + off2; } q.rest = off2; }
@@ -198,11 +199,15 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
             q.down = down; ankle[i] = now + q.rest;
             // the ground under it: the height in the middle of his sole, and how it leans
             V3 w = toWorld(d, mid) + q.rest, nn{ 0, 1, 0 }; double y = feet.y; if (!ground(w.x, w.z, feet.y + rig.leg[i] * u * 0.75, y, nn)) { y = feet.y; nn = V3{ 0, 1, 0 }; }
+            if (nn.y < 0.6) nn = V3{ 0, 1, 0 };
+            if (down) for (size_t c1 = 0; c1 < ns; c1++) {        // (no corner of it in the ground: on a step's edge it rests on the edge)
+                const V3 p = toWorld(d, got[g0 + c1]) + q.rest; double yc; V3 n2; if (!ground(p.x, p.z, feet.y + rig.leg[i] * u * 0.75, yc, n2)) continue;
+                const double plane = y - (nn.x * (p.x - w.x) + nn.z * (p.z - w.z)) / nn.y; if (yc > plane) y += std::min(yc - plane, 1.5 * d.scale / 4); }
             double ty = std::clamp(y - feet.y, -rig.leg[i] * u * 0.55, rig.leg[i] * u * 0.7);
-            q.off = down ? q.off + (ty - q.off) * std::min(1.0, dt * 22) : q.off + (std::max(ty, 0.0) * 1.0 + std::min(ty, 0.0) - q.off) * std::min(1.0, dt * 10); if (nn.y < 0.6) nn = V3{ 0, 1, 0 };
+            q.off = down ? q.off + (ty - q.off) * std::min(1.0, dt * 22) : q.off + (std::max(ty, 0.0) * 1.0 + std::min(ty, 0.0) - q.off) * std::min(1.0, dt * 10); 
             q.n = normalize(q.n + (nn - q.n) * std::min(1.0, dt * (down ? 16 : 6))); off[i] = q.off;
         }
-        (void)turned; const double low2 = std::min(off[0], off[1]), high = std::max(off[0], off[1]); double h = low2 + (high - low2) * 0.12; hip += (h - hip) * std::min(1.0, dt * 9);
+        const double low2 = std::min(off[0], off[1]), high = std::max(off[0], off[1]); double h = low2 + (high - low2) * 0.12; hip += (h - hip) * std::min(1.0, dt * 9);
         if (rig.hips >= 0) pose[rig.hips * 9 + 1] += hip / u;
         for (int i = 0; i < 2; i++) { MeshReach r; r.root = rig.thigh[i]; r.mid = rig.shin[i]; r.end = rig.foot[i]; V3 w = ankle[i]; w.y += off[i]; r.target = toModel(d, w); r.weight = 1; r.keep = true; const V3 a = toModel(d, feet + foot[i].n); r.up = normalize(a); reach.push_back(r); }
     } else { hip *= std::exp(-dt * 8); for (Foot& q : foot) { q.down = false; q.rest = V3{ 0, 0, 0 }; q.off *= std::exp(-dt * 8); } if (rig.hips >= 0) pose[rig.hips * 9 + 1] += hip / u; }
@@ -233,6 +238,36 @@ bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int s, c
     if (!rig.m || s >= (int)rig.socket.size() || rig.socket[s] < 0) return false; const ModelFrame f = gun.frame(); std::vector<V3> p;
     for (V3 e : { V3{ 0, 0, 0 }, V3{ 1, 0, 0 }, V3{ 0, 1, 0 }, V3{ 0, 0, 1 } }) { const V3 b = f.pivot + e; p.push_back(a.gunRest(d, rig, s, g, V3{ b.x / gun.unitScale + gun.lo.x, b.y / gun.unitScale + gun.lo.y, b.z / gun.unitScale + gun.lo.z })); }
     p = rig.m->partCarry(a.pose, rig.socket[s], p, nullptr, &a.reach); const V3 w[4] = { a.toWorld(d, p[0]), a.toWorld(d, p[1]), a.toWorld(d, p[2]), a.toWorld(d, p[3]) }; return asObject(gun.name, f, w, out);
+}
+
+// ---------------------------------------------------------------- a stand-in made of plain boxes, with clips worked out here
+void demoMech(MeshModel& m, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c) {
+    m = MeshModel{}; gun = MeshModel{}; m.name = "demo_mech"; gun.name = "demo_gun"; m.unitScale = gun.unitScale = 1.0 / 16;
+    auto part = [](MeshModel& q, const char* n, int up, V3 piv) { MeshPart p{}; p.name = n; for (int i = 0; i < 16; i++) p.parent[i] = i % 5 == 0; for (int k = 0; k < 3; k++) { p.t[k] = p.r[k] = p.pre[k] = 0; p.s[k] = 1; } p.pivot[0] = piv.x; p.pivot[1] = piv.y; p.pivot[2] = piv.z; p.parentPart = up; q.parts.push_back(p); return (int)q.parts.size() - 1; };
+    auto box = [](MeshModel& q, int p, V3 a, V3 b, int col) {
+        static const int F[6][4][3] = { { { 1, 0, 0 }, { 1, 1, 0 }, { 1, 1, 1 }, { 1, 0, 1 } }, { { 0, 0, 1 }, { 0, 1, 1 }, { 0, 1, 0 }, { 0, 0, 0 } }, { { 0, 1, 0 }, { 0, 1, 1 }, { 1, 1, 1 }, { 1, 1, 0 } }, { { 0, 0, 1 }, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 } }, { { 1, 0, 1 }, { 1, 1, 1 }, { 0, 1, 1 }, { 0, 0, 1 } }, { { 0, 0, 0 }, { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } } };
+        static const float N[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+        for (int f = 0; f < 6; f++) { const uint32_t i0 = (uint32_t)q.raw.size(); for (int k = 0; k < 4; k++) { MeshVert v{}; const int* e = F[f][k]; v.p[0] = (float)(e[0] ? b.x : a.x); v.p[1] = (float)(e[1] ? b.y : a.y); v.p[2] = (float)(e[2] ? b.z : a.z); v.uv[0] = (col + 0.5f) / 4; v.uv[1] = 0.5f; for (int j = 0; j < 3; j++) v.n[j] = N[f][j]; q.raw.push_back(v); q.vpart.push_back((uint16_t)p); }
+            const MeshVert &A = q.raw[i0], &B = q.raw[i0 + 1], &C = q.raw[i0 + 2]; const V3 x = cross(V3{ (double)B.p[0] - A.p[0], (double)B.p[1] - A.p[1], (double)B.p[2] - A.p[2] }, V3{ (double)C.p[0] - A.p[0], (double)C.p[1] - A.p[1], (double)C.p[2] - A.p[2] }); const bool ok = x.x * N[f][0] + x.y * N[f][1] + x.z * N[f][2] > 0;
+            for (int t : { 0, 1, 2, 0, 2, 3 }) q.idx.push_back(i0 + t); if (!ok) { const size_t n = q.idx.size(); std::swap(q.idx[n - 2], q.idx[n - 1]); std::swap(q.idx[n - 5], q.idx[n - 4]); } } };
+    for (MeshModel* q : { &m, &gun }) { q->tw = 4; q->th = 1; q->tex = { 60, 110, 70, 255, 70, 72, 78, 255, 150, 150, 155, 255, 220, 170, 60, 255 }; }
+    const int root = part(m, "root", -1, { 0, 0, 0 }), hips = part(m, "hips", root, { 0, 19, 0 }); int th[2], sh[2], ft[2];
+    for (int i = 0; i < 2; i++) { const double x = i ? -4.5 : 4.5; const std::string s = i ? "r_" : "l_"; th[i] = part(m, (s + "thigh").c_str(), hips, { x, 18, 0 }); sh[i] = part(m, (s + "shin").c_str(), th[i], { x, 11, 5 }); ft[i] = part(m, (s + "foot").c_str(), sh[i], { x, 3, 0 });
+        box(m, th[i], { x - 1.5, 10, 0 }, { x + 1.5, 19, 4 }, 0); box(m, sh[i], { x - 1, 3, 1 }, { x + 1, 11, 5 }, 1); box(m, ft[i], { x - 2, 0, -5 }, { x + 2, 3, 2 }, 0); }
+    const int ta = part(m, "torso_aim", hips, { 0, 22, 0 }), to = part(m, "torso", ta, { 0, 22, 0 }); box(m, hips, { -3, 17, -2 }, { 3, 21, 3 }, 1); box(m, to, { -5, 22, -5 }, { 5, 34, 6 }, 0); box(m, to, { -2.5, 28, -5.5 }, { 2.5, 32, -5 }, 3); part(m, "cockpit", to, { 0, 30, -3 });
+    for (int i = 0; i < 2; i++) { const double x = i ? -5 : 5; const std::string s = i ? "r_" : "l_"; const int a = part(m, (s + "aim").c_str(), to, { x, 30, 1 }); part(m, (s + "socket").c_str(), a, { x + (i ? -1 : 1), 30, 1 }); box(m, a, { x - 1, 28, -1 }, { x + 1, 32, 3 }, 1); }
+    const int gg = part(gun, "gun", -1, { 0, 0, 0 }), gb = part(gun, "barrels", gg, { 0, 0, -4 }); part(gun, "muzzle", gb, { 0, 0, -16 }); box(gun, gg, { -2, -2, -4 }, { 2, 2, 4 }, 1); for (int k = 0; k < 4; k++) { const double x = k & 1 ? 1 : -1, y = k & 2 ? 1 : -1; box(gun, gb, { x - 0.5, y - 0.5, -16 }, { x + 0.5, y + 0.5, -4 }, 2); }
+    // his clips: the feet go back at the walking speed while they are down, and swing forward in between (a two-bone leg worked out for every frame)
+    c = MechClips{}; const double h1 = std::hypot(7.0, 5.0), h2 = std::hypot(8.0, 5.0);
+    auto clip = [&](const char* n, int frames, double stride, double lift, int turn, bool loop) {
+        AnimClip a; a.name = n; a.length = frames / 24.f; for (int i = 0; i < 2; i++) for (int j = 0; j < 3; j++) { AnimTrack t; t.part = j == 0 ? th[i] : j == 1 ? sh[i] : ft[i]; t.prop = 1; t.axis = 0;
+            for (int f = 0; f <= frames; f++) { double p = (double)f / frames + (i ? 0.5 : 0); p -= std::floor(p); const double z = p < 0.5 ? -stride * (0.25 - p) * 2 : -stride * (p - 0.75) * 2, y = p < 0.5 ? 0 : lift * std::sin((p - 0.5) * 2 * 3.14159265); // (down for half of it)
+                const double dz = z, dy = 3 + y - 18, L = std::clamp(std::hypot(dz, dy), 1.0, h1 + h2 - 0.01), base = std::atan2(dz, -dy), A = std::acos(std::clamp((h1 * h1 + L * L - h2 * h2) / (2 * h1 * L), -1.0, 1.0)), t1 = base + A, kz = h1 * std::sin(t1), ky = -h1 * std::cos(t1), t2 = std::atan2(dz - kz, -(dy - ky)), r1 = std::atan2(5.0, 7.0), r2 = std::atan2(-5.0, 8.0);
+                const double a1 = -(t1 - r1), a2 = -(t2 - r2) - a1; t.time.push_back(f / 24.f); t.value.push_back((float)((j == 0 ? a1 : j == 1 ? a2 : -(a1 + a2)) * DEG)); }
+            a.tracks.push_back(t); }
+        m.clips.push_back(a); MechClipInfo q; q.seconds = a.length; q.loop = loop; q.speed = turn || stride == 0 ? 0.f : (float)(stride / 2 / (a.length / 2) * 1.0) * 2; q.turn = turn * 50.f; if (stride != 0 || turn) { q.events.push_back({ 0.f, "step_l" }); q.events.push_back({ a.length / 2, "step_r" }); } c.by[n] = q; };
+    clip("mech_idle", 24, 0, 0, 0, true); clip("mech_walk", 28, 12, 4, 0, true); clip("mech_run", 18, 18, 5, 0, true); clip("mech_back", 28, -9, 3, 0, true); clip("mech_turn_l", 18, 0, 2, 1, true); clip("mech_turn_r", 18, 0, 2, -1, true); clip("mech_fall", 24, 0, 3, 0, true);
+    m.update(); gun.update(); d = MechDef{}; d.name = "Demo"; d.model = m.name; d.guess(m); g = MechGun{}; g.name = "Demo gun"; g.modelL = g.modelR = gun.name; for (MechSocket& s : d.sockets) s.gun = g.name;
 }
 
 } // namespace mc

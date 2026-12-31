@@ -738,7 +738,7 @@ void App::SurfacesTab() {
 
 void App::UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumped) {
         Surface* sf = playMode ? SurfaceUnder() : nullptr;
-        if (!playMode || paused) return;   // (paused: no steps - the game stands still behind a pop-up or the menu)
+        if (!playMode || paused || mechOn) return;   // (a mech steps in app_mech.cpp; paused: no steps - the game stands still behind a pop-up or the menu)
         auto both = [&](SoundSet& own, SoundSet Surface::* layer, float v) {   // the character's own, and the surface's on top (or instead)
             bool has = sf && !(sf->*layer).empty();
             if (!has || !sf->replace) PlaySoundIn(SND_MOVEMENT, own, v);

@@ -344,7 +344,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         aspect = (float)rw / rh; camPos = player.eye();
         V3 f = player.forward();
         const bool helmetView = false;   // (no visor: a third-person game - its glass, drops and looks are off)
-        if (playMode && !player.flying) HeroCamera(camPos, f);   // the hero, seen from behind
+        if (playMode && !player.flying) { if (mechOn) MechCamera(camPos, f); else HeroCamera(camPos, f); }   // the hero, seen from behind
         float finFov = settings.fov; if (playMode && !player.flying) FinisherCamera(camPos, f, finFov);   // (a finisher: Lorey's camera)
         if (playMode && camShake > 0.001f && settings.screenShake > 0) {   // event cards, breaking things: the view shakes
             double k = std::min(1.5, (double)camShake) * settings.screenShake, tt = animTime;

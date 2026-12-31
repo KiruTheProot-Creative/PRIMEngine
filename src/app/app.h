@@ -46,6 +46,7 @@
 #include "../game/archery.h"
 #include "uikit.h"
 #include "../game/meshmodel.h"
+#include "../game/mech.h"
 #include "../game/platform.h"
 #include "../game/particles.h"
 #include "../game/events.h"
@@ -778,7 +779,8 @@ struct App {
     bool Playing() const;
     // ZS-Engine (Zelda Souls): the engine for a third-person action RPG, made from PRIMEngine - the Metroid parts are gone (the HUD, menus,
     // screens, the map, enemies, cutscenes come back rebuilt for it)
-    static constexpr const char* kEngineName = "ZS-Engine";
+    static constexpr const char* kEngineName = "E1-Engine";
+    static constexpr bool kE1 = true;   // the mech game: the fantasy game's windows and menus stay out of sight (their code is still here, shared)
     static inline const ReplayFrame* replayHeld = nullptr;   // a replay playing back: the keys it held now (instead of the keyboard and mouse)
     static bool Down(int vk) { if (replayHeld) return replayHeld->held(vk); return (GetAsyncKeyState(vk) & 0x8000) != 0; }
     bool ActDown(Act a) const { return settings.keys.down(a, &App::Down) || PadActDown(a); }   // the player's keys and controller (Options > Controls)
@@ -1652,6 +1654,22 @@ struct App {
     void UpdatePlayerSounds(double dt, bool landed, float fallSpeed, bool jumped);
 
     // ---- screenshots: walk with these keys
+    // ---- the mech (E1; app_mech.cpp)
+    struct MechTracer { V3 from, dir; double len = 0; float t = 0; bool heavy = false; };
+    struct MechGlow { V3 at; float t = 0, range = 8, k = 2; };                    // a muzzle's flash, an impact's
+    struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; };
+    MechBook mechBook; bool mechDirty = false, mechWin = false, mechOn = false, mechCockpit = false, mechCamSet = false, mechDemoFire = false; MechClips mechDemo;   // mechOn: he is driven now, instead of a hero
+    MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
+    V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0;
+    std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
+    void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
+    void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
+    void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
+    void MechCamera(V3& eye, V3& fwd); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
+    int edSel = 0, edGun = -1, edGo = 0, edZone = -1; bool edFire[2] = { false, false }, edMarks = true, mechPicOn = false; float edAimYaw = 0, edAimPitch = 0, edYaw = 0.7f, edPitch = 0.25f, edDist = 1, edFlash[2] = { 0, 0 };
+    std::string edFor, edModelWas; Mech edMech; MechRig edRig; MechClips edClips; MechPicture edPic; ImVec2 mechPicWant{ 0, 0 }; int mechPicW = 0, mechPicH = 0; V3 mechPicEye{ 0, 0, 0 }; XMMATRIX mechPicVP = XMMatrixIdentity();
+    ComPtr<ID3D11RenderTargetView> mechPicRTV; ComPtr<ID3D11ShaderResourceView> mechPicSRV; ComPtr<ID3D11DepthStencilView> mechPicDSV;
+
     bool demoDrive = false; Controls demoCtl;   // screenshots: walk with these keys
     static constexpr int TAG_MUSIC = 12;
     // ---- music: one plays, the one before fades out

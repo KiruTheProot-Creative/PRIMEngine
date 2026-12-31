@@ -910,6 +910,7 @@ int App::RunQuickLook() {
                     Log("machines: " + (bad.empty() ? std::string("stairs go where each button says, plates hold the gate, the lift comes back by itself, the card sees it: yes") : "FAILED:" + bad)); if (!bad.empty()) titleProblem = "buttons and machines didn't work:" + bad;
                     events = keepEv; inv.taken = keepTaken; turnPlace.clear(); turnWait.clear(); pressT.clear(); plateDown.clear(); useAnim.clear(); doorGpu.clear(); evHeld.erase(gt.id); evRun.flags.erase("t-solved"); objects.resize(n0); ContraptionsStop(); RebuildSolids(); player.feet = home; player.vel = { 0, 0, 0 };
                 }
+                if (playMode) { const std::string bad = MechSelfTest(n); if (!bad.empty()) titleProblem = "the mech:" + bad; }
                 if (playMode) {   // through a loading zone into another map: in, black, loaded, out of the zone that leads back
                     const std::string from = CurrentWorld(), other = "Zone test"; { WorldInfo wi; wi.name = other; wi.layers = { { "grass", 1 }, { "stone", 3 } }; std::string dir = WorldsDir() + "/" + other; wi.save(dir);
                         WorldObject z; z.id = 1; z.model = "@loadzone"; ApplyPreset(z); z.name = "Way back"; z.pos = { 8.5, 0, 8.5 }; z.yaw = 90; z.teleport.world = from; saveObjects(dir + "/objects.txt", { z }); }
@@ -1603,7 +1604,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             if (shapeMenu) ShapeMenu();
             if (brushMenu) BrushMenu();
             ModelViewer();
-            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow(); EnemiesWindow(); LogWindow();
+            PlayerEditor(); ScreensEditor(); ItemsWindow(); QuestsWindow(); SpellsWindow(); SkillTreesWindow(); MapEditorWindow(); NpcsWindow(); EnemiesWindow(); LogWindow(); MechWindow();
             GeneratorWindow(); AudioEditor(); CookWindow(); BuildWindow(); BenchWindow(); DrawVrEyes();
         } else {
             DrawHud(ImGui::GetForegroundDrawList()); ZoneCover(ImGui::GetForegroundDrawList());
@@ -1627,7 +1628,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
             vrEye = -1;
         }
         else if (screen == Screen::Game && rw > 0 && (!titleOn || titleWorldOn)) RenderWorld(ev || dsFrame ? sceneRTV.Get() : backRTV.Get());   // (the title's fog covers it all: no world behind it, unless the title has one)
-        if (ev) RenderViewer();
+        if (ev) { RenderViewer(); RenderMechPicture(); }
         RenderMenuHero((float)dt);   // (the hero in the Inventory tab)
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
         if (screen != Screen::Game || ev || (titleOn && !titleWorldOn)) ctx->ClearRenderTargetView(backRTV.Get(), bg);

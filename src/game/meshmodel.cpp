@@ -557,6 +557,10 @@ std::vector<V3> MeshModel::partCarry(const std::vector<double>& pose, int part, 
     for (V3 p : pts) out.push_back(fbx::point(mv[part], p));
     return out;
 }
+std::vector<V3> MeshModel::carryAll(const std::vector<double>& pose, const std::vector<std::pair<int, V3>>& pts, const std::vector<MeshReach>* reach) const {
+    std::vector<V3> out; out.reserve(pts.size()); if (pose.size() != parts.size() * 9) { for (const auto& p : pts) out.push_back(p.second); return out; }
+    const std::vector<fbx::M4> mv = partMoves(*this, pose, nullptr, reach); for (const auto& p : pts) out.push_back(p.first >= 0 && p.first < (int)mv.size() ? fbx::point(mv[p.first], p.second) : p.second); return out;
+}
 std::vector<PartBox> MeshModel::partBoxes(const std::vector<double>& pose, const std::vector<char>* ikOn, const std::vector<MeshReach>* reach) const {
     std::vector<PartBox> out; if (parts.empty() || vpart.size() != raw.size() || pose.size() != parts.size() * 9) return out;
     std::vector<V3> lo1(parts.size(), V3{ 1e30, 1e30, 1e30 }), hi1(parts.size(), V3{ -1e30, -1e30, -1e30 });

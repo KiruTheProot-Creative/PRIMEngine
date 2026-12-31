@@ -142,7 +142,7 @@ void App::DrawHud(ImDrawList* dl) {
             dl->AddRectFilled(ImVec2(m.x - 9, m.y - 1), ImVec2(m.x + 9, m.y + 1), IM_COL32(240, 240, 240, 220));
             dl->AddRectFilled(ImVec2(m.x - 1, m.y - 9), ImVec2(m.x + 1, m.y + 9), IM_COL32(240, 240, 240, 220));
         }
-        if (playMode) { PlayHud(dl); return; }
+        if (playMode) { if (mechOn) { if (!paused && !menuOn) MechHud(dl); } else PlayHud(dl); return; }
         int slots = toolMode ? 11 : 9;   // (tools: eleven - the forest is on 0, contraptions after it)
         float s = 44 * settings.uiScale, W = slots * s; ImVec2 o(vx + (cw - W) * 0.5f, vy + ch - s - 10);   // hotbar
         dl->AddRectFilled(ImVec2(o.x - 3, o.y - 3), ImVec2(o.x + W + 3, o.y + s + 3), toolMode ? IM_COL32(30, 20, 50, 170) : IM_COL32(0, 0, 0, 140), 3);
@@ -335,7 +335,7 @@ void App::SettingsWindow() {   // the editor's window: the same options as the i
 void App::LoadProjectData() {   // every file the project keeps its settings in (each window saves its own); read again when the project opens
         // (the ZS-Engine clean-up took this out with the Metroid HUD: these were saved but never read back - lost at each restart)
         const std::string& d = projectDir;
-        LoadItems(); LoadQuests(); LoadSpells(); LoadSkillTrees(); LoadNpcs(); LoadEnemies();
+        LoadItems(); LoadQuests(); LoadSpells(); LoadSkillTrees(); LoadNpcs(); LoadEnemies(); LoadMechs();
         playerSounds = PlayerSounds{}; loadPlayerSounds(d + "/player_sounds.txt", playerSounds);
         materials = Materials{}; loadMaterials(d + "/materials.txt", materials); matsDirty = true;
         surfaces = SurfaceSet{}; if (!loadSurfaces(d + "/surfaces.txt", surfaces)) surfaces = defaultSurfaces();
@@ -451,6 +451,7 @@ void App::StartPlay(bool grabMouse) {
         {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
+        mechOn = false; mechHintT = 0;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         if (shotDir.empty()) SaveWorld();   // (while he plays there is no autosave: it was a hitch every minute)
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false; shifterMem.clear(); habits = Habits{}; shiftMore = 0; shiftRun = ShifterRun{}; shiftRun.rng = GetTickCount() | 1; shiftZone.clear(); shiftTries = -1; objects.reserve(objects.size() + 64); if (std::any_of(info.zones.begin(), info.zones.end(), [](const EnvZone& z) { return z.dark && z.shifter; })) ShifterReady();   // (made now, while it loads, not when it first appears)
@@ -477,7 +478,7 @@ void App::StartPlay(bool grabMouse) {
 void App::StopPlay(bool quitBuilt) {
         SlowTimer slow{ this, "stopping play" };
         if (!playMode) return;
-        menuOn = shrineOpen = false; menuHeld = MenuHeld{}; talk = TalkState{};
+        MechStop(); menuOn = shrineOpen = false; menuHeld = MenuHeld{}; talk = TalkState{};
         StopRecording(true);   // (recording a replay: stopping play ends it - kept)
         if (bench.replay && (bench.on || bench.loading)) { bench.on = bench.loading = false; replayHeld = nullptr; weather.autoChange = playWeatherAuto; Toast("Replay benchmark stopped"); }   // (stopped by hand: no report)
         if (gameOnly && quitBuilt) { PostMessageA(hwnd, WM_CLOSE, 0, 0); return; }   // (a built game: stopping is quitting)
@@ -1110,20 +1111,21 @@ void App::Toolbar() {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 5));
         if (ImGui::BeginViewportSideBar("##toolbar", vp, ImGuiDir_Up, ImGui::GetFrameHeight() + 10, fl)) {
             if (PlayButton(false)) StartPlay();
+            if (kE1) { ImGui::SameLine(); if (ImGui::Button("Mech")) mechWin = !mechWin; if (ImGui::IsItemHovered()) ImGui::SetTooltip("The mechs: model, sockets, guns, damage zones - with a live picture"); }
             ImGui::SameLine(); if (ImGui::Button("Player")) { playerEdOpen = !playerEdOpen; focusPlayerEd = playerEdOpen; }
             ImGui::SameLine(); if (ImGui::Button("Screens")) { screensOpen = !screensOpen; focusScreens = screensOpen; }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The title screen, pause menu, options and HUD: their sounds");
-            ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
+            if (!kE1) { ImGui::SameLine(); if (ImGui::Button("Item maker")) itemsWin = !itemsWin;
             ImGui::SameLine(); if (ImGui::Button("NPCs")) npcWin = !npcWin;
-            ImGui::SameLine(); if (ImGui::Button("Enemies")) enemyWin = !enemyWin;
+            ImGui::SameLine(); if (ImGui::Button("Enemies")) enemyWin = !enemyWin; }
             ImGui::SameLine(); if (ImGui::Button("Log")) logWin = !logWin;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The NPCs: their look, home and bed, their day and what they say");
             ImGui::SameLine(); if (ImGui::Button("Map")) { mapEdWin = !mapEdWin; if (mapEdWin) { mapEdQueued = 0; mapEdQueue.clear(); } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("The map editor: the whole world from above; mark areas (houses, shops ...), paths and names - shown on the in-game map");
-            ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
+            if (!kE1) { ImGui::SameLine(); if (ImGui::Button("Quests")) questsWin = !questsWin;
             ImGui::SameLine(); if (ImGui::Button("Spells")) spellsWin = !spellsWin;
             ImGui::SameLine(); if (ImGui::Button("Skill trees")) skillsWin = !skillsWin;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("The game's items: weapons, armor, potions ... their size in the pack, numbers, icons; what a new game starts with"); }
             ImGui::SameLine(); if (ImGui::Button("Cook")) { cookOpenW = !cookOpenW; focusCook = cookOpenW; if (cookOpenW) { cookMapX0 = (int)std::floor(camPos.x) - COOKMAP / 2; cookMapZ0 = (int)std::floor(camPos.z) - COOKMAP / 2; cookY0 = (int)std::floor(camPos.y) - 64; cookY1 = (int)std::floor(camPos.y) + 96; cookLayer = (int)std::floor(camPos.y) + 1; cookMapDirty = true; } }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cooking for export: a map of the world from above, pick the chunks, Test-cook");
             ImGui::SameLine(); if (ImGui::Button(bench.on || bench.loading ? "Benchmark ..." : "Benchmark") && !bench.on && !bench.loading) ImGui::OpenPopup("flatbench");

@@ -1,0 +1,234 @@
+// app_mech.cpp : part of App (app.h) - the mech (E1): driving him in play, his camera, his guns' shots, what the pilot sees, and the Mech
+// editor with its live picture. What he does is worked out in src/game/mech.cpp.
+#include "app.h"
+
+static const double kDeg = 180 / 3.14159265358979;
+
+// ---------------------------------------------------------------- the project's mechs
+void App::LoadMechs() {
+        mechBook = MechBook{}; std::string t; if (vfsRead(projectDir + "/mechs.txt", t)) mechBook.read(t); mechDirty = false; mechFor.clear(); edFor.clear(); edSel = 0; edGun = -1;
+        if (!mechBook.mechs.empty()) LogI("Mechs: " + std::to_string(mechBook.mechs.size()) + ", guns: " + std::to_string(mechBook.guns.size()));
+    }
+void App::SaveMechs() { if (projectDir.empty()) return; std::ofstream f(fs::u8path(projectDir + "/mechs.txt"), std::ios::binary); f << mechBook.text(); mechDirty = false; mechFor.clear(); }
+bool App::MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was) {   // his bones and clips, worked out again when he is another one
+        auto mi = meshModels.find(d.model); if (mi == meshModels.end() || mi->second.parts.empty()) return false;
+        std::string key = d.name + "|" + d.model + "|" + d.clips + "|" + std::to_string((size_t)&mi->second) + "|" + std::to_string(mi->second.raw.size()); for (const MechSocket& s : d.sockets) key += "|" + s.bone + "," + s.aim; key += d.torso + d.hips + d.cockpit; for (const MechLeg& l : d.leg) key += l.thigh + l.shin + l.foot;
+        if (key == was) return true; was = key; rig.make(d, mi->second); c = MechClips{};
+        if (mechDemo.by.size() && d.name == "Demo") c = mechDemo; else { std::string t; if (!d.clips.empty() && vfsRead(projectDir + "/" + d.clips, t) && !c.parse(t)) LogW("The mech's clips could not be read: " + d.clips); }
+        return true;
+    }
+bool App::MechActive() { const MechDef* d = playMode ? mechBook.played() : nullptr; if (!d || !MechReady(*d, mechRig, mechClips, mechFor)) return false; mechDef = *d; return true; }
+void App::MechStart() {   // play begins (or he comes back at the spawn)
+        mech.place(player.feet, player.yaw); mechCamSet = false; mechTracers.clear(); mechFlash.clear(); mechHintT = 12; MechQuiet(); mechOn = true;
+    }
+void App::MechQuiet() { for (auto& v : mechGunV) { if (v) StopVoice(v); v = nullptr; } }
+void App::MechStop() { MechQuiet(); if (mechOn) mechPic.ok = false; mechOn = false; mechTracers.clear(); mechFlash.clear(); }
+void App::MechSize() {   // the engine's player is his box: the camera, zones and loading go by it
+        const double k = mechDef.scale / 4; player.halfW = 1.25 * k; player.height = 8.2 * k; player.eyeH = 7.4 * k; player.stepH = 1.2 * k;
+    }
+
+// ---------------------------------------------------------------- driving him
+void App::MechDrive(const Controls& c, double dt) {
+        if (!mechOn || length(mech.feet - player.feet) > 3 * mechDef.scale) MechStart();   // (put somewhere else: a spawn, a teleporter)
+        MechSize(); MechOrders o; o.go = c.stick ? c.stickY : (float)(c.forward - c.back); if (c.stick && std::fabs(o.go) < 0.3f) o.go = 0; o.turn = c.stick ? (float)c.stickX : (float)(c.right - c.left); o.run = c.sprint;
+        if (play.dead()) o = MechOrders{};
+        const V3 look = player.forward(); const double skip = std::max(0.0, dot(mech.feet + V3{ 0, 6 * mechDef.scale / 4.0, 0 } - mechEye, look)) + 1.5 * mechDef.scale; Hit h;   // (from behind him: past himself)
+        const V3 from = mechEye + look * (mechCockpit ? 3.0 : skip); mechAim = from + look * 400; if (world->raycast(from, look, 400, h)) mechAim = V3{ h.px, h.py, h.pz }; o.aim = mechAim; o.hasAim = !play.dead();
+        const bool mine = Playing() && GetForegroundWindow() == hwnd && !menuOn; if (mine) { o.fire[0] = Down(VK_LBUTTON) || pad.down(PadButton::LeftTrigger); o.fire[1] = Down(VK_RBUTTON) || pad.down(PadButton::RightTrigger); } if (demoDrive) { o.fire[0] = mechDemoFire; o.fire[1] = mechDemoFire; }
+        for (size_t s = 0; s < mechDef.sockets.size() && s < 2; s++) if (!mechDef.sockets[s].left) std::swap(o.fire[0], o.fire[1]); else break;
+        const double k = mechDef.scale / 4.0;
+        mech.step(mechDef, mechRig, mechClips, mechBook, o, dt, [&](V3 at, V3& v, bool& g) { return world->moveBox(at, v, 1.25 * k, 8.2 * k, dt, g, 1.2 * k, 0.55); },
+                  [&](double x, double z, double fromY, double& y, V3& n) { Hit q; if (world->solidAt((int)std::floor(x), (int)std::floor(fromY), (int)std::floor(z)) || !world->raycast(V3{ x, fromY, z }, V3{ 0, -1, 0 }, 12 * k, q)) return false; y = q.py; n = hitNormal(q); return true; });
+        player.feet = mech.feet; player.vel = mech.vel; player.onGround = mech.onGround;
+        // what is heard
+        for (const std::string& e : mech.events) {
+            if (e == "step_l" || e == "step_r" || e == "land" || e == "land_hard") { const float loud = e[0] == 's' ? 1.f : e == "land" ? 1.2f : 1.5f; SoundSet set; for (const std::string& f : mechDef.steps) { SoundUse u; u.file = f; u.pitchVar = 0.04f; set.sounds.push_back(u); } set.last = mechStepLast; if (const SoundUse* u = set.pick(soundSeed)) { mechStepLast = (int)(u - &set.sounds[0]); PlaySoundIn(SND_MOVEMENT, *u, loud); }
+                if (e == "land_hard") camShake = std::max(camShake, 0.5f); }
+            for (int s = 0; s < 2 && s < (int)mechDef.sockets.size(); s++) {
+                const std::string side = mechDef.sockets[s].left ? "_l" : "_r"; const MechGun* g = mechBook.gun(mechDef.sockets[s].gun); if (!g) continue; auto snd = [&](const std::string& f, bool loop) -> IXAudio2SourceVoice* { if (f.empty()) return nullptr; SoundUse u; u.file = f; u.pitchVar = 0.02f; return PlaySoundIn(SND_WEAPONS, u, 0.8f, nullptr, 0, loop); };
+                if (e == "gun_up" + side) snd(g->sndUp, false);
+                if (e == "gun_fire" + side) { if (g->heavy) snd(g->sndFire, false); else { if (mechGunV[s]) StopVoice(mechGunV[s]); mechGunV[s] = snd(g->sndFire, true); } }
+                if (e == "gun_stop" + side) { if (mechGunV[s]) StopVoice(mechGunV[s]); mechGunV[s] = nullptr; snd(g->sndDown, false); }
+            }
+        }
+        // his shots: from the muzzle to the point he aims at when the gun looks that way, else where it really looks
+        for (const MechShot& q : mech.shots) {
+            const MeshModel* gm = MechGunModel(mechDef.sockets[q.socket], *q.gun); V3 at, dir; if (!gm || !mech.muzzle(mechDef, mechRig, q.socket, *q.gun, *gm, at, dir)) continue;
+            const V3 to = normalize(mechAim - at); if (dot(to, dir) > std::cos(6 / kDeg)) dir = to; auto rnd = [&]() { mechSeed = mechSeed * 1664525u + 1013904223u; return (double)(mechSeed >> 8) / 8388608.0 - 1; }; const double sp = q.gun->spread / kDeg; dir = normalize(dir + V3{ rnd() * sp, rnd() * sp, rnd() * sp });
+            Hit w; double far1 = q.gun->range; const bool hit = world->raycast(at, dir, far1, w); if (hit) far1 = w.t; MechTracer t; t.from = at; t.dir = dir; t.len = far1; t.heavy = q.gun->heavy; if (q.gun->tracer) mechTracers.push_back(t); if (mechTracers.size() > 200) mechTracers.erase(mechTracers.begin());
+            mechFlash.push_back({ at + dir * 0.6, 0.05f, q.gun->heavy ? 14.f : 8.f, q.gun->heavy ? 5.f : 2.2f });
+            { ParticleSettings p = particlePreset("Sparks"); p.rate = 0; p.burst = q.gun->heavy ? 26 : 4; p.life = 0.12f; p.speed = 14; p.spread = 16; p.size0 = 0.22f; p.size1 = 0.05f; p.color0 = 0xFFE2A0; p.color1 = 0xFF7A20; SpawnFx(p, at, dir); }
+            if (hit) { const V3 on{ w.px, w.py, w.pz }, n = hitNormal(w); ParticleSettings p = particlePreset("Impact"); p.rate = 0; p.burst = q.gun->heavy ? 60 : 9; p.speed = q.gun->heavy ? 9.f : 5.f; p.size0 = q.gun->heavy ? 0.5f : 0.2f; p.size1 = 0.05f; p.life = q.gun->heavy ? 0.9f : 0.45f; p.color0 = 0xC8BCA8; p.color1 = 0x605850; SpawnFx(p, on + n * 0.08, n); mechHits++; if (q.gun->heavy) mechFlash.push_back({ on + n * 0.5, 0.08f, 12.f, 4.f }); }
+            if (q.gun->heavy) camShake = std::max(camShake, 0.25f);
+        }
+        for (MechTracer& t : mechTracers) t.t += (float)dt; mechTracers.erase(std::remove_if(mechTracers.begin(), mechTracers.end(), [](const MechTracer& t) { return t.t * 260 > t.len + 8; }), mechTracers.end());
+        for (MechGlow& g : mechFlash) g.t -= (float)dt; mechFlash.erase(std::remove_if(mechFlash.begin(), mechFlash.end(), [](const MechGlow& g) { return g.t <= 0; }), mechFlash.end());
+        mechHintT = std::max(0.f, mechHintT - (float)dt); if (paused) MechQuiet();
+    }
+const MeshModel* App::MechGunModel(const MechSocket& s, const MechGun& g) { auto i = meshModels.find(s.left && !g.modelL.empty() ? g.modelL : g.modelR.empty() ? g.modelL : g.modelR); return i == meshModels.end() ? nullptr : &i->second; }
+
+// ---------------------------------------------------------------- his picture: him, his guns with their barrels turning
+void App::MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p) {
+        p.ok = false; if (!rig.m || a.pose.size() != rig.m->parts.size() * 9) return; const MeshModel& m = *rig.m;
+        UploadMeshVerts(p.body, m, m.posedFrom(a.pose, nullptr, &a.reach)); p.body.mesh = true; p.body.tex = GpuModel(m.name).tex; p.at = mechObject(a, d, m); p.ok = true;
+        for (int s = 0; s < 2; s++) {
+            p.gunOn[s] = false; if (s >= (int)d.sockets.size()) continue; const MechGun* g = mechBook.gun(d.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(d.sockets[s], *g) : nullptr; if (!gm || !mechGunObject(a, d, rig, s, *g, *gm, p.gunAt[s])) continue;
+            std::vector<double> gp = gm->pose(-1, 0); for (size_t i = 0; i < gm->parts.size(); i++) if (Lower(gm->parts[i].name) == "barrels") gp[i * 9 + 5] += a.barrel[s] * (d.sockets[s].left ? 1 : -1);
+            UploadMeshVerts(p.gun[s], *gm, gm->posedFrom(gp)); p.gun[s].mesh = true; p.gun[s].tex = GpuModel(gm->name).tex; p.gunOn[s] = true;
+        }
+    }
+void App::MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body) { if (!p.ok) return; if (body) DrawObject(p.at, pass, cam, &p.body); for (int s = 0; s < 2; s++) if (p.gunOn[s]) DrawObject(p.gunAt[s], pass, cam, &p.gun[s]); }
+
+// ---------------------------------------------------------------- the camera: behind and above him, or his cockpit (its horizon stays calm)
+void App::MechCamera(V3& eye, V3& fwd) {
+        const double dt = std::clamp((double)ImGui::GetIO().DeltaTime, 0.0, 0.1), k = mechDef.scale / 4.0, cp = std::clamp(player.pitch, -1.2, 1.2); const V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
+        if (!mechCamSet) mechCamY = mech.feet.y; mechCamY += (mech.feet.y - mechCamY) * std::min(1.0, dt * 8);   // (steps and slopes: the view glides)
+        const V3 base{ mech.feet.x, mechCamY, mech.feet.z }; V3 want;
+        if (mechCockpit && mechRig.cockpit >= 0) {   // (only a little of his shaking gets to the pilot's eyes)
+            const V3 rest = mechRig.m->jointRest(mechRig.cockpit), now = mech.point(mechDef, mechRig, mechRig.cockpit, rest); const double th = mech.heading + mech.torso / kDeg; const V3 f{ std::sin(th), 0, std::cos(th) }; const V3 calm = base + V3{ 0, rest.y * mech.px(mechDef), 0 } + f * (-rest.z * mech.px(mechDef));
+            want = calm + (now - calm) * 0.3; mechEye = want;
+        } else {
+            const V3 head = base + V3{ 0, 8.2 * k, 0 }; V3 e = d * (-(double)heroCamDist * 3.6 * k) + V3{ 0, 1.6 * k, 0 }; const double L = length(e); e = e * (1 / std::max(1e-6, L)); double at = L; Hit h; if (world->raycast(head, e, L + 0.5, h)) at = std::max(0.5, h.t - 0.5);
+            mechCamAt = !mechCamSet || at < mechCamAt ? at : mechCamAt + (at - mechCamAt) * std::min(1.0, dt * 4); mechEye = head + e * mechCamAt;
+        }
+        mechCamSet = true; eye = mechEye; fwd = normalize(d);
+    }
+
+// ---------------------------------------------------------------- what the pilot sees
+void App::MechHud(ImDrawList* dl) {
+        const float ui = settings.uiScale, cx = vx + rw * 0.5f, cy = vy + rh * 0.5f; const ImU32 c = IM_COL32(170, 255, 200, 220), dim = IM_COL32(170, 255, 200, 90), black = IM_COL32(0, 0, 0, 150);
+        for (const MechTracer& t : mechTracers) {   // his shots, flying
+            const double a = std::max(0.0, t.t * 260.0 - 7), b = std::min(t.len, t.t * 260.0); if (b <= a) continue; ImVec2 p, q; if (!Project(t.from + t.dir * a, p) || !Project(t.from + t.dir * b, q)) continue;
+            dl->AddLine(p, q, IM_COL32(255, 150, 50, 110), (t.heavy ? 9.f : 5.f) * ui); dl->AddLine(p, q, IM_COL32(255, 236, 180, 240), (t.heavy ? 4.f : 1.8f) * ui); }
+        for (int i = 0; i < 4; i++) { const float dx = i == 0 ? 1.f : i == 1 ? -1.f : 0.f, dy = i == 2 ? 1.f : i == 3 ? -1.f : 0.f; const ImVec2 a(cx + dx * 8 * ui, cy + dy * 8 * ui), b(cx + dx * 18 * ui, cy + dy * 18 * ui); dl->AddLine(a, b, black, 4 * ui); dl->AddLine(a, b, c, 1.6f * ui); } dl->AddCircleFilled(ImVec2(cx, cy), 1.6f * ui, c);
+        // the ring: where the guns really look now (they follow the crosshair)
+        const double far1 = std::max(20.0, length(mechAim - mech.feet)); for (int s = 0; s < 2 && s < (int)mechDef.sockets.size(); s++) { const MechGun* g = mechBook.gun(mechDef.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(mechDef.sockets[s], *g) : nullptr; V3 at, dir; ImVec2 p; if (gm && mech.muzzle(mechDef, mechRig, s, *g, *gm, at, dir) && Project(at + dir * far1, p)) { dl->AddCircle(p, 7 * ui, black, 20, 4 * ui); dl->AddCircle(p, 7 * ui, mech.spin[s] > 0.99f ? IM_COL32(255, 190, 90, 230) : c, 20, 1.6f * ui); } }
+        // his legs against his torso: the line is where the legs point
+        const ImVec2 o(cx, vy + rh - 74 * ui); const float R = 34 * ui; dl->AddCircle(o, R, dim, 40, 1.5f * ui); const double rel = std::remainder(mech.heading - player.yaw, 2 * 3.14159265358979); const ImVec2 lg(o.x + (float)std::sin(rel) * R, o.y - (float)std::cos(rel) * R); dl->AddLine(o, lg, c, 3 * ui);
+        for (int s : { -1, 1 }) { const double a = std::remainder(mech.heading + mech.torso / kDeg - player.yaw, 2 * 3.14159265358979) + s * 0.35; dl->AddLine(o, ImVec2(o.x + (float)std::sin(a) * R, o.y - (float)std::cos(a) * R), dim, 1.5f * ui); }
+        char b[96]; const double v = std::hypot(mech.vel.x, mech.vel.z) * 3.6; snprintf(b, sizeof b, "%.0f km/h", v); dl->AddText(ImGui::GetFont(), 17 * ui, ImVec2(o.x + R + 14 * ui, o.y - 9 * ui), c, b);
+        for (int s = 0; s < 2 && s < (int)mechDef.sockets.size(); s++) { const bool l = mechDef.sockets[s].left; const std::string& n = mechDef.sockets[s].gun; snprintf(b, sizeof b, "%s  %s", l ? "L" : "R", n.empty() ? "-" : n.c_str()); dl->AddText(ImGui::GetFont(), 15 * ui, ImVec2(cx + (l ? -330 : 190) * ui, o.y - 8 * ui), mech.spin[s] > 0.05f ? IM_COL32(255, 190, 90, 230) : dim, b); }
+        if (mechHintT > 0) { const char* t = "W S: walk    A D: turn the legs    Mouse: torso and guns    Left / right button: guns    Shift: run    V: cockpit    F5: editor"; const ImVec2 q = ImGui::GetFont()->CalcTextSizeA(16 * ui, 9999, 0, t); const int al = (int)(230 * std::min(1.f, mechHintT)); dl->AddRectFilled(ImVec2(cx - q.x / 2 - 12 * ui, vy + 26 * ui), ImVec2(cx + q.x / 2 + 12 * ui, vy + 54 * ui), IM_COL32(0, 0, 0, al / 2), 4 * ui); dl->AddText(ImGui::GetFont(), 16 * ui, ImVec2(cx - q.x / 2, vy + 31 * ui), IM_COL32(200, 255, 220, al), t); }
+    }
+
+// ---------------------------------------------------------------- the Mech editor
+static bool PickName(const char* label, std::string& v, const std::vector<std::string>& all, const char* none = nullptr) {
+    bool ch = false; if (ImGui::BeginCombo(label, v.empty() ? (none ? none : "-") : v.c_str())) { if (none && ImGui::Selectable(none, v.empty())) { v.clear(); ch = true; } for (const std::string& n : all) if (ImGui::Selectable(n.c_str(), n == v)) { v = n; ch = true; } ImGui::EndCombo(); } return ch;
+}
+static bool V3Drag(const char* label, V3& v, float step = 0.05f) { float f[3] = { (float)v.x, (float)v.y, (float)v.z }; if (!ImGui::DragFloat3(label, f, step, -200, 200, "%.2f")) return false; v = V3{ f[0], f[1], f[2] }; return true; }
+
+void App::MechWindow() {
+        if (!mechWin) return;
+        ImGui::SetNextWindowSize(ImVec2(1180, 720), ImGuiCond_FirstUseEver); if (!ImGui::Begin("Mech editor", &mechWin)) { ImGui::End(); return; }
+        std::vector<std::string> bodies, all = AllModelNames(), names, guns; for (auto& kv : meshModels) if (!kv.second.parts.empty() && kv.first.rfind("@", 0) != 0) bodies.push_back(kv.first); for (const MechDef& d : mechBook.mechs) names.push_back(d.name); for (const MechGun& g : mechBook.guns) guns.push_back(g.name); std::sort(bodies.begin(), bodies.end());
+        auto touch = [&](bool b) { if (b) mechDirty = true; return b; }; edSel = std::clamp(edSel, 0, std::max(0, (int)mechBook.mechs.size() - 1));
+        ImGui::SetNextItemWidth(220); if (!names.empty()) { std::string n = names[edSel]; if (PickName("##mech", n, names)) for (int i = 0; i < (int)names.size(); i++) if (names[i] == n) { edSel = i; edFor.clear(); } ImGui::SameLine(); }
+        if (ImGui::Button("+ New mech")) { MechDef d; int k = 1; do d.name = "Mech " + std::to_string(k++); while (mechBook.find(d.name)); mechBook.mechs.push_back(d); edSel = (int)mechBook.mechs.size() - 1; edFor.clear(); mechDirty = true; }
+        ImGui::SameLine(); if (ImGui::Button("+ New gun")) { MechGun g; int k = 1; do g.name = "Gun " + std::to_string(k++); while (mechBook.gun(g.name)); mechBook.guns.push_back(g); mechDirty = true; }
+        ImGui::SameLine(); if (ImGui::Button("Import models...")) ImportModelsDialog(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Blockbench files (.bbmodel): a mech or a gun, with its bones and animations");
+        if (mechBook.mechs.empty()) { ImGui::TextWrapped("No mech yet. Import his model, then \"+ New mech\"."); ImGui::End(); if (mechDirty) SaveMechs(); return; }
+        MechDef& d = mechBook.mechs[edSel];
+        ImGui::SameLine(); ImGui::BeginDisabled(!meshModels.count(d.model)); if (ImGui::Button("Try him out")) { mechBook.use = d.name; SaveMechs(); ImGui::EndDisabled(); ImGui::End(); StartPlay(); return; } ImGui::EndDisabled(); if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Starts playing with this mech. F5: back here");
+        // ---- his picture
+        const float side = std::max(330.f, ImGui::GetContentRegionAvail().x * 0.36f); const ImVec2 sz(std::max(160.f, ImGui::GetContentRegionAvail().x - side - 10), std::max(160.f, ImGui::GetContentRegionAvail().y - 62)); const ImVec2 p0 = ImGui::GetCursorScreenPos(); ImGui::BeginGroup(); ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImGui::InvisibleButton("##mechpic", sz, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight); const bool over = ImGui::IsItemHovered(), held = ImGui::IsItemActive(); ImGuiIO& io = ImGui::GetIO();
+        if (held && ImGui::IsMouseDown(ImGuiMouseButton_Right)) { edAimYaw = std::clamp(edAimYaw + io.MouseDelta.x * 0.35f, -170.f, 170.f); edAimPitch = std::clamp(edAimPitch - io.MouseDelta.y * 0.25f, -60.f, 60.f); } else if (held) { edYaw -= io.MouseDelta.x * 0.008f; edPitch = std::clamp(edPitch + io.MouseDelta.y * 0.006f, -0.2f, 1.45f); }
+        if (over && io.MouseWheel != 0) edDist = std::clamp(edDist * (io.MouseWheel > 0 ? 0.88f : 1.14f), 0.25f, 4.f);
+        dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), IM_COL32(38, 42, 48, 255));
+        const bool ready = MechReady(d, edRig, edClips, edFor); mechPicWant = sz; if (!ready) { mechPicOn = false; dl->AddText(ImVec2(p0.x + 14, p0.y + 14), IM_COL32(220, 220, 220, 255), "Pick his model on the right."); }
+        else {
+            if (edModelWas != edFor) { edModelWas = edFor; edMech = Mech{}; }
+            const double dt = std::clamp((double)io.DeltaTime, 0.0, 0.05); MechOrders o; o.go = edGo == 1 || edGo == 2 ? 1.f : edGo == 3 ? -1.f : 0.f; o.run = edGo == 2; o.turn = edGo == 4 ? -1.f : edGo == 5 ? 1.f : 0.f; o.hasAim = true; const double ya = edMech.heading + edAimYaw / kDeg, pa = edAimPitch / kDeg; const V3 mid = edMech.feet + V3{ 0, 30 * edMech.px(d), 0 }; o.aim = mid + V3{ std::sin(ya) * std::cos(pa), std::sin(pa), std::cos(ya) * std::cos(pa) } * 80.0; o.fire[0] = edFire[0]; o.fire[1] = edFire[1];
+            if (dt > 0) edMech.step(d, edRig, edClips, mechBook, o, dt, [&](V3 at, V3& v, bool& g) { at = at + v * dt; at.y = 0; v.y = 0; g = true; return at; }, [](double, double, double, double& y, V3& n) { y = 0; n = V3{ 0, 1, 0 }; return true; });
+            if (length(edMech.feet) > 4000) edMech.place({ 0, 0, 0 }, edMech.heading);
+            const MeshModel& m = meshModels.find(d.model)->second; const double tall = std::max(1.0, m.sy / std::max(1e-6, m.unitScale) * edMech.px(d)), R = tall * 1.9 * edDist; const V3 look = edMech.feet + V3{ 0, tall * 0.52, 0 }; const double a = edMech.heading + edYaw; mechPicEye = look + V3{ std::sin(a) * std::cos(edPitch), std::sin(edPitch), std::cos(a) * std::cos(edPitch) } * R; const V3 f = normalize(look - mechPicEye);
+            mechPicVP = XMMatrixLookToLH(XMVectorZero(), XMVectorSet((float)f.x, (float)f.y, (float)f.z, 0), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH(XMConvertToRadians(40), sz.x / sz.y, 0.1f, 900); mechPicOn = true;
+            auto P = [&](V3 w, ImVec2& q) { bool ok; ViewerProject(mechPicVP, mechPicEye, p0, sz, w, q, ok); return ok; }; auto L = [&](V3 s, V3 e, ImU32 col, float th) { ImVec2 x, y; if (P(s, x) && P(e, y)) dl->AddLine(x, y, col, th); };
+            dl->PushClipRect(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), true);
+            const double u = std::max(0.25, (double)d.scale / 4), gx = std::floor(edMech.feet.x / u) * u, gz = std::floor(edMech.feet.z / u) * u; for (int i = -12; i <= 12; i++) { L({ gx + i * u, 0, gz - 12 * u }, { gx + i * u, 0, gz + 12 * u }, IM_COL32(110, 118, 128, 70), 1); L({ gx - 12 * u, 0, gz + i * u }, { gx + 12 * u, 0, gz + i * u }, IM_COL32(110, 118, 128, 70), 1); }   // (the floor, a block a square at scale 4)
+            if (mechPicSRV) dl->AddImage((ImTextureID)(intptr_t)mechPicSRV.Get(), p0, ImVec2(p0.x + sz.x, p0.y + sz.y));
+            for (int s = 0; s < (int)d.sockets.size() && s < 2; s++) {   // the point a gun turns round, its muzzle, where it looks
+                if (edRig.socket[s] < 0) continue; ImVec2 q; const V3 piv = edMech.point(d, edRig, edRig.aim[s], m.jointRest(edRig.aim[s] >= 0 ? edRig.aim[s] : edRig.socket[s])), so = edMech.point(d, edRig, edRig.socket[s], m.jointRest(edRig.socket[s]) + d.sockets[s].off);
+                if (edMarks) { if (P(piv, q)) { dl->AddCircle(q, 7, IM_COL32(255, 210, 80, 255), 16, 2); } if (P(so, q)) dl->AddCircleFilled(q, 4, IM_COL32(90, 200, 255, 255)); }
+                const MechGun* g = mechBook.gun(d.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(d.sockets[s], *g) : nullptr; V3 at, dir; if (!gm || !edMech.muzzle(d, edRig, s, *g, *gm, at, dir)) continue;
+                if (edMarks) { L(at, at + dir * 60.0, IM_COL32(255, 90, 80, 170), 1.5f); if (P(at, q)) dl->AddCircleFilled(q, 4, IM_COL32(255, 90, 80, 255)); }
+                for (const MechShot& sh : edMech.shots) if (sh.socket == s) { edFlash[s] = 0.05f; } if (edFlash[s] > 0) { edFlash[s] -= (float)dt; if (P(at + dir * 0.4, q)) { dl->AddCircleFilled(q, 13, IM_COL32(255, 170, 60, 120)); dl->AddCircleFilled(q, 6, IM_COL32(255, 245, 200, 255)); } L(at, at + dir * 60.0, IM_COL32(255, 225, 150, 220), 2.5f); }
+            }
+            if (edZone >= 0 && edZone < (int)d.zones.size()) for (const PartBox& b : m.partBoxes(edMech.pose, nullptr, &edMech.reach)) if (d.zoneOf(m.parts[b.part].name) == edZone) {   // the picked damage zone's boxes
+                V3 c8[8]; for (int i = 0; i < 8; i++) c8[i] = edMech.toWorld(d, b.c + b.x * (i & 1 ? 1.0 : -1.0) + b.y * (i & 2 ? 1.0 : -1.0) + b.z * (i & 4 ? 1.0 : -1.0)); const int e[12][2] = { { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 }, { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } }; for (auto& k : e) L(c8[k[0]], c8[k[1]], IM_COL32(120, 255, 150, 200), 1.5f); }
+            dl->PopClipRect();
+            dl->AddText(ImVec2(p0.x + 10, p0.y + 8), IM_COL32(200, 205, 212, 200), "Left drag: look round him    Right drag: aim    Wheel: closer");
+        }
+        const char* gos[6] = { "Stand", "Walk", "Run", "Back", "Turn left", "Turn right" }; for (int i = 0; i < 6; i++) { if (i) ImGui::SameLine(); if (ImGui::RadioButton(gos[i], edGo == i)) edGo = i; }
+        for (int s = 0; s < 2 && s < (int)d.sockets.size(); s++) { if (s) ImGui::SameLine(); ImGui::Checkbox(("Fire " + d.sockets[s].name + "##f" + std::to_string(s)).c_str(), &edFire[s]); } ImGui::SameLine(); ImGui::Checkbox("Points and lines", &edMarks); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Yellow ring: the point the gun turns round. Blue: where it is mounted. Red: its muzzle and where it looks"); ImGui::SameLine(); if (ImGui::SmallButton("Aim straight")) edAimYaw = edAimPitch = 0;
+        ImGui::EndGroup(); ImGui::SameLine();
+        // ---- his numbers
+        ImGui::BeginChild("##mechside", ImVec2(0, 0)); ImGui::PushItemWidth(-130);
+        if (ImGui::CollapsingHeader("The mech", ImGuiTreeNodeFlags_DefaultOpen)) {
+            char nm[64]; snprintf(nm, sizeof nm, "%s", d.name.c_str()); if (ImGui::InputText("Name", nm, sizeof nm) && nm[0] && !mechBook.find(nm)) { if (mechBook.use == d.name) mechBook.use = nm; d.name = nm; mechDirty = true; }
+            if (touch(PickName("Model", d.model, bodies))) { d.sockets.clear(); d.zones.clear(); auto mi = meshModels.find(d.model); if (mi != meshModels.end()) d.guess(mi->second); if (d.clips.empty()) { const std::vector<std::string> js = MechClipFiles(); if (!js.empty()) d.clips = js[0]; } edFor.clear(); }
+            touch(PickName("Clip numbers", d.clips, MechClipFiles(), "none")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's .json that belongs to the animations: speeds, steps. It lies in the project's folder");
+            touch(ImGui::DragFloat("Size", &d.scale, 0.02f, 0.5f, 20, "%.2f")); if (auto mi = meshModels.find(d.model); mi != meshModels.end()) ImGui::TextDisabled("%.1f blocks tall", mi->second.sy / mi->second.unitScale * d.scale / 16);
+            touch(ImGui::DragFloat("Torso turns up to", &d.torsoMax, 1, 0, 180, "%.0f deg")); touch(ImGui::DragFloat("Torso speed", &d.torsoSpeed, 1, 10, 720, "%.0f deg/s")); touch(ImGui::DragFloat("Gun speed", &d.gunSpeed, 1, 10, 720, "%.0f deg/s")); touch(ImGui::DragFloat("Turning while walking", &d.walkTurn, 0.5f, 5, 180, "%.0f deg/s"));
+            touch(ImGui::SliderFloat("Starts and stops", &d.starts, 0.5f, 2.5f, "%.2f x")); if (ImGui::IsItemHovered()) ImGui::SetTooltip("How fast he gets going and stops: 1 as animated, higher is lighter"); touch(ImGui::Checkbox("Feet on the ground (IK)", &d.feetIK));
+        }
+        const std::vector<std::string> bones = [&] { std::vector<std::string> v; auto mi = meshModels.find(d.model); if (mi != meshModels.end()) for (const MeshPart& p : mi->second.parts) v.push_back(p.name); return v; }();
+        if (ImGui::CollapsingHeader("Sockets", ImGuiTreeNodeFlags_DefaultOpen)) for (size_t s = 0; s < d.sockets.size() && s < 2; s++) {
+            MechSocket& k = d.sockets[s]; ImGui::PushID((int)s); ImGui::SeparatorText(k.name.c_str()); touch(PickName("Gun", k.gun, guns, "empty")); touch(V3Drag("Moved", k.off)); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Moves the mounting point: sideways, up, back (pixels of the model)");
+            if (touch(PickName("Sits on bone", k.bone, bones)) || touch(PickName("Turns round", k.aim, bones))) edFor.clear(); touch(ImGui::DragFloat("Up", &k.up, 0.5f, 0, 90, "%.0f deg")); touch(ImGui::DragFloat("Down", &k.down, 0.5f, 0, 90, "%.0f deg")); touch(ImGui::DragFloat("Sideways", &k.side, 0.5f, 0, 90, "%.0f deg")); ImGui::PopID(); }
+        if (ImGui::CollapsingHeader("Guns", ImGuiTreeNodeFlags_DefaultOpen)) for (size_t i = 0; i < mechBook.guns.size(); i++) {
+            MechGun& g = mechBook.guns[i]; ImGui::PushID(1000 + (int)i); if (ImGui::TreeNode("g", "%s", g.name.c_str())) {
+                char nm[64]; snprintf(nm, sizeof nm, "%s", g.name.c_str()); if (ImGui::InputText("Name", nm, sizeof nm) && nm[0] && !mechBook.gun(nm)) { for (MechDef& q : mechBook.mechs) for (MechSocket& k : q.sockets) if (k.gun == g.name) k.gun = nm; g.name = nm; mechDirty = true; }
+                touch(PickName("Right model", g.modelR, all, "none")); touch(PickName("Left model", g.modelL, all, "same as right")); touch(V3Drag("Pivot", g.pivot)); if (ImGui::IsItemHovered()) ImGui::SetTooltip("The point of the gun that sits on the socket (pixels of the gun's model; 0 0 0 is its origin)"); touch(V3Drag("Muzzle moved", g.muzzle));
+                touch(ImGui::DragFloat("Shots a minute", &g.rpm, 2, 1, 6000, "%.0f")); touch(ImGui::DragFloat("Spins up in", &g.spinUp, 0.02f, 0, 10, "%.2f s")); touch(ImGui::DragFloat("Spins down in", &g.spinDown, 0.02f, 0, 10, "%.2f s")); touch(ImGui::DragFloat("Barrels turn", &g.barrelTurn, 5, 0, 7200, "%.0f deg/s")); touch(ImGui::DragFloat("Damage", &g.damage, 0.1f, 0, 1000, "%.1f")); touch(ImGui::DragFloat("Range", &g.range, 1, 5, 2000, "%.0f blocks")); touch(ImGui::DragFloat("Spread", &g.spread, 0.01f, 0, 10, "%.2f deg")); touch(ImGui::DragFloat("Jumps back", &g.kick, 0.02f, 0, 10, "%.2f px")); touch(ImGui::Checkbox("Heavy (big recoil, single shots)", &g.heavy));
+                const std::vector<std::string> snd = SoundFiles(); touch(PickName("Sound: spinning up", g.sndUp, snd, "none")); touch(PickName("Sound: firing", g.sndFire, snd, "none")); touch(PickName("Sound: spinning down", g.sndDown, snd, "none"));
+                if (ImGui::SmallButton("Remove this gun")) { for (MechDef& q : mechBook.mechs) for (MechSocket& k : q.sockets) if (k.gun == g.name) k.gun.clear(); mechBook.guns.erase(mechBook.guns.begin() + i); mechDirty = true; ImGui::TreePop(); ImGui::PopID(); break; } ImGui::TreePop(); } ImGui::PopID(); }
+        if (ImGui::CollapsingHeader("Damage zones")) {
+            ImGui::TextWrapped("Which bones belong to which part of him. Click a zone to see it. Nothing takes damage yet.");
+            for (int z = 0; z < (int)d.zones.size(); z++) { ImGui::PushID(2000 + z); if (ImGui::Selectable(d.zones[z].name.c_str(), edZone == z, 0, ImVec2(150, 0))) edZone = edZone == z ? -1 : z; ImGui::SameLine(); ImGui::SetNextItemWidth(90); touch(ImGui::DragFloat("health", &d.zones[z].hp, 1, 1, 10000, "%.0f")); ImGui::PopID(); }
+            if (edZone >= 0 && edZone < (int)d.zones.size()) for (const std::string& b : bones) { bool on = d.zoneOf(b) == edZone; if (ImGui::Checkbox((b + "##z").c_str(), &on)) { for (MechZone& q : d.zones) q.bones.erase(std::remove(q.bones.begin(), q.bones.end(), b), q.bones.end()); if (on) d.zones[edZone].bones.push_back(b); mechDirty = true; } }
+        }
+        if (ImGui::CollapsingHeader("Footsteps")) { const std::vector<std::string> snd = SoundFiles(); for (size_t i = 0; i < d.steps.size(); i++) { ImGui::PushID(3000 + (int)i); touch(PickName("##st", d.steps[i], snd)); ImGui::SameLine(); if (ImGui::SmallButton("x")) { d.steps.erase(d.steps.begin() + i); mechDirty = true; ImGui::PopID(); break; } ImGui::PopID(); } if (ImGui::SmallButton("+ Sound") && !snd.empty()) { d.steps.push_back(snd[0]); mechDirty = true; } }
+        ImGui::PopItemWidth(); ImGui::EndChild(); ImGui::End();
+        if (mechDirty && !ImGui::IsAnyItemActive()) SaveMechs();
+    }
+std::vector<std::string> App::MechClipFiles() const { std::vector<std::string> v; for (const VfsEntry& e : vfsList(projectDir)) if (!e.dir && e.name.size() > 5 && Lower(e.name.substr(e.name.size() - 5)) == ".json" && Lower(e.name).find("clip") != std::string::npos) v.push_back(e.name); return v; }
+
+void App::RenderMechPicture() {   // the editor's picture of him, into its own see-through picture (like the 3D viewer)
+        if (!mechPicOn || !mechWin || mechPicWant.x < 16) return; mechPicOn = false; const int w = (int)mechPicWant.x, h = (int)mechPicWant.y;
+        if (w != mechPicW || h != mechPicH || !mechPicSRV) {
+            if (mechPicSRV) retired.push_back(mechPicSRV); mechPicW = w; mechPicH = h; mechPicRTV.Reset(); mechPicSRV.Reset(); mechPicDSV.Reset();
+            D3D11_TEXTURE2D_DESC d{}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            ComPtr<ID3D11Texture2D> t, z; HR(dev->CreateTexture2D(&d, nullptr, &t)); HR(dev->CreateRenderTargetView(t.Get(), nullptr, &mechPicRTV)); HR(dev->CreateShaderResourceView(t.Get(), nullptr, &mechPicSRV)); d.Format = DXGI_FORMAT_D32_FLOAT; d.BindFlags = D3D11_BIND_DEPTH_STENCIL; HR(dev->CreateTexture2D(&d, nullptr, &z)); HR(dev->CreateDepthStencilView(z.Get(), nullptr, &mechPicDSV));
+        }
+        MechPose(edMech, mechBook.mechs[edSel], edRig, edPic); if (!edPic.ok) return;
+        const float none4[4] = { 0, 0, 0, 0 }; ctx->ClearRenderTargetView(mechPicRTV.Get(), none4); ctx->ClearDepthStencilView(mechPicDSV.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+        ID3D11ShaderResourceView* none[10] = {}; ctx->PSSetShaderResources(0, 10, none); ctx->OMSetRenderTargets(1, mechPicRTV.GetAddressOf(), mechPicDSV.Get()); D3D11_VIEWPORT v{ 0, 0, (float)w, (float)h, 0, 1 }; ctx->RSSetViewports(1, &v);
+        ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->RSSetState(rsCull.Get());
+        PreviewCB pc{}; XMStoreFloat4x4((XMFLOAT4X4*)pc.vp, mechPicVP); pc.light[0] = 0.5f; pc.light[1] = 0.8f; pc.light[2] = 0.4f; ctx->UpdateSubresource(cbPreview.Get(), 0, nullptr, &pc, 0, 0);
+        ctx->VSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->PSSetConstantBuffers(2, 1, cbPreview.GetAddressOf()); ctx->VSSetShaderResources(123, 1, chunkSRV.GetAddressOf());
+        ctx->IASetInputLayout(layout.Get()); ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); ctx->VSSetShader(vsPreview.Get(), nullptr, 0); ctx->PSSetShader(psPreview.Get(), nullptr, 0);
+        ctx->PSSetShaderResources(0, 1, texArray.GetAddressOf()); ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); ctx->PSSetSamplers(0, 1, sampBlocks.GetAddressOf());
+        const bool cullWas = cullOn; cullOn = false; for (int pass = 0; pass < 2; pass++) MechDrawPicture(edPic, pass, mechPicEye); cullOn = cullWas; ctx->PSSetShaderResources(0, 10, none);
+    }
+
+// ---------------------------------------------------------------- the quick look: a mech of plain boxes is driven, and pictured (empty: fine)
+std::string App::MechSelfTest(int& n) {
+        const MechBook keepBook = mechBook; const V3 home = player.feet; const double yaw0 = player.yaw, pitch0 = player.pitch; const bool drive0 = demoDrive; const float cd0 = heroCamDist, hour0 = settings.timeOfDay; const size_t n0 = objects.size(); (void)n0; settings.timeOfDay = 13;
+        MeshModel body, gun; MechDef d; MechGun g; demoMech(body, gun, d, g, mechDemo); d.name = "Demo"; const std::string bn = body.name, gn = gun.name; meshModels[bn] = body; meshModels[gn] = gun; modelGpu.erase(bn); modelGpu.erase(gn); mechBook = MechBook{}; mechBook.mechs.push_back(d); mechBook.guns.push_back(g); mechBook.use = d.name; mechFor.clear();
+        const int bx = (int)std::floor(home.x), by = (int)std::floor(home.y) + 26, bz = (int)std::floor(home.z); const BlockId st = reg.find("stone"), br = reg.find("bricks"); auto floorOf = [&](bool on) { for (int x = -14; x <= 14; x++) for (int z = -10; z <= 44; z++) { world->set(bx + x, by, bz + z, on ? st : AIR); if (z >= 16 && z < 26) world->set(bx + x, by + 1, bz + z, on ? br : AIR); if (std::abs(z - 44) < 1) for (int y = 1; y < 10; y++) world->set(bx + x, by + y, bz + z, on ? br : AIR); } }; floorOf(true);
+        auto shot = [&](const char* name) { for (int k = 0; k < 6; k++) { RenderWorld(backRTV.Get()); if (k == 5) { ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::NewFrame(); MechHud(ImGui::GetForegroundDrawList()); ImGui::Render(); ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); char p[256]; snprintf(p, sizeof p, "%s/%02d_%s.png", shotDir.c_str(), ++n, name); SaveShot(std::string(p)); Log(p); } swap->Present(0, 0); retired.clear(); } };
+        std::string bad; demoDrive = true; demoCtl = Controls{}; player.flying = false; player.feet = { bx + 0.5, by + 1.0, bz + 0.5 }; player.vel = { 0, 0, 0 }; player.yaw = 0; player.pitch = -0.12; heroCamDist = 4; mechHits = 0; auto go = [&](double s) { for (int k = 0; k < (int)(s * 60); k++) UpdateGame(1 / 60.0); };
+        go(1); if (!mechOn) bad += " he is not driven"; const V3 a = mech.feet; demoCtl.forward = true; go(2.6); const V3 b = mech.feet; shot("mech_walks"); go(1.6); const V3 c = mech.feet; demoCtl.forward = false; go(1.5); if (b.z - a.z < 6) bad += " he does not walk"; if (c.y < by + 1.5) bad += " he does not step up";
+        demoCtl.right = true; const double h0 = mech.heading; go(1); demoCtl.right = false; const double turned = std::remainder(mech.heading - h0, 2 * 3.14159265358979) * kDeg; go(0.6); if (turned < 15) bad += " his legs do not turn right"; if (std::fabs(std::remainder(mech.heading + mech.torso / kDeg - player.yaw, 2 * 3.14159265358979)) > 0.12) bad += " his torso does not follow the view";
+        player.yaw += 0.35; go(0.5); mechDemoFire = true; go(2.2); shot("mech_fires"); const int hits = mechHits; mechDemoFire = false; if (mech.rounds[0] < 5 || mech.rounds[1] < 5) bad += " his guns do not fire"; if (hits < 5) bad += " his shots hit nothing"; mechCockpit = true; go(0.3); shot("mech_cockpit"); mechCockpit = false;
+        Log("mech: walked " + std::to_string(b.z - a.z) + " blocks in 2.6 s, up a step to " + std::to_string(c.y - by) + ", legs turned " + std::to_string(turned) + " degrees in a second, " + std::to_string(mech.rounds[0]) + " and " + std::to_string(mech.rounds[1]) + " shots, " + std::to_string(hits) + " hits" + (bad.empty() ? "" : " - FAILED:" + bad));
+        {   // the editor, with its live picture
+            mechWin = true; edSel = 0; edFor.clear(); edGo = 1; edFire[0] = edFire[1] = true; edZone = 1; const float keepFont = ImGui::GetStyle().FontScaleMain; ImGui::GetStyle().FontScaleMain = keepFont * 0.6f; const std::string pd = projectDir;
+            for (int f = 0; f < 90; f++) { ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame(); ImGui::GetIO().DeltaTime = 1 / 30.f; ImGui::NewFrame(); ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImVec2((float)rw, (float)rh)); MechWindow(); ImGui::Render(); RenderMechPicture(); const float black[4] = { 0, 0, 0, 1 }; ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(backRTV.Get(), black); D3D11_VIEWPORT v{ 0, 0, (float)rw, (float)rh, 0, 1 }; ctx->RSSetViewports(1, &v); ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+                if (f == 89) { char p[256]; snprintf(p, sizeof p, "%s/%02d_mech_editor.png", shotDir.c_str(), ++n); SaveShot(std::string(p)); Log(p); } swap->Present(0, 0); retired.clear(); }
+            if (!edPic.ok || !edPic.gunOn[0] || edMech.rounds[0] < 3) { bad += " the editor's picture"; Log("mech editor: FAILED"); } mechWin = false; edGo = 0; edFire[0] = edFire[1] = false; edZone = -1; ImGui::GetStyle().FontScaleMain = keepFont;
+        }
+        floorOf(false); MechStop(); mechBook = keepBook; mechDirty = false; mechDemo = MechClips{}; mechFor.clear(); edFor.clear(); edModelWas.clear(); edMech = Mech{}; mechRig = MechRig{}; edRig = MechRig{}; meshModels.erase(bn); meshModels.erase(gn); modelGpu.erase(bn); modelGpu.erase(gn); fx.clear();
+        demoDrive = drive0; demoCtl = Controls{}; heroCamDist = cd0; settings.timeOfDay = hour0; player.applySize(game.player); player.feet = home; player.vel = { 0, 0, 0 }; player.yaw = yaw0; player.pitch = pitch0; heroCamSet = false; camShake = 0; return bad;
+    }

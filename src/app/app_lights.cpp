@@ -516,6 +516,7 @@ void App::CollectLights() {
         // walls stop every light: one that stays where it is gets a shadow map like the lamps', the rest are checked block by block (the shader)
         auto keep = [&](const WorldObject& o, V3 facing, bool map) { L& l = all.back(); V3 p = openSpot(*world, l.p, facing); if (l.type != 2) { l.p = p; l.dist = dist(p); } l.owner = o.id; l.shadow = map; };
         auto still = [&](const WorldObject& o) { if (!playMode) return true; if (o.kind == ObjKind::Platform) return false; auto it = physRt.find(o.id); return o.phys.mode != 1 || it == physRt.end() || it->second.b.asleep; };
+        for (const MechGlow& g : mechFlash) simple(g.at, g.range, V3{ 1.0, 0.72, 0.36 } * (double)g.k);   // (a mech's guns)
         std::unordered_map<std::string, const TexMaterial*> litModels;   // the models that give light (their material says so)
         for (auto& kv : materials.set) if (kv.second.givesLight && kv.first.rfind("model:", 0) == 0) litModels[kv.first.substr(6)] = &kv.second;
         for (const WorldObject& o : objects) {
@@ -610,6 +611,7 @@ void App::CollectLights() {
         lshMovers.clear(); if (titleWorldOn && titleKeeperOk) lshMovers.push_back({ titleKeeperAt.pos + V3{ 0, 0.8, 0 }, 1.3 });   // (the title's keeper breathes)
         if (playMode) {
             if (!paused) {   // whoever breathes: standing still they move too (only a step used to count: their shadows froze the moment he stopped, and an enemy's or an NPC's never followed at all)
+                if (mechOn && mechPic.ok) lshMovers.push_back({ mech.feet + V3{ 0, 4.5 * mechDef.scale / 4, 0 }, 5.5 * mechDef.scale / 4 });
                 if (bodyReady) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });
                 auto body = [&](V3 at, double tall) { if (length(at - camPos) < 48) lshMovers.push_back({ at + V3{ 0, tall * 0.5, 0 }, tall * 0.75 }); };   // (farther off nobody sees it)
                 for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (r.posed && !r.gone && !r.run.hidden && !(r.run.dead && r.run.t > 5)) body(r.pos, std::max(1.0, r.tall)); }

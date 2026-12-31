@@ -109,6 +109,8 @@ void App::MenuReturnHeld() {   // the held item back where it came from (else an
         if (left > 0 && menuHeld.fromSlot >= 0 && bag.eq.slot[menuHeld.fromSlot].empty()) bag.eq.slot[menuHeld.fromSlot] = it.id;
     }
 bool App::GameMenuKey(WPARAM k, bool repeat) {
+        if (mechOn && !(menuOn && menuTab == kSystemTab)) return false;   // (a mech has no pack and no map yet: only the System page)
+        if (mechOn && (k == 'Q' || k == VK_PRIOR || k == 'E' || k == VK_NEXT)) return true;
         if (!menuOn) {
             if (!playMode || paused || repeat || optOn) return false;
             if (settings.keys.uses(Act::Menu, (int)k)) { OpenGameMenu(menuTab); return true; }
@@ -252,9 +254,9 @@ void App::GameMenu(float dt) {
         { char b[8]; std::snprintf(b, sizeof b, "tabs6_%d", menuTab); IronPic(dl, b, m.P(0, 0), m.P(1920, 147), all);
           for (float x = 0; m.P(x, 0).x > vx + 0.5f; x -= 480) IronBeam(dl, m.P(x - 480, 0), m.P(x, 147), all);   // (a wider screen: the beam goes on)
           for (float x = 1920; m.P(x, 0).x < vx + rw - 0.5f; x += 480) IronBeam(dl, m.P(x, 0), m.P(x + 480, 147), all); }
-        if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = 0; i < kTabCount; i++) if (inRect(mouse, kTabX - 60 + i * kTabStep, 0, 120, 147) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
+        if (optOn && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && optMenu.ask == OptionsMenu::Ask::None) for (int i = mechOn ? kSystemTab : 0; i < kTabCount; i++) if (inRect(mouse, kTabX - 60 + i * kTabStep, 0, 120, 147) && optMenu.back()) { CloseOptions(); click = true; }   // (Options open: another tab leaves them - with changes, it asks first)
         if (!optOn) { UiKeyCap(dl, m.P(420, 58), "Q", s, fa); UiKeyCap(dl, m.P(1470, 58), "E", s, fa); }
-        for (int i = 0; i < kTabCount; i++) {
+        for (int i = mechOn ? kSystemTab : 0; i < kTabCount; i++) {
             const float cx = kTabX + i * kTabStep; const bool open = i == menuTab;
             UiCaps(dl, (open ? 23 : 20) * s, m.P(cx, 132), col(open ? pal::textBright : pal::textMuted, fa), kTabs[i]);
             if (click && inRect(mouse, cx - 60, 0, 120, 147) && i != menuTab) { MenuReturnHeld(); menuTab = i; menuDropAsk = -1; UiSnd(&PlayerSounds::pauseMove, &PlayerSounds::uiHover); click = false; }

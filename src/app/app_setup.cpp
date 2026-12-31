@@ -1022,7 +1022,7 @@ void App::PlayKeys() {   // the play keys that do something once per press (any 
         for (int i = 0; i < (int)Act::COUNT; i++) now[i] = fg && ActDown((Act)i);
         bool quiet = !playMode || bindCapture >= 0 || GetTickCount64() < keysQuiet || ImGui::GetIO().WantTextInput || screen != Screen::Game;
         auto pressed = [&](Act a) { return !quiet && now[(int)a] && !actPrev[(int)a]; };
-        if (!paused) {
+        if (!paused && !mechOn) {
             if (talk.on) { if (pressed(Act::Use)) TalkUse(); }   // talking: Use goes on (or finishes the typing, or picks the answer)
             else if (SceneOn()) {}   // (a scene: his hands are not his)
             else if (pressed(Act::Use) && LiftUnderYou()) LiftGo();   // an elevator: off to the picked level
@@ -1084,6 +1084,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             return;
         }
         if (k == VK_F4 && !repeat && !(GetAsyncKeyState(VK_MENU) & 0x8000)) { showHitbox = !showHitbox; if (playMode) Toast(showHitbox ? "Hitbox shown (F4 hides it)" : "Hitbox hidden"); return; }
+        if (k == 'V' && mechOn && playMode && !paused && !repeat) { mechCockpit = !mechCockpit; mechCamSet = false; return; }   // from behind <-> his cockpit
         if (BossHealthKey(k)) return;
         if (k == VK_F3) { showF3 = !showF3; return; }
         if (k == VK_F1) { hideHud = !hideHud; return; }

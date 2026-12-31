@@ -67,7 +67,7 @@ struct Mech {
     float torso = 0, pitch[2] = { 0, 0 }, side[2] = { 0, 0 }, spin[2] = { 0, 0 }, barrel[2] = { 0, 0 }, cool[2] = { 0, 0 }, kick[2] = { 0, 0 };   // degrees, + to his right / up
     struct Add { std::string clip; float t = 0; }; std::vector<Add> adds;
     struct Foot { bool down = false; V3 at{ 0, 0, 0 }, rest{ 0, 0, 0 }, n{ 0, 1, 0 }; double off = 0; } foot[2]; double hip = 0;   // at: where it stands; rest: what is left of holding it there; off: the ground there against his own height
-    float airT = 0, fallV = 0, slow = 1; bool aimOk = false;
+    float still = 0, airT = 0, fallV = 0, slow = 1; bool aimOk = false;
     std::vector<double> pose; std::vector<MeshReach> reach;   // the picture to draw
     std::vector<std::string> events; std::vector<MechShot> shots;   // of this step
     int rounds[2] = { 0, 0 };

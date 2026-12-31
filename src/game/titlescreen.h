@@ -31,8 +31,8 @@ struct TitleFont {
 
 // what the title screen says (the developer's; settings later)
 struct TitleTexts {
-    std::string splash1 = "Made by Kiru", splash2 = "Powered by Claude Code's ZS-Engine";
-    std::string franchise = "LEGENDS OF TENERAM", title = "LIGHTKEEPER";
+    std::string splash1 = "Made by Kiru", splash2 = "Powered by Claude Code's E1-Engine";
+    std::string franchise = "PROJECT", title = "E1";
     std::vector<std::string> buttons = { "NEW GAME", "OPTIONS", "QUIT" };
     bool left = false;   // over a world: the words on the left, silver turning to the lantern's gold
 };

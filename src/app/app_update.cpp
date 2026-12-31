@@ -3,10 +3,11 @@
 
 void App::UpdateGame(double dt) {
         player.applySize(game.player);   // the size from the player rules (editor camera too)
+        const bool inMech = MechActive(); if (!inMech && mechOn) MechStop(); if (inMech && mechOn) MechSize();   // (E1: he drives a mech)
         bool frozen = Frozen() || ((bench.on || bench.loading) && !bench.replay);   // (loading, booting up, the benchmark: nothing moves, nothing can be done - a replay: the game runs)
         ZoneStep(dt);   // (loading zones: also while the other map loads)
         if (!frozen) PlayKeys();
-        UpdateWheel(dt); dt *= WheelTimeScale();   // the magic wheel (held: the world at a quarter speed, the mouse points instead of looking)
+        if (!inMech) UpdateWheel(dt); dt *= WheelTimeScale();   // the magic wheel (held: the world at a quarter speed, the mouse points instead of looking)
         UpdateRadial();   // build modes: holding Tab (the mouse moves its pointer, not the view)
         if ((Playing() || (playMode && demoDrive)) && !frozen) {
             if (!talk.on && !zoneRun.stage && !SceneOn()) { double s = 0.0022 * settings.mouseSensitivity; player.look(mouseDX * s, mouseDY * s * (settings.invertY ? -1 : 1)); }
@@ -21,8 +22,10 @@ void App::UpdateGame(double dt) {
             if (playMode && !paused) MapExploreStep();   // (the map draws itself as he walks)
             if (playMode && !paused && !Frozen()) playedSecs += std::min(dt, 0.25);   // (the journey's time played)
             if (playMode) { c.sprint = c.sprint && game.player.canSprint; if (play.dead()) c = Controls{}; }
-            if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
-            if (playMode && (heroLedge || FinisherOn())) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)
+            const bool driving = inMech && !player.flying; if (driving) { if (!paused) MechDrive(c, std::min(dt, 0.05)); }
+            else if (playMode && !player.flying) HeroControls(c, false);   // the hero's jump, crouch and roll (lock-on comes back with the combat)
+            if (driving) {}
+            else if (playMode && (heroLedge || FinisherOn())) { player.vel = { 0, 0, 0 }; player.onGround = heroLedge == 0; }   // (on a ledge, or in a finisher: the clip moves him, not the keys or gravity)   // (on a ledge: the ledge moves him, not the keys or gravity)
             else player.update(*world, c, std::min(dt, 0.05), playMode ? playRules : PlayerRules{});
             if (bench.replay && bench.on) ReplayPose();   // (a replay: exactly where it has her)
             if (playMode) hoverValid = false; else if (toolMode) ToolInteract(dt); else Interact(dt);
