@@ -1528,7 +1528,7 @@ float4 PS_AO(SkyOut i) : SV_Target
 {
     int2 px = min(int2((i.ndc * float2(0.5, -0.5) + 0.5) * gDepth.zw), int2(gDepth.zw) - 1);   // (whatever the smaller picture's size)
     float zb = gSceneDepth.Load(int3(px, 0));
-    if (zb >= 1) return 1;
+    if (zb >= 1 || zb < 0.0021) return 1;   // (the sky; a cockpit: lit by itself)
     float2 ndc = ((float2(px) + 0.5) / gDepth.zw) * float2(2, -2) + float2(-1, 1);
     float3 dir = viewDir(ndc);
     float lin = linDepth(zb);
@@ -4029,7 +4029,7 @@ float4 PS_GI(SkyOut i) : SV_Target   // half size
 {
     float2 uv = i.ndc * float2(0.5, -0.5) + 0.5;
     int2 fp = clamp(int2(uv * gDepth.zw), int2(0, 0), int2(gDepth.zw) - 1);
-    float zb = gSceneDepth.Load(int3(fp, 0)); if (zb >= 1) return 0;
+    float zb = gSceneDepth.Load(int3(fp, 0)); if (zb >= 1 || zb < 0.0021) return 0;
     float3 P = relAt(fp, zb); float dist = length(P);
     float3 n = normalize(gSurface.Load(int3(fp, 0)).xyz * 2 - 1);
     float rot = ign(i.pos.xy + gAA.z * float2(5.588238, 3.137)) * 6.2832;   // (a different pattern each frame: the memory averages the dots away)
@@ -4040,7 +4040,7 @@ float4 PS_GI(SkyOut i) : SV_Target   // half size
         float a = rot + k * 2.39996, r = rpx * sqrt((k + 0.5) / N);
         int2 sp = fp + int2(round(float2(cos(a), sin(a)) * r));
         if (any(sp < 0) || any(sp >= int2(gDepth.zw))) continue;
-        float zs = gSceneDepth.Load(int3(sp, 0)); if (zs >= 1) continue;
+        float zs = gSceneDepth.Load(int3(sp, 0)); if (zs >= 1 || zs < 0.0021) continue;
         float3 v = relAt(sp, zs) - P; float d = length(v); if (d < 0.05 || d > gGI.y * 2) continue; v /= d;
         float3 nS = normalize(gSurface.Load(int3(sp, 0)).xyz * 2 - 1);
         float w = saturate(dot(n, v)) * saturate(dot(nS, -v) + 0.25);   // facing each other (glowing things shine every way, a bit)
@@ -4445,6 +4445,7 @@ CpOut VS_Cockpit(VSIn i)
     float3 nl = unpackNormal(i.normal); o.n = normalize(gAxisX.xyz * nl.x + gAxisY.xyz * nl.y + gAxisZ.xyz * nl.z);
     return o;
 }
+void PS_CockpitDepth(CpOut i) { clip(albedoAt(i.uvl).a - 0.5); }   // its outline first: what is behind it is never lit
 float4 PS_Cockpit(CpOut i, bool front : SV_IsFrontFace) : SV_Target
 {
     float4 t = albedoAt(i.uvl); clip(t.a - 0.5);

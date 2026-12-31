@@ -1035,6 +1035,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ctx->RSSetViewports(1, &v); ctx->RSSetState(rsCull.Get()); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
             } else hizHave = false;
             ctx->OMSetRenderTargets(0, nullptr, dsv.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->PSSetShader(psCutoutDepth.Get(), nullptr, 0); if (perfSplit) GpuMark("blocks 3: leaf depth"); drawChunks(vp, 1, false, true);   // leaves too: only their holes (after the hiding map: it stays as it was)
+            if (CockpitOn()) DrawCockpit(fc, true);
             ctx->OMSetRenderTargets(4, four, dsv.Get()); ctx->OMSetDepthStencilState(dsTestOnly.Get(), 0);
         }
         GpuMark("grass blades"); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->VSSetShader(vsBlock.Get(), nullptr, 0);
@@ -1226,7 +1227,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         if (weather.boltAge < 0.45 && E.atmosphere > 0.5f) DrawBolt();
 
         if (CockpitOn()) {
-            GpuMark("cockpit"); DrawCockpit(fc); ctx->PSSetShaderResources(0, 5, srvs); ctx->PSSetSamplers(0, 3, samps);
+            GpuMark("cockpit"); DrawCockpit(fc, false); ctx->PSSetShaderResources(0, 5, srvs); ctx->PSSetSamplers(0, 3, samps);
         }
         if (cookBake.on && cookBake.grab) GrabProbeFace();   // (a room's reflection picture: without the fog)
         GpuMark("clouds, fog");
