@@ -131,7 +131,8 @@ void App::UpdateContraptions(double dt) {
 // ---------------------------------------------------------------- the tool: pick blocks, one of them the pivot
 void App::TurnToolClick(bool L, bool R, bool pressedL) {
         if (!toolValid) return; const std::array<int, 3> c{ toolHit.x, toolHit.y, toolHit.z };
-        if (R) { turnPick.erase(c); return; }
+        if (pressedL && turnPivotNext) { turnPivotNext = false; TurnToolPivot(); return; }   // ("Choose the pivot block" in the panel: this click is it)
+        if (R) { turnPivotNext = false; turnPick.erase(c); return; }
         if (!L) return;
         if (pressedL) sel = Sel::Tool;   // (the tool's own page)
         if (pressedL && Down(VK_SHIFT)) { BlockSet s = connectedBlocks(*world, { c[0], c[1], c[2] }); turnPick.insert(s.begin(), s.end()); if (s.size() >= 4000) Toast("That is a lot of blocks: only the first 4000 were taken"); }
@@ -150,14 +151,18 @@ void App::TurnToolPivot() {
     }
 void App::MakeContraption() {
         if (turnPick.empty()) { Toast("Pick some blocks first"); return; } if (!turnPivotOn && turnTool.how == 4) { turnPivotAt = *turnPick.begin(); turnPivotOn = true; }   // (sliding needs none)
-        if (!turnPivotOn) { Toast("Set the pivot first: look at a block and press P"); return; }
+        const bool middle = !turnPivotOn && turnTool.how != 4;
+        if (!turnPivotOn) {   // none chosen: round its middle (it used to refuse, greyed out and without a word)
+            std::array<int, 3> lo = *turnPick.begin(), hi = lo; for (const auto& b : turnPick) for (int k = 0; k < 3; k++) { lo[k] = std::min(lo[k], b[k]); hi[k] = std::max(hi[k], b[k]); }
+            for (int k = 0; k < 3; k++) turnPivotAt[k] = lo[k] + (hi[k] - lo[k]) / 2; turnPivotOn = true; if (!turnOwn) turnTool = turnGuess(turnPick, turnPivotAt);
+        }
         I3 corner{ 0, 0, 0 }; BlockModel m = modelFromBlocks(*world, turnPick, UniqueModelName(turnName.empty() ? "Contraption" : turnName), &corner);
         if (!m.blockCount()) { Toast("Those blocks are gone"); turnPick.clear(); return; }
         models.store(m); ModelChanged(m.name);
         WorldObject o; o.id = nextObjId++; o.kind = ObjKind::Contraption; o.name = UniqueObjectName(m.name); o.model = m.name; o.folder = "Contraptions"; o.turn = turnTool;
-        o.pos = { corner.x + m.pivot.x, (double)corner.y, corner.z + m.pivot.z }; o.turn.pivot = { turnPivotAt[0] + 0.5 - corner.x, turnPivotAt[1] + 0.5 - corner.y, turnPivotAt[2] + 0.5 - corner.z };
+        o.pos = { corner.x + m.pivot.x, (double)corner.y, corner.z + m.pivot.z }; o.turn.pivot = { turnPivotAt[0] + 0.5 - corner.x, turnPivotAt[1] + 0.5 - corner.y, turnPivotAt[2] + 0.5 - corner.z }; if (middle) o.turn.pivot = V3{ m.sx * 0.5, m.sy * 0.5, m.sz * 0.5 };   // (its very middle, between two blocks too)
         for (const auto& c : turnPick) world->set(c[0], c[1], c[2], AIR);
-        objects.push_back(o); turnPick.clear(); turnPivotOn = turnLastOn = turnOwn = false; turnName.clear();
+        objects.push_back(o); turnPick.clear(); turnPivotOn = turnLastOn = turnOwn = turnPivotNext = false; turnName.clear();
         RebuildSolids(); sel = Sel::Object; selIndex = (int)objects.size() - 1; Toast(o.name + " is ready: tick \"Try it here\" to see it move");
     }
 bool App::ContraptionBack(int i) {   // the blocks again, where they were, still picked: to change it
@@ -249,14 +254,15 @@ bool App::TurnUI(TurnSettings& t, V3 size) {   // what it does (size: its own, b
         return ch_;
     }
 void App::TurnToolInspector() {
-        ImGui::Text("%d blocks picked", (int)turnPick.size()); if (!turnPick.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Clear")) { turnPick.clear(); turnPivotOn = turnLastOn = turnOwn = false; } }
+        ImGui::Text("%d blocks picked", (int)turnPick.size()); if (!turnPick.empty()) { ImGui::SameLine(); if (ImGui::SmallButton("Clear")) { turnPick.clear(); turnPivotOn = turnLastOn = turnOwn = turnPivotNext = false; } }
         Hint("Left click adds a block (hold and sweep for more), right click takes one out.\nShift+click: every block of that kind that hangs together. Ctrl+click: a box from the last block you clicked.");
         if (turnPivotOn) ImGui::Text("Pivot: %s%s", reg.has(typeOf(world->get(turnPivotAt[0], turnPivotAt[1], turnPivotAt[2]))) ? reg.get(typeOf(world->get(turnPivotAt[0], turnPivotAt[1], turnPivotAt[2]))).name.c_str() : "a place", turnPick.count(turnPivotAt) ? "" : " (not in the group: stays still)");
-        else ImGui::TextUnformatted("No pivot yet");
-        Hint("Look at a block and press P: the group turns around it.");
+        else if (turnTool.how != 4) ImGui::TextUnformatted("No pivot chosen: it turns around its middle");
+        if (turnTool.how != 4) { if (ImGui::Button(turnPivotNext ? "Now click that block...###trpn" : "Choose the pivot block###trpn")) { turnPivotNext = !turnPivotNext; if (turnPivotNext) Toast("Click the block it should turn around"); } Hint("The block it turns around: the hinge of a bridge, the middle of a wheel. Or look at it and press P."); }
         ImGui::SeparatorText("How it moves"); { V3 lo{ 1e9, 1e9, 1e9 }, hi{ -1e9, -1e9, -1e9 }; for (const auto& b : turnPick) { lo = { std::min(lo.x, (double)b[0]), std::min(lo.y, (double)b[1]), std::min(lo.z, (double)b[2]) }; hi = { std::max(hi.x, b[0] + 1.0), std::max(hi.y, b[1] + 1.0), std::max(hi.z, b[2] + 1.0) }; } if (TurnUI(turnTool, turnPick.empty() ? V3{ 3, 3, 3 } : hi - lo)) turnOwn = true; }
         ImGui::SeparatorText("Make it"); Prop("Name"); ImGui::InputTextWithHint("##trname", "Drawbridge", &turnName);
-        ImGui::BeginDisabled(turnPick.empty() || (!turnPivotOn && turnTool.how != 4)); if (ImGui::Button("Make the contraption", ImVec2(-FLT_MIN, 0))) MakeContraption(); ImGui::EndDisabled();
+        if (ImGui::Button("Make the contraption", ImVec2(-FLT_MIN, 0))) MakeContraption();
+        if (turnPick.empty()) Hint("Pick its blocks first: click them in the world.");
     }
 void App::ContraptionInspector(WorldObject& o) {
         ImGui::SeparatorText("Contraption"); FrameRef mf = ModelOf(o); bool ch_ = TurnUI(o.turn, mf ? V3{ (double)mf->sx, (double)mf->sy, (double)mf->sz } : V3{ 3, 3, 3 });

@@ -395,6 +395,16 @@ int App::RunQuickLook() {
             const bool two = objects.size() == n0 + 2 && objects[n0].turn.how == 0 && objects[n0 + 1].turn.how == 1; Log(std::string("contraptions: ") + (two ? "a windmill and a drawbridge made" : "making them FAILED"));
             previewPlatforms = true; RebuildSolids(); waitLoaded(); s.eye = { gx + 0.5, gy + 3.6, gz - 12.0 }; s.target = { gx - 0.5, gy + 3.0, gz + 0.0 }; take(s, "contraptions", LightStyle::Classic, false); pics.back().loose = true;
             previewPlatforms = false; ContraptionsStop(); objects.resize(n0); RebuildSolids(); sel = Sel::World; selIndex = -1;
+            {   // the tool as a hand uses it: "Make" without a pivot, P with the mouse free, the pivot by a click; then a button in the world works what was made
+                std::string bad; const bool cap = captured, tm = toolMode, tv = toolValid; const int ts = toolSel; const Hit th = toolHit; captured = false; toolMode = true; toolSel = 10; turnOwn = false; turnPivotOn = false; turnPick.clear(); turnTool = TurnSettings{}; MakeContraption(); if (objects.size() != n0) bad += " made one of nothing;";
+                for (int x = 0; x < 4; x++) for (int z = 0; z < 2; z++) { world->set(gx + x, gy + 12, gz + z, wd); turnPick.insert({ gx + x, gy + 12, gz + z }); } MakeContraption(); const bool made = objects.size() == n0 + 1 && objects.back().kind == ObjKind::Contraption;
+                if (!made || !turnPick.empty() || world->get(gx + 1, gy + 12, gz) != AIR) bad += " no contraption without a pivot;"; else { const V3 pv = objects.back().turn.pivot; if (std::fabs(pv.x - 2) + std::fabs(pv.y - 0.5) + std::fabs(pv.z - 1) > 1e-6) bad += " it doesn't turn round its middle;"; }
+                toolHit = Hit{}; toolHit.x = gx; toolHit.y = gy + 12; toolHit.z = gz; toolValid = true; turnPivotOn = false; OnKey('P', false); if (!turnPivotOn || turnPivotAt[0] != gx) bad += " P does nothing while the mouse is free;";
+                turnPivotOn = false; turnPivotNext = true; TurnToolClick(true, false, true); if (!turnPivotOn || turnPivotNext || !turnPick.empty()) bad += " choosing the pivot by a click;";
+                if (made) { WorldObject& c = objects.back(); c.turn.how = 1; c.turn.on = false; const uint32_t id = c.id; WorldObject b; b.id = nextObjId++; b.kind = ObjKind::Button; b.use.opens = c.name; WorkThings(b, 2, true); if (!evHeld.count(id)) bad += " a button doesn't work it;"; WorkThings(b, 2, true); if (evHeld.count(id)) bad += " a second press doesn't bring it back;"; evHeld.erase(id); }
+                Log("the contraption tool: " + (bad.empty() ? std::string("made without a pivot, P with the mouse free, the pivot by a click, a button works it") : "FAILED:" + bad)); if (!bad.empty()) quickProblem = "the contraption tool:" + bad;
+                turnPick.clear(); turnPivotOn = turnLastOn = turnOwn = turnPivotNext = false; turnTool = TurnSettings{}; captured = cap; toolMode = tm; toolSel = ts; toolValid = tv; toolHit = th; ContraptionsStop(); objects.resize(n0); RebuildSolids(); sel = Sel::World; selIndex = -1;
+            }
             {   // stairs turned on their way from one place to the next, a gate half up in its frame, the two buttons and a floor plate
                 for (int k = 0; k < 6; k++) for (int w = 0; w < 2; w++) for (int y = 0; y <= k; y++) if (y >= k - 1) { world->set(gx - 1 - k, gy + y, gz + w, wl); turnPick.insert({ gx - 1 - k, gy + y, gz + w }); }
                 turnOwn = true; turnPivotAt = { gx, gy, gz }; turnPivotOn = true; turnTool = TurnSettings{}; turnTool.how = 3; turnTool.axis = 1; MakeContraption(); const bool a = objects.size() == n0 + 1; if (a) { TurnRun r; r.set = true; r.a = 35; turnRun[objects.back().id] = r; }
@@ -425,6 +435,7 @@ int App::RunQuickLook() {
             objects.resize(n0); RebuildSolids();
         }
         std::string titleProblem = blocked.empty() ? sunProblem : blocked;
+        if (titleProblem.empty()) titleProblem = quickProblem;
         {   // the title screen, drawn through the interface as the game does (its fog shader too); then New Game all the way into play (it once crashed there)
             auto uiFrame = [&](float dt) {
                 titleOld.clear();

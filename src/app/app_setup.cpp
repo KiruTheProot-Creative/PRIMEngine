@@ -1109,10 +1109,11 @@ void App::OnKey(WPARAM k, bool repeat) {
         }
         if (toolMode && (k == VK_OEM_PLUS || k == VK_ADD)) { int& rad = toolSel == 9 ? forest.radius : brush.radius; rad = std::min(32, rad + 1); return; }
         if (toolMode && (k == VK_OEM_MINUS || k == VK_SUBTRACT)) { int& rad = toolSel == 9 ? forest.radius : brush.radius; rad = std::max(0, rad - 1); return; }
+        if (k == 'P' && toolMode && toolSel == 10 && !paused && !repeat && !inventory) { turnPivotNext = false; TurnToolPivot(); return; }   // (a contraption's pivot: with the mouse free too)
         if (!Playing() || repeat) return;
         if (k >= '1' && k <= '9') { if (toolMode) toolSel = (int)(k - '1'); else hotSel = (int)(k - '1'); }
         if (k == '0' && toolMode) toolSel = 9;   // (the forest)
-        if (toolMode && toolSel == 10) { if (k == 'P') TurnToolPivot(); if (k == VK_RETURN) MakeContraption(); if (k == VK_DELETE && sel == Sel::Object) DeleteObject(selIndex); }   // (contraptions)
+        if (toolMode && toolSel == 10) { if (k == VK_RETURN) MakeContraption(); if (k == VK_DELETE && sel == Sel::Object) DeleteObject(selIndex); }   // (contraptions)
         if (toolMode && toolSel == 1) {   // selection box
             if (k == VK_DELETE) SelFill(AIR);
             if (k == 'F') SelFill(reg.has(typeOf(hotbar[hotSel])) ? hotbar[hotSel] : reg.find("stone"));

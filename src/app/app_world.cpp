@@ -1140,7 +1140,7 @@ std::string App::ToolLabel() const {
         case 3: return "Platform path: click an object to pick it, then click where it should go.   Right click: remove the last point";
         case 8: return "Loose cables: click where it hangs from (click a cable to change it, right click one to take it down)   Ctrl: snap";
         case 7: return cableDraft.empty() ? "Cables: click a wall where it starts (click a cable to change it, right click one to take it down)" : "Click where it goes next (more nodes: more clicks)   Right click: hang it   Ctrl: snap";
-        case 10: return "Contraption: " + std::to_string(turnPick.size()) + " blocks   Click: add, right click: take out   P: the pivot" + (turnPick.empty() || (!turnPivotOn && turnTool.how != 4) ? "" : "   Enter: make it");
+        case 10: return "Contraption: " + std::to_string(turnPick.size()) + " blocks   Click: add, right click: take out   P: the pivot" + (turnPick.empty() ? "" : "   Enter: make it");
         case 9: return "Forest (" + forest.name + ", size " + std::to_string(forest.radius) + "): click or hold to plant, right click / Shift: take trees away   Q: options";
         default: return "(more tools are coming here)   T: back to blocks";
         }
