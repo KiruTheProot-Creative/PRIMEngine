@@ -1005,6 +1005,7 @@ int App::RunQuickLook() {
             char b[200]; snprintf(b, sizeof b, "title over a world: %.1f before the lantern, %.1f lit, loaded in %d frames", dark, lit, f); Log(b + (bad.empty() ? std::string(" - all right") : " - FAILED:" + bad)); if (!bad.empty()) titleProblem = "over a world:" + bad;
             settings = was; game.player.bodyModel = bodyWas; game.titleWorld = wantWas;
         }
+        if (titleProblem.empty() && world && !playMode && !titleOn) { const std::string bad = HgDeployTest(n); if (!bad.empty()) titleProblem = "deploying from the hangar:" + bad; }
         // ---- the checks
         std::vector<std::string> fails; std::ofstream rep(shotDir + "/report.txt");
         if (fogMissing) fails.push_back("the hill fog near the camera is missing");
