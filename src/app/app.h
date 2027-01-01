@@ -1679,6 +1679,7 @@ struct App {
     struct HgPic { ComPtr<ID3D11ShaderResourceView> ui, lit; int w = 1, h = 1; };   // ui: as it is; lit: for the hall (its colours as light)
     struct HgSound { std::string name; float vol, pitch, in; };
     struct HangarApp {
+        bool enabled = false;   // (its look is being designed anew: until then only the quick look opens it)
         bool on = false, shaders = false, tried = false, solid = false, dragging = false, mouseWas = false, picking = false, fontTried = false, thumbsDone = false; HgScreen screen = HgScreen::Splash; float screenT = 0, time = 0;
         HangarChoice choice; HangarHall hall; HangarCamera cam; HangarLights lights; HangarDoors doors; float doorT = 0; bool deploying = false, deployed = false, doorsOpening = false;
         std::string shown, next, focus, hover; PrintLine body, gun[2]; std::string gunNow[2]; Mech mech; MechDef def; MechRig rig; MechClips clips; std::string rigFor; MechPicture pic; double yaw = 0.45, vy = 0, tilt = 0, zoom = 1; float spinT = 0, spinV = 0; double top = 39; V3 sock[2];

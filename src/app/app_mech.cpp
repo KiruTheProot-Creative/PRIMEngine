@@ -14,6 +14,8 @@ bool App::GuessCockpits() {   // a mech without a cockpit: "Mech01_cockpit..." g
             const MeshModel& m = kv.second; auto has = [&](const char* n) { for (const MeshPart& p : m.parts) if (p.name == n) return true; return false; }; const std::string n = Lower(kv.first); const size_t at = n.find("cockpit");
             if (d.cockpitModel.empty() && at != std::string::npos && has("stick_move")) { std::string who = n.substr(0, at); while (!who.empty() && (who.back() == '_' || who.back() == ' ' || who.back() == '-')) who.pop_back(); if (!who.empty() && Lower(d.model).rfind(who, 0) == 0) { d.cockpitModel = kv.first; ch = true; } }
             if (d.pilotModel.empty() && m.findClip("pilot_idle") >= 0) { d.pilotModel = kv.first; ch = true; } }
+        // a gun without any sounds: sounds/guns/<its name>_start, _loop and _end.wav
+        for (MechGun& g : mechBook.guns) if (g.sndUp.empty() && g.sndFire.empty() && g.sndDown.empty() && !projectDir.empty()) { std::string n = Lower(g.name); for (char& c : n) if (c == ' ') c = '_'; const char* part[3] = { "_start.wav", "_loop.wav", "_end.wav" }; std::string* to[3] = { &g.sndUp, &g.sndFire, &g.sndDown }; for (int i = 0; i < 3; i++) if (const std::string f = "guns/" + n + part[i]; vfsExists(SoundsDir() + "/" + f)) { *to[i] = f; ch = true; } if (!g.sndFire.empty()) LogI(g.name + ": its sounds are " + g.sndFire + " and what belongs to it"); }
         // what happens in the cockpit when he starts (lamps, sounds): the project's .json that names this cockpit's model
         std::error_code ec; for (MechDef& d : mechBook.mechs) if (d.cabinClips.empty() && d.cockpitModel.size() > 1 && !projectDir.empty()) for (const auto& e : fs::directory_iterator(fs::u8path(projectDir), ec)) {
             const std::string f = e.path().filename().u8string(); if (ExtOf(f) != ".json" || Lower(f).find("cockpit") == std::string::npos) continue; CockpitClips c; std::string t; if (!vfsRead(projectDir + "/" + f, t) || !c.parse(t)) continue;
@@ -216,7 +218,7 @@ void App::MechWindow() {
             if (touch(PickName("Starting him", d.cabinClips, js, "none"))) cabinClipsFor.clear(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's cockpit clips .json: when the lamps, the screens and the sounds come while he is started.\nIts sounds belong in the project's sounds/cockpit folder. Space skips the start");
             ImGui::TextDisabled("F2 in play. How much it shakes: Options, Screen shake");
         }
-        if (ImGui::CollapsingHeader("In the menu")) {
+        if (hg.enabled && ImGui::CollapsingHeader("In the menu")) {
             std::vector<std::string> ms; for (const VfsEntry& e : vfsList(projectDir + "/ui/masks")) if (!e.dir && ExtOf(e.name) == ".png") ms.push_back("ui/masks/" + e.name);
             touch(ImGui::InputText("Kind", &d.kind)); if (touch(PickName("Paint mask", d.mask, ms, "none"))) { hg.masks.clear(); hg.painted.clear(); hg.paintedOrder.clear(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's picture that says which pixels are paint, in the project's ui/masks folder.\nThe colours below are the ones he is built in. Players change them in the game's Sandbox");
             for (int k = 0; k < 2; k++) { float q[3] = { ((d.paint[k] >> 16) & 255) / 255.f, ((d.paint[k] >> 8) & 255) / 255.f, (d.paint[k] & 255) / 255.f }; if (touch(ImGui::ColorEdit3(k ? "Second colour" : "Main colour", q))) d.paint[k] = (uint32_t)(q[0] * 255 + 0.5f) << 16 | (uint32_t)(q[1] * 255 + 0.5f) << 8 | (uint32_t)(q[2] * 255 + 0.5f); }
