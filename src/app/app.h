@@ -1664,14 +1664,14 @@ struct App {
     // ---- the mech (E1; app_mech.cpp)
     struct MechTracer { V3 from, dir; double len = 0; float t = 0; bool heavy = false; };
     struct MechGlow { V3 at; float t = 0, range = 8, k = 2; };                    // a muzzle's flash, an impact's
-    struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; WorldObject gunCalm[2]; };   // gunCalm: as the pilot sees them - fixed to his cabin
+    struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; };
     MechBook mechBook; bool mechDirty = false, mechWin = false, mechOn = false, mechCockpit = false, mechCamSet = false, mechDemoFire = false; MechClips mechDemo;   // mechOn: he is driven now, instead of a hero
     MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
-    double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen; const Mech& MechShown() const { return mechCockpit ? mechSeen : mech; }
+    double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen;
     std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
     bool GuessCockpits(); void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
-    void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
+    void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); bool MechMuzzle(int s, const MechGun& g, const MeshModel& gm, V3& at, V3& dir) const; void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
     void MechCamera(V3& eye, V3& fwd, double dt); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
     int edSel = 0, edGun = -1, edGo = 0, edZone = -1; bool edFire[2] = { false, false }, edMarks = true, mechPicOn = false; float edAimYaw = 0, edAimPitch = 0, edYaw = 0.7f, edPitch = 0.25f, edDist = 1, edFlash[2] = { 0, 0 };
     std::string edFor, edModelWas; Mech edMech; MechRig edRig; MechClips edClips; MechPicture edPic; ImVec2 mechPicWant{ 0, 0 }; int mechPicW = 0, mechPicH = 0; V3 mechPicEye{ 0, 0, 0 }; XMMATRIX mechPicVP = XMMatrixIdentity();

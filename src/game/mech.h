@@ -89,12 +89,11 @@ struct Mech {
     V3 eyeAt(const MechDef& d, const MechRig& rig, double feetY) const;   // the pilot's eyes, calm: his cockpit as the torso carries it round, without the clips' leaning and shaking
     V3 gunRest(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, V3 p) const;   // a point of the gun's model -> his model at rest
 };
-// how the pilot sees his guns: fixed to his cabin, turning only about their own points (none of the clips' leaning and shaking: his eyes
-// don't follow it either, so the guns seemed to slide about). Keeps where the guns look between steps
-struct MechCalm { bool on = false; float pitch[2] = { 0, 0 }, side[2] = { 0, 0 }; void step(const Mech& a, const MechDef& d, const MechRig& rig, V3 aim, double feetY, double dt, Mech& seen); };
+// how the pilot sees his guns: bolted to his cabin. No leaning, no aiming and no recoil of their own; only their barrels turn (the shots still follow the crosshair)
+struct MechCalm { void step(const Mech& a, const MechDef& d, const MechRig& rig, double feetY, Mech& seen); };
 // the object to draw him (or his gun) as
 WorldObject mechObject(const Mech& a, const MechDef& d, const MeshModel& m);
-bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, WorldObject& out);
+bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int socket, const MechGun& g, const MeshModel& gun, WorldObject& out, const std::function<V3(V3)>& also = nullptr);   // also: done to every point at the end
 // a small mech of plain boxes with walking clips of its own (tests, the quick look)
 void demoMech(MeshModel& body, MeshModel& gun, MechDef& d, MechGun& g, MechClips& c);
 void demoCabin(MeshModel& cabin);                       // and a cockpit of boxes

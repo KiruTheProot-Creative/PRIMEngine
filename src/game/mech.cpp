@@ -127,16 +127,9 @@ int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c) {
     return done;
 }
 
-void MechCalm::step(const Mech& a, const MechDef& d, const MechRig& rig, V3 aim, double feetY, double dt, Mech& seen) {
-    if (!rig.m) return; const MeshModel& m = *rig.m; seen.feet = V3{ a.feet.x, feetY, a.feet.z }; seen.heading = a.heading; seen.torso = a.torso; for (int i = 0; i < 2; i++) { seen.kick[i] = a.kick[i]; seen.barrel[i] = a.barrel[i]; seen.spin[i] = a.spin[i]; }
-    seen.reach.clear(); seen.pose = m.pose(-1, 0); if (rig.torso >= 0) seen.pose[rig.torso * 9 + 4] += a.torso;
-    for (size_t s = 0; s < rig.aim.size() && s < 2; s++) {
-        if (rig.aim[s] < 0) continue; const MechSocket& k = d.sockets[s]; const V3 to = aim - seen.point(d, rig, rig.aim[s], m.jointRest(rig.aim[s])); const double th = a.heading + a.torso / DEG, fz = to.x * std::sin(th) + to.z * std::cos(th), rx = to.x * std::cos(th) - to.z * std::sin(th);
-        const double wp = std::clamp(std::atan2(to.y, std::hypot(fz, rx)) * DEG, -(double)k.down, (double)k.up), wy = std::clamp(std::atan2(rx, std::max(0.1, fz)) * DEG, -(double)k.side, (double)k.side), most = on ? d.gunSpeed * dt : 1e9;
-        pitch[s] += (float)std::clamp(wp - pitch[s], -most, most); side[s] += (float)std::clamp(wy - side[s], -most, most);
-        seen.pitch[s] = pitch[s]; seen.side[s] = side[s]; seen.pose[rig.aim[s] * 9 + 3] += pitch[s]; seen.pose[rig.aim[s] * 9 + 4] += side[s];
-    }
-    on = true;
+void MechCalm::step(const Mech& a, const MechDef&, const MechRig& rig, double feetY, Mech& seen) {   // (bolted on: no leaning, no aiming, no recoil of their own - only their barrels turn)
+    if (!rig.m) return; seen.feet = V3{ a.feet.x, feetY, a.feet.z }; seen.heading = a.heading; seen.torso = a.torso; for (int i = 0; i < 2; i++) { seen.kick[i] = 0; seen.pitch[i] = seen.side[i] = 0; seen.barrel[i] = a.barrel[i]; seen.spin[i] = a.spin[i]; }
+    seen.reach.clear(); seen.pose = rig.m->pose(-1, 0); if (rig.torso >= 0) seen.pose[rig.torso * 9 + 4] += a.torso;
 }
 
 // ---------------------------------------------------------------- one step
@@ -278,10 +271,10 @@ WorldObject mechObject(const Mech& a, const MechDef& d, const MeshModel& m) {
     const ModelFrame f = m.frame(); auto px = [&](V3 b) { return V3{ b.x / m.unitScale + m.lo.x, b.y / m.unitScale + m.lo.y, b.z / m.unitScale + m.lo.z }; };   // (blocks of the model -> its pixels)
     const V3 w[4] = { a.toWorld(d, px(f.pivot)), a.toWorld(d, px(f.pivot + V3{ 1, 0, 0 })), a.toWorld(d, px(f.pivot + V3{ 0, 1, 0 })), a.toWorld(d, px(f.pivot + V3{ 0, 0, 1 })) }; WorldObject o; asObject(m.name, f, w, o); return o;
 }
-bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int s, const MechGun& g, const MeshModel& gun, WorldObject& out) {
+bool mechGunObject(const Mech& a, const MechDef& d, const MechRig& rig, int s, const MechGun& g, const MeshModel& gun, WorldObject& out, const std::function<V3(V3)>& also) {
     if (!rig.m || s >= (int)rig.socket.size() || rig.socket[s] < 0) return false; const ModelFrame f = gun.frame(); std::vector<V3> p;
     for (V3 e : { V3{ 0, 0, 0 }, V3{ 1, 0, 0 }, V3{ 0, 1, 0 }, V3{ 0, 0, 1 } }) { const V3 b = f.pivot + e; p.push_back(a.gunRest(d, rig, s, g, V3{ b.x / gun.unitScale + gun.lo.x, b.y / gun.unitScale + gun.lo.y, b.z / gun.unitScale + gun.lo.z })); }
-    p = rig.m->partCarry(a.pose, rig.socket[s], p, nullptr, &a.reach); const V3 w[4] = { a.toWorld(d, p[0]), a.toWorld(d, p[1]), a.toWorld(d, p[2]), a.toWorld(d, p[3]) }; return asObject(gun.name, f, w, out);
+    p = rig.m->partCarry(a.pose, rig.socket[s], p, nullptr, &a.reach); V3 w[4]; for (int i = 0; i < 4; i++) { w[i] = a.toWorld(d, p[i]); if (also) w[i] = also(w[i]); } return asObject(gun.name, f, w, out);
 }
 
 // ---------------------------------------------------------------- a stand-in made of plain boxes, with clips worked out here

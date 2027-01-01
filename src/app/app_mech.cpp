@@ -60,7 +60,7 @@ void App::MechDrive(const Controls& c, double dt) {
                   [&](double x, double z, double fromY, double& y, V3& n) { Hit q; if (world->solidAt((int)std::floor(x), (int)std::floor(fromY), (int)std::floor(z)) || !world->raycast(V3{ x, fromY, z }, V3{ 0, -1, 0 }, 12 * k, q)) return false; y = q.py; n = hitNormal(q); return true; });
         player.feet = mech.feet; player.vel = mech.vel; player.onGround = mech.onGround;
         if (mechFree) player.yaw += std::remainder(mech.heading - head0, 2 * 3.14159265358979);   // (looking round: his head goes with the cabin)
-        mechCalm.step(mech, mechDef, mechRig, mechAim, mechCamSet ? mechCamY : mech.feet.y, dt, mechSeen);
+        mechCalm.step(mech, mechDef, mechRig, mechCamSet ? mechCamY : mech.feet.y, mechSeen);
         {   // his cabin: what moves in it, and the shaking
             CockpitNow q = cn; const double v = mech.vel.x * std::sin(mech.heading) + mech.vel.z * std::cos(mech.heading); const MechClipInfo* fast = mechClips.find("mech_run"); const double top = std::max(1.0, (fast ? fast->speed : 46.0) * mech.px(mechDef)); q.speed = (float)std::clamp(v / top, -1.0, 1.0);
             q.power = std::min(1.f, 0.15f + 0.45f * std::fabs(q.speed) + 0.2f * (mech.spin[0] + mech.spin[1])); q.onSpot = std::fabs(q.speed) < 0.05f; q.braking = std::fabs(o.go) < 0.3f && std::fabs(q.speed) > 0.05f;
@@ -80,7 +80,7 @@ void App::MechDrive(const Controls& c, double dt) {
         }
         // his shots: from the muzzle to the point he aims at when the gun looks that way, else where it really looks
         for (const MechShot& q : mech.shots) {
-            const MeshModel* gm = MechGunModel(mechDef.sockets[q.socket], *q.gun); V3 at, dir; if (!gm || !MechShown().muzzle(mechDef, mechRig, q.socket, *q.gun, *gm, at, dir)) continue;
+            const MeshModel* gm = MechGunModel(mechDef.sockets[q.socket], *q.gun); V3 at, dir; if (!gm || !MechMuzzle(q.socket, *q.gun, *gm, at, dir)) continue;
             const V3 to = normalize(mechAim - at); if (dot(to, dir) > std::cos(6 / kDeg)) dir = to; auto rnd = [&]() { mechSeed = mechSeed * 1664525u + 1013904223u; return (double)(mechSeed >> 8) / 8388608.0 - 1; }; const double sp = q.gun->spread / kDeg; dir = normalize(dir + V3{ rnd() * sp, rnd() * sp, rnd() * sp });
             Hit w; double far1 = q.gun->range; const bool hit = world->raycast(at, dir, far1, w); if (hit) far1 = w.t; MechTracer t; t.from = at; t.dir = dir; t.len = far1; t.heavy = q.gun->heavy; if (q.gun->tracer) mechTracers.push_back(t); if (mechTracers.size() > 200) mechTracers.erase(mechTracers.begin());
             mechFlash.push_back({ at + dir * 0.6, 0.05f, q.gun->heavy ? 14.f : 8.f, q.gun->heavy ? 5.f : 2.2f });
@@ -101,15 +101,22 @@ void App::MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPict
         for (int s = 0; s < 2; s++) {
             p.gunOn[s] = false; if (s >= (int)d.sockets.size()) continue; const MechGun* g = mechBook.gun(d.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(d.sockets[s], *g) : nullptr; if (!gm || !mechGunObject(a, d, rig, s, *g, *gm, p.gunAt[s])) continue;
             std::vector<double> gp = gm->pose(-1, 0); for (size_t i = 0; i < gm->parts.size(); i++) if (Lower(gm->parts[i].name) == "barrels") gp[i * 9 + 5] += a.barrel[s] * (d.sockets[s].left ? 1 : -1);
-            UploadMeshVerts(p.gun[s], *gm, gm->posedFrom(gp)); p.gun[s].mesh = true; p.gun[s].tex = GpuModel(gm->name).tex; p.gunOn[s] = true; if (&a == &mech && !mechSeen.pose.empty()) mechGunObject(mechSeen, d, rig, s, *g, *gm, p.gunCalm[s]); else p.gunCalm[s] = p.gunAt[s];
+            UploadMeshVerts(p.gun[s], *gm, gm->posedFrom(gp)); p.gun[s].mesh = true; p.gun[s].tex = GpuModel(gm->name).tex; p.gunOn[s] = true;
         }
     }
-void App::MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body) { if (!p.ok) return; if (body) DrawObject(p.at, pass, cam, &p.body); for (int s = 0; s < 2; s++) if (p.gunOn[s]) DrawObject(body ? p.gunAt[s] : p.gunCalm[s], pass, cam, &p.gun[s]); }
+void App::MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body) {   // body: false - out of his own cockpit: only his guns
+        if (!p.ok) return; if (body) DrawObject(p.at, pass, cam, &p.body); const bool bolted = &p == &mechPic && mechCockpit && !mechSeen.pose.empty(); const double way = mech.heading + mech.torso / kDeg;
+        for (int s = 0; s < 2; s++) { if (!p.gunOn[s]) continue; if (!bolted) { DrawObject(p.gunAt[s], pass, cam, &p.gun[s]); continue; }   // first person: bolted to the cabin, worked out here from the same eyes and the same shaking it is drawn with (shadows too, or the aiming guns' shadow would wander over them)
+            const MechGun* g = mechBook.gun(mechDef.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(mechDef.sockets[s], *g) : nullptr; WorldObject o; if (gm && mechGunObject(mechSeen, mechDef, mechRig, s, *g, *gm, o, [&](V3 q) { return cockpitWorld(cabin, mechEye, way, q); })) DrawObject(o, pass, cam, &p.gun[s]); }
+    }
+bool App::MechMuzzle(int s, const MechGun& g, const MeshModel& gm, V3& at, V3& dir) const {   // where a shot starts (the gun you see) and where it can go (his aim: in first person the guns stand still, the shots follow the crosshair)
+        V3 a, b; if (!mech.muzzle(mechDef, mechRig, s, g, gm, at, dir)) return false; if (mechCockpit && mechSeen.muzzle(mechDef, mechRig, s, g, gm, a, b)) at = a; return true;
+    }
 
 // ---------------------------------------------------------------- the camera: behind and above him, or his cockpit (its horizon stays calm)
 void App::MechCamera(V3& eye, V3& fwd, double dt) {   // (dt 0: where it is, without moving on)
         const double  k = mechDef.scale / 4.0, cp = std::clamp(player.pitch, -1.2, 1.2); const V3 d{ std::sin(player.yaw) * std::cos(cp), std::sin(cp), std::cos(player.yaw) * std::cos(cp) };
-        if (!mechCamSet) mechCamY = mech.feet.y; { const double up = (mech.feet.y - mechCamY) * std::min(1.0, dt * 8); mechCamY += up; mechSeen.feet.y += up; for (WorldObject& g : mechPic.gunCalm) g.pos.y += up; }   // (steps and slopes: the view glides)
+        if (!mechCamSet) mechCamY = mech.feet.y; { const double up = (mech.feet.y - mechCamY) * std::min(1.0, dt * 8); mechCamY += up; mechSeen.feet.y += up; }   // (steps and slopes: the view glides)
         const V3 base{ mech.feet.x, mechCamY, mech.feet.z }; V3 want;
         if (mechCockpit && mechRig.cockpit >= 0) {   // 
             mechEye = mech.eyeAt(mechDef, mechRig, mechCamY);   // (his eyes stay calm: the cabin round him takes the shaking)
@@ -128,7 +135,7 @@ void App::MechHud(ImDrawList* dl) {
             dl->AddLine(p, q, IM_COL32(255, 150, 50, 110), (t.heavy ? 9.f : 5.f) * ui); dl->AddLine(p, q, IM_COL32(255, 236, 180, 240), (t.heavy ? 4.f : 1.8f) * ui); }
         if (!mechFree) for (int i = 0; i < 4; i++) { const float dx = i == 0 ? 1.f : i == 1 ? -1.f : 0.f, dy = i == 2 ? 1.f : i == 3 ? -1.f : 0.f; const ImVec2 a(cx + dx * 8 * ui, cy + dy * 8 * ui), b(cx + dx * 18 * ui, cy + dy * 18 * ui); dl->AddLine(a, b, black, 4 * ui); dl->AddLine(a, b, c, 1.6f * ui); } if (!mechFree) dl->AddCircleFilled(ImVec2(cx, cy), 1.6f * ui, c);
         // the ring: where the guns really look now (they follow the crosshair)
-        const double far1 = std::max(20.0, length(mechAim - mech.feet)); for (int s = 0; s < 2 && s < (int)mechDef.sockets.size(); s++) { const MechGun* g = mechBook.gun(mechDef.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(mechDef.sockets[s], *g) : nullptr; V3 at, dir; ImVec2 p; if (gm && MechShown().muzzle(mechDef, mechRig, s, *g, *gm, at, dir) && CockpitSees(at + dir * far1 - camPos) && Project(at + dir * far1, p)) { dl->AddCircle(p, 7 * ui, black, 20, 4 * ui); dl->AddCircle(p, 7 * ui, mech.spin[s] > 0.99f ? IM_COL32(255, 190, 90, 230) : c, 20, 1.6f * ui); } }
+        const double far1 = std::max(20.0, length(mechAim - mech.feet)); for (int s = 0; s < 2 && s < (int)mechDef.sockets.size(); s++) { const MechGun* g = mechBook.gun(mechDef.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(mechDef.sockets[s], *g) : nullptr; V3 at, dir; ImVec2 p; if (gm && MechMuzzle(s, *g, *gm, at, dir) && CockpitSees(at + dir * far1 - camPos) && Project(at + dir * far1, p)) { dl->AddCircle(p, 7 * ui, black, 20, 4 * ui); dl->AddCircle(p, 7 * ui, mech.spin[s] > 0.99f ? IM_COL32(255, 190, 90, 230) : c, 20, 1.6f * ui); } }
         // his legs against his torso: the line is where the legs point
         const ImVec2 o(cx, vy + rh - 74 * ui); const float R = 34 * ui; dl->AddCircle(o, R, dim, 40, 1.5f * ui); const double rel = std::remainder(mech.heading - player.yaw, 2 * 3.14159265358979); const ImVec2 lg(o.x + (float)std::sin(rel) * R, o.y - (float)std::cos(rel) * R); dl->AddLine(o, lg, c, 3 * ui);
         for (int s : { -1, 1 }) { const double a = std::remainder(mech.heading + mech.torso / kDeg - player.yaw, 2 * 3.14159265358979) + s * 0.35; dl->AddLine(o, ImVec2(o.x + (float)std::sin(a) * R, o.y - (float)std::cos(a) * R), dim, 1.5f * ui); }

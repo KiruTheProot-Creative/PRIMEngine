@@ -23,6 +23,8 @@ struct Cockpit {
 };
 // a point of the cabin (pixels) -> shaken
 V3 cockpitPoint(const Cockpit& c, V3 p);
+// the same shaking for a point of the world that is bolted to the cabin (his guns). eye: the pilot's eyes; way: where the cabin points (radians)
+V3 cockpitWorld(const Cockpit& c, V3 eye, double way, V3 p);
 // the pilot's hands onto the sticks, wherever they are now: reach gets both arms. cabinPose: the cabin's pose as Cockpit::pose left it
 void pilotHands(const MeshModel& cabin, const std::vector<double>& cabinPose, const MeshModel& pilot, const std::vector<double>& pilotPose, std::vector<MeshReach>& reach);
 // a flat face of the cabin's model that a picture goes on: its corners from the pilot's upper left, clockwise

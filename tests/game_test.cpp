@@ -2779,16 +2779,19 @@ int main() {
             Cockpit w; double most = 0; for (int i = 0; i < 200; i++) { w.event("land_hard", false, false); w.event("gun_l", false, true); w.step(CockpitNow{}, 1 / 60.0); most = std::max(most, length(w.shaken())); } CHECK(most <= 1.5 + 1e-9, "cockpit: never shaken more than %.2f", most); w.shake = 0; CHECK(length(w.shaken()) == 0, "cockpit: the shaking can be turned off");
             const CockpitScreen sc = cockpitScreen(cab, "screen_mech"); CHECK(sc.on && sc.c[0].x > sc.c[1].x && sc.c[0].y > sc.c[3].y, "cockpit: the middle screen's face found, its first corner at the pilot's upper left");
         }
-        {   // first person: his guns stay where they are in his cabin while he walks (they slid about), and still point at the target
-            Mech a, seen; MechCalm calm; a.place({ 0, 0, 0 }, 0); MechOrders o; o.go = 1; o.run = true; o.hasAim = true; double moved = 0, off = 0; V3 first; for (int k = 0; k < 300; k++) { o.aim = a.feet + V3{ 0, 6, 60 };
-                a.step(d, rig, c, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
-                calm.step(a, d, rig, o.aim, 0, 1 / 60.0, seen); if (k < 60) continue; const V3 at = seen.point(d, rig, rig.aim[0], body.jointRest(rig.aim[0])) - a.feet; if (k == 60) first = at; moved = std::max(moved, length(at - first)); V3 mz, dir; seen.kick[0] = 0; if (seen.muzzle(d, rig, 0, g, gun, mz, dir)) off = std::max(off, std::acos(std::min(1.0, dot(dir, normalize(o.aim - mz)))) * 57.3); }
-            {   // and the same with his torso turned: it turns about its own joint, not about the middle of him
-                MeshModel b2m = body; for (MeshPart& p : b2m.parts) if (p.name == "torso_aim") p.pivot[2] += 4; MechRig r2; r2.make(d, b2m); double slid = 0; V3 q0; for (int t = 0; t <= 90; t += 15) { Mech m2, s2; MechCalm c2; m2.place({ 3, 1, 2 }, 0.7); m2.torso = (float)t; const double th = 0.7 + t / 57.29578; const V3 f{ std::sin(th), 0, std::cos(th) }, r{ f.z, 0, -f.x };
-                    c2.step(m2, d, r2, m2.feet + V3{ 0, 6, 0 } + f * 100, 1, 1 / 60.0, s2); const V3 v = s2.point(d, r2, r2.aim[0], b2m.jointRest(r2.aim[0])) - m2.eyeAt(d, r2, 1), q{ dot(v, r), v.y, dot(v, f) }; if (!t) q0 = q; slid = std::max(slid, length(q - q0)); }
-                CHECK(slid < 0.02, "mech: turning his torso, his guns stay where they are in his cabin (they slide %.4f blocks)", slid);
+        {   // first person: his guns are bolted to his cabin. Running, turning, firing and aiming all over the place, with the cabin shaking: every gun point keeps its distance to four corners of the cabin
+            MeshModel b2m = body; for (MeshPart& p : b2m.parts) if (p.name == "torso_aim") p.pivot[2] += 4; MechRig r2; r2.make(d, b2m);   // (his torso turns about its own joint, not about the middle of him)
+            Mech a, seen; MechCalm calm; Cockpit cab; a.place({ 0, 0, 0 }, 0); MechOrders o; o.run = true; o.hasAim = true; o.fire[0] = o.fire[1] = true; double slid = 0, shook = 0, turned = 0; std::vector<double> first;
+            for (int k = 0; k < 600; k++) {
+                o.go = k % 200 < 150 ? 1.f : 0.f; o.turn = k % 300 < 100 ? 1.f : -0.5f; const double yaw = a.heading + std::sin(k * 0.05) * 1.2, up = std::sin(k * 0.031) * 0.6; o.aim = a.feet + V3{ std::sin(yaw), up, std::cos(yaw) } * (k % 90 < 45 ? 8.0 : 90.0) + V3{ 0, 6, 0 };
+                a.step(d, r2, c, book, o, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; });
+                for (const std::string& e : a.events) cab.event(e, true, false); for (const MechShot& q : a.shots) cab.event(q.socket ? "gun_r" : "gun_l", false, true); cab.step(CockpitNow{}, 1 / 60.0); calm.step(a, d, r2, 0.3, seen);
+                const V3 eye = a.eyeAt(d, r2, 0.3); const double way = a.heading + a.torso / 57.295779513; const V3 right{ std::cos(way), 0, -std::sin(way) }, back{ -std::sin(way), 0, -std::cos(way) }; shook = std::max(shook, length(cab.shaken())); turned = std::max(turned, (double)std::fabs(a.torso));
+                std::vector<double> now; for (V3 q : { V3{ 20, 10, -29 }, V3{ -20, 10, -29 }, V3{ 20, -16, -29 }, V3{ -9, -8, 5 } }) { const V3 p = cockpitPoint(cab, q), w = eye + (right * -p.x + V3{ 0, p.y, 0 } + back * p.z) * 0.05;
+                    for (size_t s = 0; s < 2; s++) for (V3 e : { V3{ 0, 0, 0 }, V3{ 0, 0, -12 }, V3{ 0, 3, 0 } }) now.push_back(length(cockpitWorld(cab, eye, way, seen.point(d, r2, r2.socket[s], seen.gunRest(d, r2, (int)s, g, e))) - w)); }
+                if (!k) first = now; for (size_t i = 0; i < now.size(); i++) slid = std::max(slid, std::fabs(now[i] - first[i]));
             }
-            CHECK(moved < 1e-6 && off < 2, "mech: running, his guns move %.4f blocks in his cabin and point %.2f degrees off", moved, off);
+            CHECK(slid < 1e-5 && shook > 0.3 && turned > 20, "mech: his guns slide %.7f blocks against his cabin (shaken %.2f pixels, torso turned %.0f degrees)", slid, shook, turned);
         }
         MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");
     }

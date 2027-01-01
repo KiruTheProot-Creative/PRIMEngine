@@ -29,8 +29,9 @@ bool App::CockpitSees(V3 d) const {   // is this way out of the pilot's eyes thr
 
 void App::DrawCockpit(const FrameCB& fc, bool depthOnly) {   // depthOnly: before the world is lit, so nothing behind the cabin is lit for nothing (it hides more than half the picture)
         V3 right, back; CabinAxes(right, back);
+        XMFLOAT4X4 lens; XMStoreFloat4x4(&lens, proj);   // (the world's own view angle: with another one the guns outside slid against the cabin whenever he looked up or down)
         CockpitCB c{}; const XMMATRIX toWorld((float)-right.x, (float)-right.y, (float)-right.z, 0, 0, 1, 0, 0, (float)back.x, (float)back.y, (float)back.z, 0, 0, 0, 0, 1);   // the cabin's x (his left), y, z (back), as rows; its size doesn't matter: his eyes are at 0
-        XMStoreFloat4x4((XMFLOAT4X4*)c.vp, toWorld * view * XMMatrixPerspectiveFovLH(XMConvertToRadians(72), (float)rw / std::max(1, rh), 0.4f, 160.f) * jitM);
+        XMStoreFloat4x4((XMFLOAT4X4*)c.vp, toWorld * view * XMMatrixPerspectiveFovLH(2 * std::atan(1 / lens._22), (float)rw / std::max(1, rh), 0.4f, 160.f) * jitM);
         const float* sun = fc.sunDir; const V3 sd{ sun[0], sun[1], sun[2] }, sc = InCabin(sd, right, back); cabinSunDir = sd; c.sun[0] = (float)sc.x; c.sun[1] = (float)sc.y; c.sun[2] = (float)sc.z; c.sun[3] = cabinSun; c.sky[1] = 0.5f;
         c.flash[0] = cabinFlash * 2.6f; c.flash[1] = cabinFlash * 1.7f; c.flash[2] = cabinFlash * 0.8f; const V3 ah = back * -1.0; c.ahead[0] = (float)ah.x; c.ahead[2] = (float)ah.z; c.window[0] = (float)cabinWindow.half; c.window[1] = (float)cabinWindow.top; c.window[2] = (float)cabinWindow.bottom; c.window[3] = (float)cabinWindow.z;
         ctx->UpdateSubresource(cbCockpit.Get(), 0, nullptr, &c, 0, 0); ctx->VSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); ctx->PSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); BindFrame();

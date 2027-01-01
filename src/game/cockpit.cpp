@@ -33,6 +33,9 @@ V3 cockpitPoint(const Cockpit& c, V3 p) {
     const V3 t = c.tilted() * RAD; double s = std::sin(t.x), k = std::cos(t.x); p = { p.x, p.y * k - p.z * s, p.y * s + p.z * k }; s = std::sin(t.y); k = std::cos(t.y); p = { p.x * k + p.z * s, p.y, -p.x * s + p.z * k };
     s = std::sin(t.z); k = std::cos(t.z); return V3{ p.x * k - p.y * s, p.x * s + p.y * k, p.z } + c.shaken();
 }
+V3 cockpitWorld(const Cockpit& c, V3 eye, double way, V3 p) {   // (the cabin's space: 20 a block, his left +x, back +z)
+    const V3 right{ std::cos(way), 0, -std::sin(way) }, back{ -std::sin(way), 0, -std::cos(way) }, d = (p - eye) * 20.0, q = cockpitPoint(c, V3{ -dot(d, right), d.y, dot(d, back) }); return eye + (right * -q.x + V3{ 0, q.y, 0 } + back * q.z) * (1 / 20.0);
+}
 static int part(const MeshModel& m, const char* n) { for (size_t i = 0; i < m.parts.size(); i++) if (m.parts[i].name == n) return (int)i; return -1; }
 void Cockpit::pose(const MeshModel& m, std::vector<double>& p) const {
     auto add = [&](const char* n, double x, double y, double z) { const int i = part(m, n); if (i < 0 || (size_t)i * 9 + 5 >= p.size()) return; p[i * 9 + 3] += x; p[i * 9 + 4] += y; p[i * 9 + 5] += z; };

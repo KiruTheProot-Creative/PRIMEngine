@@ -218,13 +218,14 @@ void evalLight(LightData L, float3 rel, float3 n, float3 v, float pw, bool objec
     {   // its shadow map; toward the end of the shadow distance it hands over to the shadow through the blocks (not to no shadow: no light through walls far away)
         float keep = saturate((frac(L.ext.w) - 0.05) / 0.9);
         float sm = lightShadow(L, pixSnap(rel, nf) + nf * (0.05 + d * 0.02), type, true);
-        float fb = (voxSh && keep < 0.999 && gCl0.x > 0.5) ? voxShadow(pixSnap(rel, nf) + nf * 0.04, lp, type == 3, true) : 1;
+        float fb = 1;   // (an if, not "a ? b : c": that works out both sides - every lamp's whole walk at every pixel, for nothing. && and || do the same)
+        [branch] if (voxSh && keep < 0.999 && gCl0.x > 0.5) fb = voxShadow(pixSnap(rel, nf) + nf * 0.04, lp, type == 3, true);
         att *= lerp(fb, sm, keep);
     }
     if (voxSh && att > 0 && gCl0.x > 0.5)   // (the helmet / arm cannon and other small passes: their shadow maps are enough)
     {
-        if (L.ext.w < 0) att *= voxShadow(pixSnap(rel, nf) + nf * 0.04, lp, type == 3, true);   // no shadow map (too far, too many, or not drawn yet): its shadow from the blocks between, all the way
-        else if (type == 3 && (((uint)gVoxM.w) & 5u) == 5u && !lampSideFree(L, rel, freeSides))   // a glowing box with a shadow map: only its first blocks (what the map starts too late to see) - no light along the inside of walls, or out of a side against a block
+        [branch] if (L.ext.w < 0) att *= voxShadow(pixSnap(rel, nf) + nf * 0.04, lp, type == 3, true);   // no shadow map (too far, too many, or not drawn yet): its shadow from the blocks between, all the way
+        else [branch] if (type == 3 && (((uint)gVoxM.w) & 5u) == 5u && !lampSideFree(L, rel, freeSides))   // a glowing box with a shadow map: only its first blocks (what the map starts too late to see) - no light along the inside of walls, or out of a side against a block
             att *= voxLineBlocked(lp, lp + (rel - lp) * (min(d - 0.1, 2.9) / max(d, 1e-3))) ? 0 : 1;
     }
     float3 c = L.col.rgb * att * keepNear;
@@ -913,7 +914,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     float ndl = saturate(dot(n, gSunDir.xyz));
     float ndlFlat = saturate(dot(nFlat, gSunDir.xyz));                                            // shadows ask with the flat face: the bumps would push each pixel's test
-    float sh = ndlFlat > 0 ? shadowAt(i.rel, nFlat, ndlFlat, i.pos.xy) * cloudShadow(i.rel) : 0; // a different way and the face would shadow itself in stripes
+    float sh = 0; if (ndlFlat > 0) sh = shadowAt(i.rel, nFlat, ndlFlat, i.pos.xy) * cloudShadow(i.rel); // a different way and the face would shadow itself in stripes
     float skyV = skyVis(i.rel, nFlat);                                 // true darkness: no sky light where the sky is not
     if (ls == 2) { ndl = saturate((dot(n, gSunDir.xyz) + 0.3) / 1.3); ndl *= ndl; sh = lerp(0.3, 1, sh) * (ndlFlat > 0 || dot(nFlat, gSunDir.xyz) > -0.3 ? 1 : 0); }   // PRIME: light wraps softly round things, shadows never black
     if (ls == 3) { float d = dot(n, gSunDir.xyz); ndl = d > 0.45 ? 1 : d > 0.05 ? 0.55 : 0; sh = (ndlFlat > 0 ? shadowAt(i.rel, nFlat, max(ndlFlat, 0.2), i.pos.xy) : 1) * step(0.5, skyV); }   // HUNTERS: three steps; only characters cast shadows, roofs keep the sun out
@@ -1618,7 +1619,7 @@ float3 reflLight(float3 hp, float3 hn, float2 pixel, out float sv)   // light at
 {
     float ndl = saturate(dot(hn, gSunDir.xyz));
     sv = skyVis(hp, hn);
-    float sh = ndl > 0 ? shadowAt(hp, hn, ndl, pixel) : 0;
+    float sh = 0; if (ndl > 0) sh = shadowAt(hp, hn, ndl, pixel);
     float farOut = gSunDir.w < 0.5 ? 1 : saturate((length(hp) - gCascR.w * 0.92) / max(gCascR.w * 0.08, 1)); sh *= lerp(1, sv, farOut);
     float3 light = gSunColor.rgb * ndl * sh + gAmbient.rgb * (0.55 + 0.45 * hn.y) * sv;
     light = max(light, gMinLight.rgb * (0.55 + 0.45 * hn.y) * (1 - sv));
@@ -1729,20 +1730,20 @@ float voxShadow(float3 P, float3 lp, bool face, bool far)
             if (((gVoxPal[id].form[ei >> 7][(ei >> 5) & 3] >> (ei & 31)) & 1u) != 0) return 1;
             return shapeStops(id, o - float3(cell), r, tIn, stopAt, k == 0) ? 0 : 1;
         }
-        if (id != 0)
+        [branch] if (id != 0)
         {
             uint kind = gVoxPal[id].info.x;
             if (kind == 1 && k == 0) return 0;          // the point itself is inside a solid block (a corner): no light leaks through the edge
             if (k > 0 && kind == 1) return 0;           // (see-through blocks let it through)
-            if (kind == 3 && shapeStops(id, o - float3(cell), r, tIn, min(t, stopAt), k == 0)) return 0;   // (stairs used to count as whole blocks: dark patches the size of a block all over a flight of them)
+            [branch] if (kind == 3) { if (shapeStops(id, o - float3(cell), r, tIn, min(t, stopAt), k == 0)) return 0; }   // (stairs used to count as whole blocks: dark patches the size of a block all over a flight of them)
         }
         if (t > stopAt) return 1;
         {   // through an edge or a corner (two sides crossed at almost the same moment): the blocks on both sides of it count, so no light slips between two blocks that only touch at an edge
             const float tie = 0.02;
             #define VSOLID(c) (any((c) != goal) && voxAt(c) != 0 && gVoxPal[voxAt(c)].info.x == 1)
-            if (abs(tMax.x - t) < tie && abs(tMax.y - t) < tie) { if (VSOLID(cell + int3(stp.x, 0, 0)) || VSOLID(cell + int3(0, stp.y, 0))) return 0; }
-            if (abs(tMax.x - t) < tie && abs(tMax.z - t) < tie) { if (VSOLID(cell + int3(stp.x, 0, 0)) || VSOLID(cell + int3(0, 0, stp.z))) return 0; }
-            if (abs(tMax.y - t) < tie && abs(tMax.z - t) < tie) { if (VSOLID(cell + int3(0, stp.y, 0)) || VSOLID(cell + int3(0, 0, stp.z))) return 0; }
+            [branch] if (abs(tMax.x - t) < tie && abs(tMax.y - t) < tie) { if (VSOLID(cell + int3(stp.x, 0, 0)) || VSOLID(cell + int3(0, stp.y, 0))) return 0; }
+            [branch] if (abs(tMax.x - t) < tie && abs(tMax.z - t) < tie) { if (VSOLID(cell + int3(stp.x, 0, 0)) || VSOLID(cell + int3(0, 0, stp.z))) return 0; }
+            [branch] if (abs(tMax.y - t) < tie && abs(tMax.z - t) < tie) { if (VSOLID(cell + int3(0, stp.y, 0)) || VSOLID(cell + int3(0, 0, stp.z))) return 0; }
             #undef VSOLID
         }
         tIn = t;
@@ -1821,14 +1822,14 @@ bool voxLineBlocked(float3 a, float3 b)   // is there a solid block on the strai
     [loop] for (int k = 0; k < 24; k++)
     {
         if (any(cell < 0) || any(cell >= VOXN)) return false;
-        uint id = voxAtSkip(cell, vsk); if (id != 0 && gVoxPal[id].info.x == 1) return true;
+        uint id = voxAtSkip(cell, vsk); [branch] if (id != 0) { if (gVoxPal[id].info.x == 1) return true; }
         if (all(cell == goal)) return false;
         float t = min(tMax.x, min(tMax.y, tMax.z)); if (t > len) return false;
         const float tie = 0.02;
         #define LSOLID(c) (all((c) >= 0) && all((c) < VOXN) && voxAt(c) != 0 && gVoxPal[voxAt(c)].info.x == 1)
-        if (abs(tMax.x - t) < tie && abs(tMax.y - t) < tie && (LSOLID(cell + int3(stp.x, 0, 0)) || LSOLID(cell + int3(0, stp.y, 0)))) return true;
-        if (abs(tMax.x - t) < tie && abs(tMax.z - t) < tie && (LSOLID(cell + int3(stp.x, 0, 0)) || LSOLID(cell + int3(0, 0, stp.z)))) return true;
-        if (abs(tMax.y - t) < tie && abs(tMax.z - t) < tie && (LSOLID(cell + int3(0, stp.y, 0)) || LSOLID(cell + int3(0, 0, stp.z)))) return true;
+        [branch] if (abs(tMax.x - t) < tie && abs(tMax.y - t) < tie) { if (LSOLID(cell + int3(stp.x, 0, 0)) || LSOLID(cell + int3(0, stp.y, 0))) return true; }
+        [branch] if (abs(tMax.x - t) < tie && abs(tMax.z - t) < tie) { if (LSOLID(cell + int3(stp.x, 0, 0)) || LSOLID(cell + int3(0, 0, stp.z))) return true; }
+        [branch] if (abs(tMax.y - t) < tie && abs(tMax.z - t) < tie) { if (LSOLID(cell + int3(0, stp.y, 0)) || LSOLID(cell + int3(0, 0, stp.z))) return true; }
         #undef LSOLID
         if (tMax.x < tMax.y && tMax.x < tMax.z) { tMax.x += tDelta.x; cell.x += stp.x; }
         else if (tMax.y < tMax.z) { tMax.y += tDelta.y; cell.y += stp.y; }
@@ -1856,7 +1857,8 @@ float3 probeLight(float3 rel, float3 n, bool leakCheck, out float wsum)
         int3 sl = probeSlot(k); int2 base = int2(sl.x * 6, sl.y + sl.z * 16); float key = probeKey(k);
         float4 fx = gProbes.Load(int3(base.x + sideOf.x, base.y, 0));
         if (abs(fx.a - key) > 0.5) continue;
-        if (leakCheck && gVoxM.w > 0.5 && voxLineBlocked(rel + n * 0.03, pp)) continue;   // a block between the surface and the probe: it can't see this spot (no light through walls or the seams of corners)
+        bool shut = false; [branch] if (leakCheck && gVoxM.w > 0.5) shut = voxLineBlocked(rel + n * 0.03, pp);
+        if (shut) continue;   // a block between the surface and the probe: it can't see this spot (no light through walls or the seams of corners)
         float4 fy = gProbes.Load(int3(base.x + sideOf.y, base.y, 0)), fz = gProbes.Load(int3(base.x + sideOf.z, base.y, 0));
         float3 L = n.x * n.x * fx.rgb + n.y * n.y * fy.rgb + n.z * n.z * fz.rgb;
         acc += L * wt; wsum += wt;
