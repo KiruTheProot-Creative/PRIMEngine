@@ -2737,6 +2737,12 @@ int main() {
         bool mix = std::fabs(a[0] - 5) < 1e-9 && (std::fabs(a[3] - 180) < 1e-9 || std::fabs(a[3] + 180) < 1e-9);
         CHECK(picked && locked && sets && mix, "weapon movement: ss_ clips replace the base ones (missing ones stay base); locked on ss_guard and ss_walk_guard; a set needs idle, walk and run; turns blend the short way");
     }
+    {   // a strip of lamps in a hall's ceiling: its shadow view sees the walls right up into the corner (from its middle the ceiling was in the way: a dark band, and a line of light in the corner)
+        auto hall = [](int x, int y, int z) { return y >= 18 || y < 0 || x < 0 || x > 31 || z < -40 || z > 40; }; V3 eye; const I3 lo{ 15, 18, 0 }, hi{ 17, 18, 0 }; const bool front = lampView(lo, hi, hall, eye); const V3 mid{ 16.5, 18.5, 0.5 };
+        auto dark = [&](V3 from) { int n = 0; for (int k = 0; k < 40; k++) { const V3 to{ 0.02, 17.95 - k * 0.05, 0.5 + k % 7 }; bool stop = false; for (int i = 1; i < 2000 && !stop; i++) { const V3 q = from + (to - from) * (i / 2000.0); const int x = (int)std::floor(q.x), y = (int)std::floor(q.y), z = (int)std::floor(q.z); stop = hall(x, y, z) && !(y == 18 && x >= 15 && x <= 17 && z == 0); } n += stop; } return n; };
+        const int was = dark(mid), now = dark(eye); V3 e2, e3; const bool post = lampView(I3{ 0, 5, 0 }, I3{ 0, 6, 0 }, [](int, int y, int) { return y < 5; }, e2), edge = lampView(I3{ 0, 0, 0 }, I3{ 1, 0, 0 }, [](int x, int y, int) { return y < 0 || x < 0; }, e3);
+        CHECK(front && std::fabs(eye.y - 17.9) < 1e-9 && was > 5 && now == 0 && !post && !edge, "lamps: in a ceiling, the wall's top is seen from in front of them (%d of 40 spots hidden from their middle, %d now); a post's stays in its middle", was, now);
+    }
     {   // lamps: a side called free never has a block in the light's first 3 blocks (or light would come through walls); a lamp in a ceiling is free below
         uint32_t seed = 9; auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; }; int wrong = 0, freeN = 0, looked = 0;
         for (int round = 0; round < 400; round++) {

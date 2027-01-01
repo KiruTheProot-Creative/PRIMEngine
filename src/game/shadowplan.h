@@ -8,6 +8,19 @@
 
 namespace mc {
 
+// where a box of lamp blocks' shadow view stands. Set into a ceiling or a wall: 0.1 in front of its open side (true). From its middle the blocks
+// round it throw a shadow at a flat angle that isn't there: a dark band along every corner far from it, with a line of light in the corner itself,
+// where that shadow ran out. Free on two opposite sides (a post, a lamp in the open): its middle (false). shut: a full, solid block
+template <class Shut> bool lampView(I3 lo, I3 hi, Shut shut, V3& eye) {
+    const int a[3] = { lo.x, lo.y, lo.z }, b[3] = { hi.x, hi.y, hi.z }; double at[3]; int open[3] = { 0, 0, 0 }; bool both = false;
+    for (int side = 0; side < 6; side++) {
+        const int ax = side / 2; int p[3] = { a[0], a[1], a[2] }, q[3] = { b[0], b[1], b[2] }; p[ax] = q[ax] = side & 1 ? a[ax] - 1 : b[ax] + 1;
+        bool closed = true; for (int y = p[1]; y <= q[1] && closed; y++) for (int z = p[2]; z <= q[2] && closed; z++) for (int x = p[0]; x <= q[0] && closed; x++) closed = shut(x, y, z);
+        if (!closed) { both |= open[ax] != 0; open[ax] = side & 1 ? -1 : 1; }
+    }
+    for (int k = 0; k < 3; k++) at[k] = (a[k] + b[k] + 1) * 0.5; eye = V3{ at[0], at[1], at[2] }; if (both || (!open[0] && !open[1] && !open[2])) return false;
+    for (int k = 0; k < 3; k++) if (open[k]) at[k] = open[k] > 0 ? b[k] + 1.1 : a[k] - 0.1; eye = V3{ at[0], at[1], at[2] }; return true;
+}
 struct LshNeed { int faces = 6; bool baked = true; bool changed = false; bool moving = false; bool lastLook = false; int waited = 0; };   // in order, nearest first
 struct LshPlan { bool render = false; bool bake = false; };
 // a box of lamp blocks (lo..hi, both in it): which of its six sides (+x -x +y -y +z -z: bits 1 2 4 8 16 32) have no block within `reach` in

@@ -122,8 +122,9 @@ std::vector<App::LampProxy> App::RealLampLights(I3 k0, I3 k1, bool mergeMany) {
                         const I3 a{ bx.x0, bx.y0, bx.z0 }, b{ bx.x1, bx.y1, bx.z1 }, c0 = chunkOf(a.x - 3, a.y - 3, a.z - 3), c1 = chunkOf(b.x + 3, b.y + 3, b.z + 3); uint64_t sig = 7;
                         for (int y = c0.y; y <= c1.y; y++) for (int z = c0.z; z <= c1.z; z++) for (int x = c0.x; x <= c1.x; x++) { const Chunk* q = world->chunk({ x, y, z }); sig = sig * 1000003u + (q ? q->version + 1 : 0); }
                         if (lampClear.size() > 4096) lampClear.clear(); LampClear& e = lampClear[a];
-                        if (e.sig != sig || e.hi.x != b.x || e.hi.y != b.y || e.hi.z != b.z) { e.sig = sig; e.hi = b; e.bits = lampClearSides(a, b, [&](int x, int y, int z) { const BlockId v = world->get(x, y, z); return v != AIR; }); }
-                        lp.clear = e.bits;
+                        if (e.sig != sig || e.hi.x != b.x || e.hi.y != b.y || e.hi.z != b.z) { e.sig = sig; e.hi = b; e.bits = lampClearSides(a, b, [&](int x, int y, int z) { const BlockId v = world->get(x, y, z); return v != AIR; });
+                            e.front = lampView(a, b, [&](int x, int y, int z) { const BlockId v = world->get(x, y, z); if (v == AIR) return false; const BlockDef& bd = world->reg.get(v); return bd.render == Render::Opaque && resolveShape(v, bd) == Shapes::FULL; }, e.eye); }
+                        lp.clear = e.bits; if (!one && e.front) { lp.eye = e.eye; lp.nearZ = 0.5f; }   // (not nearer: far away the map would get too coarse; what stands closer is looked for block by block)
                     }
                     out.push_back(lp);
                 }
