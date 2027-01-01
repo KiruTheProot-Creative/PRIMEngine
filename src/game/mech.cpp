@@ -4,6 +4,7 @@
 #include "../core/json.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <sstream>
 
@@ -33,13 +34,14 @@ bool MechClips::parse(const std::string& text) {
 const MechDef* MechBook::find(const std::string& n) const { for (const MechDef& d : mechs) if (d.name == n) return &d; return nullptr; }
 const MechGun* MechBook::gun(const std::string& n) const { for (const MechGun& g : guns) if (g.name == n) return &g; return nullptr; }
 int MechDef::zoneOf(const std::string& b) const { for (size_t i = 0; i < zones.size(); i++) for (const std::string& q : zones[i].bones) if (low(q) == low(b)) return (int)i; return -1; }
+static std::string hexOf(uint32_t c) { char b[16]; std::snprintf(b, sizeof b, "%06x", c & 0xffffff); return b; }
 std::string MechBook::text() const {   // a word, then its value; "mech" and "gun" begin a new one, "socket" and "zone" a new one of the mech above
     std::ostringstream f; auto v3 = [](V3 v) { std::ostringstream q; q << v.x << " " << v.y << " " << v.z; return q.str(); };
     f << "play " << use << "\n";
     for (const MechGun& g : guns) f << "gun " << g.name << "\n model_r " << g.modelR << "\n model_l " << g.modelL << "\n pivot " << v3(g.pivot) << "\n muzzle " << v3(g.muzzle) << "\n rpm " << g.rpm << "\n spin " << g.spinUp << " " << g.spinDown << " " << g.barrelTurn
-        << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n";
+        << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n mask " << g.mask << "\n group " << g.group << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n";
     for (const MechDef& d : mechs) {
-        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel << "\n cabin_clips " << d.cabinClips
+        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel << "\n cabin_clips " << d.cabinClips << "\n kind " << d.kind << "\n mask " << d.mask << "\n paint " << hexOf(d.paint[0]) << " " << hexOf(d.paint[1])
           << "\n leg_l " << d.leg[0].thigh << "|" << d.leg[0].shin << "|" << d.leg[0].foot << "\n leg_r " << d.leg[1].thigh << "|" << d.leg[1].shin << "|" << d.leg[1].foot
           << "\n turns " << d.torsoMax << " " << d.torsoSpeed << " " << d.gunSpeed << " " << d.walkTurn << " " << d.starts << " " << (d.feetIK ? 1 : 0) << "\n";
         for (const std::string& s : d.steps) f << " step " << s << "\n";
@@ -58,11 +60,11 @@ void MechBook::read(const std::string& t) {
         else if (g) {
             int h = 0, tr = 1;
             if (k == "model_r") g->modelR = v; else if (k == "model_l") g->modelL = v; else if (k == "pivot") v3(g->pivot); else if (k == "muzzle") v3(g->muzzle); else if (k == "rpm") q >> g->rpm; else if (k == "spin") q >> g->spinUp >> g->spinDown >> g->barrelTurn;
-            else if (k == "hit") q >> g->damage >> g->range >> g->spread; else if (k == "kick") { q >> g->kick >> h >> tr; g->heavy = h != 0; g->tracer = tr != 0; } else if (k == "snd_up") g->sndUp = v; else if (k == "snd_fire") g->sndFire = v; else if (k == "snd_down") g->sndDown = v;
+            else if (k == "hit") q >> g->damage >> g->range >> g->spread; else if (k == "kick") { q >> g->kick >> h >> tr; g->heavy = h != 0; g->tracer = tr != 0; } else if (k == "mask") g->mask = v; else if (k == "group") g->group = v; else if (k == "snd_up") g->sndUp = v; else if (k == "snd_fire") g->sndFire = v; else if (k == "snd_down") g->sndDown = v;
         }
         else if (d) {
             MechSocket* s = d->sockets.empty() ? nullptr : &d->sockets.back(); MechZone* z = d->zones.empty() ? nullptr : &d->zones.back(); int n = 1;
-            if (k == "cabin_clips") d->cabinClips = v; else if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "cabin") d->cockpitModel = v; else if (k == "pilot") d->pilotModel = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
+            if (k == "cabin_clips") d->cabinClips = v; else if (k == "kind") d->kind = v; else if (k == "mask") d->mask = v; else if (k == "paint") { q >> std::hex >> d->paint[0] >> d->paint[1]; } else if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "cabin") d->cockpitModel = v; else if (k == "pilot") d->pilotModel = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
             else if (k == "turns") { q >> d->torsoMax >> d->torsoSpeed >> d->gunSpeed >> d->walkTurn >> d->starts >> n; d->feetIK = n != 0; } else if (k == "step") d->steps.push_back(v);
             else if (k == "socket") { d->sockets.push_back({}); d->sockets.back().name = v; } else if (k == "zone") { d->zones.push_back({}); d->zones.back().name = v; }
             else if (s && k == "bone") s->bone = v; else if (s && k == "aim") s->aim = v; else if (s && k == "mount") s->gun = v; else if (s && k == "at") v3(s->off); else if (s && k == "turn") { q >> s->up >> s->down >> s->side >> n; s->left = n != 0; }

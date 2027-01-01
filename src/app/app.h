@@ -48,6 +48,7 @@
 #include "../game/meshmodel.h"
 #include "../game/mech.h"
 #include "../game/cockpit.h"
+#include "../game/hangar.h"
 #include "../game/platform.h"
 #include "../game/particles.h"
 #include "../game/events.h"
@@ -1660,7 +1661,7 @@ struct App {
     struct alignas(16) CockpitCB { float vp[16]; float sun[4], sky[4], flash[4], ahead[4], window[4]; };
     ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psCockpitDepth, psHudDepth, psCockpitGlow; ComPtr<ID3D11VertexShader> vsCockpitGlow; ComPtr<ID3D11Buffer> vbCockpitGlow; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
     // starting him up when play begins: the cockpit's own clip, and his
-    CockpitClips cabinClips; std::string cabinClipsFor; CockpitLights cabinLights; std::vector<PVtx> cabinGlow; float mechBoot = -1; bool demoBoot = false; size_t bootKey = 0; bool bootSaid = false;   // mechBoot: how far into it (seconds), -1: he runs
+    CockpitClips cabinClips; std::string cabinClipsFor; std::map<std::string, std::vector<size_t>> cabinSpots; const void* cabinSpotsFor = nullptr; CockpitLights cabinLights; std::vector<PVtx> cabinGlow; float mechBoot = -1; bool demoBoot = false; size_t bootKey = 0; bool bootSaid = false;   // mechBoot: how far into it (seconds), -1: he runs
     void MechBootStart(); void MechBootStep(double dt); void CockpitEvent(const std::string& e, bool heard);
     std::vector<std::string> sayNext; float sayWait = 0; void MechSay(const std::vector<std::string>& lines); void MechSayStep(double dt);   // the system's voice: sounds/voice/sys_<line>.wav, one after the other
     CockpitWindow cabinWindow; Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
@@ -1674,6 +1675,21 @@ struct App {
     MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
     double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen;
     std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
+    // the mech game's menu (app_hangar.cpp): title, main menu, sandbox with the mech on his turntable, the doors
+    struct HgPic { ComPtr<ID3D11ShaderResourceView> ui, lit; int w = 1, h = 1; };   // ui: as it is; lit: for the hall (its colours as light)
+    struct HgSound { std::string name; float vol, pitch, in; };
+    struct HangarApp {
+        bool on = false, shaders = false, tried = false, solid = false, dragging = false, mouseWas = false, picking = false, fontTried = false, thumbsDone = false; HgScreen screen = HgScreen::Splash; float screenT = 0, time = 0;
+        HangarChoice choice; HangarHall hall; HangarCamera cam; HangarLights lights; HangarDoors doors; float doorT = 0; bool deploying = false, deployed = false, doorsOpening = false;
+        std::string shown, next, focus, hover; PrintLine body, gun[2]; std::string gunNow[2]; Mech mech; MechDef def; MechRig rig; MechClips clips; std::string rigFor; MechPicture pic; double yaw = 0.45, vy = 0, tilt = 0, zoom = 1; float spinT = 0, spinV = 0; double top = 39; V3 sock[2];
+        int mount = 0, paintSel = 0; std::string group = "Ballistic", from = "sandbox"; float hsv[3] = { 0, 0, 0 }; std::vector<HgItem> items; std::string ask; std::vector<std::pair<std::string, std::function<void()>>> answers; std::string askFrom;
+        std::map<std::string, HgPic> pics; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> thumbs; std::map<std::string, ComPtr<ID3D11ShaderResourceView>> painted; std::vector<std::string> paintedOrder; std::map<std::string, std::pair<int, std::vector<uint8_t>>> masks; std::vector<HgSound> sounds; ImFont* font[4] = {};
+        ComPtr<ID3D11VertexShader> vs, vsShadow, vsHolo, vsCone; ComPtr<ID3D11PixelShader> ps, psShadow, psHolo, psHoloDepth, psThumb, psCone; ComPtr<ID3D11Buffer> cb, vb; ComPtr<ID3D11SamplerState> samp;
+        ComPtr<ID3D11Texture2D> msTex; ComPtr<ID3D11RenderTargetView> msRTV; ComPtr<ID3D11DepthStencilView> msDSV, shDSV; ComPtr<ID3D11ShaderResourceView> shSRV; int w = 0, h = 0, samples = 4;
+    } hg; XMFLOAT4X4 hgVP{};
+    bool HgOpen(); void HgClose(); void HgFrame(float dt); void HgRender(); void HgKey(WPARAM k, bool repeat); void HgGo(HgScreen s); void HgDo(const std::string& id); void HgBack(); void HgSnd(const char* name, float vol = 1, float pitch = 1, float in = 0); void HgItems(); void HgShow(const std::string& mech); void HgPickMech(const std::string& name); void HgPickGun(const std::string& gun); void HgStep(float dt); void HgDraw(ImDrawList* dl); void HgDoorsDraw(ImDrawList* dl); void HgDoorsPlay(float dt); void HgFontStep(); void HgSave(); void HgThumbs(); void HgAsk(const std::string& text, std::vector<std::pair<std::string, std::function<void()>>> answers); void HgStartGame();
+    const HgPic& HgPicture(const std::string& name); bool HgReady(); void HgDrawObject(const WorldObject& o, const ModelGpu& g); void HgPut(const V3& at, double turn); std::string HgSelfTest(int& n); uint32_t HgPaintNow(int which);
+    ComPtr<ID3D11ShaderResourceView> HgPaintTex(const MeshModel& m, const std::string& mask, const uint32_t c[2]); std::vector<std::string> HgGroups(); std::vector<const MechGun*> HgGuns();
     bool GuessCockpits(); void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
     void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); bool MechMuzzle(int s, const MechGun& g, const MeshModel& gm, V3& at, V3& dir) const; void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);

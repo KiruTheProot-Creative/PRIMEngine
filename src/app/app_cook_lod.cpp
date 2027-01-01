@@ -805,6 +805,7 @@ void App::UpdateLoading(double dt) {
     }
 
 void App::DrawLoading(ImDrawList* dl, float vx, float vy, float cw, float ch) {   // the loading screen: black, LOADING, a bar, what is happening, a light for each lamp as its shadow bakes
+        if (hg.deployed && hg.doors.any()) { loadShown += (std::max(loadShown, loadFrac) - loadShown) * 0.25f; return; }   // (the hangar's doors are the loading screen: HgDoorsPlay)
         float ui = settings.uiScale; loadShown += (std::max(loadShown, loadFrac) - loadShown) * 0.25f;
         if (playMode) { DrawLoadingLook(dl, vx, vy, cw, ch); return; }   // (the game's own: Lorey's loading screen)
         dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + cw, vy + ch), IM_COL32(0, 0, 0, 255));

@@ -117,6 +117,7 @@ void App::OpenTitle(bool fromEditor) {
         flow = TitleStep::None; flowLeaving = false; flowGo = -1;   // (a built game: back to its title, not closed)
         if (captured) Capture(false);
         StopMusic(0.2f);
+        titleFromEditor = fromEditor; if (HgOpen()) return;   // (a game with mechs: its own menu)
         TitleWorldClose(); titleWorldWant = !TitleWorldName().empty(); titleReady = 0; titleBlack = 1; titleDark = 0;
         titleOn = true; titleFromEditor = fromEditor; showSettings = false;
         titleS = TitleState{}; titleS.times.timeTo(game.titleBloom, game.titleBurnIn, game.titleMenuIn); if (titleWorldWant) titleS.times.night(game.titleNight); titleS.times.loopTo = game.titleLoop; titleS.skippable = TitleSeen();
@@ -191,7 +192,7 @@ void App::SavingSign(float dt) {   // the saving symbol, small in a corner: it g
     }
 
 void App::CloseTitle() {   // (its textures kept one frame more: the frame that closes it has already drawn with them - freeing them now crashed New Game)
-        TitleWorldClose(); titleWorldWant = false; titleOn = false; TitleMusicStop(); titleWav.reset(); titleBaked.reset();
+        HgClose(); TitleWorldClose(); titleWorldWant = false; titleOn = false; TitleMusicStop(); titleWav.reset(); titleBaked.reset();
         for (auto& v : titleTex) titleOld.push_back(v);
         titleOld.push_back(titleNowSRV); titleOld.push_back(titleNowTx); titleOld.push_back(titleBurnSRV); titleOld.push_back(titleBurnTx);
         titleTex.clear(); titleNowSRV.Reset(); titleNowTx.Reset(); titleBurnSRV.Reset(); titleBurnTx.Reset();
@@ -242,6 +243,7 @@ void App::TitleChoose(int i) {
 
 void App::TitleKey(WPARAM k, bool repeat) {
         if (optOn) { OptionsKey(k, repeat); return; }   // (Options open over it)
+        if (hg.on) { HgKey(k, repeat); return; }
         if (openStep >= 0) { if (k == VK_ESCAPE && !gameOnly) CloseTitle(); else if (!repeat) OpeningKey(); return; }
         if (titleS.leaving) return;
         if (FlowKey(k, repeat)) return;   // (New Game's and Continue's screens)
@@ -258,6 +260,7 @@ void App::TitleKey(WPARAM k, bool repeat) {
     }
 
 void App::TitleFrame(float dt) {
+        if (hg.on) { HgFrame(dt); return; }
         if (!TitleArtReady()) { CloseTitle(); return; }
         if (titleWorldWant) { if (!titleWorldOn) TitleWorldOpen(); TitleWorldStep(std::min(dt, 0.1f)); }   // (opened here: nothing of the editor is being drawn now)
         if (openStep >= 0) { OpeningFrame(std::min(dt, 0.1f)); return; }

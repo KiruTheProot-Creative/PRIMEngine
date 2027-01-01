@@ -28,6 +28,7 @@ struct MechGun {
     float rpm = 600, spinUp = 1, spinDown = 2, barrelTurn = 1200;   // shots a minute; seconds until it fires, until it stands; how fast the barrels turn (degrees a second)
     float damage = 5, range = 400, spread = 0.35f, kick = 0.6f;     // kick: pixels it jumps back
     bool heavy = false, tracer = true;                   // heavy: the body takes the big recoil
+    std::string mask, group = "Ballistic";               // mask: which of its pixels wear the paint of the mech that carries it (hangar.h); group: where the menu lists it
     std::string sndUp, sndFire, sndDown;                 // (sndFire: a loop while it fires; heavy guns: one shot)
 };
 struct MechSocket {
@@ -40,6 +41,8 @@ struct MechLeg { std::string thigh, shin, foot; };
 struct MechDef {
     std::string name = "Mech", model, clips; float scale = 4;   // scale 4: a 36 pixel mech is 9 blocks tall, and his pixels are as big as the blocks'
     std::string cockpitModel, pilotModel, cabinClips;   // (cabinClips: the cockpit's .json) the cabin round the pilot's eyes, and the pilot (first person)
+    std::string kind, mask; uint32_t paint[2] = { 0, 0 }, wear[2] = { 0, 0 };   // kind: "Assault"; mask: which of his pixels are paint; paint: as he was built; wear: what he wears now (both 0: as built)
+    bool painted() const { return !mask.empty() && (wear[0] || wear[1]) && (wear[0] != paint[0] || wear[1] != paint[1]); }
     std::string torso = "torso_aim", hips = "root", cockpit = "cockpit"; MechLeg leg[2] = { { "l_thigh", "l_shin", "l_foot" }, { "r_thigh", "r_shin", "r_foot" } };
     float torsoMax = 110, torsoSpeed = 120, gunSpeed = 90, walkTurn = 45, starts = 1.25f;   // degrees; degrees a second; starts: how much faster his starts and stops play
     bool feetIK = true;

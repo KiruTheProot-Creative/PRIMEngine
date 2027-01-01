@@ -924,6 +924,7 @@ int App::RunQuickLook() {
                     events = keepEv; inv.taken = keepTaken; turnPlace.clear(); turnWait.clear(); pressT.clear(); plateDown.clear(); useAnim.clear(); doorGpu.clear(); evHeld.erase(gt.id); evRun.flags.erase("t-solved"); objects.resize(n0); ContraptionsStop(); RebuildSolids(); player.feet = home; player.vel = { 0, 0, 0 };
                 }
                 if (playMode) { const std::string bad = MechSelfTest(n); if (!bad.empty()) titleProblem = "the mech:" + bad; }
+                { const std::string bad = HgSelfTest(n); if (!bad.empty()) titleProblem = "the hangar:" + bad; }
                 if (playMode) {   // through a loading zone into another map: in, black, loaded, out of the zone that leads back
                     const std::string from = CurrentWorld(), other = "Zone test"; { WorldInfo wi; wi.name = other; wi.layers = { { "grass", 1 }, { "stone", 3 } }; std::string dir = WorldsDir() + "/" + other; wi.save(dir);
                         WorldObject z; z.id = 1; z.model = "@loadzone"; ApplyPreset(z); z.name = "Way back"; z.pos = { 8.5, 0, 8.5 }; z.yaw = 90; z.teleport.world = from; saveObjects(dir + "/objects.txt", { z }); }
@@ -1603,7 +1604,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         CpuMark("building menus, HUD, editor");
         ImGui::GetStyle().FontScaleMain = settings.uiScale;
         titleOld.clear();   // (the last frame has been drawn: the closed title's textures can go)
-        GameFontStep();   // (the game's font, the first time a game screen shows: ImGui takes fonts between frames)
+        HgFontStep(); GameFontStep();   // (the game's font, the first time a game screen shows: ImGui takes fonts between frames)
         ImGui_ImplDX11_NewFrame(); ImGui_ImplWin32_NewFrame();
         if (ImVec2& ds = ImGui::GetIO().DisplaySize; asleep || ds.x < 32 || ds.y < 32) ds = ImVec2((float)cw, (float)ch);   // (minimised: the window has no size - the panels keep theirs instead of being squashed to nothing)
         InputWatch(); ImGui::NewFrame();
@@ -1630,7 +1631,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         if (showSettings) SettingsWindow();
         Popups(); PopupsWatch();
         ScreenSoundsWatch();
-        TitleBlackFade((float)dt); DriverTestDraw(ImGui::GetForegroundDrawList());
+        HgDoorsPlay((float)dt); TitleBlackFade((float)dt); DriverTestDraw(ImGui::GetForegroundDrawList());
         ImGui::Render();
         GpuBegin();   // (each mark: the graphics card's time and the processor's)
 
@@ -1646,6 +1647,7 @@ void App::FrameBody(double dt) {   // everything but showing the picture (screen
         ctx->OMSetRenderTargets(1, backRTV.GetAddressOf(), nullptr);
         if (screen != Screen::Game || ev || (titleOn && !titleWorldOn)) ctx->ClearRenderTargetView(backRTV.Get(), bg);
         else if (dsFrame) { const float black[4] = { 0, 0, 0, 1 }; ctx->ClearRenderTargetView(backRTV.Get(), black); }
+        if (titleOn && hg.on) HgRender();   // (the hangar behind the mech game's menu)
         D3D11_VIEWPORT v{ 0, 0, (float)cw, (float)ch, 0, 1 }; ctx->RSSetViewports(1, &v);
         GpuMark("editor and interface");
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

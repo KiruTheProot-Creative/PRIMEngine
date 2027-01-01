@@ -29,7 +29,7 @@ bool App::MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& w
         const int told = (int)c.by.size(), n = measureClips(mi->second, rig, c); LogI("Mech " + d.name + ": " + std::to_string(told) + " clips from " + (d.clips.empty() ? "no file" : d.clips) + ", " + std::to_string(n) + " measured from the animation" + (rig.legs() ? "" : ", NO LEGS found") + (c.find("mech_walk") ? ", walks " + std::to_string(c.find("mech_walk")->speed) + " px/s" : ", NO mech_walk clip"));
         return true;
     }
-bool App::MechActive() { const MechDef* d = playMode ? mechBook.played() : nullptr; if (!d || !MechReady(*d, mechRig, mechClips, mechFor)) return false; mechDef = *d; return true; }
+bool App::MechActive() { const MechDef* d = !playMode ? nullptr : hg.deployed ? hg.choice.def(mechBook) : mechBook.played(); if (!d || !MechReady(*d, mechRig, mechClips, mechFor)) return false; mechDef = hg.deployed ? hg.choice.worn(*d) : *d; return true; }
 void App::MechStart() {   // play begins (or he comes back at the spawn)
         const bool begins = !mechOn; cabin = Cockpit{}; mechCalm = MechCalm{}; mechFree = false; mechFreeYaw = mechFreePitch = 0; cabinYaw = player.yaw; cabinPitch = player.pitch;
         mech.place(player.feet, player.yaw); mechCamSet = false; mechTracers.clear(); mechFlash.clear(); mechHintT = 12; MechQuiet(); mechOn = true; if (begins && (!demoDrive || demoBoot)) MechBootStart();
@@ -102,11 +102,11 @@ const MeshModel* App::MechGunModel(const MechSocket& s, const MechGun& g) { auto
 // ---------------------------------------------------------------- his picture: him, his guns with their barrels turning
 void App::MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p) {
         p.ok = false; if (!rig.m || a.pose.size() != rig.m->parts.size() * 9) return; const MeshModel& m = *rig.m;
-        UploadMeshVerts(p.body, m, m.posedFrom(a.pose, nullptr, &a.reach)); p.body.mesh = true; p.body.tex = GpuModel(m.name).tex; p.at = mechObject(a, d, m); p.ok = true;
+        UploadMeshVerts(p.body, m, m.posedFrom(a.pose, nullptr, &a.reach)); p.body.mesh = true; p.body.tex = GpuModel(m.name).tex; if (d.painted()) if (auto t = HgPaintTex(m, d.mask, d.wear)) p.body.tex = t; p.at = mechObject(a, d, m); p.ok = true;
         for (int s = 0; s < 2; s++) {
             p.gunOn[s] = false; if (s >= (int)d.sockets.size()) continue; const MechGun* g = mechBook.gun(d.sockets[s].gun); const MeshModel* gm = g ? MechGunModel(d.sockets[s], *g) : nullptr; if (!gm || !mechGunObject(a, d, rig, s, *g, *gm, p.gunAt[s])) continue;
             std::vector<double> gp = gm->pose(-1, 0); for (size_t i = 0; i < gm->parts.size(); i++) if (Lower(gm->parts[i].name) == "barrels") gp[i * 9 + 5] += a.barrel[s] * (d.sockets[s].left ? 1 : -1);
-            UploadMeshVerts(p.gun[s], *gm, gm->posedFrom(gp)); p.gun[s].mesh = true; p.gun[s].tex = GpuModel(gm->name).tex; p.gunOn[s] = true;
+            UploadMeshVerts(p.gun[s], *gm, gm->posedFrom(gp)); p.gun[s].mesh = true; p.gun[s].tex = GpuModel(gm->name).tex; p.gunOn[s] = true; if (const uint32_t* c = d.wear[0] || d.wear[1] ? d.wear : d.paint; !g->mask.empty() && (c[0] || c[1])) if (auto t = HgPaintTex(*gm, g->mask, c)) p.gun[s].tex = t;   // (a gun wears the paint of the mech that carries it)
         }
     }
 void App::MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body) {   // body: false - out of his own cockpit: only his guns
@@ -216,6 +216,13 @@ void App::MechWindow() {
             if (touch(PickName("Starting him", d.cabinClips, js, "none"))) cabinClipsFor.clear(); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's cockpit clips .json: when the lamps, the screens and the sounds come while he is started.\nIts sounds belong in the project's sounds/cockpit folder. Space skips the start");
             ImGui::TextDisabled("F2 in play. How much it shakes: Options, Screen shake");
         }
+        if (ImGui::CollapsingHeader("In the menu")) {
+            std::vector<std::string> ms; for (const VfsEntry& e : vfsList(projectDir + "/ui/masks")) if (!e.dir && ExtOf(e.name) == ".png") ms.push_back("ui/masks/" + e.name);
+            touch(ImGui::InputText("Kind", &d.kind)); if (touch(PickName("Paint mask", d.mask, ms, "none"))) { hg.masks.clear(); hg.painted.clear(); hg.paintedOrder.clear(); } if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lorey's picture that says which pixels are paint, in the project's ui/masks folder.\nThe colours below are the ones he is built in. Players change them in the game's Sandbox");
+            for (int k = 0; k < 2; k++) { float q[3] = { ((d.paint[k] >> 16) & 255) / 255.f, ((d.paint[k] >> 8) & 255) / 255.f, (d.paint[k] & 255) / 255.f }; if (touch(ImGui::ColorEdit3(k ? "Second colour" : "Main colour", q))) d.paint[k] = (uint32_t)(q[0] * 255 + 0.5f) << 16 | (uint32_t)(q[1] * 255 + 0.5f) << 8 | (uint32_t)(q[2] * 255 + 0.5f); }
+            for (MechGun& g : mechBook.guns) { ImGui::PushID(&g); ImGui::SeparatorText(g.name.c_str()); touch(PickName("Group", g.group, { "Ballistic", "Energy", "Explosive" })); touch(PickName("Gun's paint mask", g.mask, ms, "none")); ImGui::PopID(); }
+            if (ImGui::Button("Show the menu")) OpenTitle(true);
+        }
         const std::vector<std::string> bones = [&] { std::vector<std::string> v; auto mi = meshModels.find(d.model); if (mi != meshModels.end()) for (const MeshPart& p : mi->second.parts) v.push_back(p.name); return v; }();
         if (ImGui::CollapsingHeader("Sockets", ImGuiTreeNodeFlags_DefaultOpen)) for (size_t s = 0; s < d.sockets.size() && s < 2; s++) {
             MechSocket& k = d.sockets[s]; ImGui::PushID((int)s); ImGui::SeparatorText(k.name.c_str()); touch(PickName("Gun", k.gun, guns, "empty")); touch(V3Drag("Moved", k.off)); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Moves the mounting point: sideways, up, back (pixels of the model)");
@@ -269,8 +276,8 @@ std::string App::MechSelfTest(int& n) {
         {   // starting him up, in a cabin of plain boxes: dark at first, lit at the end, and then he drives
             player.pitch = -0.3; mechOn = false; demoBoot = true; const float shk2 = settings.screenShake; settings.screenShake = 0; cabinClipsFor = "|" + projectDir; cabinClips.parse("{\"fps\":24,\"clips\":{\"cockpit_power_on\":{\"seconds\":4,\"events\":[[40,\"lamps_red\"],[44,\"light_on\"],[48,\"mech_power_on\"],[52,\"screen_mech_on\"],[90,\"lamps_green\"]]}}}"); go(0.1); const bool begun = mechBoot >= 0; go(0.9); shot("mech_boot_dark"); const float l0 = cabinLights.light; go(1.6); shot("mech_boot_half"); go(6); demoBoot = false; shot("mech_boot_done"); if (!begun || l0 > 0.01f || mechBoot >= 0 || mech.move == Mech::Boot) bad += " he does not start up"; mechCockpit = false; player.pitch = -0.12;
 // a tracer before a wall is seen, the same one behind it is not
-            settings.screenShake = shk2; cabinClipsFor.clear(); player.yaw = 0; player.pitch = 0; go(1.5); fx.clear(); mechTracers.clear(); mechFlash.clear(); auto px = [&](std::vector<uint8_t>& v) { for (int k = 0; k < 6; k++) { RenderWorld(backRTV.Get()); if (k == 5) SaveShot("", &v); swap->Present(0, 0); retired.clear(); } };
-            const V3 ahead{ 0, 0, 1 }; Hit w; if (!world->raycast(mechEye, ahead, 90, w)) bad += " no wall to shoot behind"; else {
+            settings.screenShake = shk2; cabinClipsFor.clear(); player.yaw = 0; player.pitch = -0.12; go(1.5); fx.clear(); mechTracers.clear(); mechFlash.clear(); auto px = [&](std::vector<uint8_t>& v) { for (int k = 0; k < 6; k++) { RenderWorld(backRTV.Get()); if (k == 5) SaveShot("", &v); swap->Present(0, 0); retired.clear(); } };
+            const V3 ahead = normalize(V3{ 0, -0.12, 1 }); Hit w; if (!world->raycast(mechEye, ahead, 90, w)) bad += " no wall to shoot behind"; else {
                 auto tracer = [&](double far1) { MechTracer t; t.dir = V3{ 1, 0, 0 }; t.from = mechEye + ahead * far1 - t.dir * 3.5; t.len = 7; t.t = 7 / 260.f; mechTracers.assign(1, t); };
                 std::vector<uint8_t> a0, a1, a2; px(a0); tracer(w.t * 0.7); px(a1); shot("mech_tracer"); tracer(w.t + 4); px(a2); mechTracers.clear(); auto changed = [&](const std::vector<uint8_t>& q) { int c1 = 0; for (size_t i = 0; i + 3 < q.size() && i < a0.size(); i += 4) if (std::abs(q[i] - a0[i]) + std::abs(q[i + 1] - a0[i + 1]) + std::abs(q[i + 2] - a0[i + 2]) > 90) c1++; return c1; };
                 const int before = changed(a1), behind = changed(a2); Log("mech: a tracer changes " + std::to_string(before) + " pixels before a wall, " + std::to_string(behind) + " behind it"); if (before < 30 || behind > before / 10) bad += " tracers and walls"; }

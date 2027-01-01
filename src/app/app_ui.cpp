@@ -451,7 +451,7 @@ void App::StartPlay(bool grabMouse) {
         {   // every sound but the music read in the background now (each one read when first played was a hitch: 10 ms a footstep)
             std::vector<std::string> fs_; for (const std::string& f : SoundFiles()) if (Lower(f).rfind("music/", 0) != 0 && !musicMarked.count(f)) fs_.push_back(f); SoundsInBackground(fs_, false); }
         if (screen != Screen::Game || playMode) return;
-        mechOn = false; mechHintT = 0;
+        mechOn = false; mechHintT = 0; hg.deployed = hg.deploying; hg.deploying = false;
         EndStroke(); brushMenu = false; placing.clear(); dupFrom = -1; platRun.clear(); previewPlatforms = false; if (movingObj >= 0) { movingObj = -1; RebuildSolids(); }
         if (shotDir.empty()) SaveWorld();   // (while he plays there is no autosave: it was a hitch every minute)
         editCam = player; playMode = true; paused = false; inventory = false; shapeMenu = false; editorOpen = false; RebuildSolids(); finisherNoDataSaid = false; keeper = KeeperLook{}; journeyHard = kNormal; journeyFell = false; shifterMem.clear(); habits = Habits{}; shiftMore = 0; shiftRun = ShifterRun{}; shiftRun.rng = GetTickCount() | 1; shiftZone.clear(); shiftTries = -1; objects.reserve(objects.size() + 64); if (std::any_of(info.zones.begin(), info.zones.end(), [](const EnvZone& z) { return z.dark && z.shifter; })) ShifterReady();   // (made now, while it loads, not when it first appears)

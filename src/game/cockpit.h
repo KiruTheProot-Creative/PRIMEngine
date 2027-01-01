@@ -32,7 +32,9 @@ void pilotHands(const MeshModel& cabin, const std::vector<double>& cabinPose, co
 // the cockpit's own clips (Lorey's cockpit_clips .json): when what happens, where he looks, when a hand is off its stick
 struct CockpitClip { float seconds = 1, freeL[2] = { -1, -1 }, freeR[2] = { -1, -1 }; std::vector<std::pair<float, std::string>> events; std::vector<V3> look;   // look: second, degrees to the left, up
     V3 lookAt(float t) const; double hold(int hand, float t) const; };   // hand 0 left, 1 right: 1 on the stick .. 0 off it
-struct CockpitClips { std::map<std::string, CockpitClip> by; std::map<std::string, std::vector<std::string>> sounds; std::vector<std::string> models; bool parse(const std::string& text); const CockpitClip* find(const std::string& n) const { auto i = by.find(n); return i == by.end() ? nullptr : &i->second; } };
+struct CockpitClips { std::map<std::string, CockpitClip> by; std::map<std::string, std::vector<std::string>> sounds; std::vector<std::string> models; struct Spot { V3 at; double r = 1; }; std::map<std::string, Spot> spots; bool parse(const std::string& text); const CockpitClip* find(const std::string& n) const { auto i = by.find(n); return i == by.end() ? nullptr : &i->second; } };
+// spots: where a lamp or a screen sits that is no part of its own ("glow" in the .json: name, x, y, z, how far its corners are from there; as in Blockbench)
+std::vector<size_t> spotTriangles(const MeshModel& m, const CockpitClips::Spot& s);   // each one's first index
 // what is lit in there: the lamps (0 dark, 1 red, 2 amber, 3 green), the light under the roof, the screens (weapons, mech, heat)
 struct CockpitLights { int lamps = 3; float lightTo = 1, light = 1, screenTo[3] = { 1, 1, 1 }, screen[3] = { 1, 1, 1 }; void off(); void event(const std::string& e); void step(double dt); };
 // a flat face of the cabin's model that a picture goes on: its corners from the pilot's upper left, clockwise
@@ -40,6 +42,6 @@ struct CockpitScreen { bool on = false; V3 c[4]; };
 // his window: half as wide as it is, its top and bottom, how far ahead; low: what the pilot sees down to over his dashboard
 struct CockpitWindow { double half = 20.5, top = 10, bottom = -16, z = -29.5, low = -9.2; };
 CockpitWindow cockpitWindow(const MeshModel& m);
-CockpitScreen cockpitScreen(const MeshModel& m, const std::string& part);
+CockpitScreen cockpitScreen(const MeshModel& m, const std::string& part, const CockpitClips::Spot* spot = nullptr);
 
 } // namespace mc

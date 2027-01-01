@@ -70,6 +70,7 @@ bool CockpitClips::parse(const std::string& text) {
         for (size_t i = 0; i < q["look"].size(); i++) c.look.push_back({ q["look"][i][0].num() / fps, q["look"][i][1].num(), q["look"][i][2].num() });
         for (int k = 0; k < 2; k++) if (q["left_free"].size() == 2) c.freeL[k] = (float)q["left_free"][k].num() / fps; for (int k = 0; k < 2; k++) if (q["right_free"].size() == 2) c.freeR[k] = (float)q["right_free"][k].num() / fps; by[kv.first] = c;
     }
+    spots.clear(); for (const auto& kv : j["glow"].o) if (kv.second.size() >= 4) spots[kv.first] = { { -kv.second[0].num(), kv.second[1].num(), kv.second[2].num() }, kv.second[3].num() };   // (mirrored, like the model when it came in)
     models.clear(); for (size_t i = 0; i < j["models"].size(); i++) models.push_back(j["models"][i].str());
     for (const auto& kv : j["sounds_proposal"].o) { std::vector<std::string>& v = sounds[kv.first]; if (kv.second.size()) for (size_t i = 0; i < kv.second.size(); i++) v.push_back(kv.second[i].str()); else v.push_back(kv.second.str()); }
     return true;
@@ -85,8 +86,17 @@ CockpitWindow cockpitWindow(const MeshModel& m) {
     for (size_t i = 0; i < m.raw.size(); i++) if (m.vpart[i] == g) { const float* p = m.raw[i].p; x = std::max(x, (double)std::fabs(p[0])); y0 = std::min(y0, (double)p[1]); y1 = std::max(y1, (double)p[1]); z0 = std::min(z0, (double)p[2]); z1 = std::max(z1, (double)p[2]); }
     if (x < 1) return w; w.half = x - 0.5; w.top = y1 - 0.7; w.bottom = y0 + 1; w.z = (z0 + z1) / 2; w.low = mid >= 0 && std::fabs(m.jointRest(mid).x) < 2 ? -9.2 * (w.z / -29.5) : w.bottom; return w;   // (a screen in the middle stands in the way)
 }
-CockpitScreen cockpitScreen(const MeshModel& m, const std::string& name) {
-    CockpitScreen s; const int p = part(m, name.c_str()); if (p < 0 || m.vpart.size() != m.raw.size()) return s; double best = -1e9;
+std::vector<size_t> spotTriangles(const MeshModel& m, const CockpitClips::Spot& s) {
+    std::vector<size_t> o; for (size_t t = 0; t + 2 < m.idx.size(); t += 3) { bool in = true; for (int k = 0; k < 3; k++) { const float* p = m.raw[m.idx[t + k]].p; in &= length(V3{ p[0], p[1], p[2] } - s.at) < s.r * 1.02 + 0.02; } if (in) o.push_back(t); } return o;
+}
+CockpitScreen cockpitScreen(const MeshModel& m, const std::string& name, const CockpitClips::Spot* spot) {
+    CockpitScreen s; const int p = part(m, name.c_str()); if ((p < 0 && !spot) || m.vpart.size() != m.raw.size()) return s; double best = -1e9;
+    if (spot) {   // the biggest face of that box, the one that looks at the pilot
+        const std::vector<size_t> T = spotTriangles(m, *spot); for (size_t i = 0; i < T.size(); i++) for (size_t j = i + 1; j < T.size(); j++) {
+            auto at = [&](size_t t, int k) { const float* q = m.raw[m.idx[t + k]].p; return V3{ q[0], q[1], q[2] }; }; const V3 a = cross(at(T[i], 1) - at(T[i], 0), at(T[i], 2) - at(T[i], 0)), b = cross(at(T[j], 1) - at(T[j], 0), at(T[j], 2) - at(T[j], 0)); if (length(a) < 1e-6 || length(b) < 1e-6) continue; const V3 n = normalize(a); if (dot(n, normalize(b)) < 0.999 || std::fabs(dot(at(T[j], 0) - at(T[i], 0), n)) > 1e-2) continue;
+            std::vector<V3> c; for (size_t t : { T[i], T[j] }) for (int k = 0; k < 3; k++) { const V3 v = at(t, k); bool have = false; for (const V3& q : c) have |= length(q - v) < 1e-3; if (!have) c.push_back(v); } if (c.size() != 4) continue; const V3 mid = (c[0] + c[1] + c[2] + c[3]) * 0.25; const double see = dot(n, normalize(mid * -1.0)) * length(a); if (dot(n, normalize(mid * -1.0)) < 0.2 || see <= best) continue; best = see; s.on = true;
+            const V3 right = normalize(cross(n, V3{ 0, 1, 0 })), up = cross(right, n); for (const V3& v : c) { const bool r = dot(v - mid, right) > 0, u = dot(v - mid, up) > 0; s.c[u ? (r ? 1 : 0) : (r ? 2 : 3)] = v; } }
+        return s; }
     for (size_t t = 0; t + 5 < m.idx.size(); t += 3) {     // two triangles of one flat face, big enough, the nearest to the pilot
         const uint32_t* q = &m.idx[t]; if (m.vpart[q[0]] != p) continue; auto at = [&](uint32_t i) { return V3{ m.raw[i].p[0], m.raw[i].p[1], m.raw[i].p[2] }; };
         const V3 n0 = cross(at(q[1]) - at(q[0]), at(q[2]) - at(q[0])), n1 = cross(at(q[4]) - at(q[3]), at(q[5]) - at(q[3])); const double area = (length(n0) + length(n1)) / 2; if (area < 30 || dot(normalize(n0), normalize(n1)) < 0.999) continue;

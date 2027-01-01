@@ -71,6 +71,10 @@ jobs:
             & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/title.hlsl
             if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) (title.hlsl) failed" }
           }
+          foreach ($e in @(@("VS_Hangar","vs_5_0"), @("VS_HangarShadow","vs_5_0"), @("VS_Holo","vs_5_0"), @("VS_Cone","vs_5_0"), @("PS_Hangar","ps_5_0"), @("PS_HangarShadow","ps_5_0"), @("PS_HoloDepth","ps_5_0"), @("PS_Holo","ps_5_0"), @("PS_Thumb","ps_5_0"), @("PS_Cone","ps_5_0"))) {
+            & $fxc.FullName /nologo /T $e[1] /E $e[0] /Fo NUL shaders/hangar.hlsl
+            if ($LASTEXITCODE -ne 0) { throw "Shader $($e[0]) (hangar.hlsl) failed" }
+          }
 
       - name: Quick look (a few small pictures, checked)
         shell: pwsh
