@@ -610,7 +610,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             {   // reflection rays' blocks
                 auto md = [](int a, int m) { return ((a % m) + m) % m; };
                 fc.voxO[0] = (float)(voxC0.x * (double)CS - camPos.x); fc.voxO[1] = (float)(voxC0.y * (double)CS - camPos.y); fc.voxO[2] = (float)(voxC0.z * (double)CS - camPos.z);
-                fc.voxO[3] = std::min((settings.reflections >= 2 ? 300.f : 130.f) * (1 - 0.5f * reflRain), std::max(64.f, fc.fogRange[1]));   // (the rain and the fog: see above)
+                fc.voxO[3] = std::min((settings.reflections >= 2 ? 300.f : 190.f) * (1 - 0.5f * reflRain), std::max(64.f, fc.fogRange[1]));   // (the rain and the fog: see above)
                 fc.voxM[0] = (float)md(voxC0.x * CS, VCX * CS); fc.voxM[1] = (float)md(voxC0.y * CS, VCY * CS); fc.voxM[2] = (float)md(voxC0.z * CS, VCZ * CS);
                 fc.voxM[3] = voxReady ? (float)(1 + (settings.rayTracing && settings.rtReflect ? 2 : 0) + (settings.rayTracing && settings.rtShadows ? 4 : 0)) : 0.f;   // what may step through it: 1 the copy is there, 2 reflections, 4 lamp shadows
             CpuMark("setup: object copies for rays");
@@ -1115,6 +1115,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 ChunkCB rc{ { reuse && reflHistOk && moved < 8 ? 1.f : 0.f, (float)(frameNo & 1), reuse ? 1.f : 0.f, (float)lw } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &rc, 0, 0); }
             const float clr[4] = { 0, 0, 0, 0 }; ctx->OMSetRenderTargets(1, reflLowRTV.GetAddressOf(), nullptr); ctx->ClearRenderTargetView(reflLowRTV.Get(), clr);
             D3D11_VIEWPORT sv{ 0, 0, (float)(reuse ? (lw + 1) / 2 : lw), (float)lh, 0, 1 }; ctx->RSSetViewports(1, &sv);   // (reused: the traced half packed into half the width)
+            ctx->PSSetShaderResources(25, 1, albSRV.GetAddressOf());   // (how rough each surface is: how far its rays go)
             ctx->Draw(3, 0);
             ID3D11ShaderResourceView* reflSrc = reflLowSRV.Get();
             if (reuse) {   // the untraced half filled in (and this frame's result kept for the next)

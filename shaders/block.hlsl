@@ -128,6 +128,9 @@ static float sPuddle = 0;   // this pixel is in a puddle (0..1): smooth as a mir
 static float sWet = 0;      // how wet this pixel is (0..1): a film of water - shiny, but a soft, blurry reflection
 static float sReach = 0;   // how far this pixel's reflection rays go (0: the setting's full reach); rough surfaces don't need far ones (blurred away)
 float reflReach() { return sReach > 0 ? sReach : gRefl.z; }
+static float sVoxReach = 0;   // how far they go through the blocks (0: 1.5 times that); a sharp mirror shows far things as clearly as near ones
+static float sVoxEnd = 0;     // where the last one that hit nothing stopped
+static bool sOneLook = false;   // what a reflection shows: its lamps' shadows with one look each, not eight (nobody can tell in there)
 float lightShadow(LightData L, float3 p, int type, bool whole = false)   // whole: the map's own answer (not faded out far away)
 {
     if (L.ext.w < 0) return 1;
@@ -144,7 +147,7 @@ float lightShadow(LightData L, float3 p, int type, bool whole = false)   // whol
     if (any(uv < 0) || any(uv > 1) || q.z > 1) return 1;
     float mw, mh, mn; gLightShadow.GetDimensions(mw, mh, mn);
     const float t = 1.0 / mw; float z = q.z - 0.00025, r = 0;
-    if (gCl0.x < 0.5 || dot(p - L.pos.xyz, p - L.pos.xyz) > 100) return lerp(1, gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv, sl), z), keep);   // far from the light (or the helmet's pass): one look (still smoothed 2 x 2 by the hardware)
+    if (sOneLook || gCl0.x < 0.5 || dot(p - L.pos.xyz, p - L.pos.xyz) > 100) return lerp(1, gLightShadow.SampleCmpLevelZero(gShadowSamp, float3(uv, sl), z), keep);   // far from the light (or the helmet's pass): one look (still smoothed 2 x 2 by the hardware)
     int ls = lightStyle();
     if (ls == 1 || ls == 2)   // UE: soft edges; PRIME: softer still (its lightmaps were soft) - 8 looks on a ring
     {
@@ -1624,7 +1627,9 @@ float3 reflLight(float3 hp, float3 hn, float2 pixel, out float sv)   // light at
     float3 light = gSunColor.rgb * ndl * sh + gAmbient.rgb * (0.55 + 0.45 * hn.y) * sv;
     light = max(light, gMinLight.rgb * (0.55 + 0.45 * hn.y) * (1 - sv));
     float3 dif = 0, sp = 0; uint nl = (uint)gCl1.y;                 // every one of the nearest lights (glowing blocks around you too), each with its shadows: PRIME leans on real-time lights
+    sOneLook = true;
     [loop] for (uint k = 0; k < nl; k++) evalLight(gLightBuf[k], hp, hn, -normalize(hp), 16, true, dif, sp);
+    sOneLook = false;
     return light + dif;
 }
 float3 reflFog(float3 c, float3 hp, float sv)
@@ -1765,11 +1770,11 @@ bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
     float3 inv = 1 / max(abs(r), 1e-6) * sign(r + 1e-9);
     float3 tMax = ((float3(cell) + float3(stp > 0)) - o) * inv, tDelta = abs(inv);
     float t = 0; int axis = 1; int steps = (int)gVoxO.w;
-    bool found = false; uint hitId = 0, hitLayer = 0; float2 hitUV = 0; float3 hitN = 0, hitP = 0; float hitT = reflReach() * 1.5;
+    bool found = false; uint hitId = 0, hitLayer = 0; float2 hitUV = 0; float3 hitN = 0, hitP = 0; const float far1 = sVoxReach > 0 ? sVoxReach : reflReach() * 1.5; float hitT = far1;
     VoxSkip vsk = voxSkipNew();
     [loop] for (int k = 0; k < steps; k++)
     {
-        if (any(cell < 0) || any(cell >= VOXN) || t > reflReach() * 1.5) break;
+        if (any(cell < 0) || any(cell >= VOXN) || t > far1) break;
         uint id = k > 0 ? voxAtSkip(cell, vsk) : 0;                     // (the first block: where the ray starts)
         if (id != 0)
         {
@@ -1798,7 +1803,7 @@ bool voxelTrace(float3 P, float3 n, float3 r, float2 pixel, out float3 col)
         col = reflFog(oa * reflLight(hp, on, pixel, sv), hp, sv); sVoxT = ot; sVoxSmooth = false;
         return true;
     }
-    if (!found) return false;
+    sVoxEnd = min(t, far1); if (!found) return false;
     col = voxShade(hitP, hitN, hitLayer, hitId, hitUV, length(hitP - P), pixel); sVoxT = length(hitP - P);
     return true;
 }
@@ -1947,6 +1952,16 @@ float4 PS_ProbeUpdate(SkyOut i) : SV_Target
     return float4(same ? lerp(old.rgb, irr, 0.3) : irr, key);
 }
 
+// a mirror, or the shiny floor drawn as its own reflected view: everything, even animated things and what is behind you. Only a look into that picture
+bool planarRefl(float3 P, float3 n, float2 suv, float shine, out float4 c)
+{
+    c = 0; bool mirror = shine > 0.999;
+    if (!((mirror || gPlanar.x > 0.5) && gRefl.w > 0.5 && abs(dot(P, gMirror.xyz) + gMirror.w) < 0.08 && dot(n, gMirror.xyz) > 0.9)) return false;
+    float f0 = mirror ? 0.9 : 0.02 + 0.6 * shine, F = f0 + (1 - f0) * pow(1 - saturate(dot(n, -normalize(P))), 5), amount = mirror ? 1 : saturate(shine * 1.2);
+    float2 wob = mirror ? 0 : (n - gMirror.xyz).xz * float2(0.06, -0.06);   // bumps and ripples bend it a little
+    float ms = gPlanar.z > 0 ? gPlanar.z : 1;   // (drawn smaller in the rain: only that corner of its picture)
+    c = float4(gMirrorView.SampleLevel(gClamp, min(saturate(suv + wob), 0.998) * ms, 0).rgb * F * amount, F * amount * 0.5); return true;
+}
 // gMinLight.w < 1: drawn smaller (only the reflection: rgb what it adds, a how much of the picture it covers), then PS_ReflComp lays it over
 float4 PS_Reflect(SkyOut i) : SV_Target
 {
@@ -1978,15 +1993,9 @@ float4 PS_Reflect(SkyOut i) : SV_Target
     float f0 = mirror ? 0.9 : 0.02 + 0.6 * shine;
     float F = f0 + (1 - f0) * pow(1 - NdotV, 5);
     float amount = mirror ? 1 : saturate(shine * 1.2);
-    if ((mirror || gPlanar.x > 0.5) && gRefl.w > 0.5 && abs(dot(P, gMirror.xyz) + gMirror.w) < 0.08 && dot(n, gMirror.xyz) > 0.9)
-    {   // a mirror, or the shiny floor drawn as its own reflected view: everything, even animated things and what is behind you - no rays needed (they'd be thrown away)
-        float2 wob = mirror ? 0 : (n - gMirror.xyz).xz * float2(0.06, -0.06);   // bumps and ripples bend it a little
-        float ms = gPlanar.z > 0 ? gPlanar.z : 1;   // (drawn smaller in the rain: only that corner of its picture)
-        float3 mv = gMirrorView.SampleLevel(gClamp, min(saturate(suv + wob), 0.998) * ms, 0).rgb;
-        if (small) return float4(mv * F * amount, F * amount * 0.5);
-        return float4(scene * (1 - F * amount * 0.5) + mv * F * amount, 1);
-    }
+    { float4 pc; if (planarRefl(P, n, suv, shine, pc)) return pc; }   // no rays needed (they'd be thrown away)
     sReach = gRefl.z * lerp(0.3, 1, shine * shine);   // (rough: blurred anyway, so near things are what shows - the rays stop sooner)
+    sVoxReach = lerp(gRefl.z * 1.5, sReach * 1.5, saturate(gAlbedo.Load(int3(px, 0)).a * 5));   // (through the blocks: as rough as it really is. A sharp one's far things stood out: cut off at 60 blocks, out of a hall's door there was a strip of ground and then nothing)
 
     float2 huv = 0; float travelled = 0;
     bool rtOn = (((uint)gVoxM.w) & 3u) == 3u;   // ray traced reflections: the blocks first; the screen only where they find nothing (models, enemies...)
@@ -2015,6 +2024,7 @@ float4 PS_Reflect(SkyOut i) : SV_Target
         float3 rv = r; float rn = dot(rv, ng); if (rn < 0.03) rv = normalize(rv + ng * (0.03 - rn));   // never into the surface
         float3 vc; bool vh = voxelTrace(P + ng * 0.03, ng, rv, ppos, vc); float vt = sVoxT;
         if (vh) fallback = lerp(vc, fallback, farK);
+        else if (rtOn && !inRoom && gWeather2.w > 0.5) fallback = lerp(fallback, skyColor(rv), skyExposed(P + rv * sVoxEnd + float3(0, 0.5, 0)));   // it met nothing and ended under the open sky: that is what is there, also seen from inside a hall (it used to be a dim guess, as if of a ceiling)
         if (rtOn)   // the screen too: where it finds something nearer than the blocks (objects, enemies - they aren't in the blocks), or the blocks found nothing
         {
             float keepReach = sReach; if (vh) sReach = min(reflReach(), vt + 1.6);   // (the screen walk stops where the blocks were hit: what it finds past that is thrown away)
@@ -4085,10 +4095,12 @@ float4 PS_GITemp(SkyOut i) : SV_Target
     float3 old = clamp(h.rgb, lo - pad, hi + pad);
     return float4(lerp(old, cur, 0.1), lz);
 }
-// reusing reflections (the reflection's own size): the pixels PS_Reflect traced this frame as they are; the others (alpha -1) from where the
-// same spot was a frame ago - traced then, the checkerboard swaps each frame - held near their traced neighbours; else those neighbours' average.
-// No pixel is older than one frame (no long memory: nothing smears). Target 1: each pixel's distance, to check against next frame.
-// ChunkCB: gOffset.x 1 = the frame before can be used
+// reusing reflections (the reflection's own size): the pixels PS_Reflect traced this frame as they are; the others: the mirror view's from its
+// picture (that costs nothing), else from where the same spot was a frame ago, if it was traced then - else their traced neighbours' average.
+// Never from a pixel that was itself filled in: that handed light on from frame to frame (every lamp in a floor dragged a pale stripe behind it).
+// A reflection doesn't stay with the spot when you walk, so then the old one is held inside what its neighbours see now. Standing still it is
+// taken as it is: held to them it was one value when traced and another when not, every other frame (a flicker, worse the finer the bumps: far away).
+// Target 1: each pixel's distance, to check against next frame. ChunkCB: gOffset.x 1 = the frame before can be used
 Texture2D gReflHist : register(t58);
 Texture2D<float> gReflHistZ : register(t59);
 struct ReflTempOut { float4 c : SV_Target0; float z : SV_Target1; };
@@ -4103,7 +4115,8 @@ ReflTempOut PS_ReflTemp(SkyOut i)
     // PS_Reflect traced one colour of the checkerboard, packed into the left half of its picture: pixel x of a row is at x / 2 there
     o.c = gReflLow.Load(int3(lp.x >> 1, lp.y, 0));
     if (((lp.x + lp.y + int(gOffset.y)) & 1) == 0) return o;            // traced this frame
-    o.c = 0; if (gSurface.Load(int3(fp, 0)).a < 0.02) return o;         // (dull: nothing to reflect)
+    o.c = 0; float4 g = gSurface.Load(int3(fp, 0)); if (g.a < 0.02) return o;         // (dull: nothing to reflect)
+    float3 P = relAt(fp, zb); { float4 pc; if (zb < 1 && planarRefl(P, normalize(g.xyz * 2 - 1), (float2(fp) + 0.5) / gDepth.zw, g.a, pc)) { o.c = pc; return o; } }
     float4 sum = 0, lo = 1e9, hi = -1e9; float n = 0;
     static const int2 nb4[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
     [unroll] for (int k = 0; k < 4; k++)
@@ -4114,15 +4127,16 @@ ReflTempOut PS_ReflTemp(SkyOut i)
     }
     o.c = n > 0 ? sum / n : float4(0, 0, 0, 0);
     if (gOffset.x < 0.5 || zb >= 1) return o;
-    float4 c = mul(float4(relAt(fp, zb) + gHistCam.xyz, 1), gHistVP);     // where this spot was on the screen a frame ago
+    float4 c = mul(float4(P + gHistCam.xyz, 1), gHistVP);     // where this spot was on the screen a frame ago
     if (c.w <= 0.05) return o;
     float2 puv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
     if (any(puv < 0.001) || any(puv > 0.999)) return o;
     int2 hp = min(int2(puv * float2(w, h)), int2(w, h) - 1);
+    if (((hp.x + hp.y + int(gOffset.y)) & 1) == 0) return o;            // (it was filled in itself then: its neighbours now know better)
     float hz = gReflHistZ.Load(int3(hp, 0));
     if (hz < 0 || abs(hz - c.w) > max(c.w * 0.05, 0.12)) return o;      // something else was there
     float4 old = gReflHist.Load(int3(hp, 0));
-    if (n > 0) { float4 pad = (hi - lo) * 0.5 + 0.02; old = clamp(old, lo - pad, hi + pad); }   // (held near what its neighbours see now: a light going out goes out)
+    if (n > 0) old = lerp(clamp(old, lo, hi), old, saturate(1 - length(gHistCam.xyz) * 40));
     o.c = old;
     return o;
 }
