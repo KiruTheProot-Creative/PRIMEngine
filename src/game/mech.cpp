@@ -39,7 +39,7 @@ std::string MechBook::text() const {   // a word, then its value; "mech" and "gu
     for (const MechGun& g : guns) f << "gun " << g.name << "\n model_r " << g.modelR << "\n model_l " << g.modelL << "\n pivot " << v3(g.pivot) << "\n muzzle " << v3(g.muzzle) << "\n rpm " << g.rpm << "\n spin " << g.spinUp << " " << g.spinDown << " " << g.barrelTurn
         << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n";
     for (const MechDef& d : mechs) {
-        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel
+        f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel << "\n cabin_clips " << d.cabinClips
           << "\n leg_l " << d.leg[0].thigh << "|" << d.leg[0].shin << "|" << d.leg[0].foot << "\n leg_r " << d.leg[1].thigh << "|" << d.leg[1].shin << "|" << d.leg[1].foot
           << "\n turns " << d.torsoMax << " " << d.torsoSpeed << " " << d.gunSpeed << " " << d.walkTurn << " " << d.starts << " " << (d.feetIK ? 1 : 0) << "\n";
         for (const std::string& s : d.steps) f << " step " << s << "\n";
@@ -62,7 +62,7 @@ void MechBook::read(const std::string& t) {
         }
         else if (d) {
             MechSocket* s = d->sockets.empty() ? nullptr : &d->sockets.back(); MechZone* z = d->zones.empty() ? nullptr : &d->zones.back(); int n = 1;
-            if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "cabin") d->cockpitModel = v; else if (k == "pilot") d->pilotModel = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
+            if (k == "cabin_clips") d->cabinClips = v; else if (k == "model") d->model = v; else if (k == "clips") d->clips = v; else if (k == "scale") q >> d->scale; else if (k == "torso") d->torso = v; else if (k == "hips") d->hips = v; else if (k == "cockpit") d->cockpit = v; else if (k == "cabin") d->cockpitModel = v; else if (k == "pilot") d->pilotModel = v; else if (k == "leg_l") leg(d->leg[0]); else if (k == "leg_r") leg(d->leg[1]);
             else if (k == "turns") { q >> d->torsoMax >> d->torsoSpeed >> d->gunSpeed >> d->walkTurn >> d->starts >> n; d->feetIK = n != 0; } else if (k == "step") d->steps.push_back(v);
             else if (k == "socket") { d->sockets.push_back({}); d->sockets.back().name = v; } else if (k == "zone") { d->zones.push_back({}); d->zones.back().name = v; }
             else if (s && k == "bone") s->bone = v; else if (s && k == "aim") s->aim = v; else if (s && k == "mount") s->gun = v; else if (s && k == "at") v3(s->off); else if (s && k == "turn") { q >> s->up >> s->down >> s->side >> n; s->left = n != 0; }
@@ -163,7 +163,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     double speed = 0, turning = 0;   // pixels a second; degrees a second to his right
     const std::string was = clip; const float t0 = t;
     if (!onGround) airT += fdt; else { if (airT > 0.2f && move == Fall) { const bool hard = fallV > 11; go(Land, hard ? "mech_land_hard" : "mech_land", 0, 0.05f); events.push_back(hard ? "land_hard" : "land"); } airT = 0; }
-    if (airT > 0.2f && move != Fall) go(Fall, "mech_fall", 0, 0.25f);
+    if (airT > 0.2f && move != Fall && move != Boot) go(Fall, "mech_fall", 0, 0.25f);
     const bool startsBack = want < 0; auto begin = [&](float blend) { back = startsBack; const std::string n = back ? "mech_back_start" : "mech_walk_start"; if (info(n)) go(Start, n, 0, blend); else go(Loop, back ? "mech_back" : "mech_walk", 0, blend); };
     switch (move) {
     case Idle: run = 0; if (want) begin(0.15f); else if (spin1) go(Turn, spin1 > 0 ? "mech_turn_r" : "mech_turn_l", 0, 0.15f); else t = wrapT(t + fdt, len(clip)); break;
@@ -188,6 +188,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     case Stop: {
         const MechClipInfo* i = info(clip); const float at = std::min(t + fdt * d.starts, i->seconds); speed = (i->way(at, c.fps) - i->way(t, c.fps)) / std::max(1e-4f, fdt) * (back ? -1 : 1); t = at;
         if (want && press < 0.5f && t > i->seconds * 0.45f) { begin(0.25f); break; } if (t >= i->seconds - 1e-4f) { run = 0; go(Idle, "mech_idle", 0, 0); } break; }
+    case Boot: t += fdt; if (t >= 0 && (!info(clip) || t >= len(clip))) go(Idle, "mech_idle", 0, 0.25f); break;
     case Fall: t = wrapT(t + fdt, len(clip)); break;
     case Land: t += fdt; if (t >= len(clip) * (want ? 0.6f : 1.f)) { if (want) begin(0.25f); else go(Idle, "mech_idle", 0, 0.15f); } break;
     }
@@ -201,7 +202,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
       if (g0 && !onGround) airV = V3{ asked.x * 0.8, 0, asked.z * 0.8 };
       const double k = way > 1e-5 ? std::clamp(did / way, 0.0, 1.0) : 1; press = k < 0.25 && way > 1e-5 ? press + fdt : std::max(0.f, press - fdt * (want ? 0.f : 3.f)); if (!want) press = 0; slow = (float)toward(slow, k < 0.6 ? std::max(0.35, k) : 1, dt * 4); }
     // ---- his pose: the clip (walking and running mixed), out of the one before, the shakes on top
-    pose = m.pose(m.findClip(clip), t); const size_t n = m.parts.size();
+    pose = m.pose(m.findClip(clip), std::max(0.f, t)); const size_t n = m.parts.size();
     if (move == Loop && run > 0 && !back) { const int rc = m.findClip("mech_run"); if (rc >= 0) { const std::vector<double> b = m.pose(rc, t / len(clip) * len("mech_run")); for (size_t i = 0; i < n; i++) partMix(&pose[i * 9], &b[i * 9], run, m.parts[i].order); } }
     clean = pose;
     if (blendT < blendN && fromClean.size() == pose.size()) { if (blendT == 0) fromPose = fromClean; blendT += fdt; const double k = std::min(1.f, blendT / blendN), w = k * k * (3 - 2 * k); std::vector<double> a = fromPose; for (size_t i = 0; i < n; i++) partMix(&a[i * 9], &pose[i * 9], w, m.parts[i].order); pose = a; }
@@ -311,7 +312,9 @@ void demoCabin(MeshModel& m) {
     m = MeshModel{}; m.name = "demo_cabin"; m.unitScale = 1.0 / 16; m.tw = 4; m.th = 1; m.tex = { 60, 110, 70, 255, 70, 72, 78, 255, 150, 150, 155, 255, 220, 170, 60, 255 };
     const int c = part(m, "cockpit", -1, { 0, 0, 0 }), h = part(m, "hull", c, { 0, 0, 0 }), g = part(m, "glass", c, { 0, 0, 0 }), a = part(m, "stick_aim", c, { -9.6, -13.6, -9.8 }), s = part(m, "stick_move", c, { 9.6, -13.6, -9.8 }), sc = part(m, "screen_mech", c, { 0, -14, -27 }), q = part(m, "gauge_speed", c, { 17.7, -0.6, -24.6 });
     box(m, h, { -23, -28, -31 }, { 23, -10, -29 }, 1); box(m, h, { -23, 11, -31 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -31 }, { 23, -27, 12 }, 1); box(m, h, { 21, -28, -31 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -31 }, { -21, 14, 12 }, 0); box(m, h, { -23, -28, 11 }, { 23, 14, 12 }, 0); box(m, h, { -23, -28, -29 }, { 23, -17, -24 }, 1);
-    box(m, g, { -21, -10, -30.2 }, { 21, 11, -30 }, 2); box(m, a, { -10.4, -13.4, -10.6 }, { -8.8, -6, -9 }, 3); box(m, s, { 8.8, -13.4, -10.6 }, { 10.4, -6, -9 }, 3); box(m, sc, { -5, -17, -23.9 }, { 5, -11, -23.4 }, 2); box(m, q, { 17.5, -0.6, -24.8 }, { 17.9, 1, -24.4 }, 3); m.update();
+    box(m, g, { -21, -10, -30.2 }, { 21, 11, -30 }, 2); box(m, a, { -10.4, -13.4, -10.6 }, { -8.8, -6, -9 }, 3); box(m, s, { 8.8, -13.4, -10.6 }, { 10.4, -6, -9 }, 3); box(m, sc, { -5, -17, -23.9 }, { 5, -11, -23.4 }, 2); box(m, q, { 17.5, -0.6, -24.8 }, { 17.9, 1, -24.4 }, 3);
+    for (int i = 0; i < 3; i++) { const double x = -12 - i * 2.2; const int l = part(m, ("lamp_" + std::to_string(i + 1)).c_str(), c, { x, -12, -24 }); box(m, l, { x - 0.7, -13.4, -24.4 }, { x + 0.7, -12, -23.4 }, 2); }
+    AnimClip on; on.name = "cockpit_power_on"; on.length = 4; AnimTrack t; t.part = a; t.prop = 1; t.axis = 0; t.time = { 0.f, 4.f }; t.value = { 20.f, 0.f }; on.tracks.push_back(t); m.clips.push_back(on); m.update();
 }
 
 } // namespace mc

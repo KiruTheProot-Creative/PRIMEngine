@@ -98,6 +98,7 @@ struct Settings {
     bool fogGrid = true;
     float lavaLight = 1;        // how strongly lava lights what is around it (and the air over it)        // smooth fog: a 3D grid built up over frames (off: every pixel marches through the air each frame)
     bool planarFloors = true;
+    bool reflectWater = true;  // reflections: only on water. Everything else gets the sky's glimmer and its lamps' glints, as with them off (E1: painted metal needs no mirror; in a hall of it they were 6 to 7 ms)
     bool reflectReuse = true;  // reflections: half the pixels traced each frame (a checkerboard), the other half kept from the frame before
     int reflectChunks = 32;    // floor / water reflections: how many chunks far they mirror (the render distance or more: as far as the world is drawn)
     bool reflectFar = true;    // ... and then the far land too (its far copies)

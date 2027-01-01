@@ -143,7 +143,7 @@ bool App::ImportModelFile(const std::string& path) {
         MeshModel m; std::string err;
         if (!importModel(path, m, err)) { Toast("Could not import " + fs::u8path(path).filename().u8string() + ": " + err); return false; }
         m.name = UniqueModelName(m.name); meshModels[m.name] = m; SaveMesh(m); ModelChanged(m.name);
-        if (GuessCockpits()) mechDirty = true; TakeMechClips(path, m);   // (a mech: the numbers of his animations lie beside him)
+        TakeMechClips(path, m); if (GuessCockpits()) mechDirty = true;   // (a mech: the numbers of his animations lie beside him)
         Toast("Imported " + m.name + ": " + std::to_string(m.triangles()) + " triangles");
         viewerModel = m.name; viewerLook = -1; viewerSkinModel.clear(); viewerOpen = true; viewerFit = true; viewerClip = -1; sel = Sel::Model; selModel = m.name; assetKind = 3; assetCat.clear();
         return true;

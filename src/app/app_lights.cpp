@@ -361,7 +361,7 @@ MirrorPlane App::FloorMirror() {
                 BlockId b = world->get(x, y, z); if (b == AIR) { above = b; continue; }
                 const BlockDef& d = reg.get(b); float top = 1, s = 0;
                 if (d.liquid == 1) { top = liquidLevel(b) / 16.f * 0.92f; s = 1; }
-                else if (d.render == Render::Opaque || d.render == Render::Cutout) {
+                else if (!settings.reflectWater && (d.render == Render::Opaque || d.render == Render::Cutout)) {
                     auto it = shineOf.find(b);
                     if (it == shineOf.end()) { int L = d.tex[F_PY]; float sh = std::max(d.shine, d.mirror ? 1.f : 0.f); if (L > 0 && L < (int)reg.textureCount()) sh = std::max(sh, materials.of(reg.image(L).name).shine); it = shineOf.emplace(b, sh).first; }
                     s = it->second >= 0.4f ? it->second : wet ? 0.5f : 0.f;
@@ -825,6 +825,13 @@ void App::DrawParticles() {
                 auto vtx = [&](const SwingPt& w, bool tip) { const V3 r = (tip ? w.b : w.a) - camPos; return PVtx{ { (float)r.x, (float)r.y, (float)r.z }, { tip ? 1.f : 0.f, std::clamp(w.age / 0.16f, 0.f, 1.f) }, { 0.86f, 0.9f, 1.f, 0.6f }, { 0, 0, 21, 6 }, { 0, 0, 0 } }; };
                 soft.push_back(vtx(p, false)); soft.push_back(vtx(p, true)); soft.push_back(vtx(q, true)); soft.push_back(vtx(p, false)); soft.push_back(vtx(q, true)); soft.push_back(vtx(q, false));
             }
+        }
+        if (playMode && mechOn) for (const MechTracer& t : mechTracers) {   // a mech's shots, flying: light in the world, so walls, hills and his own cabin hide them
+            const double from = std::max(0.0, t.t * 260.0 - 7), to = std::min(t.len, t.t * 260.0); if (to <= from) continue; const V3 p0 = t.from + t.dir * from - camPos, p1 = t.from + t.dir * to - camPos; const V3 side = RibbonSide(0, t.dir, (p0 + p1) * 0.5, V3{ 0, 1, 0 });
+            auto strip = [&](double w, float r, float g, float b) {
+                auto vtx = [&](V3 p, double at, int q) { const double wide = std::max(w, length(p) * w * 0.012); p = p + side * (wide * 0.5 * (q ? 1 : -1)); return PVtx{ { (float)p.x, (float)p.y, (float)p.z }, { q ? 1.f : -1.f, 0.f }, { r * (float)at, g * (float)at, b * (float)at, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };   // (far away never thinner than a pixel or so; fading toward its tail)
+                add.push_back(vtx(p0, 0.25, 0)); add.push_back(vtx(p0, 0.25, 1)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p0, 0.25, 0)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p1, 1, 0)); };
+            const double k = t.heavy ? 2.2 : 1; strip(0.42 * k, 1.6f, 0.55f, 0.12f); strip(0.12 * k, 7.f, 4.6f, 2.f);
         }
         particleCount = (int)((add.size() + soft.size()) / 6);
         if (add.empty() && soft.empty()) return;

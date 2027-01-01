@@ -1558,7 +1558,8 @@ struct App {
     std::vector<Voice> voices; uint32_t soundSeed = 12345;
     PlayerSounds playerSounds; float stepDist = 0;
     void InitAudio();
-    IXAudio2SubmixVoice* gameMix = nullptr; UINT32 mixRate = 48000; float muffleNow = 0;
+    IXAudio2SubmixVoice* gameMix = nullptr; UINT32 mixRate = 48000; float muffleNow = 0;   // (the logarithm of where the filter stands)
+   
     void UpdateMuffle(double dt, bool under);
     // ---- echo and reverb from the world (app_echo.cpp, roomsound.h)
     IXAudio2SubmixVoice* roomMixV = nullptr; IUnknown* roomFx = nullptr; RoomProbe roomProbe; RoomSound roomNow; int roomTab = 0; std::string playerTabWant;   // (playerTabWant: the Player window opens on this tab)   roomTab: its settings are open (heard in the editor too)
@@ -1657,7 +1658,11 @@ struct App {
     // ---- screenshots: walk with these keys
     // ---- his cockpit (app_cockpit.cpp)
     struct alignas(16) CockpitCB { float vp[16]; float sun[4], sky[4], flash[4], ahead[4], window[4]; };
-    ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psCockpitDepth, psHudDepth; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
+    ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psCockpitDepth, psHudDepth, psCockpitGlow; ComPtr<ID3D11VertexShader> vsCockpitGlow; ComPtr<ID3D11Buffer> vbCockpitGlow; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
+    // starting him up when play begins: the cockpit's own clip, and his
+    CockpitClips cabinClips; std::string cabinClipsFor; CockpitLights cabinLights; std::vector<PVtx> cabinGlow; float mechBoot = -1; bool demoBoot = false; size_t bootKey = 0; bool bootSaid = false;   // mechBoot: how far into it (seconds), -1: he runs
+    void MechBootStart(); void MechBootStep(double dt); void CockpitEvent(const std::string& e, bool heard);
+    std::vector<std::string> sayNext; float sayWait = 0; void MechSay(const std::vector<std::string>& lines); void MechSayStep(double dt);   // the system's voice: sounds/voice/sys_<line>.wav, one after the other
     CockpitWindow cabinWindow; Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
     bool CockpitOn() const { return mechOn && mechCockpit && cabinOk && playMode && !player.flying; } void CockpitStep(const CockpitNow& n, double dt); void DrawCockpit(const FrameCB& fc, bool depthOnly); bool CockpitSees(V3 dir) const;
     void CabinAxes(V3& right, V3& back) const { const double h = mech.heading + mech.torso * 3.14159265358979 / 180; right = V3{ std::cos(h), 0, -std::sin(h) }; back = V3{ -std::sin(h), 0, -std::cos(h) }; }

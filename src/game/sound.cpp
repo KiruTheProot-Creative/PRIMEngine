@@ -126,6 +126,9 @@ const std::vector<GameSoundSlot>& gameSoundSlots() {
     };
     return v;
 }
+float muffleTarget(const PlayerSounds& p, bool under, bool cabin) {   // (both: the darker one)
+    float hz = 20000; if (under) hz = std::min(hz, p.muffleHz); if (cabin) hz = std::min(hz, p.cabinHz); return std::clamp(hz, 100.f, 20000.f);
+}
 const char* screenPageName(int page) {
     static const char* n[SCREEN_PAGES] = { "Title screen", "Pause menu", "Options", "HUD", "Every menu", "Dialogue" };
     return page >= 0 && page < SCREEN_PAGES ? n[page] : "";
@@ -139,7 +142,7 @@ bool savePlayerSounds(const std::string& path, const PlayerSounds& p) {
     auto put = [&](const char* k, const SoundSet& s) { for (const SoundUse& u : s.sounds) if (!u.empty()) f << "\n" << k << " " << soundUseText(u); };   // one line per sound
     put("step", p.step); put("jump", p.jump); put("land", p.land); put("crumble", p.crumble);
     for (const GameSoundSlot& g : gameSoundSlots()) put(g.key, p.*g.set);
-    f << "\nmuffle_hz " << p.muffleHz << "\nrooms " << (p.rooms ? 1 : 0) << " " << p.roomReverb << " " << p.roomEcho << " " << p.roomDark << "\nevery " << p.stepEvery << "\nlanding " << p.landQuiet << " " << p.landLoud << "\n";
+    f << "\nmuffle_hz " << p.muffleHz << "\ncabin_hz " << p.cabinHz << "\nrooms " << (p.rooms ? 1 : 0) << " " << p.roomReverb << " " << p.roomEcho << " " << p.roomDark << "\nevery " << p.stepEvery << "\nlanding " << p.landQuiet << " " << p.landLoud << "\n";
     return f.done();
 }
 bool loadPlayerSounds(const std::string& path, PlayerSounds& p) {   // (lines for the Metroid sounds in older files are skipped)
@@ -152,6 +155,7 @@ bool loadPlayerSounds(const std::string& path, PlayerSounds& p) {   // (lines fo
         if (set) { SoundUse u; if (soundUseFrom(rest, u) && !u.empty()) set->sounds.push_back(u); }
         else if (k == "rooms") { std::istringstream r(rest); int on = 1; r >> on >> p.roomReverb >> p.roomEcho >> p.roomDark; p.rooms = on != 0; }
         else if (k == "muffle_hz") { std::istringstream r(rest); r >> p.muffleHz; }
+        else if (k == "cabin_hz") { std::istringstream r(rest); r >> p.cabinHz; }
         else if (k == "every") { std::istringstream r(rest); r >> p.stepEvery; }
         else if (k == "landing") { std::istringstream r(rest); r >> p.landQuiet >> p.landLoud; }
     }

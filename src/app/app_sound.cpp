@@ -38,10 +38,10 @@ void App::InitAudio() {
         mixRate = d.InputSampleRate; RoomStart();
     }
 
-void App::UpdateMuffle(double dt, bool under) {   // under water: a low-pass filter on everything but menus and music
+void App::UpdateMuffle(double dt, bool under) {   // under water and in a mech's cockpit: a low-pass filter on everything but menus and music
         if (!gameMix) return;
-        muffleNow += ((under ? 1.f : 0.f) - muffleNow) * (float)std::min(1.0, dt * 8);
-        float hz = std::exp(std::log(20000.f) + (std::log(std::clamp(playerSounds.muffleHz, 100.f, 20000.f)) - std::log(20000.f)) * muffleNow);
+        const float to = std::log(muffleTarget(playerSounds, under, mechOn && playMode && mechCockpit)); if (muffleNow <= 0) muffleNow = std::log(20000.f);
+        muffleNow += (to - muffleNow) * (float)std::min(1.0, dt * 8); const float hz = std::exp(muffleNow);
         XAUDIO2_FILTER_PARAMETERS fp{ LowPassFilter, std::min(1.f, 2.f * std::sin(3.14159265f * std::min(hz, mixRate / 6.f) / (float)mixRate)), 1.0f };
         gameMix->SetFilterParameters(&fp);
     }
@@ -664,6 +664,7 @@ void App::SoundsTab() {
                     }
                     ImGui::TextDisabled("%s", g.label); ch |= SoundSetEdit(g.key, playerSounds.*g.set);
                     if (g.set == &PlayerSounds::underwater) { Prop("Under water: muffled to"); ch |= ImGui::SliderFloat("##mhz", &playerSounds.muffleHz, 200, 20000, playerSounds.muffleHz >= 19000 ? "not muffled" : "%.0f Hz"); }
+                    if (g.set == &PlayerSounds::underwater) { Prop("In a mech's cockpit: muffled to"); ch |= ImGui::SliderFloat("##chz", &playerSounds.cabinHz, 200, 20000, playerSounds.cabinHz >= 19000 ? "not muffled" : "%.0f Hz"); }
                 }
                 if (ImGui::Button("Menu and HUD sounds: the Screens window...")) { screensOpen = true; focusScreens = true; }
                 Hint("Each sound here can have several: a random one plays.");

@@ -7,13 +7,24 @@ static V3 InCabin(V3 d, V3 right, V3 back) { return { -dot(d, right), d.y, dot(d
 void App::CockpitStep(const CockpitNow& n, double dt) {
         cabinOk = pilotOk = false; if (!mechCockpit || mechDef.cockpitModel.empty()) return;
         auto ci = meshModels.find(mechDef.cockpitModel); if (ci == meshModels.end() || ci->second.raw.empty()) return; const MeshModel& cm = ci->second;
-        cabinWindow = cockpitWindow(cm); cabin.step(n, dt); cabinFlash = std::max(0.f, cabinFlash - (float)dt * 14); std::vector<double> cp = cm.pose(-1, 0); cabin.pose(cm, cp);
+        cabinWindow = cockpitWindow(cm); cabin.step(n, dt); cabinFlash = std::max(0.f, cabinFlash - (float)dt * 14); cabinLights.step(dt);
+        const int startClip = cm.findClip("cockpit_power_on"); const float bootL = startClip >= 0 ? cm.clips[startClip].length : 0; const bool booting = mechBoot >= 0;   // (running: as the end of starting him left it - key turned, handle pulled)
+        std::vector<double> cp = startClip >= 0 ? cm.pose(startClip, booting ? std::min(mechBoot, bootL - 1e-3f) : bootL - 1e-3f) : cm.pose(-1, 0); cabin.pose(cm, cp, startClip >= 0);
         auto shaken = [&](std::vector<MeshVert> v) { for (MeshVert& q : v) { const V3 p = cockpitPoint(cabin, V3{ q.p[0], q.p[1], q.p[2] }); q.p[0] = (float)p.x; q.p[1] = (float)p.y; q.p[2] = (float)p.z; } return v; };
         std::vector<MeshVert> cv = shaken(cm.posedFrom(cp)); int pane = -1; for (size_t i = 0; i < cm.parts.size(); i++) if (Lower(cm.parts[i].name) == "glass") pane = (int)i;
         if (pane >= 0 && cm.vpart.size() == cv.size()) for (size_t i = 0; i < cv.size(); i++) if (cm.vpart[i] == pane) { cv[i].p[0] = cv[i].p[1] = 0; cv[i].p[2] = 40; }   // (the window pane: clear - cracks can go there later)
+        {   // what glows: the lamps that are on, the light under the roof, the screens
+            cabinGlow.clear(); const float amp = 2.4f, lc[3][3] = { { 1.f, 0.06f, 0.03f }, { 1.f, 0.45f, 0.04f }, { 0.10f, 1.f, 0.22f } }; std::vector<V3> glow(cm.parts.size(), V3{ 0, 0, 0 }); bool any = false;
+            for (size_t i = 0; i < cm.parts.size(); i++) { const std::string n = Lower(cm.parts[i].name); if (n.size() == 6 && n.rfind("lamp_", 0) == 0 && n[5] >= '1' && n[5] <= '6') { const int c = (n[5] - '1') % 3; if (cabinLights.lamps == c + 1) { glow[i] = V3{ lc[c][0], lc[c][1], lc[c][2] } * amp; any = true; } } else if (n == "lamp_bar_light" && cabinLights.light > 0.01f) { glow[i] = V3{ 1, 0.8, 0.55 } * (1.8 * cabinLights.light); any = true; } }
+            if (any && cm.vpart.size() == cv.size()) for (size_t t = 0; t + 2 < cm.idx.size() && cabinGlow.size() + 3 < 1900; t += 3) { const int q = cm.vpart[cm.idx[t]]; if (q < 0 || q >= (int)glow.size() || glow[q].x + glow[q].y <= 0) continue; for (int k = 0; k < 3; k++) { const MeshVert& v = cv[cm.idx[t + k]]; cabinGlow.push_back({ { v.p[0], v.p[1], v.p[2] }, { 0, 0 }, { (float)glow[q].x, (float)glow[q].y, (float)glow[q].z, 1 }, { 0, 0, 0, 0 }, { 0, 0, 0 } }); } }
+            static const char* sn[3][2] = { { "screen_weapons", "screen_weapons_glass" }, { "screen_mech", "screen_mech_glass" }, { "screen_heat", "screen_heat_glass" } };
+            for (int i = 0; i < 3; i++) { CockpitScreen sc = cockpitScreen(cm, sn[i][1]); if (!sc.on) sc = cockpitScreen(cm, sn[i][0]); if (!sc.on) continue; static const float uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } }; for (int k : { 0, 1, 2, 0, 2, 3 }) { const V3 p = cockpitPoint(cabin, sc.c[k]); cabinGlow.push_back({ { (float)p.x, (float)p.y, (float)p.z }, { uv[k][0], uv[k][1] }, { 0.38f, 0.72f, 1.f, cabinLights.screen[i] }, { 1, 0, 0, 0 }, { 0, 0, 0 } }); } }
+        }
         UploadMeshVerts(cabinGpu, cm, cv); cabinGpu.mesh = true; cabinGpu.tex = GpuModel(cm.name).tex; cabinOk = true;
         auto pi = mechDef.pilotModel.empty() ? meshModels.end() : meshModels.find(mechDef.pilotModel); if (pi != meshModels.end() && !pi->second.parts.empty()) {
-            const MeshModel& pm = pi->second; const int idle = pm.findClip("pilot_idle"); pilotT += (float)dt; const float L = idle >= 0 ? std::max(0.1f, pm.clips[idle].length) : 1; const std::vector<double> pp = pm.pose(idle, std::fmod(pilotT, L)); std::vector<MeshReach> hands; pilotHands(cm, cp, pm, pp, hands);
+            const MeshModel& pm = pi->second; const int idle = pm.findClip("pilot_idle"); pilotT += (float)dt; const float L = idle >= 0 ? std::max(0.1f, pm.clips[idle].length) : 1; std::vector<double> pp = pm.pose(idle, std::fmod(pilotT, L)); double hold[2] = { 1, 1 };
+            if (booting) { const int pc = pm.findClip("cockpit_power_on"); if (pc >= 0) { pp = pm.pose(pc, std::min(mechBoot, pm.clips[pc].length - 1e-3f)); pilotT = 0; if (const CockpitClip* q = cabinClips.find("cockpit_power_on")) for (int i = 0; i < 2; i++) hold[i] = q->hold(i, mechBoot); } }
+            std::vector<MeshReach> hands; pilotHands(cm, cp, pm, pp, hands, hold);
             std::vector<MeshVert> v = pm.posedFrom(pp, nullptr, &hands); int head = -1; for (size_t i = 0; i < pm.parts.size(); i++) if (Lower(pm.parts[i].name) == "head") head = (int)i;
             if (head >= 0 && pm.vpart.size() == v.size()) for (size_t i = 0; i < v.size(); i++) for (int p = pm.vpart[i] < pm.parts.size() ? pm.vpart[i] : -1, k = 0; p >= 0 && k < 64; k++, p = pm.parts[p].parentPart) if (p == head) { v[i].p[0] = v[i].p[1] = 0; v[i].p[2] = 40; break; }   // (his own head would be round his eyes: gone, to one spot behind him)
             UploadMeshVerts(pilotGpu, pm, shaken(v)); pilotGpu.mesh = true; pilotGpu.tex = GpuModel(pm.name).tex; pilotOk = true;
@@ -32,7 +43,7 @@ void App::DrawCockpit(const FrameCB& fc, bool depthOnly) {   // depthOnly: befor
         XMFLOAT4X4 lens; XMStoreFloat4x4(&lens, proj);   // (the world's own view angle: with another one the guns outside slid against the cabin whenever he looked up or down)
         CockpitCB c{}; const XMMATRIX toWorld((float)-right.x, (float)-right.y, (float)-right.z, 0, 0, 1, 0, 0, (float)back.x, (float)back.y, (float)back.z, 0, 0, 0, 0, 1);   // the cabin's x (his left), y, z (back), as rows; its size doesn't matter: his eyes are at 0
         XMStoreFloat4x4((XMFLOAT4X4*)c.vp, toWorld * view * XMMatrixPerspectiveFovLH(2 * std::atan(1 / lens._22), (float)rw / std::max(1, rh), 0.4f, 160.f) * jitM);
-        const float* sun = fc.sunDir; const V3 sd{ sun[0], sun[1], sun[2] }, sc = InCabin(sd, right, back); cabinSunDir = sd; c.sun[0] = (float)sc.x; c.sun[1] = (float)sc.y; c.sun[2] = (float)sc.z; c.sun[3] = cabinSun; c.sky[1] = 0.5f;
+        const float* sun = fc.sunDir; const V3 sd{ sun[0], sun[1], sun[2] }, sc = InCabin(sd, right, back); cabinSunDir = sd; c.sun[0] = (float)sc.x; c.sun[1] = (float)sc.y; c.sun[2] = (float)sc.z; c.sun[3] = cabinSun; c.sky[1] = 0.03f + 0.47f * cabinLights.light;
         c.flash[0] = cabinFlash * 2.6f; c.flash[1] = cabinFlash * 1.7f; c.flash[2] = cabinFlash * 0.8f; const V3 ah = back * -1.0; c.ahead[0] = (float)ah.x; c.ahead[2] = (float)ah.z; c.window[0] = (float)cabinWindow.half; c.window[1] = (float)cabinWindow.top; c.window[2] = (float)cabinWindow.bottom; c.window[3] = (float)cabinWindow.z;
         ctx->UpdateSubresource(cbCockpit.Get(), 0, nullptr, &c, 0, 0); ctx->VSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); ctx->PSSetShaderResources(126, 1, cockpitNumSRV.GetAddressOf()); BindFrame();
         ctx->OMSetRenderTargets(depthOnly ? 0 : 1, depthOnly ? nullptr : reflRTV.GetAddressOf(), dsv.Get()); D3D11_VIEWPORT v{ 0, 0, (float)rw, (float)rh, 0, 0.002f }; ctx->RSSetViewports(1, &v); ctx->RSSetState(rsNoCull.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0); ctx->OMSetBlendState(bsOff.Get(), nullptr, 0xFFFFFFFF);
@@ -41,10 +52,38 @@ void App::DrawCockpit(const FrameCB& fc, bool depthOnly) {   // depthOnly: befor
             const double k = 1 / m.unitScale; ChunkCB cc{ { (float)m.lo.x, (float)m.lo.y, (float)m.lo.z, 0 }, { (float)k, 0, 0, 0 }, { 0, (float)k, 0, 0 }, { 0, 0, (float)k, 0 } }; ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0); BindModelTex(g, m.name, 1.f);
             for (const auto& part : g.parts) for (int pass = 0; pass < 2; pass++) { const GpuChunk& gc = part.second; const UINT n = pass ? gc.nC : gc.nO; if (!n) continue; UINT st = sizeof(Vtx), off = 0; ctx->IASetVertexBuffers(0, 1, pass ? gc.vbC.GetAddressOf() : gc.vbO.GetAddressOf(), &st, &off); ctx->IASetIndexBuffer(pass ? gc.ibC.Get() : gc.ibO.Get(), DXGI_FORMAT_R32_UINT, 0); ctx->DrawIndexed(n, 0, 0); } };
         if (auto i = meshModels.find(mechDef.cockpitModel); i != meshModels.end()) draw(cabinGpu, i->second); if (pilotOk) if (auto i = meshModels.find(mechDef.pilotModel); i != meshModels.end()) draw(pilotGpu, i->second);
+        if (!depthOnly && !cabinGlow.empty()) {   // lamps and screens shine by themselves
+            D3D11_MAPPED_SUBRESOURCE ms; if (SUCCEEDED(ctx->Map(vbCockpitGlow.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms))) { const size_t n = std::min<size_t>(cabinGlow.size(), 2046) / 3 * 3; memcpy(ms.pData, cabinGlow.data(), n * sizeof(PVtx)); ctx->Unmap(vbCockpitGlow.Get(), 0);
+                UINT st = sizeof(PVtx), off = 0; ctx->IASetVertexBuffers(0, 1, vbCockpitGlow.GetAddressOf(), &st, &off); ctx->IASetInputLayout(layoutParticle.Get()); ctx->VSSetShader(vsCockpitGlow.Get(), nullptr, 0); ctx->PSSetShader(psCockpitGlow.Get(), nullptr, 0); ctx->Draw((UINT)n, 0); ctx->IASetInputLayout(layout.Get()); ctx->VSSetShader(vsCockpit.Get(), nullptr, 0); ctx->PSSetShader(psCockpit.Get(), nullptr, 0); } }
         D3D11_VIEWPORT full{ 0, 0, (float)rw, (float)rh, 0, 1 }; ctx->RSSetViewports(1, &full);
         if (depthOnly) { ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(9, 1, &n1); ctx->RSSetState(rsCull.Get()); ctx->VSSetShader(vsBlock.Get(), nullptr, 0); return; }
         if (waterNow) {   // sparks and smoke test against the depth without the water: the cabin goes in there too
             ID3D11ShaderResourceView* none[5] = {}; ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, depthCopyDSV.Get()); ctx->RSSetState(rsNoCull.Get()); ctx->IASetInputLayout(nullptr); ctx->VSSetShader(vsSky.Get(), nullptr, 0); ctx->PSSetShader(psHudDepth.Get(), nullptr, 0);
             ctx->PSSetShaderResources(2, 1, depthSRV.GetAddressOf()); ctx->Draw(3, 0); ctx->PSSetShaderResources(0, 5, none); ctx->OMSetRenderTargets(0, nullptr, nullptr); }
         { ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(9, 1, &n1); } ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), dsv.Get()); ctx->RSSetState(rsCull.Get());
+    }
+
+// ---------------------------------------------------------------- starting him up
+void App::MechBootStart() {   // play begins: in his cockpit, everything dark; the pilot wakes him (Lorey's cockpit_power_on). Without a cockpit only he himself starts
+        mechBoot = -1; bootKey = 0; bootSaid = false; cabinLights = CockpitLights{}; sayNext.clear(); sayWait = 0;
+        const auto ci = meshModels.find(mechDef.cockpitModel); const MeshModel* cm = ci == meshModels.end() ? nullptr : &ci->second; const bool body = mechRig.m && mechRig.m->findClip("mech_power_on") >= 0;
+        if (cabinClipsFor != mechDef.cabinClips + "|" + projectDir) { cabinClipsFor = mechDef.cabinClips + "|" + projectDir; cabinClips = CockpitClips{}; std::string t; if (!mechDef.cabinClips.empty() && vfsRead(projectDir + "/" + mechDef.cabinClips, t) && !cabinClips.parse(t)) LogW("The cockpit's clips could not be read: " + mechDef.cabinClips); }
+        if (!cm || cm->findClip("cockpit_power_on") < 0) { if (body) mech.powerOn(0.3f); MechSay({ "launch" }); return; }
+        float at = 2.17f; if (const CockpitClip* q = cabinClips.find("cockpit_power_on")) for (const auto& e : q->events) if (e.second == "mech_power_on") at = e.first;
+        mechBoot = 0; mechCockpit = true; mechCamSet = false; cabinLights.off(); CockpitEvent("boot", true); if (body) mech.powerOn(at); LogI("The mech is started up" + std::string(cabinClips.by.empty() ? " (no cockpit clips .json: no lamps and sounds)" : ""));
+    }
+void App::CockpitEvent(const std::string& e, bool heard) {
+        cabinLights.event(e); if (!heard) return; std::string n = e; if (e.rfind("screen_", 0) == 0) n = e.size() > 3 && e.substr(e.size() - 3) == "_on" ? "screen_on" : "screen_off";
+        auto i = cabinClips.sounds.find(n); if (i == cabinClips.sounds.end() || i->second.empty()) return; SoundUse u; u.file = "cockpit/" + i->second[n == "key" ? bootKey++ % i->second.size() : 0]; PlaySoundIn(SND_MENUS, u, 0.7f);   // (inside with him: never muffled)
+    }
+void App::MechBootStep(double dt) {
+        MechSayStep(dt); if (mechBoot < 0) return; const CockpitClip* q = cabinClips.find("cockpit_power_on"); const float was = mechBoot, L = q ? q->seconds : 4.9f; mechBoot += (float)dt; const bool skip = Playing() && !menuOn && (Down(VK_SPACE) || Down(VK_RETURN)) && mechBoot > 0.3f; if (skip) mechBoot = L;
+        if (q) for (const auto& e : q->events) if (e.first >= was && (e.first < mechBoot || skip)) CockpitEvent(e.second, !skip);
+        if (!bootSaid && mechBoot >= L * 0.8f) { bootSaid = true; MechSay({ "launch" }); }
+        if (mechBoot >= L) { mechBoot = -1; cabinLights = CockpitLights{}; if (skip && mech.move == Mech::Boot) mech.place(mech.feet, mech.heading); }
+    }
+void App::MechSay(const std::vector<std::string>& lines) { if (sayNext.size() > 6) return; sayNext.insert(sayNext.end(), lines.begin(), lines.end()); }   // ("left_arm", "damaged": two files that make one sentence)
+void App::MechSayStep(double dt) {
+        sayWait -= (float)dt; if (sayWait > 0 || sayNext.empty() || paused) return; SoundUse u; u.file = "voice/sys_" + sayNext.front() + ".wav"; sayNext.erase(sayNext.begin()); if (!vfsExists(SoundsDir() + "/" + u.file)) return;
+        std::shared_ptr<WavData> w = LoadSound(u.file); if (!w || w->samples.empty() || !w->rate) return; PlaySoundIn(SND_MENUS, u, 1.f); sayWait = (float)(w->samples.size() / std::max(1, (int)w->channels)) / w->rate;
     }

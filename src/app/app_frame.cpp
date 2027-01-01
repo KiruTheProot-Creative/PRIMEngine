@@ -36,7 +36,7 @@ int App::RunQuickLook() {
         // no colour (everything grey), no light, blown out, broken (black) pixels, and the lighting styles looking like CLASSIC
         auto t0 = std::chrono::steady_clock::now();
         Log("PRIMEngine quick look, drawing with: " + driverName + ", " + std::to_string(cw) + "x" + std::to_string(ch));
-        settings = Settings{}; settings.renderDistance = 4; settings.verticalDistance = 2; settings.blockPreview = false; cloudTime = 37;
+        settings = Settings{}; settings.reflectWater = false; settings.renderDistance = 4; settings.verticalDistance = 2; settings.blockPreview = false; cloudTime = 37;
         plainView = true; ImGui::GetIO().IniFilename = nullptr;
         OpenProject(Projects::create(ProjectsRoot(), "Quick Look"));
         BlockId lampB = reg.find("lamp");
@@ -255,6 +255,7 @@ int App::RunQuickLook() {
                     double still[2], walk = 0, big[3] = {}; std::vector<uint8_t> a, b, c; for (int k = 0; k < 2; k++) { settings.reflectReuse = k == 0; player.feet = f0; frames(24, 0, &a, &b); still[k] = off(a, b, big[k]); }
                     settings.reflectReuse = true; player.feet = f0; player.feet.z -= 24 * 0.08; frames(24, 0.08, nullptr, &a); settings.reflectReuse = false; player.feet = f0; player.feet.z -= 24 * 0.08; frames(24, 0.08, nullptr, &c); walk = off(a, c, big[2]); writePng(shotDir + "/metal_hall_walking.png", cw, ch, a); writePng(shotDir + "/metal_hall_walking_all_traced.png", cw, ch, c);
                     const bool good = still[0] >= 0 && still[0] < still[1] + 0.1 && big[0] < big[1] + 0.05 && walk >= 0 && walk < 2.5; char t[260]; snprintf(t, sizeof t, "metal hall: standing still a frame changes %.3f (%.3f %% a lot), every pixel traced %.3f (%.3f %%); walking, reused against traced %.3f (%.3f %% a lot)%s", still[0], big[0], still[1], big[1], walk, big[2], good ? "" : " - PROBLEM"); Log(t);
+                    player.feet = f0; settings.reflectWater = true; frames(2, 0, nullptr, &a); writePng(shotDir + "/metal_hall_water_only.png", cw, ch, a); Log(std::string("metal hall, reflections only on water: the mirror is ") + (lastMirror.valid ? "STILL DRAWN" : "not drawn")); if (lastMirror.valid && quickProblem.empty()) quickProblem = "a metal floor is mirrored though only water should be"; settings.reflectWater = false;
                     settings.reflections = keepR; settings.reflectReuse = keepU; settings.filmFx = keepF; settings.rayTracing = keepRT; noDrops = false; noFades = keepN; floorAge = 9; for (size_t k = was.size(); k-- > 0;) world->set(was[k].first.x, was[k].first.y, was[k].first.z, was[k].second);
                 }
                 if (BlockId W = reg.find("water")) {   // a lake, with the whole mirror picture and with rays alone; what the water costs the card with each
@@ -278,6 +279,7 @@ int App::RunQuickLook() {
                         if (cut > alone * 3 + 0.2 && quickProblem.empty()) quickProblem = "the lake's mirror cut to where it shows changes the picture";
                         DemoShot away = ls; away.target = { ls.eye.x, ls.eye.y + 3, ls.eye.z - 12 }; floorAge = 9; take(away, "lake_away", LightStyle::Classic, false); pics.pop_back(); Log(std::string("looking away from the lake: the mirror is ") + (lastMirror.valid ? "STILL DRAWN" : "not drawn")); if (lastMirror.valid && quickProblem.empty()) quickProblem = "the lake's mirror is drawn though no water shows"; settings.showFps = keepShow; mirrorNarrow = true;
                     }
+                    settings.planarFloors = true; settings.reflectWater = true; floorAge = 9; take(ls, "lake_water_only", LightStyle::Classic, false); Log(std::string("lake, reflections only on water: its mirror is ") + (lastMirror.valid ? "on" : "OFF")); if (!lastMirror.valid && quickProblem.empty()) quickProblem = "only water should be mirrored, and it isn't"; settings.reflectWater = false;
                     settings.planarFloors = true;   // the foam round the banks, close: along your own bank and round a stone; then from above
                     put(px - 7, gy, pz - 8, S); put(px - 7, gy + 1, pz - 8, S); put(px - 6, gy, pz - 8, S);
                     take(DemoShot{ "shore", { px - 11.5, gy + 2.7, pz - 12.5 }, { px - 6.5, gy + 0.5, pz - 7.0 }, 13.0f }, "lake_foam", LightStyle::Classic, false);
@@ -1046,7 +1048,7 @@ void App::RunScreenshots() {
         noFades = true;   // (pictures of the moment: nothing half faded in)
         auto t0 = std::chrono::steady_clock::now();
         Log("PRIMEngine screenshots, drawing with: " + driverName + ", " + std::to_string(cw) + "x" + std::to_string(ch));
-        settings = Settings{}; settings.renderDistance = 7; settings.verticalDistance = 3; settings.blockPreview = false; cloudTime = 37;
+        settings = Settings{}; settings.reflectWater = false; settings.renderDistance = 7; settings.verticalDistance = 3; settings.blockPreview = false; cloudTime = 37;
         plainView = true; ImGui::GetIO().IniFilename = nullptr;   // just the 3D picture; the editor gets its own picture at the end, in the default layout
         std::error_code ec;
         std::string shotProject = Projects::create(ProjectsRoot(), "Screenshot Game");

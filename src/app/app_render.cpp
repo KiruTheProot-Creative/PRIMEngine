@@ -509,7 +509,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         fc.depth[0] = 0.05f; fc.depth[1] = farZ; fc.depth[2] = (float)rw; fc.depth[3] = (float)rh;
         fc.clipPlane[3] = 1;   // nothing cut away (except while drawing a mirror's view)
         CpuMark("setup: mirrors and probes");
-        lastMirror = settings.reflections > 0 ? world->nearestMirror(camPos, f, 48) : MirrorPlane{};   // (where the camera looks - a cutscene's too, not the player's)
+        lastMirror = settings.reflections > 0 && !settings.reflectWater ? world->nearestMirror(camPos, f, 48) : MirrorPlane{};   // (where the camera looks - a cutscene's too, not the player's)
         fc.planar[0] = 0;
         {   // the least light in closed spaces (true darkness), and how big the reflections are traced
             float ml = info.trueDark ? std::clamp(info.minLight, 0.f, 1.f) : 0.f; V3 mc = Linear(info.minLightColor);
@@ -550,7 +550,8 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         CpuMark("setup: block and object copies for rays");
         fc.ao[0] = settings.ambientOcclusion > 0 ? 1.f : 0.f; fc.ao[1] = settings.ambientOcclusion >= 2 ? 3.0f : 2.0f;
         fc.ao[2] = std::clamp(settings.aoStrength, 0.f, 3.f) * (info.lightStyle == LightStyle::UE ? 1.4f : 1.f); fc.ao[3] = settings.ambientOcclusion >= 2 ? 20.f : 12.f;   // (UE: deeper corners)
-        fc.refl[0] = settings.reflections > 0 ? 1.f : 0.f; fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
+        fc.refl[0] = settings.reflections <= 0 ? 0.f : settings.reflectWater ? 0.75f : 1.f;   // (0.75: only water)
+        fc.refl[1] = settings.reflections >= 2 ? 48.f : 28.f; fc.refl[2] = settings.reflections >= 2 ? 160.f : 72.f;
         {   // in the rain: the rays reach half as far (ripples blur them, the rain hides what's far) - and never past the fog
             float rk = 1 - 0.5f * reflRain; fc.refl[1] = std::max(16.f, fc.refl[1] * rk); fc.refl[2] = std::min(fc.refl[2] * rk, fc.fogRange[1]); }
         fc.extra[0] = nightAmount * (1 - W.cover * 0.8f); fc.extra[1] = std::min(0.9f, 0.15f * std::max(0.f, settings.bloom) * std::max(0.f, lookState.now.bloom) * BloomNorm() * (info.lightStyle == LightStyle::Hunters ? 0.5f : 1.f)); fc.extra[2] = settings.swaying ? 0.5f + W.wind : 0.f; fc.extra[3] = 1;   // (PRIME's big glow comes from glowing things shining brighter - more of this blurs the whole picture grey)
@@ -1106,7 +1107,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         { ID3D11ShaderResourceView* r7[7] = { hdrSRV.Get(), shadows ? shadowSRV.Get() : nullptr, depthSRV.Get(), nullptr, skyMap ? skyMapSRV.Get() : nullptr, surfSRV.Get(), lastMirror.valid ? mirSRV.Get() : nullptr }; ctx->PSSetShaderResources(0, 7, r7);
           ctx->PSSetShaderResources(14, 1, emitArray.GetAddressOf()); BindMaterials(); }
         ctx->PSSetSamplers(3, 1, sampClamp.GetAddressOf());
-        if (float rs = ReflScale(); settings.reflections > 0) {   // the rays traced into their own picture (smaller, if set), then laid over the full one, blurred as rough as each surface is
+        if (float rs = ReflScale(); settings.reflections > 0 && !settings.reflectWater) {   // the rays traced into their own picture (smaller, if set), then laid over the full one, blurred as rough as each surface is
             int lw = std::max(1, (int)std::lround(rw * rs)), lh = std::max(1, (int)std::lround(rh * rs)); EnsureReflLow(lw, lh);
             // reusing them: half the pixels traced (a checkerboard, swapped each frame), the rest from the frame before. Not for the VR benchmark (two
             // eyes, one memory), a room's reflection picture or the checked pictures (each must be exact on its own)
@@ -1137,7 +1138,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
             ctx->PSSetShaderResources(34, 1, &reflSrc); ctx->PSSetShaderResources(25, 1, albSRV.GetAddressOf());
             ctx->Draw(3, 0);
             ID3D11ShaderResourceView* n1 = nullptr; ctx->PSSetShaderResources(34, 1, &n1); ctx->PSSetShaderResources(25, 1, &n1);
-        } else { ctx->OMSetRenderTargets(0, nullptr, nullptr); ctx->CopyResource(reflTex.Get(), hdrTex.Get()); }   // reflections off: the picture as it is (no rays)
+        } else { reflHistOk = false; ctx->OMSetRenderTargets(0, nullptr, nullptr); ctx->CopyResource(reflTex.Get(), hdrTex.Get()); }   // reflections off: the picture as it is (no rays)
         { ID3D11ShaderResourceView* n7[7] = {}; ctx->PSSetShaderResources(0, 7, n7); }
         // everything after this draws over the reflected picture, still depth-tested against the world
         ctx->OMSetRenderTargets(1, reflRTV.GetAddressOf(), dsv.Get()); ctx->RSSetState(rsCull.Get()); ctx->OMSetDepthStencilState(dsOn.Get(), 0);

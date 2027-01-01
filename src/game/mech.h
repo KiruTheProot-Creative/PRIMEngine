@@ -39,7 +39,7 @@ struct MechZone { std::string name = "Torso"; float hp = 100; std::vector<std::s
 struct MechLeg { std::string thigh, shin, foot; };
 struct MechDef {
     std::string name = "Mech", model, clips; float scale = 4;   // scale 4: a 36 pixel mech is 9 blocks tall, and his pixels are as big as the blocks'
-    std::string cockpitModel, pilotModel;               // the cabin round the pilot's eyes, and the pilot (first person)
+    std::string cockpitModel, pilotModel, cabinClips;   // (cabinClips: the cockpit's .json) the cabin round the pilot's eyes, and the pilot (first person)
     std::string torso = "torso_aim", hips = "root", cockpit = "cockpit"; MechLeg leg[2] = { { "l_thigh", "l_shin", "l_foot" }, { "r_thigh", "r_shin", "r_foot" } };
     float torsoMax = 110, torsoSpeed = 120, gunSpeed = 90, walkTurn = 45, starts = 1.25f;   // degrees; degrees a second; starts: how much faster his starts and stops play
     bool feetIK = true;
@@ -65,7 +65,7 @@ struct MechRig {                                         // the model's bones by
 // the foot on the ground slides back as fast as he should go forward. Returns how many were measured
 int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c);
 struct Mech {
-    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land };
+    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land, Boot };
     V3 feet{ 0, 0, 0 }, vel{ 0, 0, 0 }; double heading = 0; bool onGround = true;   // heading: radians, 0 looks toward +Z
     Move move = Idle; std::string clip = "mech_idle"; float t = 0, run = 0; bool back = false; float press = 0;   // run: 0 walking .. 1 running
     float torso = 0, pitch[2] = { 0, 0 }, side[2] = { 0, 0 }, spin[2] = { 0, 0 }, barrel[2] = { 0, 0 }, cool[2] = { 0, 0 }, kick[2] = { 0, 0 };   // degrees, + to his right / up
@@ -81,6 +81,7 @@ struct Mech {
     V3 fwd() const { return { std::sin(heading), 0, std::cos(heading) }; }
     V3 toWorld(const MechDef& d, V3 p) const { const double u = px(d); const V3 f = fwd(), r{ f.z, 0, -f.x }; return feet + f * (-p.z * u) + r * (-p.x * u) + V3{ 0, p.y * u, 0 }; }
     V3 toModel(const MechDef& d, V3 w) const { const double u = 1 / px(d); const V3 f = fwd(), r{ f.z, 0, -f.x }, q = w - feet; return { -dot(q, r) * u, q.y * u, -dot(q, f) * u }; }
+    void powerOn(float wait) { move = Boot; clip = "mech_power_on"; t = -wait; blendN = 0; }   // he stands there switched off; after `wait` seconds he starts up (place him first)
     void place(V3 at, double head) { *this = Mech{}; feet = at; heading = head; }
     // one step: his clips, where he goes (move: moves a box his size, false: something is in the way), his torso, guns and feet
     void step(const MechDef& d, const MechRig& rig, const MechClips& c, const MechBook& book, const MechOrders& o, double dt, const std::function<V3(V3 feet, V3& vel, bool& onGround)>& walk, const MechGround& ground);

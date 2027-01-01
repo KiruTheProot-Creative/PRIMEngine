@@ -2209,6 +2209,7 @@ int main() {
     {   // sounds: doors (the game's and a door's own) and water save and load
         PlayerSounds ps; SoundUse u; u.file = "door open.wav"; u.volume = 0.8f; ps.doorOpen.sounds.push_back(u); u.file = "splash.wav"; ps.waterIn.sounds.push_back(u); ps.muffleHz = 500;
         savePlayerSounds("/tmp/prim_ps_door.txt", ps); PlayerSounds pl; loadPlayerSounds("/tmp/prim_ps_door.txt", pl);
+        PlayerSounds cb; cb.cabinHz = 1200; cb.muffleHz = 600; CHECK(muffleTarget(cb, false, false) == 20000 && muffleTarget(cb, false, true) == 1200 && muffleTarget(cb, true, true) == 600, "sounds: clear outside, muffled in the cockpit, darker still under water");
         CHECK(pl.waterIn.sounds.size() == 1 && pl.muffleHz == 500, "water sounds and the muffling save and load");
         CHECK(pl.doorOpen.sounds.size() == 1 && pl.doorOpen.sounds[0].file == "door open.wav", "door sounds save and load");
         std::vector<WorldObject> ob(1); ob[0].id = 3; ob[0].kind = ObjKind::Door; ob[0].door.openSound.file = "blast door.wav"; ob[0].door.openSound.pitch = 0.8f;
@@ -2798,6 +2799,14 @@ int main() {
                 if (!k) first = now; for (size_t i = 0; i < now.size(); i++) slid = std::max(slid, std::fabs(now[i] - first[i]));
             }
             CHECK(slid < 1e-5 && shook > 0.3 && turned > 20, "mech: his guns slide %.7f blocks against his cabin (shaken %.2f pixels, torso turned %.0f degrees)", slid, shook, turned);
+        }
+        {   // starting him up: the cockpit's clips, its lights, his hands, and he himself: dark until the lever, then awake and standing
+            CockpitClips cc; const bool ok = cc.parse("{\"fps\":24,\"models\":[\"Demo_cockpit_v1.bbmodel\"],\"clips\":{\"cockpit_power_on\":{\"frames\":96,\"seconds\":4,\"events\":[[24,\"lamps_red\"],[48,\"mech_power_on\"],[72,\"screen_mech_on\"],[84,\"lamps_green\"]],\"left_free\":[0,48],\"look\":[[0,0,-10],[24,40,-30],[48,0,0]]}},\"sounds_proposal\":{\"key\":[\"a.wav\",\"b.wav\"],\"lamps_red\":\"c.wav\"}}");
+            const CockpitClip* q = cc.find("cockpit_power_on"); CHECK(ok && q && q->events.size() == 4 && std::fabs(q->events[1].first - 2) < 1e-5 && cc.sounds["key"].size() == 2 && cc.sounds["lamps_red"][0] == "c.wav" && cc.models.size() == 1 && cc.models[0] == "Demo_cockpit_v1.bbmodel", "cockpit clips: events and sounds are read");
+            CHECK(q && std::fabs(q->lookAt(0.5f).y - 20) < 1e-3 && std::fabs(q->lookAt(0.5f).z + 20) < 1e-3 && q->hold(0, 1) == 0 && q->hold(0, 3) == 1 && q->hold(1, 1) == 1, "cockpit clips: where he looks, and which hand is off its stick");
+            CockpitLights li; li.off(); li.event("lamps_red"); li.event("screen_mech_on"); for (int i = 0; i < 60; i++) li.step(1 / 60.0); CHECK(li.lamps == 1 && li.screen[1] == 1 && li.screen[0] == 0 && li.light == 0, "cockpit lights: only what was switched on");
+            Mech a; a.place({ 0, 0, 0 }, 0); a.powerOn(1); MechOrders none; auto run1 = [&](double sec) { for (int i = 0; i < (int)(sec * 60); i++) a.step(d, rig, c, book, none, 1 / 60.0, [](V3 at, V3& v, bool& on) { on = true; v.y = 0; return at; }, [](double, double, double, double& y, V3& n) { y = 0; n = { 0, 1, 0 }; return true; }); };
+            run1(0.9); const bool dark = a.move == Mech::Boot && a.t < 0; run1(12); CHECK(dark && a.move == Mech::Idle, "mech: waits for the lever, starts up, then stands");
         }
         MechBook b2; b2.read(book.text()); CHECK(b2.text() == book.text() && b2.mechs.size() == 1 && b2.guns.size() == 1 && b2.mechs[0].zones.size() == d.zones.size(), "mech: his file reads back the same");
     }

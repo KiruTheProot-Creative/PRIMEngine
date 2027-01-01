@@ -1,5 +1,6 @@
 // cockpit.cpp : what moves in a mech's cockpit (cockpit.h)
 #include "cockpit.h"
+#include "../core/json.h"
 #include <algorithm>
 #include <cmath>
 
@@ -37,7 +38,7 @@ V3 cockpitWorld(const Cockpit& c, V3 eye, double way, V3 p) {   // (the cabin's 
     const V3 right{ std::cos(way), 0, -std::sin(way) }, back{ -std::sin(way), 0, -std::cos(way) }, d = (p - eye) * 20.0, q = cockpitPoint(c, V3{ -dot(d, right), d.y, dot(d, back) }); return eye + (right * -q.x + V3{ 0, q.y, 0 } + back * q.z) * (1 / 20.0);
 }
 static int part(const MeshModel& m, const char* n) { for (size_t i = 0; i < m.parts.size(); i++) if (m.parts[i].name == n) return (int)i; return -1; }
-void Cockpit::pose(const MeshModel& m, std::vector<double>& p) const {
+void Cockpit::pose(const MeshModel& m, std::vector<double>& p, bool started) const {
     auto add = [&](const char* n, double x, double y, double z) { const int i = part(m, n); if (i < 0 || (size_t)i * 9 + 5 >= p.size()) return; p[i * 9 + 3] += x; p[i * 9 + 4] += y; p[i * 9 + 5] += z; };
     add("stick_move", move[0].x, 0, move[1].x); add("stick_aim", aim[0].x, 0, aim[1].x); add("throttle", lever.x, 0, 0); add("pedal_l", pedal[0].x, 0, 0); add("pedal_r", pedal[1].x, 0, 0);
     // a needle turns about the way its dial faces (Lorey's file; mirrored: x and the angle the other way round)
@@ -47,14 +48,38 @@ void Cockpit::pose(const MeshModel& m, std::vector<double>& p) const {
         add(n, std::atan2(r21, r22) / RAD, std::asin(std::clamp(-r20, -1.0, 1.0)) / RAD, std::atan2(r10, r00) / RAD); };   // (as turns about x, then y, then z)
     auto dial = [&](const char* n, double deg) { const int i = part(m, n); if (i >= 0) needle(n, { m.jointRest(i).x > 0 ? -0.558 : 0.558, 0.070, 0.827 }, deg); };   // (a dial faces him from the side it is on)
     dial("gauge_speed", -speed.x); dial("gauge_power", -power.x);
-    if (part(m, "ignition_key") >= 0) { add("ignition_key", 90, 0, 0); add("lever_main", 48, 0, 0); }   // (started with a key: while he runs it is turned, and the handle is pulled)
+    if (!started && part(m, "ignition_key") >= 0) { add("ignition_key", 90, 0, 0); add("lever_main", 48, 0, 0); }   // (started with a key: while he runs it is turned, and the handle is pulled)
 }
-void pilotHands(const MeshModel& cabin, const std::vector<double>& cp, const MeshModel& pilot, const std::vector<double>& pp, std::vector<MeshReach>& reach) {
+void pilotHands(const MeshModel& cabin, const std::vector<double>& cp, const MeshModel& pilot, const std::vector<double>& pp, std::vector<MeshReach>& reach, const double* weight) {
     for (int i = 0; i < 2; i++) {
+        if (weight && weight[i] <= 0.001) continue;
         const int st = part(cabin, i ? "stick_aim" : "stick_move"), hand = part(pilot, i ? "r_hand" : "l_hand"); if (st < 0 || hand < 0) continue; const int mid = pilot.parts[hand].parentPart, root = mid >= 0 ? pilot.parts[mid].parentPart : -1; if (root < 0) continue;
-        const V3 grip{ i ? -9.6 : 9.6, -8.8, -9.8 }, now = cabin.partCarry(cp, st, { grip })[0]; MeshReach r; r.root = root; r.mid = mid; r.end = hand; r.weight = 1; r.target = pilot.partCarry(pp, hand, { pilot.jointRest(hand) })[0] + (now - grip); reach.push_back(r);
+        const V3 grip{ i ? -9.6 : 9.6, -8.8, -9.8 }, now = cabin.partCarry(cp, st, { grip })[0]; MeshReach r; r.root = root; r.mid = mid; r.end = hand; r.weight = weight ? weight[i] : 1; r.target = pilot.partCarry(pp, hand, { pilot.jointRest(hand) })[0] + (now - grip); reach.push_back(r);
     }
 }
+V3 CockpitClip::lookAt(float t) const {
+    if (look.empty()) return V3{ 0, 0, 0 }; if (t <= look.front().x) return { 0, look.front().y, look.front().z }; for (size_t i = 1; i < look.size(); i++) if (t < look[i].x) { const V3 a = look[i - 1], b = look[i]; const double k = (t - a.x) / std::max(1e-6, b.x - a.x); return { 0, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k }; } return { 0, look.back().y, look.back().z };
+}
+double CockpitClip::hold(int hand, float t) const {   // (a fifth of a second to let go and to take hold again)
+    const float* f = hand ? freeR : freeL; if (f[0] < 0) return 1; const double a = f[0] <= 0 ? 0 : std::clamp((f[0] - t) / 0.2, 0.0, 1.0), b = std::clamp((t - f[1]) / 0.2, 0.0, 1.0); return std::max(a, b);
+}
+bool CockpitClips::parse(const std::string& text) {
+    Json j; if (!parseJson(text, j) || !j["clips"].size()) return false; by.clear(); sounds.clear(); const float fps = (float)std::max(1.0, j["fps"].num(24));
+    for (const auto& kv : j["clips"].o) {
+        const Json& q = kv.second; CockpitClip c; c.seconds = (float)std::max(0.01, q["seconds"].num(q["frames"].num(24) / fps)); for (size_t i = 0; i < q["events"].size(); i++) c.events.push_back({ (float)q["events"][i][0].num() / fps, q["events"][i][1].str() });
+        for (size_t i = 0; i < q["look"].size(); i++) c.look.push_back({ q["look"][i][0].num() / fps, q["look"][i][1].num(), q["look"][i][2].num() });
+        for (int k = 0; k < 2; k++) if (q["left_free"].size() == 2) c.freeL[k] = (float)q["left_free"][k].num() / fps; for (int k = 0; k < 2; k++) if (q["right_free"].size() == 2) c.freeR[k] = (float)q["right_free"][k].num() / fps; by[kv.first] = c;
+    }
+    models.clear(); for (size_t i = 0; i < j["models"].size(); i++) models.push_back(j["models"][i].str());
+    for (const auto& kv : j["sounds_proposal"].o) { std::vector<std::string>& v = sounds[kv.first]; if (kv.second.size()) for (size_t i = 0; i < kv.second.size(); i++) v.push_back(kv.second[i].str()); else v.push_back(kv.second.str()); }
+    return true;
+}
+void CockpitLights::off() { lamps = 0; lightTo = light = 0; for (int i = 0; i < 3; i++) screenTo[i] = screen[i] = 0; }
+void CockpitLights::event(const std::string& e) {
+    if (e == "lamps_off") lamps = 0; else if (e == "lamps_red") lamps = 1; else if (e == "lamps_amber") lamps = 2; else if (e == "lamps_green") lamps = 3; else if (e == "light_on") lightTo = 1; else if (e == "light_off") lightTo = 0;
+    static const char* n[3] = { "screen_weapons", "screen_mech", "screen_heat" }; for (int i = 0; i < 3; i++) { if (e == std::string(n[i]) + "_on") screenTo[i] = 1; if (e == std::string(n[i]) + "_off") screenTo[i] = 0; }
+}
+void CockpitLights::step(double dt) { auto to = [&](float& v, float t, double s) { const float d = (float)(dt / s); v += std::clamp(t - v, -d, d); }; to(light, lightTo, 0.12); for (int i = 0; i < 3; i++) to(screen[i], screenTo[i], 0.35); }
 CockpitWindow cockpitWindow(const MeshModel& m) {
     CockpitWindow w; const int g = part(m, "glass"), mid = part(m, "screen_mech"); if (g < 0 || m.vpart.size() != m.raw.size()) return w; double x = 0, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (size_t i = 0; i < m.raw.size(); i++) if (m.vpart[i] == g) { const float* p = m.raw[i].p; x = std::max(x, (double)std::fabs(p[0])); y0 = std::min(y0, (double)p[1]); y1 = std::max(y1, (double)p[1]); z0 = std::min(z0, (double)p[2]); z1 = std::max(z1, (double)p[2]); }

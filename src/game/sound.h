@@ -59,6 +59,7 @@ struct PlayerSounds {
     SoundSet shrineRest, shrineFound;                   // resting at a shrine (its burst of light), the first time there
     SoundSet lumenGlow, lumenTaken;                     // a fallen enemy turning into light, its light reaching the hero
     SoundSet waterIn, waterOut, underwater;             // water: jumping in, climbing out, a loop while your head is under
+    float cabinHz = 1500;                               // in a mech's cockpit: what is outside comes through the hull, muffled down to this (menus, music and the system's voice stay clear; 20000: not at all)
     float muffleHz = 700;                               // under water every sound (but menus and music) is muffled down to this (Hz; 20000: not at all)
     bool rooms = true; float roomReverb = 1, roomEcho = 1, roomDark = 1;   // echo and reverb from the world (roomsound.h): how much of the ringing, the echoes, the dark zones' own
     SoundSet doorOpen, doorClose, doorLocked, chestOpen, leverPull, itemTaken;   // (a chest opening, a lever, something picked up)
@@ -72,6 +73,7 @@ struct PlayerSounds {
 };
 // the Screens window's pages
 enum ScreenPage { ScreenTitle, ScreenPause, ScreenOptions, ScreenHud, ScreenEveryMenu, ScreenDialogue, SCREEN_PAGES };
+float muffleTarget(const PlayerSounds& p, bool under, bool cabin);   // what the game's sounds are muffled down to now (Hz)
 const char* screenPageName(int page);
 // the sound a screen plays: its own, else every menu's (`every` may be null: no fallback)
 const SoundSet& screenSound(const PlayerSounds& p, SoundSet PlayerSounds::* own, SoundSet PlayerSounds::* every);

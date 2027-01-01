@@ -1017,7 +1017,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     shine = max(max(max(i.mat.x, mshine), wet * lerp(0.08, 0.3, saturate(n.y) * saturate(n.y))), puddle * 0.6);   // (puddles 0.92 / wet ground 0.5 made the reflection pass add
                                                                                                                        //  more of the sky than it took of the ground: puddles brighter than the sky itself, white smears; wet fields pale)    // wet ground shines; a puddle mirrors (wet walls only a little: at a low angle they mirrored the misty sky in pale smudges)
     if (i.mat.y > 0.5) { shine = 1; c *= 0.15; indirect *= 0.15; }    // a mirror is (almost) only its reflection
-    if (gRefl.x < 0.5 && shine > 0.01)   // reflections off: just a little of the sky mirrored
+    if (gRefl.x < 0.9 && shine > 0.01)   // reflections off, or only on water (0.75): just a little of the sky mirrored
     {
         float fr = 0.04 + 0.96 * pow(1 - saturate(dot(n, v)), 5);
         c += skyColor(reflect(-v, n)) * fr * shine * 0.9 * lerp(float3(1, 1, 1), albedo * 1.5, metal) * skyV;
@@ -1025,7 +1025,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     if (metal > 0.01)   // metal mirrors its surroundings in its own colour even when not polished (the sky here; reflections add the rest)
     {
         float3 rv = reflect(-v, n);
-        c += skyColor(rv) * albedo * metal * (0.35 + 0.65 * saturate(m.a.x)) * lerp(0.35, 1.0, i.ao) * (gRefl.x < 0.5 ? 1.0 : 0.6) * skyV;
+        c += skyColor(rv) * albedo * metal * (0.35 + 0.65 * saturate(m.a.x)) * lerp(0.35, 1.0, i.ao) * (gRefl.x < 0.9 ? 1.0 : 0.6) * skyV;
     }
     float d = length(i.rel);
     float f = saturate((d - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1));
@@ -4492,4 +4492,15 @@ float4 PS_Cockpit(CpOut i, bool front : SV_IsFrontFace) : SV_Target
     c += float3(1, 0.80, 0.55) * gCpSky.y * (saturate(dot(n, l) * 0.8 + 0.2) / (1 + ld * ld / 160));
     c += gCpFlash.rgb * sky;
     return float4(hdrSafe(t.rgb * c), 1);
+}
+// what glows in a mech's cockpit by itself: lamps and screens, laid over their faces. info.x 0 a lamp, 1 a screen (corner: 0..1 over it); col.a how far it is switched on
+struct CgOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : COLOR; float kind : TEXCOORD1; };
+CgOut VS_CockpitGlow(PIn i) { CgOut o; o.pos = mul(float4(i.pos * 0.998, 1), gCpVP); o.uv = i.corner; o.col = i.col; o.kind = i.info.x; return o; }
+float4 PS_CockpitGlow(CgOut i) : SV_Target
+{
+    if (i.kind < 0.5) return float4(i.col.rgb * i.col.a, 1);
+    float2 px = float2(104, 72), q = (floor(i.uv * px) + 0.5) / px;   // (big pixels)
+    float up = 1 - q.y, on = step(up, i.col.a), edge = exp(-abs(up - i.col.a) * 40) * step(i.col.a, 0.999) * step(0.001, i.col.a);   // the picture comes up from the bottom behind a bright line
+    float2 b = min(q, 1 - q) * px; float frame = (min(b.x, b.y) > 3 && min(b.x, b.y) < 4) ? 1 : 0, rows = fmod(floor(i.uv.y * px.y), 2) < 1 ? 1 : 0.72;
+    return float4((i.col.rgb * (0.10 + frame * 0.9) * on + float3(0.75, 0.95, 1) * edge * 2) * rows + 0.004, 1);
 }

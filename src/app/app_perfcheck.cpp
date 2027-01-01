@@ -6,7 +6,7 @@
 int App::RunPerfCheck() {
     noFades = true; plainView = true; ImGui::GetIO().IniFilename = nullptr; int bad = 0; const bool pc = !std::getenv("GITHUB_ACTIONS");   // (a PC with a graphics card: many frames, so its times mean something. The build machine has none)
     Log("perf check, " + std::to_string(cw) + "x" + std::to_string(ch) + ", build " + PRIM_BUILD);
-    settings = Settings{}; settings.renderDistance = 8; settings.verticalDistance = 3; settings.distantDetail = 2; settings.blockPreview = false; settings.eyeAdapt = false; settings.hideHidden = false; settings.showFps = true; cloudTime = 37;
+    settings = Settings{}; settings.reflectWater = false; settings.renderDistance = 8; settings.verticalDistance = 3; settings.distantDetail = 2; settings.blockPreview = false; settings.eyeAdapt = false; settings.hideHidden = false; settings.showFps = true; cloudTime = 37;
     OpenProject(Projects::create(shotDir, "Perf Check"));
 
     struct View { std::string name; V3 eye; double yaw, pitch; float hour; std::string weather, env; bool mirror; };   // mirror: a mirror must be in it, or the check looks at nothing
