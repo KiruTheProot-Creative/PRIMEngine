@@ -32,12 +32,13 @@ struct MechGun {
     // what it takes and gives (the workshop's numbers): size "small", "medium" or "heavy"; shots: in the gun itself; ammo: the kind its boxes hold; heat: of one shot
     std::string size = "medium", ammo; int shots = 0; float tons = 0, heat = 0;   // (shots 0 and no ammo: it never runs dry)
     std::vector<float> cooldown;                         // a cannon: seconds from its last shell to the next shot, one for each tier (empty: it fires by rpm, its barrels turn)
-    int barrels = 1; float gap = 0.4f;                   // two: one after the other, so many seconds between ("burst"), or both at once ("full", set at the mount)
+    bool twoShots() const { return cannon() && barrels > 1; }   // (a cannon with two barrels: burst or full)
+    int barrels = 1; float gap = 0.4f;                   // up to four; a gun that fires by rpm takes them in turn. A cannon's two: one after the other, so many seconds between ("burst"), or both at once ("full", set at the mount)
     float speed = 0, splash = 0, blocks = 0;             // speed: blocks a second (0: there at once); splash: how far around it hurts (blocks); blocks: what it does to a block it hits (0: its damage)
     float beam = 0; uint32_t beamColor = 0xff3a20;       // a laser: there at once, each pulse is seen for so many seconds (0: no laser)
     bool cannon() const { return !cooldown.empty(); } bool laser() const { return beam > 0; }
     float wait(int tier = 0) const { return cooldown.empty() ? 0 : cooldown[std::min((size_t)std::max(0, tier), cooldown.size() - 1)]; }
-    std::string sndUp, sndFire, sndDown; std::vector<std::string> sndBurst;                 // (sndFire: a loop while it fires; heavy guns: one shot; sndBurst: one of these where its shell bursts)
+    std::string sndUp, sndFire, sndDown; std::vector<std::string> sndBurst, sndShot;                 // (sndFire: a loop while it fires; heavy guns: one shot; sndBurst: one of these where its shell bursts; sndShot: one of these for every single shot)
 };
 struct MechSocket {
     std::string name = "Left", bone = "l_socket", aim = "l_aim", gun; bool left = true;
@@ -48,7 +49,9 @@ struct MechSocket {
 struct MechItem { std::string name, label, ammo; int shots = 0; float tons = 1, cooling = 0; };   // what goes into a slot: a box of ammunition (ammo, shots) or a heat sink (cooling: a second)
 struct MechSlot { std::string zone = "Torso", bone = "torso", item; V3 at{ 0, 0, 0 }; };          // where it sits in him (pixels)
 // the one place that says whether a gun goes onto a mount: a smaller one goes onto a bigger mount, a bigger one never onto a smaller
-inline int mechSize(const std::string& s) { return s == "small" ? 0 : s == "heavy" ? 2 : 1; }
+inline std::string mechSizeName(const std::string& s) { return s == "small" ? "light" : s; }   // (small and light are the same)
+inline int mechSize(const std::string& s) { return s == "small" || s == "light" ? 0 : s == "heavy" ? 2 : 1; }
+inline int mechNext(size_t n, int last, uint32_t& seed) { if (n < 2) return (int)n - 1; seed = seed * 1664525u + 1013904223u; const int k = (int)((seed >> 12) % (n - (last >= 0 ? 1 : 0))); return last >= 0 && k >= last ? k + 1 : k; }   // one of n by chance, never the last one again (-1: there is none)
 inline bool mechFits(const MechGun& g, const MechSocket& s) { return s.kind == "arm" && mechSize(g.size) <= mechSize(s.size); }
 struct MechZone { std::string name = "Torso"; float hp = 100; std::vector<std::string> bones; };
 struct MechLeg { std::string thigh, shin, foot; };
@@ -76,7 +79,7 @@ struct MechBook {
 
 // ---------------------------------------------------------------- in play
 struct MechOrders { float go = 0, turn = 0; bool run = false, hasAim = false; V3 aim{ 0, 0, 0 }; bool fire[2] = { false, false }; };   // go: 1 forward, -1 back; turn: 1 to his right; aim: the point in the world he should hit
-struct MechShot { int socket = 0; V3 from, dir; const MechGun* gun = nullptr; int barrel = 0; bool both = false; };   // barrel: 1 its second muzzle ("muzzle_2"); both: one of two at once
+struct MechShot { int socket = 0; V3 from, dir; const MechGun* gun = nullptr; int barrel = 0; bool both = false; };   // barrel: 0 its first muzzle, 1 "muzzle_2", 2 "muzzle_3" ...; both: one of two at once
 using MechGround = std::function<bool(double x, double z, double fromY, double& y, V3& n)>;   // the ground under a point, looked for downwards from fromY
 struct MechRig {                                         // the model's bones by number, worked out once
     const MeshModel* m = nullptr; int torso = -1, hips = -1, cockpit = -1, thigh[2] = { -1, -1 }, shin[2] = { -1, -1 }, foot[2] = { -1, -1 }; std::vector<int> socket, aim; std::vector<V3> sole[2]; std::vector<int> soleOf[2]; double leg[2] = { 0, 0 }, tall = 35;   // tall: pixels
@@ -95,7 +98,7 @@ struct Mech {
     float still = 0, airT = 0, fallV = 0, slow = 1; bool aimOk = false;
     std::vector<double> pose; std::vector<MeshReach> reach;   // the picture to draw
     std::vector<std::string> events; std::vector<MechShot> shots;   // of this step
-    int rounds[2] = { 0, 0 };
+    int rounds[2] = { 0, 0 }, turnOf[2] = { 0, 0 }; float barT[2][4] = { { 99, 99, 99, 99 }, { 99, 99, 99, 99 } };   // guns whose barrels take turns: the next one; seconds since each has fired
     // his ammunition and heat. counted: false - it never runs out (the editor's picture)
     bool counted = false, dry[2] = { false, false }; int inGun[2] = { 0, 0 }; std::map<std::string, int> boxes, boxesFull; float heat = 0, sinks = 0;
     void load(const MechDef& d, const MechBook& book);   // everything full

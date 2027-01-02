@@ -1685,7 +1685,7 @@ struct App {
     // mechs on the map, and what shots do to a mech (app_foes.cpp)
     struct FoeMech { MechDef def; MechRig rig; MechClips clips; std::string key, shownAs; Mech m; MechPicture pic; MechBrain brain; MechBody body; bool bodyOk = false, settled = false, sees = false, target = false; V3 at{ 0, 0, 0 }; double yaw = 0; float smokeT = 0, coolT = 0; int tick = 0; IXAudio2SourceVoice* voice[2] = { nullptr, nullptr }; };
     struct MechMet { uint32_t who = 0; int zone = -1; double t = 0; V3 n{ 0, 1, 0 }; };   // who: 0 - the player's own
-    std::map<uint32_t, FoeMech> foeMechs; MechBody ownBody; bool ownBodyOk = false; uint32_t foeLook = 0; float foeLookT = 0, mechHitT = 0, foeIncoming = 0, foeMs = 0; std::string placingMech;
+    std::map<uint32_t, FoeMech> foeMechs; MechBody ownBody; bool ownBodyOk = false; std::map<std::string, int> shotLast; uint32_t foeLook = 0; float foeLookT = 0, mechHitT = 0, foeIncoming = 0, foeMs = 0; std::string placingMech;
     float mechOff = -1, mechDenyT = 0; bool mechOffReady = false, mechStartHeld = false, mechDemoStart = false;   // mechOff: how long he has been dark (-1: he isn't)
     static double MechBig(const MechDef& d, const MechRig& rig); bool FoeMake(const WorldObject& o, FoeMech& f); void FoesClear(); void FoesEditor(); void FoesStep(double dt); void FoeDark(FoeMech& f); void DrawFoes(int pass, V3 cam); const MechBody& FoeBody(FoeMech& f); const MechBody& OwnBody();
     V3 MechWalk(V3 at, V3& v, bool& g, const Mech* self, double k, double dt); bool MechGroundAt(double x, double z, double fromY, double k, double& y, V3& n) const; V3 MechMiddle() const; void MechSmoke(V3 at, double k, bool thick); void MechBoom(V3 at, float much);

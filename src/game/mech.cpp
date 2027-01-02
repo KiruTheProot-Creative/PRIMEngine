@@ -39,7 +39,7 @@ std::string MechBook::text() const {   // a word, then its value; "mech" and "gu
     std::ostringstream f; auto v3 = [](V3 v) { std::ostringstream q; q << v.x << " " << v.y << " " << v.z; return q.str(); };
     f << "play " << use << "\n";
     for (const MechGun& g : guns) f << "gun " << g.name << "\n model_r " << g.modelR << "\n model_l " << g.modelL << "\n pivot " << v3(g.pivot) << "\n muzzle " << v3(g.muzzle) << "\n rpm " << g.rpm << "\n spin " << g.spinUp << " " << g.spinDown << " " << g.barrelTurn
-        << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n mask " << g.mask << "\n group " << g.group << "\n brief " << g.brief << "\n size " << g.size << "\n ammo " << g.ammo << "\n load " << g.shots << " " << g.tons << " " << g.heat << "\n cooldown" << [&] { std::ostringstream q; for (float c : g.cooldown) q << " " << c; return q.str(); }() << "\n barrels " << g.barrels << " " << g.gap << "\n shell " << g.speed << " " << g.splash << " " << g.blocks << "\n beam " << g.beam << " " << hexOf(g.beamColor) << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n" << [&] { std::string q; for (const std::string& b : g.sndBurst) q += " snd_burst " + b + "\n"; return q; }();
+        << "\n hit " << g.damage << " " << g.range << " " << g.spread << "\n kick " << g.kick << " " << (g.heavy ? 1 : 0) << " " << (g.tracer ? 1 : 0) << "\n mask " << g.mask << "\n group " << g.group << "\n brief " << g.brief << "\n size " << g.size << "\n ammo " << g.ammo << "\n load " << g.shots << " " << g.tons << " " << g.heat << "\n cooldown" << [&] { std::ostringstream q; for (float c : g.cooldown) q << " " << c; return q.str(); }() << "\n barrels " << g.barrels << " " << g.gap << "\n shell " << g.speed << " " << g.splash << " " << g.blocks << "\n beam " << g.beam << " " << hexOf(g.beamColor) << "\n snd_up " << g.sndUp << "\n snd_fire " << g.sndFire << "\n snd_down " << g.sndDown << "\n" << [&] { std::string q; for (const std::string& b : g.sndBurst) q += " snd_burst " + b + "\n"; for (const std::string& b : g.sndShot) q += " snd_shot " + b + "\n"; return q; }();
     for (const MechItem& i : items) f << "item " << i.name << "\n label " << i.label << "\n ammo " << i.ammo << "\n gives " << i.shots << " " << i.cooling << " " << i.tons << "\n";
     for (const MechDef& d : mechs) {
         f << "mech " << d.name << "\n model " << d.model << "\n clips " << d.clips << "\n scale " << d.scale << "\n torso " << d.torso << "\n hips " << d.hips << "\n cockpit " << d.cockpit << "\n cabin " << d.cockpitModel << "\n pilot " << d.pilotModel << "\n cabin_clips " << d.cabinClips << "\n cabin_mask " << d.cabinMask << "\n kind " << d.kind << "\n mask " << d.mask << "\n paint " << hexOf(d.paint[0]) << " " << hexOf(d.paint[1])
@@ -64,7 +64,7 @@ void MechBook::read(const std::string& t) {
         else if (g) {
             int h = 0, tr = 1;
             if (k == "model_r") g->modelR = v; else if (k == "model_l") g->modelL = v; else if (k == "pivot") v3(g->pivot); else if (k == "muzzle") v3(g->muzzle); else if (k == "rpm") q >> g->rpm; else if (k == "spin") q >> g->spinUp >> g->spinDown >> g->barrelTurn;
-            else if (k == "hit") q >> g->damage >> g->range >> g->spread; else if (k == "kick") { q >> g->kick >> h >> tr; g->heavy = h != 0; g->tracer = tr != 0; } else if (k == "mask") g->mask = v; else if (k == "group") g->group = v; else if (k == "brief") g->brief = v; else if (k == "size") g->size = v; else if (k == "ammo") g->ammo = v; else if (k == "load") q >> g->shots >> g->tons >> g->heat; else if (k == "cooldown") { float c1; while (q >> c1) g->cooldown.push_back(std::max(0.05f, c1)); } else if (k == "barrels") q >> g->barrels >> g->gap; else if (k == "shell") q >> g->speed >> g->splash >> g->blocks; else if (k == "beam") q >> g->beam >> std::hex >> g->beamColor; else if (k == "snd_up") g->sndUp = v; else if (k == "snd_fire") g->sndFire = v; else if (k == "snd_down") g->sndDown = v; else if (k == "snd_burst") g->sndBurst.push_back(v);
+            else if (k == "hit") q >> g->damage >> g->range >> g->spread; else if (k == "kick") { q >> g->kick >> h >> tr; g->heavy = h != 0; g->tracer = tr != 0; } else if (k == "mask") g->mask = v; else if (k == "group") g->group = v; else if (k == "brief") g->brief = v; else if (k == "size") g->size = v; else if (k == "ammo") g->ammo = v; else if (k == "load") q >> g->shots >> g->tons >> g->heat; else if (k == "cooldown") { float c1; while (q >> c1) g->cooldown.push_back(std::max(0.05f, c1)); } else if (k == "barrels") q >> g->barrels >> g->gap; else if (k == "shell") q >> g->speed >> g->splash >> g->blocks; else if (k == "beam") q >> g->beam >> std::hex >> g->beamColor; else if (k == "snd_up") g->sndUp = v; else if (k == "snd_fire") g->sndFire = v; else if (k == "snd_down") g->sndDown = v; else if (k == "snd_burst") g->sndBurst.push_back(v); else if (k == "snd_shot") g->sndShot.push_back(v);
         }
         else if (d) {
             MechSocket* s = d->sockets.empty() ? nullptr : &d->sockets.back(); MechZone* z = d->zones.empty() ? nullptr : &d->zones.back(); int n = 1;
@@ -147,6 +147,8 @@ void MechCalm::step(const Mech& a, const MechDef& d, const MechRig& rig, double 
 }
 std::vector<double> mechGunPose(const Mech& a, int s, const MeshModel& gm, bool left) {
     const int c = a.gunClip[s & 1].empty() ? -1 : gm.findClip(a.gunClip[s & 1]); std::vector<double> p = c >= 0 && a.gunT[s & 1] < gm.clips[c].length ? gm.pose(c, a.gunT[s & 1]) : gm.pose(-1, 0);
+    for (int b = 0; b < 4; b++) if (a.barT[s & 1][b] < 5) {   // barrels that take turns: each with its own clip, on top of each other
+        const int q = gm.findClip(b ? "gun_fire_" + std::to_string(b + 1) : std::string("gun_fire")); if (q < 0 || a.barT[s & 1][b] >= gm.clips[q].length) continue; const std::vector<double> w = gm.pose(q, a.barT[s & 1][b]); for (size_t i = 0; i < gm.parts.size(); i++) for (int k = 0; k < 6; k++) p[i * 9 + k] += w[i * 9 + k] - (k < 3 ? gm.parts[i].t[k] : gm.parts[i].r[k - 3]); }
     if (a.barrel[s & 1] != 0) for (size_t i = 0; i < gm.parts.size(); i++) if (low(gm.parts[i].name) == "barrels") p[i * 9 + 5] += a.barrel[s & 1] * (left ? 1 : -1); return p;
 }
 
@@ -182,7 +184,7 @@ V3 Mech::gunRest(const MechDef& d, const MechRig& rig, int s, const MechGun& g, 
     const V3 j = rig.m->jointRest(rig.socket[s]); const double z = d.sizeOf(g.name); return j + d.sockets[s].off + (p - g.pivot + V3{ 0, 0, kick[s & 1] }) * z;   // (his back is +z)
 }
 bool Mech::muzzle(const MechDef& d, const MechRig& rig, int s, const MechGun& g, const MeshModel& gun, V3& at, V3& dir, int second) const {
-    if (!rig.m || s >= (int)rig.socket.size() || rig.socket[s] < 0) return false; int mz = partOf(gun, second ? "muzzle_2" : "muzzle"); if (mz < 0) mz = partOf(gun, "muzzle");
+    if (!rig.m || s >= (int)rig.socket.size() || rig.socket[s] < 0) return false; int mz = partOf(gun, second > 0 ? "muzzle_" + std::to_string(second + 1) : std::string("muzzle")); if (mz < 0) mz = partOf(gun, "muzzle");
     const V3 p = (mz >= 0 ? gun.jointRest(mz) : V3{ (gun.lo.x + gun.hi.x) / 2, (gun.lo.y + gun.hi.y) / 2, gun.lo.z }) + g.muzzle; const V3 a = point(d, rig, rig.socket[s], gunRest(d, rig, s, g, p)), b = point(d, rig, rig.socket[s], gunRest(d, rig, s, g, p + V3{ 0, 0, -8 }));
     at = a; dir = normalize(b - a); return true;
 }
@@ -289,7 +291,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
     // ---- his guns
     heat = std::max(0.f, heat - (d.cooling + sinks) * (move == Off ? kCoolOff : 1.f) * fdt);
     for (size_t s = 0; s < d.sockets.size() && s < 2; s++) {
-        const MechGun* g = book.gun(d.sockets[s].gun); kick[s] = (float)toward(kick[s], 0, dt * 14); gunT[s] += fdt; if (!g) { spin[s] = 0; pending[s] = -1; continue; }
+        const MechGun* g = book.gun(d.sockets[s].gun); kick[s] = (float)toward(kick[s], 0, dt * 14); gunT[s] += fdt; for (float& q : barT[s]) q = std::min(99.f, q + fdt); if (!g) { spin[s] = 0; pending[s] = -1; continue; }
         cool[s] = g->cannon() ? std::max(0.f, cool[s] - fdt) : std::max(-0.1f, cool[s] - fdt);
         const std::string side2 = d.sockets[s].left ? "_l" : "_r"; const bool pull = o.fire[s] && !gone(d.armZone(s)) && move != Off; const float s0 = spin[s];
         auto take = [&]() -> bool { const int n1 = left(d, book, (int)s); if (n1 == 0) return false; if (n1 > 0) { int& b = boxes[g->ammo]; if (b > 0) b--; else inGun[s]--; if (n1 == 1) { dry[s] = true; events.push_back("gun_empty" + side2); } } heat += g->heat; rounds[s]++; return true; };   // (out of the boxes first: what is in the gun itself is the last of it)
@@ -308,7 +310,7 @@ void Mech::step(const MechDef& d, const MechRig& rig, const MechClips& c, const 
         if (turnIt && s0 <= 0 && spin[s] > 0) events.push_back("gun_up" + side2); if (!turnIt && firing[s]) { events.push_back("gun_stop" + side2); firing[s] = false; }
         if (!turnIt || spin[s] < 0.999f) continue;
         for (int k = 0; k < 4 && cool[s] <= 0; k++) {
-            if (!take()) break; cool[s] += 60.f / std::max(1.f, g->rpm); shell(0, false); kick[s] = g->kick; if (g->laser()) { gunClip[s] = "gun_fire"; gunT[s] = 0; } if (!firing[s]) { events.push_back("gun_fire" + side2); firing[s] = !g->heavy && !g->laser(); }
+            if (!take()) break; cool[s] += 60.f / std::max(1.f, g->rpm); int from = 0; if (g->barrels > 1) { from = turnOf[s] % std::min(4, g->barrels); turnOf[s] = from + 1; barT[s][from] = 0; } shell(from, false); kick[s] = g->kick; if (g->laser()) { gunClip[s] = "gun_fire"; gunT[s] = 0; } if (!firing[s]) { events.push_back("gun_fire" + side2); firing[s] = !g->heavy && !g->laser(); }
             shake((g->heavy ? "add_recoil_heavy" : "add_recoil_light") + side2);
         }
     }

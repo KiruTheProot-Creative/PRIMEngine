@@ -23,6 +23,9 @@ void HangarChoice::read(const std::string& t) {
         else if (q && k == "arm") { q->full.push_back(!v.empty() && v[0] == '1'); q->guns.push_back(v.size() > 2 ? v.substr(2) : ""); } else if (q && k == "in") q->items.push_back(v);
     }
 }
+int HangarChoice::tidy(const MechBook& b) {
+    int n = 0; for (auto& kv : own) { const MechDef* d = b.find(kv.first); if (!d) continue; for (int k = 0; k < 3; k++) { if (!kv.second.made[k]) continue; HangarFit f = sized(*d, kv.second.fits[k]); for (size_t s = 0; s < f.guns.size(); s++) { if (f.guns[s].empty()) continue; const MechGun* g = b.gun(f.guns[s]); if (g && mechFits(*g, d->sockets[s])) continue; f.guns[s].clear(); f.full[s] = 0; n++; } for (std::string& i : f.items) if (!i.empty() && !b.item(i)) { i.clear(); n++; } kv.second.fits[k] = f; } } return n;
+}
 const MechDef* HangarChoice::def(const MechBook& b) const { const MechDef* d = b.find(mech); return d ? d : b.played(); }
 void HangarChoice::paintOf(const MechDef& d, uint32_t out[2]) const { auto i = own.find(d.name); const bool p = i != own.end() && i->second.painted; for (int k = 0; k < 2; k++) out[k] = p ? i->second.paint[k] : d.paint[k]; }
 int HangarChoice::loadOf(const MechDef& d) const { auto i = own.find(d.name); return i == own.end() ? 0 : i->second.load; }
@@ -48,12 +51,12 @@ HangarSums fitSums(const MechDef& d, const MechBook& b, const HangarFit& f) {
 static std::string tonsText(float t) { char b[24]; std::snprintf(b, sizeof b, std::fabs(t - std::round(t)) < 0.05f ? "%.0f t" : "%.1f t", t); return b; }
 std::string fitPut(const MechDef& d, const MechBook& b, HangarFit& f, int at, const std::string& what) {
     const int S = (int)d.sockets.size(); if (at < 0 || at >= S + (int)d.slots.size()) return "There is no such place."; f = sized(d, f); HangarFit n = f; const MechGun* g = b.gun(what); const MechItem* i = g ? nullptr : b.item(what); if (!what.empty() && !g && !i) return "That isn't there any more.";
-    if (at < S) { if (i) return "That goes inside him, not onto an arm."; if (g && !mechFits(*g, d.sockets[at])) return d.sockets[at].kind != "arm" ? "Nothing fits there yet." : "This arm takes weapons up to " + d.sockets[at].size + ". That one is " + g->size + "."; n.guns[at] = what; if (!g || g->barrels < 2) n.full[at] = 0; } else { if (g) return "A weapon goes onto an arm."; n.items[at - S] = what; }
+    if (at < S) { if (i) return "That goes inside him, not onto an arm."; if (g && !mechFits(*g, d.sockets[at])) return d.sockets[at].kind != "arm" ? "Nothing fits there yet." : "This arm takes weapons up to " + mechSizeName(d.sockets[at].size) + ". That one is " + mechSizeName(g->size) + "."; n.guns[at] = what; if (!g || !g->twoShots()) n.full[at] = 0; } else { if (g) return "A weapon goes onto an arm."; n.items[at - S] = what; }
     const float over = fitSums(d, b, n).tons - d.tonsMax; if (!what.empty() && d.tonsMax > 0 && over > 0.001f) return "Too heavy by " + tonsText(over) + "."; f = n; return "";
 }
 std::string fitSwap(const MechDef& d, const MechBook& b, HangarFit& f, int from, int to) {
     const int S = (int)d.sockets.size(), N = S + (int)d.slots.size(); if (from < 0 || to < 0 || from >= N || to >= N || from == to) return ""; if ((from < S) != (to < S)) return from < S ? "A weapon goes onto an arm." : "That goes inside him, not onto an arm."; f = sized(d, f);
-    if (from >= S) { std::swap(f.items[from - S], f.items[to - S]); return ""; } for (int k : { 0, 1 }) { const MechGun* g = b.gun(f.guns[k ? to : from]); if (g && !mechFits(*g, d.sockets[k ? from : to])) return "This arm takes weapons up to " + d.sockets[k ? from : to].size + ". That one is " + g->size + "."; } std::swap(f.guns[from], f.guns[to]); std::swap(f.full[from], f.full[to]); return "";   // (each gun keeps how it fires)
+    if (from >= S) { std::swap(f.items[from - S], f.items[to - S]); return ""; } for (int k : { 0, 1 }) { const MechGun* g = b.gun(f.guns[k ? to : from]); if (g && !mechFits(*g, d.sockets[k ? from : to])) return "This arm takes weapons up to " + mechSizeName(d.sockets[k ? from : to].size) + ". That one is " + mechSizeName(g->size) + "."; } std::swap(f.guns[from], f.guns[to]); std::swap(f.full[from], f.full[to]); return "";   // (each gun keeps how it fires)
 }
 int fitFree(const MechDef& d, const MechBook& b, const HangarFit& f0, int from, const std::string& what) {
     const int S = (int)d.sockets.size(), N = S + (int)d.slots.size(); const MechGun* g = b.gun(what); const HangarFit f = sized(d, f0); for (int k = 0; k < N; k++) { const int at = (std::max(0, from) + k) % N; if (at < S ? g && f.guns[at].empty() && mechFits(*g, d.sockets[at]) : !g && f.items[at - S].empty()) return at; } return -1;

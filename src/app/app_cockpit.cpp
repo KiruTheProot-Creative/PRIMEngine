@@ -73,9 +73,9 @@ void App::MechBootStart(bool again) {   // play begins: in his cockpit, everythi
         bootAgain = again; mechBoot = -1; bootKey = 0; bootSaid = false; cabinLights = CockpitLights{}; sayNext.clear(); sayWait = 0;
         const auto ci = meshModels.find(mechDef.cockpitModel); const MeshModel* cm = ci == meshModels.end() ? nullptr : &ci->second; const bool body = mechRig.m && mechRig.m->findClip("mech_power_on") >= 0;
         if (cabinClipsFor != mechDef.cabinClips + "|" + projectDir) { cabinClipsFor = mechDef.cabinClips + "|" + projectDir; cabinClips = CockpitClips{}; cabinSpots.clear(); screenFor = nullptr; std::string t; if (!mechDef.cabinClips.empty() && vfsRead(projectDir + "/" + mechDef.cabinClips, t) && !cabinClips.parse(t)) LogW("The cockpit's clips could not be read: " + mechDef.cabinClips); }
-        if (!cm || cm->findClip("cockpit_power_on") < 0) { if (body) mech.powerOn(0.3f); MechSay({ "launch" }); return; }
+        if (!cm || cm->findClip("cockpit_power_on") < 0) { if (body || again) mech.powerOn(0.3f); MechSay({ "launch" }); return; }
         float at = 2.17f; if (const CockpitClip* q = cabinClips.find("cockpit_power_on")) for (const auto& e : q->events) if (e.second == "mech_power_on") at = e.first;
-        mechBoot = 0; if (!again) { mechCockpit = true; mechCamSet = false; } cabinLights.off(); CockpitEvent("boot", true); if (body) mech.powerOn(at); LogI("The mech is started up" + std::string(cabinClips.by.empty() ? " (no cockpit clips .json: no lamps and sounds)" : ""));
+        mechBoot = 0; if (!again) { mechCockpit = true; mechCamSet = false; } cabinLights.off(); CockpitEvent("boot", true); if (body || again) mech.powerOn(at); LogI("The mech is started up" + std::string(cabinClips.by.empty() ? " (no cockpit clips .json: no lamps and sounds)" : ""));
     }
 void App::CockpitEvent(const std::string& e, bool heard) {
         cabinLights.event(e); if (!heard) return; std::string n = e; if (e.rfind("screen_", 0) == 0) n = e.size() > 3 && e.substr(e.size() - 3) == "_on" ? "screen_on" : "screen_off";

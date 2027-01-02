@@ -14,6 +14,7 @@ struct HangarFit { std::vector<std::string> guns, items; std::vector<char> full;
 struct HangarChoice {
     std::string mech; struct Own { uint32_t paint[2] = { 0, 0 }; bool painted = false; int load = 0; bool made[3] = { false, false, false }; HangarFit fits[3]; }; std::map<std::string, Own> own;   // three loadouts; one that was never touched: as he was built
     std::string text() const; void read(const std::string& t);
+    int tidy(const MechBook& b);                         // takes off what doesn't fit any more (an arm is smaller now, a gun is gone). How many
     const MechDef* def(const MechBook& b) const;         // the chosen mech (one that is gone: the book's own)
     void paintOf(const MechDef& d, uint32_t out[2]) const;
     int loadOf(const MechDef& d) const; void setLoad(const MechDef& d, int k); HangarFit fitOf(const MechDef& d) const; void setFit(const MechDef& d, const HangarFit& f);   // the loadout in use
