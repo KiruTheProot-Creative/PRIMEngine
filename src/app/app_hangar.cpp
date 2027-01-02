@@ -250,6 +250,7 @@ void App::HgDraw(ImDrawList* dl) {
         if (h.screen == HgScreen::Sandbox && d) {
             // (the sides a little darker, so the words stand out)
             dl->AddRectFilledMultiColor(ImVec2(0, 0), p.m.P(620, p.B), faded(kBlack, 0.72f * p.A), faded(kBlack, 0), faded(kBlack, 0), faded(kBlack, 0.72f * p.A)); dl->AddRectFilledMultiColor(p.m.P(1300, p.T), all, faded(kBlack, 0), faded(kBlack, 0.72f * p.A), faded(kBlack, 0.72f * p.A), faded(kBlack, 0));
+            dl->AddRectFilledMultiColor(p.m.P(p.L, 930), all, faded(kBlack, 0), faded(kBlack, 0), faded(kBlack, 0.92f * p.A), faded(kBlack, 0.92f * p.A));
             header("Sandbox"); p.text(1, 23, 120, 192, kQuiet, "Mech"); float ly = 213; int rows = 0;
             for (const HgItem& i : h.items) {
                 const bool f = foc(i.id);
@@ -354,7 +355,7 @@ void App::HgRender() {
         const HangarLamp* L = hangarLamps(); XMStoreFloat4x4((XMFLOAT4X4*)cb.shadow, XMMatrixLookAtLH(XMVectorSet((float)L[0].at.x, (float)L[0].at.y, (float)L[0].at.z, 1), XMVectorSet(0, 8, 0, 1), XMVectorSet(0, 1, 0, 0)) * XMMatrixPerspectiveFovLH(1.3f, 1, 10, 190));
         cb.eye[0] = (float)c.at.x; cb.eye[1] = (float)c.at.y; cb.eye[2] = (float)c.at.z; cb.eye[3] = h.time; const float any = h.lights.all(), dist = (float)length(c.at); cb.cut[1] = std::clamp(settings.flashes, 0.f, 1.f); cb.cut[2] = 1.05f; cb.cut[3] = h.xray * (optOn || h.screen == HgScreen::Credits ? 0.55f : 1.f);
         for (int i = 0; i < 4; i++) { const float k = (float)std::max(1.0, (h.top - 3) / 42); cb.lampAt[i][0] = (float)L[i].at.x * k; cb.lampAt[i][1] = (float)L[i].at.y * k; cb.lampAt[i][2] = (float)L[i].at.z * k; cb.lampAt[i][3] = i == 0 && k <= 1 ? 1.f : 0.f; for (int q = 0; q < 3; q++) cb.lampCol[i][q] = lin(((L[i].colour >> (16 - 8 * q)) & 255) / 255.f) * L[i].power * k * k * h.lights.on[i]; }   // (a tall one: the lamps hang higher)
-        cb.more[0] = 0.012f + any * 0.16f; cb.more[1] = any * 0.55f; cb.more[2] = std::max(110.f, dist + 12); cb.more[3] = std::max(300.f, dist + 190);
+        cb.more[0] = 0.012f + any * 0.42f; cb.more[1] = any * 0.55f; cb.more[2] = std::max(110.f, dist + 12); cb.more[3] = std::max(300.f, dist + 190);
         auto send = [&](float cut, float r = 1, float g = 1, float b = 1, float glow = 0) { cb.cut[0] = cut; cb.tint[0] = r; cb.tint[1] = g; cb.tint[2] = b; cb.tint[3] = glow; ctx->UpdateSubresource(h.cb.Get(), 0, nullptr, &cb, 0, 0); };
         auto room = [&] { UINT st = sizeof(Vtx), off = 0; static const char* name[HgPics] = { "floor", "wall", "white" };
             for (const HangarBatch& b : h.hall.batches) { if (b.cube) continue; HgPut({ 0, 0, 0 }, 0); const HgPic& p = HgPicture(name[b.pic]); ctx->PSSetShaderResources(0, 1, p.lit.GetAddressOf()); float q[3] = { b.tint[0], b.tint[1], b.tint[2] }; if (b.glow) for (float& z : q) z = std::pow(z, 1 / 2.2f) * (0.045f + h.lights.on[b.glow - 1] * 0.95f); send(1e6f, q[0], q[1], q[2], b.glow ? 1.f : 0.f); ctx->IASetVertexBuffers(0, 1, h.vb.GetAddressOf(), &st, &off); ctx->Draw((UINT)b.count, (UINT)b.first); } };

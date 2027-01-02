@@ -205,7 +205,7 @@ void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {
             if (padLast && pad.connected) {   // (the controller used last: its buttons)
                 fs[0].first = padButtonLabel(PadButton::LeftShoulder, pad.kind) + " / " + padButtonLabel(PadButton::RightShoulder, pad.kind); fs[1].first = "D-pad"; fs[2].first = padButtonLabel(padConfirm(pad.kind, settings.padConfirm), pad.kind); fs[3].first = padButtonLabel(PadButton::North, pad.kind); fs[4].first = padButtonLabel(padCancel(pad.kind, settings.padConfirm), pad.kind);
             }
-            float x = inMenu ? X(72) : X(592); const float ky = Y(1045);
+            float x = inMenu ? X(72) : e1 ? X(L) : X(592); const float ky = Y(1045);
             for (int i = 0; i < (int)fs.size(); i++) {
                 const float w = UiKeyHints(dl, ImVec2(x, ky), { fs[i] }, s, 0, A); const bool h2 = over(x, ky - 21 * s, x + w, ky + 21 * s) && !ask;
                 if (h2 && clicked) {
