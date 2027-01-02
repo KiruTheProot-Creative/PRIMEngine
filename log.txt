@@ -1,0 +1,470 @@
+sound: no sound device
+controllers: ready (SDL 3.4)
+PRIMEngine quick look, drawing with: graphics card, 640x360
+shadow cascades: 10 / 21 / 47 / 104 blocks, near pixel 0.010 blocks
+Alt and F10: 1.911900 ms at most, menu 0
+Input: plays after a click beside a menu 1, keys heard 1
+In the background for 8 s: 241 rounds, dead for Windows 0, keys heard after it 1
+freezes are reported, questions can always be answered: yes
+  average brightness 97.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/01_day_classic.png
+  average brightness 112.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/02_focus_near.png
+  average brightness 111.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/03_focus_far.png
+  average brightness 129.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/04_god_rays.png
+  average brightness 122.4 of 255
+  average brightness 122.0 of 255
+  average brightness 122.0 of 255
+  average brightness 121.7 of 255
+  average brightness 121.4 of 255
+  average brightness 120.7 of 255
+  average brightness 120.7 of 255
+  average brightness 120.7 of 255
+  average brightness 120.7 of 255
+  average brightness 120.7 of 255
+flicker, god rays: 0.646 as it was, 0.597 now
+  average brightness 89.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/05_rain_fog.png
+  average brightness 98.4 of 255
+  average brightness 98.9 of 255
+  average brightness 99.2 of 255
+  average brightness 99.5 of 255
+  average brightness 99.7 of 255
+  average brightness 101.2 of 255
+  average brightness 101.2 of 255
+  average brightness 101.1 of 255
+  average brightness 101.3 of 255
+  average brightness 101.3 of 255
+  average brightness 93.6 of 255
+flicker, rain and hill fog: 0.522 as it was, 0.455 now
+hill fog: it changes the picture by 7.36 as it was, by 7.48 now
+  average brightness 109.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/06_ground_fog.png
+  average brightness 144.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/07_ground_fog_above.png
+  average brightness 126.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/08_ground_fog_none.png
+timing, standing: graphics card 525.517229 ms; sun shadow maps drawn 0.000000 a frame, meshes taken in 0.183333 a frame
+    301.009908 ms  clouds, fog
+    124.495568 ms  blocks and models
+    20.884707 ms  fitting to the screen, HUD
+    18.751176 ms  final picture, anti-aliasing
+    13.130751 ms  bounce light
+    12.129080 ms  ambient occlusion
+    11.163952 ms  reflections
+    7.995350 ms  bloom
+    6.166683 ms  shadows: sun - copying kept maps
+    3.012816 ms  roofs map
+    2.878500 ms  reflections: laid over
+    2.740807 ms  sky
+    0.977243 ms  eye adaptation
+    0.122470 ms  water
+timing, moving: graphics card 515.425270 ms; sun shadow maps drawn 0.100000 a frame, meshes taken in 0.000000 a frame
+    294.823062 ms  clouds, fog
+    119.766152 ms  blocks and models
+    20.881747 ms  fitting to the screen, HUD
+    18.625164 ms  final picture, anti-aliasing
+    13.120950 ms  bounce light
+    12.080448 ms  ambient occlusion
+    10.180269 ms  reflections
+    7.942617 ms  bloom
+    6.099224 ms  shadows: sun - copying kept maps
+    3.347430 ms  roofs map
+    2.847031 ms  reflections: laid over
+    2.732818 ms  sky
+    0.957565 ms  eye adaptation
+    0.614463 ms  shadows: sun - blocks, far maps
+  average brightness 110.3 of 255
+  average brightness 110.3 of 255
+sun moving: yes, 0 maps drawn whole, 65 in slices, most triangles in a frame 90722 (all at once: 168012), settled after 8 frames, differs by 0.148, 0.00% clearly, 538 ms a frame
+  average brightness 78.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/11_rain.png
+  average brightness 88.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/12_night_lamps.png
+  average brightness 43.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/13_colored_lamps.png
+  average brightness 130.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/14_reflections.png
+  average brightness 96.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/15_day_ue.png
+  average brightness 101.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/16_day_prime.png
+  average brightness 106.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/17_day_hunters.png
+  average brightness 108.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/18_smooth_faceted.png
+  average brightness 107.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/19_smooth_rounded.png
+smooth ground: faceted and rounded differ by 1.229891
+  average brightness 84.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/20_smooth_rain_puddles.png
+  average brightness 78.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/21_rain_rolling_ground.png
+  average brightness 135.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/22_connected_textures.png
+  average brightness 126.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/23_connected_textures_smooth.png
+  average brightness 112.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/24_grass_blades.png
+grass blades, as the game draws them: 144.033732 ms, with the blocks 195.582218 ms, on 1055 grass tops, 147828 blades
+  average brightness 111.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/25_grass_blades_nothing_skipped.png
+grass blades, nothing skipped: 266.965375 ms, with the blocks 316.519069 ms, on 3147 grass tops, 436366 blades
+grass blades, off: 0.433801 ms, with the blocks 96.349515 ms, on 0 grass tops, 0 blades
+  average brightness 93.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/26_metal_hall.png
+  average brightness 124.8 of 255
+  average brightness 124.6 of 255
+  average brightness 123.6 of 255
+  average brightness 123.6 of 255
+  average brightness 123.1 of 255
+  average brightness 123.0 of 255
+metal hall: standing still a frame changes 0.333 (0.000 % a lot), every pixel traced 0.308 (0.000 %); walking, reused against traced 1.038 (0.074 % a lot)
+  average brightness 123.0 of 255
+metal hall, reflections only on water: the mirror is not drawn
+  average brightness 101.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/27_lake_mirror.png
+lake, with the mirror picture: 23.441623 ms, the mirror view 6.410829 ms, mirror on
+  average brightness 111.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/28_lake_rays.png
+lake, with rays: 176.112456 ms, the mirror view 0.041045 ms, mirror off
+  average brightness 113.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/29_lake_whole.png
+  average brightness 112.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/30_lake_whole.png
+  average brightness 113.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/31_lake_cut.png
+lake, the mirror only where it shows: 0.151 % of the picture differs (by itself 0.106 %), the mirror view 7.07 ms instead of 7.12
+  average brightness 130.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/32_lake_away.png
+looking away from the lake: the mirror is not drawn
+  average brightness 110.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/33_lake_water_only.png
+lake, reflections only on water: its mirror is on
+  average brightness 135.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/34_lake_foam.png
+  average brightness 114.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/35_lake_foam_above.png
+  average brightness 125.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/36_lake_lava.png
+  average brightness 100.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/37_lake_lava_night.png
+forest tool: 482 blocks of Mixed woods, 1544 of Tallon jungle
+  average brightness 92.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/38_forest_tool.png
+  average brightness 113.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/39_forest_far_copies.png
+forest seen from afar: 19486 blocks painted; far groups drawn 86, chunks drawn 0
+far copies: level K 3, reach 32 chunks, up/down 6; summaries 44317, queue 44317/44317; L1: 896 built, 128 with triangles, 0 waiting, 84 chosen; L2: 540 built, 120 with triangles, 0 waiting, 59 chosen; L3: 222 built, 77 with triangles, 0 waiting, 49 chosen
+  average brightness 113.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/40_forest_far_real.png
+  average brightness 77.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/41_ashen_day.png
+  average brightness 87.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/42_ashen_dusk.png
+  average brightness 59.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/43_dark_zone_edge.png
+  average brightness 45.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/44_dark_zone_deep.png
+  average brightness 67.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/45_dark_zone_wall.png
+  average brightness 54.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/46_dark_zone_lantern.png
+  average brightness 70.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/47_dark_zone_drawn.png
+  average brightness 76.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/48_dark_zone_lifting.png
+  average brightness 132.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/49_chest_and_lever.png
+  average brightness 96.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/50_beacon_lit.png
+contraptions: a windmill and a drawbridge made
+  average brightness 121.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/51_contraptions.png
+the contraption tool: made without a pivot, P with the mouse free, the pivot by a click, a button works it
+contraptions: stairs and a gate made
+  average brightness 115.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/52_contraption_places.png
+  average brightness 78.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/53_loading_zone.png
+  average brightness 98.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/54_loading_zone_near_fog.png
+  average brightness 145.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/55_loading_zone_far_fog.png
+  average brightness 108.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/56_dark_wall_near_fog.png
+  average brightness 125.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/57_dark_wall_far_fog.png
+  average brightness 126.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/58_dark_wall_none.png
+loading zone in the fog: 0.0 near, 163.5 far off
+  average brightness 77.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/59_loading_zone_side.png
+map editor: a dark zone drawn, tied to the beacon inside it, heights -25 to 106
+  average brightness 58.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/60_map_editor_dark_zone.png
+  average brightness 29.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/61_echo_tab.png
+  average brightness 27.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/62_animation_sounds.png
+  average brightness 40.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/63_playtest_gear.png
+playtest gear: on him, as picked
+  average brightness 7.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/64_opening_1.png
+  average brightness 7.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/65_opening_2.png
+  average brightness 7.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/66_opening_3.png
+  average brightness 29.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/67_title_screen.png
+pictures of ui_files.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+pictures of ui_naming.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+pictures of ui_loading.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+pictures of ui_title_options.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+pictures of ui_brightness.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+pictures of ui_creator.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+  average brightness 33.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/68_new_game_creator.png
+pictures of ui_difficulty.png 4000=iron_sword|sword|cfd3da|0|0 4001=leather_cap|helmet|6b5137|0|0 4002=leather_wraps|gloves|6b4a30|0|0 4003=round_shield|shield|5a3a26|0|0 4004=silver_ring|ring|9e2f2b|0|0 4005=travellers_coat|coat|33496b|0|0 4006=wool_trousers|trousers|2a2d36|0|0 4007=worn_boots|boots|4a3526|0|0
+  average brightness 7.3 of 255
+  average brightness 40.9 of 255
+title flow: brightness, character creator, difficulty (asked, no, Hard), an enemy stood there - burning into the game as Edric, look - 5 6, drawn live
+one life: the journey is over in its save, nothing writes to it any more
+HUD: drawn, the minimap built
+a built game's save: written and read
+journey: Edric the Swordsman, saved in slot 1
+  average brightness 5.6 of 255
+pictures of ui_inventory.png 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+  average brightness 7.2 of 255
+pictures of ui_old_trees.png 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+  average brightness 6.7 of 255
+pictures of ui_map.png 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+  average brightness 28.1 of 255
+pictures of ui_quests.png 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+  average brightness 47.0 of 255
+pictures of ui_codex.png 3000=p_bones 3001=r_1 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_codex_ink.png 3000=d_left 3001=d_right 3002=p_bones 3003=r_1 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_codex_turn.png 3000=d_left 3001=d_right 3002=p_bones 3003=r_1 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_codex_back.png 3000=d_left 3001=d_right 3002=p_bones 3003=r_1 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_codex_many.png 3000=d_left 3001=d_right 3002=p_bones 3003=r_1 3004=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+codex: turned through
+  average brightness 33.4 of 255
+pictures of ui_system.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+game menu: 6 of 6 tabs drawn, 30 items, 5 in the pack, picked up and put back
+pictures of ui_hud.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_talk.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_talk_answers.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_sign.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+  average brightness 33.4 of 255
+  average brightness 33.0 of 255
+pictures of ui_options.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+pictures of ui_options_keys.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|ring|3a3a3a|20|20
+Esc opens the System tab, Options in it, the wheel, Esc back out: yes
+  average brightness 3.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/71_found_plate.png
+using things: a chest opened, its key, gold and items his; a lever opened a door and shut it again, by hand it stays shut
+beacon: dark around him, lit (Light the beacon), near it free first, then all of it, and it stays gone
+pictures of ui_wheel.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|key|c9a24e|20|20 4013=|ring|3a3a3a|20|20
+magic wheel: opened, time at 32%, Flame Bolt cast for 15 mana
+skills: 14 skills in skills.txt, blade_training: a point added, taken back, added and confirmed
+  average brightness 23.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/72_skill_tree.png
+pictures of ui_skill_tree.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|key|c9a24e|20|20 4013=|ring|3a3a3a|20|20
+pictures of ui_skill_tree_near.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|key|c9a24e|20|20 4013=|ring|3a3a3a|20|20
+the skill tree: lit, taken back, confirmed
+  average brightness 149.2 of 255
+  average brightness 148.0 of 255
+  average brightness 146.4 of 255
+lumen light: he dissolves and his Lumen reach the hero: yes, 174 steps
+enemy: he came and cut the hero after 10.050000 s from 1.236667 blocks away, beaten, 10 Lumen, a heap, back after a rest; thoughts 1@0 2@77 3@155 4@214 3@329 4@392 3@507 4@559, 3 cuts, sees 1 straight 1 ground 1
+  average brightness 186.1 of 255
+  average brightness 187.0 of 255
+  average brightness 186.8 of 255
+  average brightness 2.7 of 255
+shrine at 0.000000 1.300000, lantern -0.343368 0.524511 -0.014316, body 1
+shrine: touching it does nothing, a rest heals, he comes back here, the enemy stands again, the boss doesn't; the lantern hangs at his hip
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull kick
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays Skull splitter
+finisher: room for Skull splitter 100% Skull kick 100% The ride 100%; plays The ride
+finisher on an enemy: of 9 each three times, kneels, The ride, over after 3.516667 s, he lies 0.000000 blocks off his place, the hero ends 0.000000 off, nothing left to bump into or hit, camera 0.000000 off, 50 drops of blood, gold +10
+  average brightness 125.9 of 255
+pictures of ui_death.png 3000=d_left 3001=d_right 3002=p_bones 3003=p_king 3004=r_1 3005=r_4 4000=bandage|bandage|e6e2d6|20|20 4001=bread|food|b07a42|20|20 4002=health_draught|potion|9e2f2b|20|20 4003=iron_sword|sword|cfd3da|20|68 4004=round_shield|shield|5a3a26|44|44 4005=stamina_tonic|potion|bca86e|20|20 4006=torch|torch|d98a3a|20|44 4007=travellers_coat|coat|33496b|44|44 4008=wool_trousers|trousers|2a2d36|44|44 4009=worn_boots|boots|4a3526|44|44 4010=|gloves|3a3a3a|44|44 4011=|helmet|3a3a3a|44|44 4012=|key|c9a24e|20|20 4013=|ring|3a3a3a|20|20
+an enemy finishes the hero: on a blow that kills, 3.000000 s, black, the death screen, back again; not on a small one, not without room
+  average brightness 131.5 of 255
+  average brightness 138.9 of 255
+an enemy with a shield: light blows caught, a heavy one breaks his guard, open from behind; sword and shield fall; his other picture; teeth
+  average brightness 39.3 of 255
+a pack: turns up, hunts, is gone, heard after 5.8 s, there 4.5 s later, 3 of them, 29 blocks away, 4.0 blocks from him after 21 s; beaten, gone after 3.0 s, pause 14 s, 0 saved, 7921 places of ground, 0 people
+  average brightness 2.2 of 255
+enemy group: three of them, 19 attacks in 25 s, 3 at once, round him 73% of the time, 12 cuts
+  average brightness 136.2 of 255
+  average brightness 3.2 of 255
+  average brightness 110.6 of 255
+  average brightness 131.4 of 255
+  average brightness 130.0 of 255
+boss: he fights, steps through the shadows, can't be finished and burns up: yes, cuts 2, away 1 pulled 111, cape 1, bar 1, health keys 1, kneels 1, finishable 0, falls 1, safe 1, ended 1 after 7.350000 s, state 8, 14 s of fighting
+  average brightness 25.3 of 255
+  average brightness 5.8 of 255
+  average brightness 50.1 of 255
+  average brightness 49.0 of 255
+  average brightness 72.0 of 255
+  average brightness 0.3 of 255
+boss scene: yes, begins 1, 2 lines, walked 5.1 blocks (room 88%), one way 1, darkest 0.00, red 1.00, flames 222, then he fights 1 8.9 blocks away, again 1 skipped 1, 23 s, pictures 4
+stairs: climbed, 131 frames on them, 0 off the line, at most 0.032 up a frame, 1.45 of 3.02 blocks a second; his head turned 22.6 of 22.9 degrees
+shifter picture: leaning out from its cover, 21.524327 blocks from the camera
+  average brightness 69.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/94_shifter_watching.png
+shifter picture: leaning out from its cover, 12.192369 blocks from the camera
+  average brightness 70.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/95_shifter_close.png
+shifter, learning: 1.000000 in its fight, 0.700000 standing by, 0.000000 with nobody there
+difficulty: an enemy's health follows the level: yes
+shifter picture: in the open, 13.299010 blocks from the camera
+  average brightness 74.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/96_shifter_pair.png
+shifter picture: in the open, 4.930097 blocks from the camera
+  average brightness 69.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/97_shifter_two.png
+shifter, beaten: quiet for three minutes; then two watch him, 18.526710 blocks apart; 2 fight, by their own hand for 1440 frames, 8 hits in 12 s; and again after that
+shifter: 4 looks, stood at 4 places (3 behind something, leaning out), its slowest frame 1.651400 ms, 17.702438 then 10.044568 then 9.547875 blocks away, tall 3.825000 to 2.565000, struck: fights (3 cuts in 6 s), finished: attacks by itself (2 cuts), beaten for good
+  average brightness 69.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/98_swing_trail.png
+echo: the effect works, in the open: out in the open, over Rock: rings for 0.2 s, an echo after 0.12 s (20 blocks away); in a stone room: a room, mostly Rock: rings for 1.8 s, an echo after 0.05 s (9 blocks away); five seconds of walking: 17 steps heard, a landing: 1
+contraption: he rode it round, lifted with it (0.000000 1.001000 -1.500000; -0.141414 3.181362)
+  average brightness 36.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/99_contraption_settings.png
+machines: stairs go where each button says, plates hold the gate, the lift comes back by itself, the card sees it: yes
+  average brightness 131.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/100_mech_walks.png
+  average brightness 127.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/101_mech_fires.png
+  average brightness 74.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/102_mech_cockpit.png
+  average brightness 77.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/103_mech_cockpit_side.png
+  average brightness 87.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/104_mech_boot_dark.png
+  average brightness 89.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/105_mech_boot_half.png
+  average brightness 84.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/106_mech_boot_done.png
+  average brightness 139.2 of 255
+  average brightness 132.4 of 255
+  average brightness 125.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/107_mech_tracer.png
+  average brightness 128.1 of 255
+  average brightness 127.4 of 255
+mech: a tracer changes 143 pixels before a wall, 0 behind it
+  average brightness 127.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/108_mech_flak.png
+  average brightness 127.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/109_mech_crater.png
+  average brightness 71.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/110_mech_cockpit_flak.png
+mech: 3 shells from the left gun, 19 blocks broken, back again yes, heat 21.016695, the breaking took at most 0.036800 ms of a frame
+mech: walked 13.285715 blocks in 2.6 s, up a step to 1.999990, legs turned 49.166667 degrees in a second, 3 and 3 shots, 26 hits
+  average brightness 128.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/111_foe_calm.png
+  average brightness 124.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/112_foe_fights.png
+  average brightness 73.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/113_foe_from_cockpit.png
+mechs: he lost 35.000000 to my shots, then fired 76 and took 340.000000 from me, 25.571837 blocks away, his frame 0.176100 ms
+  average brightness 131.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/114_mech_overheated.png
+  average brightness 72.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/115_mech_overheated_cockpit.png
+  average brightness 130.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/116_mech_laser.png
+  average brightness 129.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/117_mech_laser_spot.png
+  average brightness 127.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/118_foe_far.png
+  average brightness 127.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/119_far_wall_hit.png
+  average brightness 129.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/120_foe_far_no_copies.png
+mechs: far off, 187.286982 blocks away: 90 blocks broken, the far copy changed, his frame 0.000900 ms
+  average brightness 126.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/121_foe_arm_flies.png
+  average brightness 125.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/122_foe_arm_lies.png
+  average brightness 127.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/123_foe_rams.png
+mechs: without guns he rams after 1.850000 s, it costs me 237.428589
+  average brightness 129.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/124_foe_destroyed.png
+  average brightness 123.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/125_foe_wreck.png
+  average brightness 68.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/126_mech_end.png
+mechs on the map: fine
+  average brightness 42.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/127_mech_editor.png
+  average brightness 7.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/128_menu_splash.png
+  average brightness 6.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/129_menu_warning.png
+  average brightness 13.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/130_menu_title.png
+  average brightness 16.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/131_menu_main.png
+  average brightness 33.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/132_menu_sandbox_line.png
+  average brightness 36.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/133_menu_sandbox.png
+  average brightness 8.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/134_menu_workshop.png
+  average brightness 8.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/135_menu_workshop_filled.png
+  average brightness 37.3 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/136_menu_painted.png
+  average brightness 37.4 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/137_menu_other_mech.png
+  average brightness 9.5 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/138_menu_options.png
+  average brightness 10.1 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/139_menu_question.png
+the hangar: title, menu, the line, paint, workshop, mechs and the question work
+shrines: the first one has ground under it
+loading zone: stages 1230 in 204 frames, now in Zone test, 0.032226 blocks from where he should come out, saved there
+  average brightness 11.4 of 255
+doors: opened by hand, he runs through by himself; switched off, he stays: yes
+shrines: from one to another on this map, and back to the first map; all kept in the save: yes
+title screen: New Game burned away and started the game
+  PRIMEngine driver test, build 614665d
+  a day in 120 minutes, shadows 1 at 2048, reflections 1, bounce 1, render distance 4
+  == the driver as always; 1391 MB in memory, 2066 MB held (245 MB in 8 blocks over 16 MB, 444 MB in blocks over 1 MB, 1370 MB in little ones)
+  the sun moves, as always                       driver    0 % of a core (0 threads), everything  373 %,   0.4 fps, card 2494.95 ms, processor  0.00 ms; 822 MB in memory, 2287 MB held (298 MB in 9 blocks over 16 MB, 676 MB in blocks over 1 MB, 1305 MB in little ones)
+  the sun stands still                           driver    0 % of a core (0 threads), everything  368 %,   0.4 fps, card 2506.61 ms, processor  0.00 ms; 
+  only its light moves, its shadow maps don't    driver    0 % of a core (0 threads), everything  369 %,   0.4 fps, card 2477.15 ms, processor  0.00 ms; 
+  the heaps tidied (6): 687 MB in memory, 2201 MB held (298 MB in 9 blocks over 16 MB, 552 MB in blocks over 1 MB, 1343 MB in little ones)
+driver test: 3 of 3 steps in 68 frames
+  average brightness 7.6 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/140_title_world_before.png
+  average brightness 34.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/141_title_world_lantern.png
+  average brightness 34.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/142_title_world_burning.png
+  average brightness 35.0 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/143_title_world_menu.png
+  average brightness 35.8 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/144_title_world_eyes.png
+  average brightness 28.2 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/145_title_world_options.png
+title over a world: 7.6 before the lantern, 34.0 lit, loaded in 64 frames - all right
+  average brightness 6.7 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/146_menu_loading.png
+  average brightness 26.9 of 255
+D:\a\PRIMEngine\PRIMEngine\quicklook/147_menu_fade_in.png
+TIMEOUT after 21 minutes
