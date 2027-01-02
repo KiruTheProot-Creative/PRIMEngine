@@ -4494,13 +4494,15 @@ float4 PS_Cockpit(CpOut i, bool front : SV_IsFrontFace) : SV_Target
     return float4(hdrSafe(t.rgb * c), 1);
 }
 // what glows in a mech's cockpit by itself: lamps and screens, laid over their faces. info.x 0 a lamp, 1 a screen (corner: 0..1 over it); col.a how far it is switched on
-struct CgOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : COLOR; float kind : TEXCOORD1; };
-CgOut VS_CockpitGlow(PIn i) { CgOut o; o.pos = mul(float4(i.pos * 0.998, 1), gCpVP); o.uv = i.corner; o.col = i.col; o.kind = i.info.x; return o; }
+Texture2D<float4> gCpScreens : register(t118);   // the screens' pictures, one above the other, 72 rows each
+struct CgOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 col : COLOR; nointerpolation float4 info : TEXCOORD1; };
+CgOut VS_CockpitGlow(PIn i) { CgOut o; o.pos = mul(float4(i.pos * 0.998, 1), gCpVP); o.uv = i.corner; o.col = i.col; o.info = i.info; return o; }
 float4 PS_CockpitGlow(CgOut i) : SV_Target
 {
-    if (i.kind < 0.5) return float4(i.col.rgb * i.col.a, 1);
-    float2 px = float2(104, 72), q = (floor(i.uv * px) + 0.5) / px;   // (big pixels)
+    if (i.info.x < 0.5) return float4(i.col.rgb * i.col.a, 1);
+    float2 px = max(i.info.yz, 1), cell = clamp(floor(i.uv * px), 0, px - 1), q = (cell + 0.5) / px;   // (big pixels)
     float up = 1 - q.y, on = step(up, i.col.a), edge = exp(-abs(up - i.col.a) * 40) * step(i.col.a, 0.999) * step(0.001, i.col.a);   // the picture comes up from the bottom behind a bright line
-    float2 b = min(q, 1 - q) * px; float frame = (min(b.x, b.y) > 3 && min(b.x, b.y) < 4) ? 1 : 0, rows = fmod(floor(i.uv.y * px.y), 2) < 1 ? 1 : 0.72;
-    return float4((i.col.rgb * (0.10 + frame * 0.9) * on + float3(0.75, 0.95, 1) * edge * 2) * rows + 0.004, 1);
+    float3 pic = gCpScreens.Load(int3((int)cell.x, (int)cell.y + (int)(i.info.w + 0.5) * 72, 0)).rgb; pic *= pic;
+    float2 in1 = frac(i.uv * px); float grid = 1 - 0.22 * smoothstep(0.30, 0.5, max(abs(in1.x - 0.5), abs(in1.y - 0.5)));   // (each pixel a little darker at its edge)
+    return float4((pic * 1.9 * grid + i.col.rgb * 0.022) * on + float3(0.75, 0.95, 1) * edge * 2 + 0.004, 1);
 }

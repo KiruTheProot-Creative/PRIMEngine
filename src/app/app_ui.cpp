@@ -349,10 +349,15 @@ void App::LoadProjectData() {   // every file the project keeps its settings in 
         LoadMusicMarked(); LoadClipSounds(); clipMissing = -1;
     }
 
+void App::TakeNewFiles() {   // settings that came in from outside while an engine was running: "mechs.txt.new" takes mechs.txt's place now, and the old one stays beside it
+        std::error_code ec; std::vector<fs::path> found; for (const auto& e : fs::directory_iterator(fs::u8path(projectDir), ec)) if (e.is_regular_file(ec) && e.path().extension() == ".new" && e.path().stem().extension() == ".txt") found.push_back(e.path());
+        for (const fs::path& p : found) { fs::path to = p; to.replace_extension(); fs::path old = to; for (int k = 1; k < 100; k++) { old = to.parent_path() / fs::u8path(to.stem().u8string() + " before update" + (k > 1 ? " " + std::to_string(k) : "") + ".txt"); if (!fs::exists(old, ec)) break; }
+            ec.clear(); if (fs::exists(to, ec)) { fs::copy_file(to, old, ec); if (ec) { LogW("Could not put the old " + to.filename().u8string() + " aside: " + ec.message()); continue; } } fs::rename(p, to, ec); if (ec) LogW("Could not take the new " + to.filename().u8string() + ": " + ec.message()); else LogI("New " + to.filename().u8string() + " taken over; the old one is now \"" + old.filename().u8string() + "\""); }
+    }
 void App::OpenProject(const std::string& dir, int firstWorldType) {
         LogI("Opening the project " + dir); SlowTimer slow{ this, "opening the project" };
         if (world) CloseWorld();
-        projectDir = dir;
+        projectDir = dir; TakeNewFiles();
         library = Library{}; library.dir = dir; library.load(reg); UploadTextures(); ghostKey = 0xFFFFFFFFu;   // this game's blocks and textures
         models.loadAll(dir + "/models"); modelGpu.clear(); LoadMeshModels(); viewerOpen = false;
         game = GameSettings{}; gamePath = dir + "/game.txt"; game.load(gamePath); pics.clear(); vids.clear();
@@ -851,6 +856,9 @@ void App::BlockEditorBody() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("A path: NPCs walking somewhere look for blocks like this and follow them, and only leave them for the last part.");
         Prop("Climbable"); ImGui::Checkbox("##climbable", &draft.climbable);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The hero can climb its sides, in any shape (vines, rough rock): walk into it or jump at it, two blocks high or more.\nBlocks in the Ladder shape can always be climbed.");
+        Prop("Can be shot to pieces"); ImGui::DragFloat("##breaks", &draft.breaks, 0.5f, 0, 10000, draft.breaks <= 0 ? "no" : "takes %.0f damage"); draft.breaks = std::max(0.f, draft.breaks);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much damage it takes until it breaks (0: never). A mech's minigun does a little with every shot, a flak shell a lot, and less to the blocks around.\nWhat no longer hangs together with a block that can't break falls down. Everything comes back when play ends.");
+        Prop("Mechs walk through"); ImGui::Checkbox("##flimsy", &draft.flimsy); if (ImGui::IsItemHovered()) ImGui::SetTooltip("Leaves, wood: a mech simply walks through it, and it breaks.");
         Prop("Smooth"); ImGui::Checkbox("##smooth", &draft.smooth);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Smooth terrain: next to each other these melt into slopes and hills (like 7 Days to Die), and you walk and roll on the real slopes.\nOther blocks next to them stay square, so buildings still look built. For ground: dirt, grass, rock, sand, snow...\nThe look (faceted or rounded) is per world: in its Air (environment) settings, under the lighting style.");
         { Prop("Show on map"); bool on = shownOnMap(draft); if (ImGui::Checkbox("##onmap", &on)) draft.onMap = on ? 1 : 0;

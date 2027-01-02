@@ -137,6 +137,9 @@ IXAudio2SourceVoice* App::PlaySound(const SoundUse& s, float vol, const V3* at, 
                 if (viaRoom) { const float q[2] = { m[0] * roomK, m[1] * roomK }; v->SetOutputMatrix(roomMixV, 1, 2, q); }
             }
         }
+        else if (soundPan != 0 && masterChannels >= 2 && w->channels <= 2) {   // from its side, without a place of its own
+            const float p = std::clamp(soundPan, -1.f, 1.f), l = std::sqrt(1 - p), r = std::sqrt(1 + p); const int S = w->channels; std::vector<float> m((size_t)masterChannels * S, 0.f); m[0] = l; m[S + (S - 1)] = r; v->SetOutputMatrix(viaMix ? (IXAudio2Voice*)gameMix : (IXAudio2Voice*)master, S, masterChannels, m.data());
+        }
         v->SetVolume(volume); v->SetFrequencyRatio(soundCat == SND_MUSIC ? 1.f : randomPitch(s, soundSeed));   // (music: never pitched - not by its pitch, not by a random change)
         std::shared_ptr<WavData> baked;   // music with loop points (the Audio editor): the intro once, then the loop round and round
         if (loop && soundCat == SND_MUSIC) if (const mc::MusicLoop* L = musicLoops.find(s.file); L && L->on) {
@@ -664,7 +667,7 @@ void App::SoundsTab() {
                     }
                     ImGui::TextDisabled("%s", g.label); ch |= SoundSetEdit(g.key, playerSounds.*g.set);
                     if (g.set == &PlayerSounds::underwater) { Prop("Under water: muffled to"); ch |= ImGui::SliderFloat("##mhz", &playerSounds.muffleHz, 200, 20000, playerSounds.muffleHz >= 19000 ? "not muffled" : "%.0f Hz"); }
-                    if (g.set == &PlayerSounds::underwater) { Prop("In a mech's cockpit: muffled to"); ch |= ImGui::SliderFloat("##chz", &playerSounds.cabinHz, 200, 20000, playerSounds.cabinHz >= 19000 ? "not muffled" : "%.0f Hz"); }
+                    if (g.set == &PlayerSounds::underwater) { Prop("In a mech's cockpit: muffled to"); ch |= ImGui::SliderFloat("##chz", &playerSounds.cabinHz, 200, 20000, playerSounds.cabinHz >= 19000 ? "not muffled" : "%.0f Hz"); Prop("In a mech's cockpit: steps from their side"); float pan = playerSounds.stepPan * 100; if (ImGui::SliderFloat("##span", &pan, 0, 100, pan < 1 ? "from the middle" : "%.0f %%")) { playerSounds.stepPan = pan / 100; ch = true; } }
                 }
                 if (ImGui::Button("Menu and HUD sounds: the Screens window...")) { screensOpen = true; focusScreens = true; }
                 Hint("Each sound here can have several: a random one plays.");

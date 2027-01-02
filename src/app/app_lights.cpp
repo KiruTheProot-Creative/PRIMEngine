@@ -484,7 +484,7 @@ void App::UpdateSkyVolume() {
 
 void App::SpawnFx(const ParticleSettings& s, V3 at, V3 dir, uint32_t tint) {
         ParticleSettings p = s; p.dir = dir; if (tint) { p.color1 = tint; }
-        if (fx.size() > 64) fx.erase(fx.begin());
+        if (fx.size() > 110) fx.erase(fx.begin());
         fx.emplace_back(p, (uint32_t)(GetTickCount() + fx.size() * 7919)); fx.back().burstNow(p.burst, at, 0);
     }
 
@@ -832,6 +832,12 @@ void App::DrawParticles() {
                 auto vtx = [&](V3 p, double at, int q) { const double wide = std::max(w, length(p) * w * 0.012); p = p + side * (wide * 0.5 * (q ? 1 : -1)); return PVtx{ { (float)p.x, (float)p.y, (float)p.z }, { q ? 1.f : -1.f, 0.f }, { r * (float)at, g * (float)at, b * (float)at, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };   // (far away never thinner than a pixel or so; fading toward its tail)
                 add.push_back(vtx(p0, 0.25, 0)); add.push_back(vtx(p0, 0.25, 1)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p0, 0.25, 0)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p1, 1, 0)); };
             const double k = t.heavy ? 2.2 : 1; strip(0.42 * k, 1.6f, 0.55f, 0.12f); strip(0.12 * k, 7.f, 4.6f, 2.f);
+        }
+        if (playMode && mechOn) for (const MechShell& s : mechShells) {   // (shells: shorter and thicker, glowing at the front)
+            const double tail = std::min(s.gone, 5.0); const V3 p0 = s.at - s.dir * tail - camPos, p1 = s.at - camPos, side = RibbonSide(0, s.dir, (p0 + p1) * 0.5, V3{ 0, 1, 0 });
+            auto strip = [&](double w, float r, float g, float b) { auto vtx = [&](V3 p, double at, int q) { const double wide = std::max(w, length(p) * w * 0.012); p = p + side * (wide * 0.5 * (q ? 1 : -1)); return PVtx{ { (float)p.x, (float)p.y, (float)p.z }, { q ? 1.f : -1.f, 0.f }, { r * (float)at, g * (float)at, b * (float)at, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };
+                add.push_back(vtx(p0, 0.1, 0)); add.push_back(vtx(p0, 0.1, 1)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p0, 0.1, 0)); add.push_back(vtx(p1, 1, 1)); add.push_back(vtx(p1, 1, 0)); };
+            strip(1.3, 1.8f, 0.6f, 0.14f); strip(0.45, 8.f, 5.f, 2.2f);
         }
         particleCount = (int)((add.size() + soft.size()) / 6);
         if (add.empty() && soft.empty()) return;

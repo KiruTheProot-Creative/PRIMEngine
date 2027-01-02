@@ -98,6 +98,8 @@ struct BlockDef {
     bool smooth = false;                 // smooth terrain: next to each other these melt into slopes and hills instead of steps (smooth.h)
     bool path = false;                   // a path: NPCs like to walk along it
     bool climbable = false;              // the hero can climb its sides (vines, rough rock); ladders are climbed anyway
+    float breaks = 0;                    // can be shot to pieces: how much damage it takes (0: never) - destruct.h
+    bool flimsy = false;                 // ... and a mech simply walks through it (leaves, wood)
     int8_t onMap = -1;                   // shows on the map: 1 yes, 0 no, -1 by itself (trees and leaves not, everything else yes) - see shownOnMap
     int light = 0;                       // glows: 0 = no, 1..15 = how far its light reaches (lamp = 15)
     uint32_t lightColor = 0xFFB873;      // colour of that light, 0xRRGGBB (warm lamp orange)

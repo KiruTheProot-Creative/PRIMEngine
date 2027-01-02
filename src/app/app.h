@@ -1591,7 +1591,7 @@ struct App {
     IXAudio2SourceVoice* PlaySound(const SoundSet& set, float vol = 1, const V3* at = nullptr, int tag = 0);
     // sound groups (Options > Sound): each its own volume, times the master
     enum { SND_WORLD, SND_WEAPONS, SND_MOVEMENT, SND_ENEMIES, SND_MENUS, SND_MUSIC };
-    int soundCat = SND_WORLD;
+    int soundCat = SND_WORLD; float soundPan = 0;   // soundPan: the next sound comes from this side (-1 left .. 1 right)
     float CatVolume(int cat) const;
     // the dark zones (Lorey's): how far he is in one (0 out .. 1 in, quick to change at the wall), how deep (0 its side .. 1 its deepest);
     // Wren's lantern there (true: lit, at); the zones for the final picture
@@ -1665,6 +1665,11 @@ struct App {
     void MechBootStart(); void MechBootStep(double dt); void CockpitEvent(const std::string& e, bool heard);
     std::vector<std::string> sayNext; float sayWait = 0; void MechSay(const std::vector<std::string>& lines); void MechSayStep(double dt);   // the system's voice: sounds/voice/sys_<line>.wav, one after the other
     CockpitWindow cabinWindow; Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
+    // what his screens show (app_battle.cpp): three pictures in one texture
+    ScreenPic screenPic[3]; CockpitScreen screenGlass[3]; const void* screenFor = nullptr; double screenAt = -1, mechScreenT = 0; MechFace mechFace; std::string mechFaceFor; ComPtr<ID3D11Texture2D> screenTx; ComPtr<ID3D11ShaderResourceView> screenSRV; ScreenNow CockpitScreens(); void CockpitScreensPaint(const MeshModel& cm);
+    // what he does to the world: shells, blocks that break, dust
+    struct MechShell { std::string gun; V3 at, dir; double speed = 160, range = 220, gone = 0; float t = 0; }; std::vector<MechShell> mechShells; Destruct destruct; float destructT = 0, crumbleT = 0, destructMs = 0; int mechSmashed = 0;
+    double MechK() const; uint32_t BlockRgb(BlockId v); void PlayFar(const std::string& file, V3 at, float vol, float pitch, double reach); void MechDust(int foot, float much, bool ring); void MechBroke(const std::vector<Broke>& b, V3 at, float force); void DestructStep(double dt); std::string MechBurstSound(); void MechBurst(const MechGun& g, V3 on, V3 dir, const Hit* h); void MechShellsStep(double dt);
     bool CockpitOn() const { return mechOn && mechCockpit && cabinOk && playMode && !player.flying; } void CockpitStep(const CockpitNow& n, double dt); void DrawCockpit(const FrameCB& fc, bool depthOnly); bool CockpitSees(V3 dir) const;
     void CabinAxes(V3& right, V3& back) const { const double h = mech.heading + mech.torso * 3.14159265358979 / 180; right = V3{ std::cos(h), 0, -std::sin(h) }; back = V3{ -std::sin(h), 0, -std::cos(h) }; }
     // ---- the mech (E1; app_mech.cpp)
@@ -1692,9 +1697,9 @@ struct App {
     void HgOptField(ImDrawList* dl, ImVec2 a, ImVec2 b, int kind, const char* label, float size, float s, float alpha); float HgOptHint(ImDrawList* dl, ImVec2 at, const std::string& key, const std::string& what, float s, float alpha); void HgOptBack(ImDrawList* dl, float alpha);   // (the Options menu in its look)
     const HgPic& HgPicture(const std::string& name); bool HgReady(); void HgDrawObject(const WorldObject& o, const ModelGpu& g); void HgPut(const V3& at, double turn); std::string HgSelfTest(int& n); std::string HgDeployTest(int& n); uint32_t HgPaintNow(int which);
     ComPtr<ID3D11ShaderResourceView> HgPaintTex(const MeshModel& m, const std::string& mask, const uint32_t c[2]); std::vector<std::string> HgGroups(); std::vector<const MechGun*> HgGuns();
-    bool GuessCockpits(); void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
+    void TakeNewFiles(); bool GuessCockpits(); void TakeMechClips(const std::string& path, const MeshModel& m); void LoadMechs(); void SaveMechs(); bool MechReady(const MechDef& d, MechRig& rig, MechClips& c, std::string& was); bool MechActive(); void MechStart(); void MechStop(); std::string MechSelfTest(int& n); void MechQuiet(); void MechSize();
     void MechDrive(const Controls& c, double dt); const MeshModel* MechGunModel(const MechSocket& s, const MechGun& g);
-    void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); bool MechMuzzle(int s, const MechGun& g, const MeshModel& gm, V3& at, V3& dir) const; void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
+    void MechPose(const Mech& a, const MechDef& d, const MechRig& rig, MechPicture& p); bool MechMuzzle(int s, const MechGun& g, const MeshModel& gm, V3& at, V3& dir, int barrel = 0) const; void MechDrawPicture(const MechPicture& p, int pass, V3 cam, bool body = true);
     void MechCamera(V3& eye, V3& fwd, double dt); void MechHud(ImDrawList* dl); void MechWindow(); void RenderMechPicture(); std::vector<std::string> MechClipFiles() const;
     int edSel = 0, edGun = -1, edGo = 0, edZone = -1; bool edFire[2] = { false, false }, edMarks = true, mechPicOn = false; float edAimYaw = 0, edAimPitch = 0, edYaw = 0.7f, edPitch = 0.25f, edDist = 1, edFlash[2] = { 0, 0 };
     std::string edFor, edModelWas; Mech edMech; MechRig edRig; MechClips edClips; MechPicture edPic; ImVec2 mechPicWant{ 0, 0 }; int mechPicW = 0, mechPicH = 0; V3 mechPicEye{ 0, 0, 0 }; XMMATRIX mechPicVP = XMMatrixIdentity();
@@ -1737,7 +1742,7 @@ struct App {
     void WaterSplash(V3 at, float strength, bool shot);
     void UpdateWater(double dt);
     void BreakBlock(int x, int y, int z);
-    void RestoreBroken() { for (auto it = broken.rbegin(); it != broken.rend(); ++it) world->set(it->x, it->y, it->z, it->was); broken.clear(); }
+    void RestoreBroken() { for (auto it = broken.rbegin(); it != broken.rend(); ++it) world->set(it->x, it->y, it->z, it->was); broken.clear(); destruct.clear(); }
     bool TryBreak(int x, int y, int z, const std::string& weapon, bool missile, bool charged);
     // ZS-Engine: the third-person hero. The mouse turns the camera (player.yaw / pitch, as before); walking goes where the camera looks, and the
     // hero turns to face the way he walks (heroYaw). The camera sits behind and above his head and comes in when a wall is in the way.

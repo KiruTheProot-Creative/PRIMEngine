@@ -60,6 +60,7 @@ struct PlayerSounds {
     SoundSet lumenGlow, lumenTaken;                     // a fallen enemy turning into light, its light reaching the hero
     SoundSet waterIn, waterOut, underwater;             // water: jumping in, climbing out, a loop while your head is under
     float cabinHz = 1500;                               // in a mech's cockpit: what is outside comes through the hull, muffled down to this (menus, music and the system's voice stay clear; 20000: not at all)
+    float stepPan = 0.6f;                               // in a mech's cockpit: how far his left and right steps come from their side (0: both from the middle .. 1)
     float muffleHz = 700;                               // under water every sound (but menus and music) is muffled down to this (Hz; 20000: not at all)
     bool rooms = true; float roomReverb = 1, roomEcho = 1, roomDark = 1;   // echo and reverb from the world (roomsound.h): how much of the ringing, the echoes, the dark zones' own
     SoundSet doorOpen, doorClose, doorLocked, chestOpen, leverPull, itemTaken;   // (a chest opening, a lever, something picked up)

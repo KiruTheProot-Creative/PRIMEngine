@@ -1,3 +1,5 @@
+#include "../src/game/screens.h"
+#include <set>
 #include <chrono>
 #include <thread>
 // Game logic tests: creative player, undo/redo, world info and settings files.
@@ -24,6 +26,7 @@
 #include "../src/game/mech.h"
 #include "../src/game/cockpit.h"
 #include "../src/game/hangar.h"
+#include "../src/game/destruct.h"
 #include "../src/game/heroanim.h"
 #include "../src/game/ledge.h"
 #include "../src/game/climb.h"
@@ -2799,6 +2802,14 @@ int main() {
                     for (size_t s = 0; s < 2; s++) for (V3 e : { V3{ 0, 0, 0 }, V3{ 0, 0, -12 }, V3{ 0, 3, 0 } }) now.push_back(length(cockpitWorld(cab, eye, way, seen.point(d, r2, r2.socket[s], seen.gunRest(d, r2, (int)s, g, e))) - w)); }
                 if (!k) first = now; for (size_t i = 0; i < now.size(); i++) slid = std::max(slid, std::fabs(now[i] - first[i]));
             }
+            {   // and they turn on their mounts to the aim: the mount stays put against the cabin, the gun follows
+                Mech q, see; MechCalm c2; q.place({ 0, 0, 0 }, 0); double mount = 0, off1 = 0, turn1 = 0; std::vector<double> was; MechOrders w; w.go = 1; w.run = true; w.hasAim = true;
+                for (int k = 0; k < 500; k++) { const double yaw = q.heading + 0.1 * std::sin(k * 0.01), up = 0.35 * std::sin(k * 0.013); const V3 aim = q.feet + V3{ 0, 7, 0 } + V3{ std::sin(yaw), up, std::cos(yaw) } * 60.0; w.aim = aim;
+                    q.step(d, r2, c, book, w, 1 / 60.0, [](V3 at, V3& v, bool& on) { at = at + v * (1 / 60.0); at.y = 0; v.y = 0; on = true; return at; }, [](double, double, double, double& y, V3& nn) { y = 0; nn = { 0, 1, 0 }; return true; }); c2.step(q, d, r2, 0.3, see, &aim, 1 / 60.0); if (k < 60) continue;
+                    const V3 eye = q.eyeAt(d, r2, 0.3); const double way = q.heading + q.torso / 57.295779513; const V3 right{ std::cos(way), 0, -std::sin(way) }, back{ -std::sin(way), 0, -std::cos(way) }; std::vector<double> now;
+                    for (size_t s = 0; s < 2; s++) { const V3 j = see.point(d, r2, r2.aim[s], b2m.jointRest(r2.aim[s])) - eye; now.push_back(dot(j, right)); now.push_back(j.y); now.push_back(dot(j, back)); V3 at, dir; if (see.muzzle(d, r2, (int)s, g, gun, at, dir)) { const V3 to = normalize(aim - at); off1 = std::max(off1, std::acos(std::clamp(dot(to, dir), -1.0, 1.0)) * 57.3); } turn1 = std::max(turn1, (double)std::fabs(see.pitch[s])); }
+                    if (was.empty()) was = now; for (size_t i = 0; i < now.size(); i++) mount = std::max(mount, std::fabs(now[i] - was[i])); }
+                CHECK(mount < 1e-6 && turn1 > 10 && off1 < 2.5, "mech: in first person the mounts slide %.7f, the guns turn up to %.0f degrees and point within %.2f degrees of the aim", mount, turn1, off1); }
             CHECK(slid < 1e-5 && shook > 0.3 && turned > 20, "mech: his guns slide %.7f blocks against his cabin (shaken %.2f pixels, torso turned %.0f degrees)", slid, shook, turned);
         }
         {   // starting him up: the cockpit's clips, its lights, his hands, and he himself: dark until the lever, then awake and standing
@@ -2809,6 +2820,36 @@ int main() {
             CockpitLights li; li.off(); li.event("lamps_red"); li.event("screen_mech_on"); for (int i = 0; i < 60; i++) li.step(1 / 60.0); CHECK(li.lamps == 1 && li.screen[1] == 1 && li.screen[0] == 0 && li.light == 0, "cockpit lights: only what was switched on");
             Mech a; a.place({ 0, 0, 0 }, 0); a.powerOn(1); MechOrders none; auto run1 = [&](double sec) { for (int i = 0; i < (int)(sec * 60); i++) a.step(d, rig, c, book, none, 1 / 60.0, [](V3 at, V3& v, bool& on) { on = true; v.y = 0; return at; }, [](double, double, double, double& y, V3& n) { y = 0; n = { 0, 1, 0 }; return true; }); };
             run1(0.9); const bool dark = a.move == Mech::Boot && a.t < 0; run1(12); CHECK(dark && a.move == Mech::Idle, "mech: waits for the lever, starts up, then stands");
+        }
+        {   // ammunition: what is in the gun, what the boxes add, when it is empty; cannons: cooldown, burst, full, the last shell
+            MechBook ab = book; MechGun mg = ab.guns[0]; mg.cooldown.clear(); mg.heavy = false; mg.spinUp = 0.1f; mg.rpm = 1200; mg.shots = 20; mg.ammo = "m"; mg.heat = 0.1f; ab.guns[0] = mg;
+            MechGun fl = mg; fl.name = "Flak"; fl.cooldown = { 5 }; fl.barrels = 2; fl.gap = 0.4f; fl.shots = 5; fl.ammo = "f"; fl.heavy = true; fl.size = "heavy"; fl.speed = 120; fl.splash = 2.5f; fl.blocks = 60; ab.guns.push_back(fl); MechItem bx; bx.name = "box"; bx.label = "Box of shots"; bx.ammo = "m"; bx.shots = 30; MechItem sk; sk.name = "sink"; sk.cooling = 0.25f; ab.items = { bx, sk };
+            MechDef& ad = ab.mechs[0]; ad.slots = { { "Torso", "torso_aim", "box", { 1, 2, 3 } }, { "Left leg", "l_thigh", "sink", { 0, 0, 0 } }, { "Left leg", "l_shin", "", { 0, 0, 0 } } }; ad.sockets[1].kind = "shoulder"; ad.sockets[1].size = "heavy"; ad.sockets[1].full = true; ad.tonsMax = 16; ad.heatMax = 45; ad.runBlend = 0.45f; ad.shake = 1.5f;
+            MechBook a2; a2.read(ab.text()); CHECK(a2.text() == ab.text() && a2.guns.back().cooldown.size() == 1 && a2.guns.back().barrels == 2 && a2.items.size() == 2 && a2.items[0].label == "Box of shots" && a2.mechs[0].slots.size() == 3 && a2.mechs[0].slots[0].at.z == 3 && a2.mechs[0].sockets[1].full && a2.mechs[0].sockets[1].kind == "shoulder" && a2.mechs[0].heatMax == 45, "mech: ammunition, slots, sizes and cannons are kept in the book");
+            ad.sockets[1].kind = "arm"; CHECK(mechFits(ab.guns.back(), ad.sockets[1]) && !mechFits(ab.guns.back(), ad.sockets[0]), "mech: a heavy gun only goes onto a heavy arm");
+            auto walk0 = [](V3 at, V3& v, bool& on) { on = true; v.y = 0; return at; }; auto flat = [](double, double, double, double& y, V3& n) { y = 0; n = { 0, 1, 0 }; return true; };
+            ad.sockets[0].gun = ab.guns[0].name; ad.sockets[1].gun = ab.guns[0].name; Mech am; am.place({ 0, 0, 0 }, 0); am.load(ad, ab); const int l0 = am.left(ad, ab, 0); MechOrders fo; fo.fire[0] = true; int fired = 0, empt = 0; float hot = 0; for (int i = 0; i < 60 * 6; i++) { am.step(ad, rig, c, ab, fo, 1 / 60.0, walk0, flat); fired += (int)am.shots.size(); hot = std::max(hot, am.heat); for (const std::string& e : am.events) empt += e.rfind("gun_empty", 0) == 0; }
+            CHECK(l0 == 50 && fired == 50 && am.left(ad, ab, 0) == 0 && am.left(ad, ab, 1) == 20 && empt == 1 && !am.firing[0] && hot > 1 && am.heat < hot, "mech: 20 in the gun and 30 in a box both guns share, then it stops; the other gun keeps its own"); CHECK(std::fabs(am.sinks - 0.25f) < 1e-6, "mech: a heat sink cools");
+            Mech en; en.place({ 0, 0, 0 }, 0); CHECK(en.left(ad, ab, 0) == -1, "mech: without counting it never runs out");
+            for (int mode = 0; mode < 2; mode++) { ad.sockets[0].gun = "Flak"; ad.sockets[0].full = mode == 1; Mech f; f.place({ 0, 0, 0 }, 0); f.load(ad, ab); std::vector<std::pair<double, int>> at; std::vector<std::string> clip; for (int i = 0; i < 60 * 13; i++) { f.step(ad, rig, c, ab, fo, 1 / 60.0, walk0, flat); for (const MechShot& q : f.shots) { at.push_back({ i / 60.0, q.barrel }); clip.push_back(f.gunClip[0]); } }
+                const double g1 = mode ? 0 : 0.4, every = 5 + g1; CHECK(at.size() == 5 && at[0].second == 1 && at[1].second == 0 && std::fabs(at[1].first - at[0].first - g1) < 0.04 && std::fabs(at[2].first - at[0].first - every) < 0.06 && clip[0] == (mode ? "gun_fire_both" : "gun_fire_burst") && at[4].second == 1 && clip[4] == "gun_fire_2" && f.left(ad, ab, 0) == 0, "%s", mode ? "flak: both barrels at once every 5 seconds, the last shell alone" : "flak: the lower, 0.4 s later the upper one, and again after 5 seconds"); }
+        }
+        {   // shooting blocks to pieces: a crater, a hole, what hangs in the air falls, leaves are walked through
+            BlockRegistry r; registerBuiltinBlocks(r); auto mark = [&](const char* n, float h, bool soft) { BlockDef q = r.get(r.find(n)); q.breaks = h; q.flimsy = soft; r.put(r.find(n), q); }; mark("cobblestone", 30, false); mark("log", 5, true); mark("leaves", 1, true); World w(r); w.gen.layers = { { r.find("stone"), 3 } }; w.stream({ 0, 0, 0 }, 3, 3, 100000);
+            const BlockId C = r.find("cobblestone"), L = r.find("log"), F = r.find("leaves"); int g = 0; while (w.get(0, g, 0) != AIR) g++; while (w.get(0, g - 1, 0) == AIR) g--; for (int x = 0; x < 11; x++) for (int y = 0; y < 11; y++) for (int z = 0; z < 3; z++) w.set(x, g + y, z, C);
+            Destruct ds; std::vector<Broke> out; const V3 at{ 5.5, g + 5.5, 0 }; ds.hit(w, at, { 5, g + 5, 0 }, 16, 1.6f, out); CHECK(out.empty() && ds.worst({ 5, g + 5, 0 }, r.get(C)) > 0.5f && ds.worst({ 6, g + 5, 0 }, r.get(C)) > 0.01f && ds.worst({ 6, g + 5, 0 }, r.get(C)) < ds.worst({ 5, g + 5, 0 }, r.get(C)), "destruction: the block that is hit takes the most, the ones around it less");
+            ds.hit(w, at, { 5, g + 5, 0 }, 16, 1.6f, out); const bool first = out.size() == 1 && out[0].at == I3{ 5, g + 5, 0 }; int shots = 2; for (; shots < 400; shots++) { Hit h; if (!w.raycast({ 5.5, g + 5.5, -4 }, { 0, 0, 1 }, 9, h)) break; ds.hit(w, { h.px, h.py, h.pz }, { h.x, h.y, h.z }, 16, 1.6f, out); } int front = 0, rear = 0; for (int x = 0; x < 11; x++) for (int y = 0; y < 11; y++) { front += w.get(x, g + y, 0) == AIR; rear += w.get(x, g + y, 2) == AIR; }
+            CHECK(first && shots < 60 && front >= rear && rear >= 1, "destruction: steady fire goes through a wall, wider in front than behind"); ds.look(w); CHECK(ds.falling.empty(), "destruction: a wall with a hole stands");
+            out.clear(); for (int x = 0; x < 11; x++) for (int z = 0; z < 3; z++) ds.hit(w, { x + 0.5, g + 0.5, z + 0.5 }, { x, g, z }, 99, 0, out); ds.look(w); const size_t fall = ds.falling.size(); int turns = 0; while (!ds.falling.empty()) { ds.drop(w, 40, out); turns++; } bool empty = true; for (int x = 0; x < 11; x++) for (int y = 0; y < 11; y++) for (int z = 0; z < 3; z++) empty &= w.get(x, g + y, z) == AIR; CHECK(fall > 200 && turns > 4 && empty && ds.look(w) == 0, "destruction: with its foot gone the whole wall comes down, a few blocks at a time");
+            for (int y = 0; y < 6; y++) w.set(-8, g + y, -8, L); for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 5; y < 8; y++) if (w.get(-8 + x, g + y, -8 + z) == AIR) w.set(-8 + x, g + y, -8 + z, F); w.set(-7, g + 6, 20, F); out.clear(); ds.clear(); ds.smash(w, { -8.9, (double)g, -8.9 }, { -7.1, g + 1.9, -7.1 }, out); const size_t trunk = out.size(); ds.look(w); ds.drop(w, 1000, out);
+            CHECK(trunk == 2 && w.get(-8, g + 7, -8) == AIR && w.get(-10, g + 5, -10) == AIR && w.get(-7, g + 6, 20) == F, "destruction: a mech walks through a trunk, the tree goes with its leaves; what floated before stays");
+        }
+        {   // the cockpit's screens
+            ScreenPic p; p.size(104, 72); ScreenNow n; ScreenGun g; g.name = "Minigun"; g.left = 0; g.full = 500; ScreenGun h = g; h.left = 400; n.guns = { g, h }; auto has = [&](uint32_t rgb) { int c1 = 0; const uint32_t v = 0xFF000000u | (rgb & 255) << 16 | (rgb & 0xFF00) | (rgb >> 16 & 255); for (uint32_t q : p.px) c1 += q == v; return c1; };
+            screenWeapons(p, n); const int red = has(0xF0402C), calm = has(0xA9B6AF); CHECK(red > 20 && calm > 20, "screens: an empty gun is red (%d), a full one is not (%d)", red, calm);
+            CHECK(lampOf(n, 0, 6) == 1 && lampOf(n, 2, 6) == 0 && lampOf(n, 5, 6) == 3 && lampOf(n, 0, 3) == 1, "screens: the left lamps stand for the left arm, the right ones for the right, three for all of him"); n.guns[0].left = 60; CHECK(lampOf(n, 1, 6) == 2, "screens: nearly empty is amber");
+            p.size(104, 72); n.heat = 1.2f; n.time = 0; screenHeat(p, n); const int hot = has(0xF0402C); p.size(18, 72); n.heat = 0.5f; screenHeat(p, n); CHECK(hot > 200 && has(0xF1F8F4) > 100 && has(0xF0402C) == 0, "screens: overheated is red, upright ones too fill up (%d)", hot);
+            MeshModel bm, gm; MechDef md; MechGun mg; MechClips mc1; demoMech(bm, gm, md, mg, mc1); MechBook b1; b1.guns.push_back(mg); MechRig r1; r1.make(md, bm); const MeshModel* gs[2] = { &gm, &gm }; MechFace f; f.make(md, b1, r1, gs, 100, 55); std::set<int> zs(f.zone.begin(), f.zone.end()); CHECK(zs.size() == md.zones.size() + 1, "screens: he is there with all his parts (%d)", (int)zs.size()); int w1, h1; screenSize(8.8, 2.2, w1, h1); CHECK(w1 == 144 && h1 == 36, "screens: pictures as big as their glass");
         }
         {   // the hangar: what he chose, painting by the mask, the print line, the camera, lamps, buttons, doors
             MechBook hb = book; hb.mechs[0].paint[0] = 0x084d1c; hb.mechs[0].paint[1] = 0x0b580e; hb.mechs[0].mask = "ui/masks/a.png"; hb.mechs[0].kind = "Assault"; hb.guns[0].mask = "ui/masks/b.png"; hb.guns[0].group = "Energy"; MechBook hc; hc.read(hb.text()); CHECK(hc.text() == hb.text() && hc.mechs[0].paint[1] == 0x0b580e && hc.mechs[0].kind == "Assault" && hc.guns[0].group == "Energy", "mech: paint, mask, kind and group are kept");

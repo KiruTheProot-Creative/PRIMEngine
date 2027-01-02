@@ -45,6 +45,8 @@
 #include "../game/musicloop.h"
 #include "../game/sound.h"
 #include "../game/breakable.h"
+#include "../game/destruct.h"
+#include "../game/screens.h"
 #include "../game/weather.h"
 #include "../core/png.h"
 #include "../core/noise.h"
