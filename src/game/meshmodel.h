@@ -75,6 +75,9 @@ struct MeshModel {
 };
 
 // by the file's extension: .bbmodel, .obj, .gltf, .glb, .fbx (text or binary). On failure: false and a message for the user.
+// see-through gaps between the painted faces of a picture (a face's edge shows the sky through them): each empty pixel that no face covers takes the
+// colour of a painted one beside it, `wide` pixels far, the one to its right or below first. mask: that paint mask instead, by the same pixels
+int fillGaps(MeshModel& m, int wide = 2); int fillMaskGaps(const MeshModel& m, std::vector<uint8_t>& mask, int wide = 2);
 bool importModel(const std::string& path, MeshModel& out, std::string& error);
 bool isModelFile(const std::string& path);
 // collision: the inside of the shape as boxes, in model space (blocks, 0 .. size)

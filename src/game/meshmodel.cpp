@@ -826,6 +826,30 @@ static bool importBbmodel(const fs::path& path, MeshModel& m, std::string& err) 
     return true;
 }
 
+// ---------------------------------------------------------------- the gaps between faces in a picture
+static std::vector<uint8_t> faceCover(const MeshModel& m) {   // which pixels' middles a face covers
+    std::vector<uint8_t> c((size_t)m.tw * m.th, 0);
+    for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+        double x[3], y[3]; for (int k = 0; k < 3; k++) { const MeshVert& v = m.raw[m.idx[t + k]]; x[k] = v.uv[0] * m.tw; y[k] = v.uv[1] * m.th; }
+        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]); if (std::fabs(area) < 1e-9) continue;
+        const int x0 = std::max(0, (int)std::floor(std::min({ x[0], x[1], x[2] }))), x1 = std::min(m.tw - 1, (int)std::ceil(std::max({ x[0], x[1], x[2] }))), y0 = std::max(0, (int)std::floor(std::min({ y[0], y[1], y[2] }))), y1 = std::min(m.th - 1, (int)std::ceil(std::max({ y[0], y[1], y[2] })));
+        for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) { const double px = i + 0.5, py = j + 0.5; bool in = true; for (int k = 0; k < 3 && in; k++) { const int n = (k + 1) % 3; in = ((x[n] - x[k]) * (py - y[k]) - (y[n] - y[k]) * (px - x[k])) * (area > 0 ? 1 : -1) >= -1e-9; } if (in) c[(size_t)j * m.tw + i] = 1; }
+    }
+    return c;
+}
+static int spread(int w, int h, int wide, std::vector<uint8_t> known, const std::vector<uint8_t>& empty, std::vector<uint8_t>& px) {   // known pixels' colours go on into the empty ones beside them
+    static const int D[8][2] = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } }; int n = 0;
+    for (int pass = 0; pass < wide; pass++) { std::vector<std::pair<size_t, size_t>> put; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const size_t i = (size_t)y * w + x; if (known[i] || !empty[i]) continue; for (const auto& d : D) { const int a = x + d[0], b = y + d[1]; if (a < 0 || b < 0 || a >= w || b >= h || !known[(size_t)b * w + a]) continue; put.push_back({ i, (size_t)b * w + a }); break; } }
+        for (const auto& q : put) { for (int k = 0; k < 4; k++) px[q.first * 4 + k] = px[q.second * 4 + k]; known[q.first] = 1; n++; } if (put.empty()) break; }
+    return n;
+}
+int fillGaps(MeshModel& m, int wide) {
+    const size_t n = (size_t)m.tw * m.th; if (!n || m.tex.size() != n * 4) return 0; const std::vector<uint8_t> c = faceCover(m); std::vector<uint8_t> known(n), empty(n); bool any = false; for (size_t i = 0; i < n; i++) { const uint8_t a = m.tex[i * 4 + 3]; known[i] = c[i] && a > 127; empty[i] = !c[i] && a < 8; any |= empty[i] != 0; } return any ? spread(m.tw, m.th, wide, known, empty, m.tex) : 0;
+}
+int fillMaskGaps(const MeshModel& m, std::vector<uint8_t>& mask, int wide) {
+    const size_t n = (size_t)m.tw * m.th; if (!n || mask.size() != n * 4) return 0; const std::vector<uint8_t> c = faceCover(m); std::vector<uint8_t> empty(n); for (size_t i = 0; i < n; i++) empty[i] = !c[i] && mask[i * 4] <= 128 && mask[i * 4 + 1] <= 128; return spread(m.tw, m.th, wide, c, empty, mask);
+}
+
 bool importModel(const std::string& path, MeshModel& out, std::string& error) {
     fs::path p = fs::u8path(path);
     std::string e = p.extension().string(); for (auto& c : e) c = (char)std::tolower((unsigned char)c);
@@ -833,6 +857,7 @@ bool importModel(const std::string& path, MeshModel& out, std::string& error) {
     bool ok = e == ".bbmodel" ? importBbmodel(p, out, error) : e == ".obj" ? importObj(p, out, error) : (e == ".gltf" || e == ".glb") ? importGltf(p, out, error)
             : e == ".fbx" ? importFbx(p, out, error) : (error = "Models can be .bbmodel (Blockbench), .obj, .gltf, .glb or .fbx files.", false);
     if (ok && out.triangles() == 0) { error = "The model has no triangles."; return false; }
+    if (ok && e == ".bbmodel") fillGaps(out);
     if (ok) { out.mirrorX(); out.restClosed(); }   // (into the engine's left-handed space)
     return ok;
 }

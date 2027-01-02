@@ -306,7 +306,7 @@ void App::EnemyHud(ImDrawList* dl) {   // over their heads: health and stagger, 
 // ---------------------------------------------------------------- the editor
 void App::PlaceEnemy(const std::string& type) {
         const EnemyDef* d = enemyBook.find(type); if (!d) return; auto mi = meshModels.find(d->model); if (mi == meshModels.end()) { Toast("Pick its model first"); return; }
-        placingPrefab.clear(); placingDummy = false; placingSpot = false; placingEnemy = type; placing = d->model; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
+        placingPrefab.clear(); placingDummy = false; placingSpot = false; placingMech.clear(); placingEnemy = type; placing = d->model; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
         Toast("Placing " + d->name + ": click to put it down, R turns it, right click stops");
     }
 void App::EnemyInspector(WorldObject& o) {

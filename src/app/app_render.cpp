@@ -770,6 +770,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
                 if (lightShadowPass && (o.kind == ObjKind::Light || o.kind == ObjKind::Particles)) continue;   // a lamp's bulb never shadows its own light
                 if (lightShadowPass && AroundLight(o)) continue;
                 if ((o.kind == ObjKind::Light || o.kind == ObjKind::Particles || o.kind == ObjKind::Ambient) && (playMode || plainView) && IsBuiltin(o.model)) continue;   // the bulb / nozzle: editor only
+                if (o.kind == ObjKind::Mech && mechBook.find(o.mech.mech)) continue;   // (DrawFoes)
                 if (o.kind == ObjKind::Enemy && playMode) continue;   // (they walk about: DrawEnemies)
                 if (o.kind == ObjKind::Dummy && playMode) { DrawDummy(o, pass); continue; }   // (posed, wobbling, knocked over)
                 if (o.kind == ObjKind::Pickup) {   // pickups turn and bob; gone once taken

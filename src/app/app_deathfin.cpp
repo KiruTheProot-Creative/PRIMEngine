@@ -104,6 +104,7 @@ void App::DeathScreen(ImDrawList* dl) {   // the black, and the two lines (the d
         const float k = deathBlack * deathBlack * (3 - 2 * deathBlack); dl->AddRectFilled(ImVec2(vx, vy), ImVec2(vx + W, vy + H), IM_COL32(0, 0, 0, (int)(255 * k)));
         if (!play.dead()) return;
         const float a = deathLine(deathShownT, 0), b = deathLine(deathShownT, 1);
+        if (mechOn) { if (a > 0) SpacedText(dl, 76 * s, c, col(0xD8E6DE, a), "MECH DESTROYED", 0.12f); if (b > 0) SpacedText(dl, 28 * s, ImVec2(c.x, c.y + 110 * s), col(0xFFBE5A, b), "E: back to the start", 0.03f); return; }
         if (a > 0) SpacedText(dl, 84 * s, c, col(0xD8D6D2, a), "YOU HAVE PERISHED", 0.10f + 0.012f * (float)std::min(4.0, deathShownT));   // (it breathes apart, slowly)
         if (b > 0) { dl->AddLine(ImVec2(c.x - 170 * s * b, c.y + 74 * s), ImVec2(c.x + 170 * s * b, c.y + 74 * s), col(0x8A6A34, 0.8f * b), std::max(1.f, s)); SpacedText(dl, 32 * s, ImVec2(c.x, c.y + 116 * s), col(0xE0B463, b), "Find your light where you have lost it", 0.03f); }
         if (journeyFell && b > 0) SpacedText(dl, 24 * s, ImVec2(c.x, c.y + 190 * s), col(0x8A8780, b), "This journey is over.", 0.03f);

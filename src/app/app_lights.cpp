@@ -524,7 +524,7 @@ void App::CollectLights() {
         // walls stop every light: one that stays where it is gets a shadow map like the lamps', the rest are checked block by block (the shader)
         auto keep = [&](const WorldObject& o, V3 facing, bool map) { L& l = all.back(); V3 p = openSpot(*world, l.p, facing); if (l.type != 2) { l.p = p; l.dist = dist(p); } l.owner = o.id; l.shadow = map; };
         auto still = [&](const WorldObject& o) { if (!playMode) return true; if (o.kind == ObjKind::Platform) return false; auto it = physRt.find(o.id); return o.phys.mode != 1 || it == physRt.end() || it->second.b.asleep; };
-        for (const MechGlow& g : mechFlash) simple(g.at, g.range, V3{ 1.0, 0.72, 0.36 } * (double)g.k);   // (a mech's guns)
+        for (const MechGlow& g : mechFlash) simple(g.at, g.range, g.tint * (double)g.k);   // (a mech's guns)
         std::unordered_map<std::string, const TexMaterial*> litModels;   // the models that give light (their material says so)
         for (auto& kv : materials.set) if (kv.second.givesLight && kv.first.rfind("model:", 0) == 0) litModels[kv.first.substr(6)] = &kv.second;
         for (const WorldObject& o : objects) {
@@ -620,6 +620,7 @@ void App::CollectLights() {
         if (playMode) {
             if (!paused) {   // whoever breathes: standing still they move too (only a step used to count: their shadows froze the moment he stopped, and an enemy's or an NPC's never followed at all)
                 if (mechOn && mechPic.ok) lshMovers.push_back({ mech.feet + V3{ 0, 4.5 * mechDef.scale / 4, 0 }, 5.5 * mechDef.scale / 4 });
+                for (const auto& kv : foeMechs) if (kv.second.pic.ok && length(kv.second.m.feet - camPos) < 160) { const double k = MechBig(kv.second.def, kv.second.rig); lshMovers.push_back({ kv.second.m.feet + V3{ 0, 4.5 * k, 0 }, 5.5 * k }); }
                 if (bodyReady) lshMovers.push_back({ player.feet + V3{ 0, 0.9, 0 }, 1.3 });
                 auto body = [&](V3 at, double tall) { if (length(at - camPos) < 48) lshMovers.push_back({ at + V3{ 0, tall * 0.5, 0 }, tall * 0.75 }); };   // (farther off nobody sees it)
                 for (const auto& kv : enemyRt) { const EnemyRt& r = kv.second; if (r.posed && !r.gone && !r.run.hidden && !(r.run.dead && r.run.t > 5)) body(r.pos, std::max(1.0, r.tall)); }
@@ -827,6 +828,10 @@ void App::DrawParticles() {
             }
         }
         if (playMode && mechOn) for (const MechTracer& t : mechTracers) {   // a mech's shots, flying: light in the world, so walls, hills and his own cabin hide them
+            if (t.beam > 0) {   // a laser: all of it at once, fading
+                const float a = std::max(0.f, 1 - t.t / t.beam), r = ((t.color >> 16) & 255) / 255.f, g = ((t.color >> 8) & 255) / 255.f, bl = (t.color & 255) / 255.f; const V3 p0 = t.from - camPos, p1 = t.from + t.dir * t.len - camPos, side = RibbonSide(0, t.dir, (p0 + p1) * 0.5, V3{ 0, 1, 0 });
+                auto strip = [&](double w, float kr, float kg, float kb) { const int N = 6; for (int i = 0; i < N; i++) { const V3 q0 = p0 + (p1 - p0) * (i / (double)N), q1 = p0 + (p1 - p0) * ((i + 1) / (double)N); auto vtx = [&](V3 p, int q) { const double wide = std::max(w, length(p) * w * 0.012); p = p + side * (wide * 0.5 * (q ? 1 : -1)); return PVtx{ { (float)p.x, (float)p.y, (float)p.z }, { q ? 1.f : -1.f, 0.f }, { kr * a, kg * a, kb * a, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; }; add.push_back(vtx(q0, 0)); add.push_back(vtx(q0, 1)); add.push_back(vtx(q1, 1)); add.push_back(vtx(q0, 0)); add.push_back(vtx(q1, 1)); add.push_back(vtx(q1, 0)); } };
+                strip(0.9, r * 1.6f, g * 1.6f, bl * 1.6f); strip(0.3, r * 7 + 0.6f, g * 7 + 0.6f, bl * 7 + 0.6f); strip(0.1, 9, 9, 9); continue; }
             const double from = std::max(0.0, t.t * 260.0 - 7), to = std::min(t.len, t.t * 260.0); if (to <= from) continue; const V3 p0 = t.from + t.dir * from - camPos, p1 = t.from + t.dir * to - camPos; const V3 side = RibbonSide(0, t.dir, (p0 + p1) * 0.5, V3{ 0, 1, 0 });
             auto strip = [&](double w, float r, float g, float b) {
                 auto vtx = [&](V3 p, double at, int q) { const double wide = std::max(w, length(p) * w * 0.012); p = p + side * (wide * 0.5 * (q ? 1 : -1)); return PVtx{ { (float)p.x, (float)p.y, (float)p.z }, { q ? 1.f : -1.f, 0.f }, { r * (float)at, g * (float)at, b * (float)at, 1 }, { 0, 0, 20, 4 }, { 0, 0, 0 } }; };   // (far away never thinner than a pixel or so; fading toward its tail)

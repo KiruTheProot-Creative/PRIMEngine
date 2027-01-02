@@ -135,7 +135,7 @@ void App::RunAction(const EventDo& d) {
 
 void App::UpdateHelpers(double dt) {
         animTime += dt;
-        if (!playMode) { if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); ShifterTake(false); PacksClear(); enemyRt.clear(); enemyEyesFx.clear(); lumenLights.clear(); lumenFx.ps.clear(); return; }
+        if (!playMode) { FoesEditor(); if (!brkGone.empty() || !breakRt.empty()) { brkGone.clear(); breakRt.clear(); } npcRt.clear(); npcFlames.clear(); ShifterTake(false); PacksClear(); enemyRt.clear(); enemyEyesFx.clear(); lumenLights.clear(); lumenFx.ps.clear(); return; }
         { SlowTimer st{ this, "breakable blocks" }; UpdateBreakables(dt); }
         { SlowTimer st{ this, "the hero's body (UpdateBody)" }; if (mechOn) { bodyReady = false; MechPose(mech, mechDef, mechRig, mechPic); } else UpdateBody(dt); }
         { SlowTimer st{ this, "NPCs (NpcsStep)" }; NpcsStep(dt); TalkStep(dt); }
@@ -310,6 +310,7 @@ void App::HelperInspector(WorldObject& o) {
         case ObjKind::LoadZone: ZoneInspector(o); break;
         case ObjKind::Contraption: ContraptionInspector(o); break;
         case ObjKind::Enemy: EnemyInspector(o); break;
+        case ObjKind::Mech: MechInspector(o); break;
         case ObjKind::Dummy: ImGui::SeparatorText("Training dummy"); Hint("In Play mode: hit it with the sword or the shield bash. It wobbles, shows the damage and fills its stun meter;\nstunned, walk up to it and press Finisher (F). At 0 health it falls over and stands up again.\nIts model should be the hero's own body, so his finishers can be played on it."); break;
         case ObjKind::Checkpoint: ImGui::SeparatorText("Shrine"); Hint("E near it: he kneels and rests. Health, stamina and mana are full again, the journey is saved, and he comes back here when he falls. The first rest discovers it: from then on he can travel to it from any other shrine (E again while he kneels). Every enemy stands again, only beaten bosses don't.\nAny model can be one. Touching it alone does nothing."); if (!o.lit && ImGui::Button("Let it shine")) { const Collide c = o.collide; MakeShrine(o); o.collide = c; } break;
         case ObjKind::Bed: {
@@ -710,7 +711,7 @@ void App::RebuildSolids() {   // the collision boxes the player bumps into
         world->objectSolids.clear(); world->sightBlockers.clear();
         for (size_t i = 0; i < objects.size(); i++) {
             if ((int)i == movingObj || Gone(objects[i])) continue;
-            if (objects[i].kind == ObjKind::Enemy || objects[i].kind == ObjKind::Dummy) continue;   // (they move and fall: a box where they were put would stay behind; whatever their Collision says)
+            if (objects[i].kind == ObjKind::Enemy || objects[i].kind == ObjKind::Mech || objects[i].kind == ObjKind::Dummy) continue;   // (they move and fall: a box where they were put would stay behind; whatever their Collision says)
             if (objects[i].kind == ObjKind::Door) {   // a shut door is a wall for light and for the map (editing: always shut)
                 FrameRef dm = ModelOf(objects[i]);
                 if (dm && (!playMode || DoorNow(objects[i]).blocks())) world->sightBlockers.push_back(objectBounds(objects[i], *dm));
@@ -784,11 +785,12 @@ bool App::PlacePose(WorldObject& o) {
         o.model = placing; o.yaw = placeYaw;
         if (placingDummy && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Dummy; o.folder = "Training"; o.collide = Collide::None; o.scale = HeroBodyScale(); }   // (his size, so the finishers line up)   // (his own body, animated: not a door)
         if (!placingEnemy.empty() && movingObj < 0 && dupFrom < 0) if (const EnemyDef* ed = enemyBook.find(placingEnemy)) { o.kind = ObjKind::Enemy; o.enemy.type = placingEnemy; o.folder = "Enemies"; o.collide = Collide::None; o.scale = HeroBodyScale() * ed->size; o.name = ed->name + " " + std::to_string(o.id); }
+        if (!placingMech.empty() && movingObj < 0 && dupFrom < 0) if (const MechDef* md = mechBook.find(placingMech)) { o.kind = ObjKind::Mech; o.mech.mech = placingMech; o.folder = "Mechs"; o.collide = Collide::None; o.scale = md->scale; o.name = md->name + " " + std::to_string(o.id); }
         if (ClipOf(placing, 0) >= 0 && o.kind == ObjKind::Prop && movingObj < 0 && dupFrom < 0) MakeDoor(o);
         if ((IsBuiltin(placing) || ChestModel(placing)) && movingObj < 0 && dupFrom < 0) ApplyPreset(o);
         if (placingSpot && movingObj < 0 && dupFrom < 0) { o.kind = ObjKind::Spot; o.folder = "NPC spots"; o.collide = Collide::None; o.name = "Spot " + std::to_string(o.id); }   // (after the preset: the spot's marker is the zone model, whose preset makes a trigger zone)
-        if (movingObj >= 0 && movingObj < (int)objects.size()) { o.enemy = objects[movingObj].enemy; o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
-        if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.enemy = objects[dupFrom].enemy; if (objects[dupFrom].kind == ObjKind::Enemy) o.collide = Collide::None; o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
+        if (movingObj >= 0 && movingObj < (int)objects.size()) { o.enemy = objects[movingObj].enemy; o.mech = objects[movingObj].mech; o.kind = objects[movingObj].kind; o.door = objects[movingObj].door; o.size = objects[movingObj].size; }
+        if (dupFrom >= 0 && dupFrom < (int)objects.size()) { o.enemy = objects[dupFrom].enemy; o.mech = objects[dupFrom].mech; if (objects[dupFrom].kind == ObjKind::Enemy || objects[dupFrom].kind == ObjKind::Mech) o.collide = Collide::None; o.kind = objects[dupFrom].kind; o.door = objects[dupFrom].door; o.size = objects[dupFrom].size; }
         if (Down(VK_MENU)) { o.pos = { toolHit.px, toolHit.py, toolHit.pz }; return true; }
         I3 a{ toolHit.x + toolHit.nx, toolHit.y + toolHit.ny, toolHit.z + toolHit.nz };
         bool side = std::fmod(std::fabs(placeYaw) + 0.001, 180.0) > 45 && std::fmod(std::fabs(placeYaw) + 0.001, 180.0) < 135;
@@ -799,7 +801,7 @@ bool App::PlacePose(WorldObject& o) {
     }
 
 void App::StartPlacing(const std::string& model) {
-        placingPrefab.clear(); placingDummy = false; placingSpot = false; placingEnemy.clear();
+        placingPrefab.clear(); placingMech.clear(); placingDummy = false; placingSpot = false; placingEnemy.clear();
         if (model == "@spot") {   // an NPC spot ("stand here and work"): the zone's little marker, only seen in the editor
             placing = "@zone"; placingSpot = true; placeYaw = 0; placeScale = 1; movingObj = -1; dupFrom = -1; toolMode = true; toolSel = 2; sel = Sel::Tool;
             Toast("Placing an NPC spot: click to put it down, R turns it, right click stops"); return;
@@ -983,11 +985,11 @@ void App::ObjectInspector() {
         if (ImGui::SmallButton("Save as a prefab")) MakePrefab({ o }, !assetDir.empty() && assetDir[0] == '\t' ? "" : assetDir);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Into the Assets (the folder open there), with all its settings, to place again anywhere.\nOr drag it (or a whole folder of objects) from the Outliner into the Assets.");
         {   // (the kinds in the order shown; their saved numbers skip what were the Metroid kinds)
-          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon, ObjKind::Button, ObjKind::Plate, ObjKind::Sign };
-          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Shrine (E: rest there, save)", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)", "Sign (E reads it)" };
-          int k = 0; for (int i = 0; i < 22; i++) if (kinds[i] == o.kind) k = i;
+          static const ObjKind kinds[] = { ObjKind::Prop, ObjKind::Door, ObjKind::Platform, ObjKind::Pickup, ObjKind::Checkpoint, ObjKind::Teleporter, ObjKind::Trigger, ObjKind::Light, ObjKind::Particles, ObjKind::Ambient, ObjKind::Dummy, ObjKind::Bed, ObjKind::Spot, ObjKind::Chest, ObjKind::Lever, ObjKind::LoadZone, ObjKind::Contraption, ObjKind::Enemy, ObjKind::Beacon, ObjKind::Button, ObjKind::Plate, ObjKind::Sign, ObjKind::Mech };
+          const char* kn[] = { "Prop (it just stands there)", "Door (E opens it)", "Platform (moves along a path)", "Pickup", "Shrine (E: rest there, save)", "Teleporter (to a place or another world)", "Trigger zone (invisible)", "Light", "Particles", "Ambient light (fills its room)", "Training dummy (hit it in play)", "Bed (an NPC sleeps in it)", "NPC spot (stand here and work)", "Chest (E opens it)", "Lever (E pulls it)", "Loading zone (a doorway of black to another map)", "Contraption (turns or slides)", "Enemy (the Enemies window)", "Beacon (E lights it: a dark zone lifts)", "Button (E presses it)", "Floor plate (stepped on)", "Sign (E reads it)", "Mech (stands there, fights back once hit)" };
+          int k = 0; for (int i = 0; i < 23; i++) if (kinds[i] == o.kind) k = i;
           Prop("Kind");
-          if (ImGui::Combo("##kind", &k, kn, 22)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else if (nk == ObjKind::Checkpoint) MakeShrine(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
+          if (ImGui::Combo("##kind", &k, kn, 23)) { ObjKind nk = kinds[k]; if (nk == ObjKind::Door) MakeDoor(o); else if (nk == ObjKind::Platform) MakePlatform(o); else if (nk == ObjKind::Beacon) MakeBeacon(o); else if (nk == ObjKind::Checkpoint) MakeShrine(o); else { o.kind = nk; if (auto it = meshModels.find(o.model); nk == ObjKind::Chest && it != meshModels.end()) o.use.faceYaw = it->second.lidFront(); if (nk == ObjKind::Pickup || isZoneKind(nk) || nk == ObjKind::Light || nk == ObjKind::Particles || nk == ObjKind::Ambient) o.collide = Collide::None; } platRun.erase(o.id); ch_ = true; } }
         Prop("Position"); ch_ |= ImGui::InputScalarN("##pos", ImGuiDataType_Double, &o.pos.x, 3, nullptr, nullptr, "%.2f");
         { float r3[3] = { (float)o.yaw, (float)o.pitch, (float)o.roll }; Prop("Turn"); if (ImGui::DragFloat3("##yaw", r3, 0.5f, -180, 180, "%.0f deg")) { o.yaw = r3[0]; o.pitch = r3[1]; o.roll = r3[2]; ch_ = true; }
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Round (yaw), tilt (nose up) and roll (right side down), in degrees.\nOr with the rings around a selected object in the world.");
@@ -1008,7 +1010,7 @@ void App::ObjectInspector() {
             Hint("%.2f wide, %.2f tall, %.2f deep (blocks). The player is 1.8 tall, the morph ball 1.", m->sx * o.scale, m->sy * o.scale, m->sz * o.scale);
         }
         int cm = (int)o.collide; const char* cn[] = { collideName(Collide::Exact), collideName(Collide::OneBox), collideName(Collide::None) };
-        if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Dummy) Prop("Collision"); if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Dummy && ImGui::Combo("##coll", &cm, cn, 3)) { o.collide = (Collide)cm; ch_ = true; }
+        if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Mech && o.kind != ObjKind::Dummy) Prop("Collision"); if (o.kind != ObjKind::Enemy && o.kind != ObjKind::Mech && o.kind != ObjKind::Dummy && ImGui::Combo("##coll", &cm, cn, 3)) { o.collide = (Collide)cm; ch_ = true; }
         if (m) Hint("Made from its blocks by itself: %d boxes.", (int)objectBoxes(o, *m, GpuModel(o.model).boxes).size());
         if (ch_) RebuildSolids();
         ImGui::Spacing();

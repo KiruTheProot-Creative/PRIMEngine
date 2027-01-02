@@ -47,6 +47,7 @@
 #include "uikit.h"
 #include "../game/meshmodel.h"
 #include "../game/mech.h"
+#include "../game/mechfoe.h"
 #include "../game/cockpit.h"
 #include "../game/hangar.h"
 #include "../game/platform.h"
@@ -1663,24 +1664,33 @@ struct App {
     ComPtr<ID3D11VertexShader> vsCockpit; ComPtr<ID3D11PixelShader> psCockpit, psCockpitDepth, psHudDepth, psCockpitGlow; ComPtr<ID3D11VertexShader> vsCockpitGlow; ComPtr<ID3D11Buffer> vbCockpitGlow; ComPtr<ID3D11Buffer> cbCockpit; ComPtr<ID3D11ShaderResourceView> cockpitNumSRV;
     // starting him up when play begins: the cockpit's own clip, and his
     CockpitClips cabinClips; std::string cabinClipsFor; std::map<std::string, std::vector<size_t>> cabinSpots; const void* cabinSpotsFor = nullptr; CockpitLights cabinLights; std::vector<PVtx> cabinGlow; float mechBoot = -1; bool demoBoot = false; size_t bootKey = 0; bool bootSaid = false;   // mechBoot: how far into it (seconds), -1: he runs
-    void MechBootStart(); void MechBootStep(double dt); void CockpitEvent(const std::string& e, bool heard);
+    void MechBootStart(bool again = false); bool bootAgain = false; void MechBootStep(double dt); void CockpitEvent(const std::string& e, bool heard);
     std::vector<std::string> sayNext; float sayWait = 0; void MechSay(const std::vector<std::string>& lines); void MechSayStep(double dt);   // the system's voice: sounds/voice/sys_<line>.wav, one after the other
     CockpitWindow cabinWindow; Cockpit cabin; ModelGpu cabinGpu, pilotGpu; bool cabinOk = false, pilotOk = false; float pilotT = 0, mechFreeYaw = 0, mechFreePitch = 0, cabinSun = 0, cabinFlash = 0; double cabinYaw = 0, cabinPitch = 0; bool mechFree = false; V3 cabinSunDir{ 0, 1, 0 };   // mechFree: he looks round, the mech keeps its aim
     // what his screens show (app_battle.cpp): three pictures in one texture
     ScreenPic screenPic[3]; CockpitScreen screenGlass[3]; const void* screenFor = nullptr; double screenAt = -1, mechScreenT = 0; MechFace mechFace; std::string mechFaceFor; ComPtr<ID3D11Texture2D> screenTx; ComPtr<ID3D11ShaderResourceView> screenSRV; ScreenNow CockpitScreens(); void CockpitScreensPaint(const MeshModel& cm);
     // what he does to the world: shells, blocks that break, dust
-    struct MechShell { std::string gun; V3 at, dir; double speed = 160, range = 220, gone = 0; float t = 0; }; std::vector<MechShell> mechShells; Destruct destruct; float destructT = 0, crumbleT = 0, destructMs = 0; int mechSmashed = 0;
-    double MechK() const; uint32_t BlockRgb(BlockId v); void PlayFar(const std::string& file, V3 at, float vol, float pitch, double reach); void MechDust(int foot, float much, bool ring); void MechBroke(const std::vector<Broke>& b, V3 at, float force); void DestructStep(double dt); std::string MechBurstSound(); void MechBurst(const MechGun& g, V3 on, V3 dir, const Hit* h); void MechShellsStep(double dt);
+    struct MechShell { std::string gun; V3 at, dir, from{ 0, 0, 0 }; uint32_t by = 0; double speed = 160, range = 220, gone = 0; float t = 0; }; std::vector<MechShell> mechShells; Destruct destruct; float destructT = 0, crumbleT = 0, destructMs = 0; int mechSmashed = 0;
+    double MechK() const; uint32_t BlockRgb(BlockId v); void PlayFar(const std::string& file, V3 at, float vol, float pitch, double reach); void MechDust(int foot, float much, bool ring) { MechDustAt(mech, mechDef, mechRig, foot, much, ring); } void MechDustAt(const Mech& a, const MechDef& d, const MechRig& rig, int foot, float much, bool ring); void MechBroke(const std::vector<Broke>& b, V3 at, float force); void DestructStep(double dt); std::string MechBurstSound(); void MechBurst(const MechGun& g, V3 on, V3 dir, const Hit* h, uint32_t by = 0, uint32_t direct = 0xFFFFFFFFu, V3 from = V3{ 0, 0, 0 }); void MechShellsStep(double dt);
     bool CockpitOn() const { return mechOn && mechCockpit && cabinOk && playMode && !player.flying; } void CockpitStep(const CockpitNow& n, double dt); void DrawCockpit(const FrameCB& fc, bool depthOnly); bool CockpitSees(V3 dir) const;
     void CabinAxes(V3& right, V3& back) const { const double h = mech.heading + mech.torso * 3.14159265358979 / 180; right = V3{ std::cos(h), 0, -std::sin(h) }; back = V3{ -std::sin(h), 0, -std::cos(h) }; }
     // ---- the mech (E1; app_mech.cpp)
-    struct MechTracer { V3 from, dir; double len = 0; float t = 0; bool heavy = false; };
-    struct MechGlow { V3 at; float t = 0, range = 8, k = 2; };                    // a muzzle's flash, an impact's
+    struct MechTracer { V3 from, dir; double len = 0; float t = 0; bool heavy = false; float beam = 0; uint32_t color = 0; };   // beam: a laser's, seen all along for so many seconds
+    struct MechGlow { V3 at; float t = 0, range = 8, k = 2; V3 tint{ 1.0, 0.72, 0.36 }; };                    // a muzzle's flash, an impact's
     struct MechPicture { bool ok = false; WorldObject at, gunAt[2]; ModelGpu body, gun[2]; bool gunOn[2] = { false, false }; };
     MechBook mechBook; bool mechDirty = false, mechWin = false, mechOn = false, mechCockpit = false, mechCamSet = false, mechDemoFire = false; MechClips mechDemo;   // mechOn: he is driven now, instead of a hero
     MechDef mechDef; MechRig mechRig; MechClips mechClips; std::string mechFor; Mech mech; MechPicture mechPic;
     double mechAimYaw = 0, mechAimPitch = 0, mechAimHeading = 0; V3 mechAim{ 0, 0, 0 }, mechEye{ 0, 0, 0 }; double mechCamY = 0, mechCamAt = 0; float mechHintT = 0; uint32_t mechSeed = 77; int mechStepLast = -1, mechHits = 0; MechCalm mechCalm; Mech mechSeen;
     std::vector<MechTracer> mechTracers; std::vector<MechGlow> mechFlash; IXAudio2SourceVoice* mechGunV[2] = { nullptr, nullptr };
+    // mechs on the map, and what shots do to a mech (app_foes.cpp)
+    struct FoeMech { MechDef def; MechRig rig; MechClips clips; std::string key, shownAs; Mech m; MechPicture pic; MechBrain brain; MechBody body; bool bodyOk = false, settled = false, sees = false, target = false; V3 at{ 0, 0, 0 }; double yaw = 0; float smokeT = 0, coolT = 0; int tick = 0; IXAudio2SourceVoice* voice[2] = { nullptr, nullptr }; };
+    struct MechMet { uint32_t who = 0; int zone = -1; double t = 0; V3 n{ 0, 1, 0 }; };   // who: 0 - the player's own
+    std::map<uint32_t, FoeMech> foeMechs; MechBody ownBody; bool ownBodyOk = false; uint32_t foeLook = 0; float foeLookT = 0, mechHitT = 0, foeIncoming = 0, foeMs = 0; std::string placingMech;
+    float mechOff = -1, mechDenyT = 0; bool mechOffReady = false, mechStartHeld = false, mechDemoStart = false;   // mechOff: how long he has been dark (-1: he isn't)
+    static double MechBig(const MechDef& d, const MechRig& rig); bool FoeMake(const WorldObject& o, FoeMech& f); void FoesClear(); void FoesEditor(); void FoesStep(double dt); void FoeDark(FoeMech& f); void DrawFoes(int pass, V3 cam); const MechBody& FoeBody(FoeMech& f); const MechBody& OwnBody();
+    V3 MechWalk(V3 at, V3& v, bool& g, const Mech* self, double k, double dt); bool MechGroundAt(double x, double z, double fromY, double k, double& y, V3& n) const; V3 MechMiddle() const; void MechSmoke(V3 at, double k, bool thick); void MechBoom(V3 at, float much);
+    bool MechMeets(V3 from, V3 dir, double far1, uint32_t by, MechMet& h); void MechStruck(uint32_t who, int zone, float dmg, V3 at, V3 from, uint32_t by, bool big); void MechSplash(const MechGun& g, V3 on, uint32_t by, uint32_t direct, V3 from); void MechShoot(const MechGun& g, V3 mid, V3 at, V3 dir, uint32_t by);
+    void MechDark(bool wreck); void MechDarkStep(double dt); void MechFoeHud(ImDrawList* dl); void PlaceMech(const std::string& name); void MechInspector(WorldObject& o); std::string FoesSelfTest(int& n, int bx, int by, int bz);
     // the mech game's menu (app_hangar.cpp): title, main menu, sandbox with the mech on his turntable, the doors
     struct HgPic { ComPtr<ID3D11ShaderResourceView> lit; int w = 1, h = 1; };
     struct HgSound { std::string name; float vol, pitch, in; };

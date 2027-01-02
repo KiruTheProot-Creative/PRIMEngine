@@ -51,7 +51,7 @@ void App::UpdateGame(double dt) {
             PlayState::Event e = PlayState::Nothing; if (deathFin.which < 0) e = play.tick(*world, player, playRules, playSpawn, playYaw, std::min(dt, 0.05));   // (while an enemy finishes him: after it)
             DeathStep(std::min(dt, 0.05));
             if (e == PlayState::Died) { LogI(std::string("He died: ") + play.cause); GameSnd(&PlayerSounds::death, SND_MOVEMENT); Signal(When::Dies, ""); JourneyFell(); ShifterHeroDied(); }
-            if (e == PlayState::Respawned) { DeathReset(); if (journeyFell) JourneyOver(); else EnemiesReturn(); }
+            if (e == PlayState::Respawned) { DeathReset(); if (mechOn) MechStop(); if (journeyFell) JourneyOver(); else EnemiesReturn(); }
         }
         mouseDX = mouseDY = 0;
         CpuMark("game: weather, liquids"); weather.update(dt, player.feet);
@@ -134,7 +134,7 @@ void App::LoadMeshModels() {
         meshModels.clear();
         for (const VfsEntry& e : vfsList(models.dir)) {
             if (e.dir || e.name.size() < 7 || Lower(e.name.substr(e.name.size() - 6)) != ".pmesh") continue;
-            MeshModel m; if (m.load(models.dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 6); m.restClosed(); meshModels[m.name] = m; }
+            MeshModel m; if (m.load(models.dir + "/" + e.name)) { if (m.name.empty()) m.name = e.name.substr(0, e.name.size() - 6); if (Lower(m.source).find(".bbmodel") != std::string::npos) fillGaps(m); m.restClosed(); meshModels[m.name] = m; }   // (one that came in before the import did that itself)
         }
         AddBuiltins();
     }

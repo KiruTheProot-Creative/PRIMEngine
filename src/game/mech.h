@@ -34,7 +34,8 @@ struct MechGun {
     std::vector<float> cooldown;                         // a cannon: seconds from its last shell to the next shot, one for each tier (empty: it fires by rpm, its barrels turn)
     int barrels = 1; float gap = 0.4f;                   // two: one after the other, so many seconds between ("burst"), or both at once ("full", set at the mount)
     float speed = 0, splash = 0, blocks = 0;             // speed: blocks a second (0: there at once); splash: how far around it hurts (blocks); blocks: what it does to a block it hits (0: its damage)
-    bool cannon() const { return !cooldown.empty(); }
+    float beam = 0; uint32_t beamColor = 0xff3a20;       // a laser: there at once, each pulse is seen for so many seconds (0: no laser)
+    bool cannon() const { return !cooldown.empty(); } bool laser() const { return beam > 0; }
     float wait(int tier = 0) const { return cooldown.empty() ? 0 : cooldown[std::min((size_t)std::max(0, tier), cooldown.size() - 1)]; }
     std::string sndUp, sndFire, sndDown; std::vector<std::string> sndBurst;                 // (sndFire: a loop while it fires; heavy guns: one shot; sndBurst: one of these where its shell bursts)
 };
@@ -46,8 +47,9 @@ struct MechSocket {
 };
 struct MechItem { std::string name, label, ammo; int shots = 0; float tons = 1, cooling = 0; };   // what goes into a slot: a box of ammunition (ammo, shots) or a heat sink (cooling: a second)
 struct MechSlot { std::string zone = "Torso", bone = "torso", item; V3 at{ 0, 0, 0 }; };          // where it sits in him (pixels)
-// the one place that says whether a gun goes onto a mount: for now only its own size
-inline bool mechFits(const MechGun& g, const MechSocket& s) { return s.kind == "arm" && g.size == s.size; }
+// the one place that says whether a gun goes onto a mount: a smaller one goes onto a bigger mount, a bigger one never onto a smaller
+inline int mechSize(const std::string& s) { return s == "small" ? 0 : s == "heavy" ? 2 : 1; }
+inline bool mechFits(const MechGun& g, const MechSocket& s) { return s.kind == "arm" && mechSize(g.size) <= mechSize(s.size); }
 struct MechZone { std::string name = "Torso"; float hp = 100; std::vector<std::string> bones; };
 struct MechLeg { std::string thigh, shin, foot; };
 struct MechDef {
@@ -59,10 +61,12 @@ struct MechDef {
     float torsoMax = 110, torsoSpeed = 120, gunSpeed = 90, walkTurn = 45, starts = 1.25f;   // degrees; degrees a second; starts: how much faster his starts and stops play
     bool feetIK = true; float runBlend = 0.35f, shake = 1;   // runBlend: seconds from walking to running; shake: how much of the shaking reaches camera and cabin
     float tonsMax = 0, heatMax = 30, cooling = 1;         // (tonsMax 0: no limit) heatMax: where he overheats; cooling: a second, without heat sinks
-    std::vector<MechSlot> slots;
+    std::vector<MechSlot> slots; std::map<std::string, float> gunSize;   // gunSize: how big a gun looks on him, by its name (1: as it was modelled)
+    float sizeOf(const std::string& gun) const { auto i = gunSize.find(gun); return i == gunSize.end() ? 1.f : i->second; }
     std::vector<MechSocket> sockets; std::vector<MechZone> zones; std::vector<std::string> steps;   // steps: the sounds of his feet
     void guess(const MeshModel& m);                      // sockets, zones and limbs by the bones' names
     int zoneOf(const std::string& bone) const;           // -1: none
+    int coreZone() const { const int z = zoneOf(torso); return z < 0 ? 0 : z; } int armZone(size_t socket) const { return socket < sockets.size() ? zoneOf(sockets[socket].bone) : -1; } int legZone(int i) const { return zoneOf(leg[i & 1].shin); }
 };
 struct MechBook {
     std::vector<MechDef> mechs; std::vector<MechGun> guns; std::vector<MechItem> items; std::string use;   // use: the one that is played
@@ -82,7 +86,7 @@ struct MechRig {                                         // the model's bones by
 // the foot on the ground slides back as fast as he should go forward. Returns how many were measured
 int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c);
 struct Mech {
-    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land, Boot };
+    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land, Boot, Off };
     V3 feet{ 0, 0, 0 }, vel{ 0, 0, 0 }; double heading = 0; bool onGround = true;   // heading: radians, 0 looks toward +Z
     Move move = Idle; std::string clip = "mech_idle"; float t = 0, run = 0; bool back = false; float press = 0;   // run: 0 walking .. 1 running
     float torso = 0, pitch[2] = { 0, 0 }, side[2] = { 0, 0 }, spin[2] = { 0, 0 }, barrel[2] = { 0, 0 }, cool[2] = { 0, 0 }, kick[2] = { 0, 0 };   // degrees, + to his right / up
@@ -96,6 +100,14 @@ struct Mech {
     bool counted = false, dry[2] = { false, false }; int inGun[2] = { 0, 0 }; std::map<std::string, int> boxes, boxesFull; float heat = 0, sinks = 0;
     void load(const MechDef& d, const MechBook& book);   // everything full
     int left(const MechDef& d, const MechBook& book, int socket) const; int full(const MechDef& d, const MechBook& book, int socket) const;   // shots he can still fire from there, and had at first (-1: endless)
+    // what has been done to him: how much each damage zone has left (empty: nothing hurts him). wreck: his core is gone
+    std::vector<float> hp; bool wreck = false, hotSaid = false; static constexpr float kCoolOff = 2.5f, kStartAt = 0.5f;   // switched off he cools this much faster, and can be started again below this much of his heat
+    float whole(const MechDef& d, int zone) const { return zone < 0 || zone >= (int)hp.size() ? 1.f : std::clamp(hp[zone] / std::max(1.f, d.zones[zone].hp), 0.f, 1.f); }
+    bool gone(int zone) const { return zone >= 0 && zone < (int)hp.size() && hp[zone] <= 0; }
+    struct Hurt { int zone = -1, was = 0, now = 0; bool dead = false; };   // 0 whole, 1 damaged (below 0.7), 2 critical (below 0.3), 3 gone
+    Hurt hurt(const MechDef& d, int zone, float damage);   // what a part that is gone doesn't take any more goes on into his core, half of it
+    void shutDown();                                     // everything off (too hot, or destroyed): he stands there until somebody starts him (powerOn)
+    bool canStart(const MechDef& d) const { return move == Off && !wreck && heat <= d.heatMax * kStartAt; }
     std::string gunClip[2]; float gunT[2] = { 0, 0 }, pending[2] = { -1, -1 };   // a cannon's own clip; pending: seconds until the second shell of a burst
     std::vector<double> fromPose, fromClean, clean; float blendT = 0, blendN = 0; V3 airV{ 0, 0, 0 }; bool firing[2] = { false, false };   // (one clip out of another)
 
@@ -113,7 +125,7 @@ struct Mech {
     V3 gunRest(const MechDef& d, const MechRig& rig, int socket, const MechGun& g, V3 p) const;   // a point of the gun's model -> his model at rest
 };
 // how the pilot sees his guns: their mounts are bolted to his cabin and take none of the clips' leaning, rocking and recoil; on the mount the gun turns to the point he aims at
-struct MechCalm { void step(const Mech& a, const MechDef& d, const MechRig& rig, double feetY, Mech& seen, const V3* aim = nullptr, double dt = 0); };
+struct MechCalm { void step(const Mech& a, const MechDef& d, const MechRig& rig, double feetY, Mech& seen, const V3* aim = nullptr, double dt = 0); };   // (no aim: his arms hang)
 // a cannon's clip on the gun's own bones, its barrels turned
 std::vector<double> mechGunPose(const Mech& a, int socket, const MeshModel& gun, bool left);
 // the object to draw him (or his gun) as

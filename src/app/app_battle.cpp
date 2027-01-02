@@ -14,9 +14,9 @@ void App::PlayFar(const std::string& file, V3 at, float vol, float pitch, double
     }
 
 // ---------------------------------------------------------------- dust under his feet
-void App::MechDust(int foot, float much, bool ring) {
-        V3 at = mech.feet; if (foot >= 0) { const auto& so = mechRig.sole[foot]; if (so.empty()) return; V3 mid{ 0, 0, 0 }; for (const V3& p : so) mid = mid + p; at = mech.point(mechDef, mechRig, mechRig.foot[foot], mid * (1.0 / so.size())); }
-        const float k = (float)MechK() * (0.75f + 0.25f * much); Hit h; if (!world->raycast(at + V3{ 0, 1.5, 0 }, V3{ 0, -1, 0 }, 4, h)) return; const V3 on{ h.px, h.py + 0.1, h.pz };
+void App::MechDustAt(const Mech& a, const MechDef& d, const MechRig& rig, int foot, float much, bool ring) {
+        V3 at = a.feet; if (foot >= 0) { const auto& so = rig.sole[foot]; if (so.empty()) return; V3 mid{ 0, 0, 0 }; for (const V3& p : so) mid = mid + p; at = a.point(d, rig, rig.foot[foot], mid * (1.0 / so.size())); }
+        const float k = (float)MechBig(d, rig) * (0.75f + 0.25f * much); Hit h; if (!world->raycast(at + V3{ 0, 1.5, 0 }, V3{ 0, -1, 0 }, 4, h)) return; const V3 on{ h.px, h.py + 0.1, h.pz };
         if (world->liquidAt(on + V3{ 0, 0.2, 0 }) == 1) { double top = on.y; for (int i = 0; i < 24 && world->liquidAt({ on.x, top + 0.5, on.z }) == 1; i++) top += 0.5; if (top - on.y > 8 * k) return;   // (wading: a splash where the water ends)
             ParticleSettings p = particlePreset("Waterfall spray"); p.rate = 0; p.burst = (int)(26 * much); p.burstEvery = 0; p.dir = { 0, 1, 0 }; p.spread = 50; p.speed = 5 * k; p.speedVar = 2; p.gravity = -12; p.life = 0.9f; p.size0 = 0.3f * k; p.size1 = 0.7f * k; p.area = PArea::Disc; p.areaSize = { 0.9 * k, 0, 0.9 * k }; SpawnFx(p, { on.x, top + 0.2, on.z }, { 0, 1, 0 }); return; }
         const BlockId id = world->get(h.x, h.y, h.z); const bool metal = reg.has(typeOf(id)) && Lower(reg.get(typeOf(id)).surface).find("metal") != std::string::npos; const uint32_t c = BlockRgb(id);
@@ -46,26 +46,28 @@ std::string App::MechBurstSound() {   // one of the sounds of a shell bursting (
     }
 
 // ---------------------------------------------------------------- shells
-void App::MechBurst(const MechGun& g, V3 on, V3 dir, const Hit* h) {   // a shell goes off: a flash, a dark cloud, and a crater where it hit
-        const V3 n = h ? hitNormal(*h) : dir * -1.0, c = on + n * 0.4; mechFlash.push_back({ c, 0.13f, 34.f, 9.f }); mechHits++;
+void App::MechBurst(const MechGun& g, V3 on, V3 dir, const Hit* h, uint32_t by, uint32_t direct, V3 from) {   // a shell goes off: a flash, a dark cloud, and a crater where it hit
+        const V3 n = h ? hitNormal(*h) : dir * -1.0, c = on + n * 0.4; mechFlash.push_back({ c, 0.13f, 34.f, 9.f }); if (by == 0) mechHits++;
         { ParticleSettings p = particlePreset("Smoke"); p.rate = 0; p.burst = 36; p.burstEvery = 0; p.life = 2.8f; p.lifeVar = 0.9f; p.spread = 180; p.speed = 4.5f; p.speedVar = 2.5f; p.drag = 2.2f; p.gravity = 0.35f; p.size0 = 1.9f; p.size1 = 5.2f; p.color0 = 0x403A34; p.color1 = 0x1E1C1A; p.alpha0 = 1.f; p.alpha1 = 0; p.glow = 0.3f; p.additive = false; p.shape = PShape::Smoke; p.area = PArea::Sphere; p.areaSize = { 0.9, 0.9, 0.9 }; p.spin = 0.25f; SpawnFx(p, c, n); }
         { ParticleSettings p = particlePreset("Fire"); p.rate = 0; p.burst = 20; p.burstEvery = 0; p.life = 0.24f; p.lifeVar = 0.1f; p.spread = 180; p.speed = 7; p.speedVar = 3; p.drag = 3; p.gravity = 0; p.size0 = 2.3f; p.size1 = 0.5f; p.color0 = 0xFFE6B0; p.color1 = 0xFF5A10; p.glow = 5; p.light = false; p.area = PArea::Sphere; p.areaSize = { 0.5, 0.5, 0.5 }; SpawnFx(p, c, n); }
         { ParticleSettings p = particlePreset("Sparks"); p.rate = 0; p.burst = 46; p.burstEvery = 0; p.life = 0.9f; p.speed = 19; p.speedVar = 8; p.spread = h ? 80.f : 180.f; p.size0 = 0.17f; p.size1 = 0.05f; SpawnFx(p, c, n); }
         std::vector<Broke> out; const I3 b = h ? I3{ h->x, h->y, h->z } : I3{ (int)std::floor(on.x), (int)std::floor(on.y), (int)std::floor(on.z) }; destruct.hit(*world, on, b, g.blocks > 0 ? g.blocks : g.damage, g.splash, out); MechBroke(out, on + n * -1.5, 1.f);
         if (h && out.empty()) { const uint32_t col = BlockRgb(world->get(h->x, h->y, h->z)); ParticleSettings p = particlePreset("Impact"); p.rate = 0; p.burst = 40; p.additive = false; p.glow = 0.3f; p.shape = PShape::Pixel; p.speed = 9; p.speedVar = 4; p.gravity = -18; p.life = 1.3f; p.spread = 60; p.size0 = 0.26f; p.size1 = 0.14f; p.color0 = col; p.color1 = Mixed(col, 0, 0.3f); SpawnFx(p, c, n); }   // (ground that doesn't break: dirt flies)
         if (!g.sndBurst.empty()) PlayFar(MechBurstSound(), on, 1.1f, 1.f, 420); const double l = length(on - mech.feet); if (!CockpitOn()) camShake = std::max(camShake, (float)std::clamp(0.45 - l / 160, 0.0, 0.45) * mechDef.shake);
+        MechSplash(g, on, by, direct, from);
     }
 void App::MechShellsStep(double dt) {
         for (size_t i = 0; i < mechShells.size();) { MechShell& s = mechShells[i]; const MechGun* g = mechBook.gun(s.gun); const double go = std::min(s.speed * dt, s.range - s.gone); Hit h; s.t += (float)dt;
-            const bool hit = g && world->raycast(s.at, s.dir, go, h), end = !hit && s.gone + go >= s.range - 1e-3; if (!g || hit || end) { const MechShell q = s; mechShells.erase(mechShells.begin() + i); if (g) MechBurst(*g, hit ? V3{ h.px, h.py, h.pz } : q.at + q.dir * go, q.dir, hit ? &h : nullptr); continue; }
+            bool hit = g && world->raycast(s.at, s.dir, go, h); MechMet met; if (g && MechMeets(s.at, s.dir, hit ? h.t : go, s.by, met)) { const MechShell q = s; const MechGun gun = *g; mechShells.erase(mechShells.begin() + i); const V3 on = q.at + q.dir * met.t; MechStruck(met.who, met.zone, gun.damage, on, q.from, q.by, true); MechBurst(gun, on, q.dir, nullptr, q.by, met.who, q.from); continue; }
+            const bool end = !hit && s.gone + go >= s.range - 1e-3; if (!g || hit || end) { const MechShell q = s; mechShells.erase(mechShells.begin() + i); if (g) MechBurst(*g, hit ? V3{ h.px, h.py, h.pz } : q.at + q.dir * go, q.dir, hit ? &h : nullptr, q.by, 0xFFFFFFFFu, q.from); continue; }
             s.at = s.at + s.dir * go; s.gone += go; i++; }
     }
 
 // ---------------------------------------------------------------- his cockpit's screens
 ScreenNow App::CockpitScreens() {
-        ScreenNow n; n.time = mechScreenT; n.heat = mechDef.heatMax > 0 ? mech.heat / mechDef.heatMax : 0; n.legs = -mech.torso; n.zones.assign(std::max<size_t>(1, mechDef.zones.size()), 1.f);   // (nothing hurts him yet)
+        ScreenNow n; n.time = mechScreenT; n.heat = mechDef.heatMax > 0 ? mech.heat / mechDef.heatMax : 0; n.legs = -mech.torso; for (size_t z = 0; z < std::max<size_t>(1, mechDef.zones.size()); z++) n.zones.push_back(mech.whole(mechDef, (int)z));
         for (size_t s = 0; s < mechDef.sockets.size() && s < 6; s++) { const MechSocket& k = mechDef.sockets[s]; ScreenGun q; const MechGun* g = mechBook.gun(k.gun); if (!g || s >= 2) { q.none = true; n.guns.push_back(q); continue; }
-            q.name = g->brief.empty() ? g->name : g->brief; q.left = mech.left(mechDef, mechBook, (int)s); q.full = mech.full(mechDef, mechBook, (int)s); q.barrels = g->barrels; q.both = k.full; if (g->cannon()) { q.ready = mech.spin[s]; q.firing = mech.gunT[s] > 0 && !mech.gunClip[s].empty() && mech.gunT[s] < 0.45f; } else { q.firing = mech.firing[s]; q.spinning = mech.spin[s] > 0.02f && !mech.firing[s]; } n.guns.push_back(q); }
+            q.name = g->brief.empty() ? g->name : g->brief; q.left = mech.left(mechDef, mechBook, (int)s); q.full = mech.full(mechDef, mechBook, (int)s); q.barrels = g->barrels; q.both = k.full; if (mech.gone(mechDef.armZone(s))) q.left = 0; if (g->laser()) q.firing = mech.gunT[s] < 0.2f && !mech.gunClip[s].empty(); else if (g->cannon()) { q.ready = mech.spin[s]; q.firing = mech.gunT[s] > 0 && !mech.gunClip[s].empty() && mech.gunT[s] < 0.45f; } else { q.firing = mech.firing[s]; q.spinning = mech.spin[s] > 0.02f && !mech.firing[s]; } n.guns.push_back(q); }
         for (size_t i = 0; i + 1 < n.guns.size(); i += 2) if (!mechDef.sockets[i].left && mechDef.sockets[i + 1].left) std::swap(n.guns[i], n.guns[i + 1]);   // (his left side first)
         return n;
     }
