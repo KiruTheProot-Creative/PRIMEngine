@@ -20,6 +20,9 @@ foreach(t world_test mesher_test facing_test game_test library_test shapes_test 
     add_executable(${t} tests/${t}.cpp)
     target_link_libraries(${t} primcore)
     target_compile_definitions(${t} PRIVATE SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    if(MSVC)
+        target_link_options(${t} PRIVATE /STACK:8388608)   # (as much as on Linux: game_test's one long main has over 1 MB of locals)
+    endif()
     add_test(NAME ${t} COMMAND ${t})
 endforeach()
 
