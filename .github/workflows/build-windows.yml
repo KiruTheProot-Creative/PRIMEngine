@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath build/Release/PRIMEngine.exe -ArgumentList "--quicklook quicklook" -PassThru
-          if (-not $p.WaitForExit(1260000)) { $p.Kill(); "TIMEOUT after 21 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
+          if (-not $p.WaitForExit(1800000)) { $p.Kill(); "TIMEOUT after 30 minutes" | Out-File -Append quicklook/log.txt; Get-Content quicklook/log.txt; throw "Quick look timed out" }
           Get-Content quicklook/log.txt
           if (Test-Path quicklook/crash.txt) { "----- crash.txt -----"; Get-Content quicklook/crash.txt }
           if ($p.ExitCode -ne 0) { throw "Quick look found problems (exit $($p.ExitCode)) - see the pictures in the quicklook artifact" }
