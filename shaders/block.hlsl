@@ -49,7 +49,7 @@ tbuffer FrameWorld : register(t120)   // sun, sky, weather, clocks: a buffer, no
     float4 gSunDir;                                 // xyz: towards the sun (or the moon at night), w: shadows on (1) / off (0)
     float4 gSunColor;                               // rgb: direct light
     float4 gAmbient;                                // rgb: light from the sky
-    float4 gFogRange;                               // x start, y end (blocks), z exposure
+    float4 gFogRange;                               // x start, y end (blocks), z exposure, w how much thinner the haze is (an enemy stands in it)
     float4 gSkyTop;                                 // rgb
     float4 gSkyHorizon;                             // rgb
     float4 gSunGlow;                                // rgb: colour of the glow around the sun, w: sun disc brightness
@@ -1029,6 +1029,7 @@ float3 lightBlock(VSOut i, float3 albedo, bool front, out float3 n, out float sh
     }
     float d = length(i.rel);
     float f = saturate((d - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1));
+    f *= 1 - 0.55 * saturate(gAxisX.w);   // (an enemy: the haze never swallows him)
     if (ls == 3) f = floor(f * 7 + 0.5) / 7;                                                       // HUNTERS: the DS's banded fog
     indirect *= 1 - f * f;
     return lerp(c, skyColor(normalize(i.rel)) * max(skyV, gOcc.y), f * f);   // in a cave the distance fades to dark, not to the sky
@@ -2997,7 +2998,7 @@ float4 particleAir(float3 rel, float2 px)
             air.rgb += air.a * (amb * lerp(float3(1, 1, 1), gLookFogCol.rgb * 1.6, own) + gLookFogCol.rgb * gLookFogCol.w * own) * (1 - a); air.a *= a;
         }
     }
-    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)); f *= f;
+    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)); f *= f * (1 - gFogRange.w);
     float3 sky = skyColor(dir) * (gOcc.x > 0.5 ? gOcc.y : 1);
     return float4(air.rgb * (1 - f) + sky * f, air.a * (1 - f));
 }
@@ -3011,7 +3012,7 @@ float4 zoneAir(float3 dir, float2 px, float dist)
 float zoneThrough(float3 dir, float2 px, float dist)   // ... only how much gets through it (cheaper: no light, fewer steps - the wall of a zone is soft)
 {
     if (gEnvPart.z > 0.5) return 1;
-    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)), T = 1 - f * f; if (T < 0.004) return 0;
+    float f = saturate((dist - gFogRange.x) / max(gFogRange.y - gFogRange.x, 1)), T = 1 - f * f * (1 - gFogRange.w); if (T < 0.004) return 0;
     if (gFogG.w > 0.5) T *= fogGridAt(px / gDepth.zw * float2(2, -2) + float2(-1, 1), dist).a; else T = particleAir(dir * dist, px).a;
     if (T > 0.004 && gHill.x > 0 && gHill2.w > 0.5) T *= lowFogA(dir, dist);
     return T;

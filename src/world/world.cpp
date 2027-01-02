@@ -299,7 +299,7 @@ void World::stream(I3 center, int rh, int rv, int maxLoads, double maxMs) {
     std::vector<I3> drop;
     for (auto& kv : chunks) {
         I3 d{ kv.first.x - center.x, kv.first.y - center.y, kv.first.z - center.z };
-        if (d.x * d.x + d.z * d.z > (rh + 2) * (rh + 2) || std::abs(d.y) > rv + 2) drop.push_back(kv.first);
+        if (d.x * d.x + d.z * d.z > (rh + 2) * (rh + 2) || std::abs(d.y) > rv + 2) { bool held = false; const I3& q = kv.first; for (const Hold& h : holds) held = held || (q.x >= h.lo.x && q.x <= h.hi.x && q.y >= h.lo.y && q.y <= h.hi.y && q.z >= h.lo.z && q.z <= h.hi.z); if (!held) drop.push_back(kv.first); }
     }
     for (auto& c : drop) unloadChunk(c);
     streamUnloads = unloads;
@@ -460,6 +460,26 @@ bool World::raycast(V3 o, V3 d, double maxT, Hit& hit) const {
         else { z += sz; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -sz; }
     }
     if (smHit) { hit = sm; return true; }
+    return false;
+}
+
+bool World::needBox(V3 lo, V3 hi, int maxLoads) {
+    const I3 a = chunkOf(ifloor(lo.x), ifloor(lo.y), ifloor(lo.z)), b = chunkOf(ifloor(hi.x), ifloor(hi.y), ifloor(hi.z)); bool all = true;
+    for (int y = a.y; y <= b.y; y++) for (int z = a.z; z <= b.z; z++) for (int x = a.x; x <= b.x; x++) { const I3 c{ x, y, z }; if (chunk(c)) continue; if (maxLoads-- > 0) loadChunk(c); else all = false; }
+    return all;
+}
+bool World::rayFar(V3 o, V3 d, double maxT, Hit& hit, int maxLoads) {
+    d = normalize(d); double t = 0; int side = -1;   // (side: the axis it came into this chunk by)
+    for (int i = 0; i < 4096 && t < maxT; i++) {
+        // along the chunks: past the empty ones, then a stretch that is all there
+        const V3 p = o + d * (t + 1e-7); I3 c = chunkOf(ifloor(p.x), ifloor(p.y), ifloor(p.z)); const int in = side;
+        auto leave = [&](I3 q, int& ax) { double best = 1e30; const double oo[3] = { o.x, o.y, o.z }, dd[3] = { d.x, d.y, d.z }; const int qq[3] = { q.x, q.y, q.z }; for (int k = 0; k < 3; k++) { if (std::fabs(dd[k]) < 1e-12) continue; const double e = ((dd[k] > 0 ? qq[k] + 1.0 : (double)qq[k]) * CS - oo[k]) / dd[k]; if (e < best) { best = e; ax = k; } } return best; };
+        auto step = [&](I3& q, int ax) { int& v = ax == 0 ? q.x : ax == 1 ? q.y : q.z; v += (ax == 0 ? d.x : ax == 1 ? d.y : d.z) > 0 ? 1 : -1; };
+        int ax = 0; if (!chunk(c) && farAir && farAir(c)) { t = std::max(t + 1e-6, leave(c, ax)); side = ax; continue; }
+        double end = t; int out = ax; bool full = false; for (int k = 0; k < 4096 && end < maxT; k++) { if (!chunk(c)) { if (farAir && farAir(c)) break; if (maxLoads-- <= 0) { full = true; break; } loadChunk(c); } end = std::max(end + 1e-6, leave(c, ax)); out = ax; step(c, ax); if (k >= 3 && !chunk(c)) break; }   // (a few at a time: what is behind the first wall needn't be read)
+        if (end > t) { const double from = t > 0 ? t + 1e-7 : 0; Hit h; if (raycast(o + d * from, d, std::min(end, maxT) - from, h)) { h.t += from; if (!h.nx && !h.ny && !h.nz && t > 0 && in >= 0) { h.nx = in == 0 ? (d.x > 0 ? -1 : 1) : 0; h.ny = in == 1 ? (d.y > 0 ? -1 : 1) : 0; h.nz = in == 2 ? (d.z > 0 ? -1 : 1) : 0; } hit = h; return true; } }
+        if (full) return false; t = end; side = out;
+    }
     return false;
 }
 

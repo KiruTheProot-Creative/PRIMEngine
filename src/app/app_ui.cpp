@@ -490,7 +490,7 @@ void App::StopPlay(bool quitBuilt) {
         if (!playStartWorld.empty() && playStartWorld != CurrentWorld()) {   // went through a teleporter: back to the world you were editing
             travelling = true; SaveWorld(); OpenWorld(playStartWorld); travelling = false; editCam = startEditCam;
         }
-        RestoreBroken(); CablesReset();   // broken blocks come back (cables hang still again)
+        RestoreBroken(); world->holds.clear(); CablesReset();   // broken blocks come back (cables hang still again)
         PhysicsHome();   // (what physics moved: back where it was put)
         for (LshSlot& sl : lshSlots) sl.staticOk = false; for (bool& o : cascStaticOk) o = false; edObjSig.clear();   // (the editor: every object stands still again - the baked shadows drawn with them)
         camShake = 0; countdownT = -1;

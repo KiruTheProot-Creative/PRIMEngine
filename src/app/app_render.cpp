@@ -361,6 +361,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         V3 r = normalize(cross(upv, f)), u = cross(f, r);
         if (vrEye >= 0) { camPos += r * ((vrEye == 0 ? -0.5 : 0.5) * vrIpd); fovNow = VR_SETS[vrSet].fov; }   // (VR benchmark: this eye - half the eyes' distance to its side, the headset's view angle)
         float farZ = (LodReach() + 2) * CS * 1.5f;   // (far copies: much further)
+        float foeFar = 0; if (playMode) for (const auto& kv : foeMechs) if (kv.second.pic.ok) foeFar = std::max(foeFar, (float)length(kv.second.m.feet - camPos)); farZ = std::max(farZ, foeFar + 64);   // (an enemy is never too far to be seen)
         view = XMMatrixLookToLH(XMVectorZero(), XMVectorSet((float)f.x, (float)f.y, (float)f.z, 0), XMVectorSet((float)upv.x, (float)upv.y, (float)upv.z, 0));   // camera at the origin
         proj = XMMatrixPerspectiveFovLH(XMConvertToRadians(fovNow), aspect, 0.05f, farZ);
         XMMATRIX vp = view * proj;
@@ -381,6 +382,7 @@ void App::RenderWorld(ID3D11RenderTargetView* outScreen) {
         }
         SkyParams(fc, settings.timeOfDay);
         float fogEnd = LodReach() * CS * 0.95f;
+        fc.fogRange[3] = foeFar > fogEnd * 0.6f ? 0.6f : 0.f;   // (an enemy out in the haze: it stays thin enough to see him)
         cullFar = fogEnd + 32;   // objects past the fog are not drawn (a little extra: tall ones still cast their shadows inward)
         fc.fogRange[0] = fogEnd * 0.45f; fc.fogRange[1] = fogEnd; fc.fogRange[2] = exposure * std::clamp(settings.brightness, 0.3f, 2.5f);
         camFwdNow = f; fc.camF[0] = (float)f.x; fc.camF[1] = (float)f.y; fc.camF[2] = (float)f.z; fc.camR[0] = (float)r.x; fc.camR[1] = (float)r.y; fc.camR[2] = (float)r.z;

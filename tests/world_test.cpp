@@ -34,6 +34,15 @@ int main() {
         int far = 2000000000; w.set(far, 100, -far, reg.find("bricks"));
         CHECK(w.get(far, 100, -far) == reg.find("bricks"), "a block two billion blocks away works");
     }
+    // ---- past the loaded chunks: a shot meets what stands far off, empty chunks are passed without reading them, what is held stays
+    {
+        World w(reg); flat(w, reg); w.stream({ 0, 0, 0 }, 3, 2, 1000); for (int y = 0; y < 20; y++) for (int z = -3; z <= 3; z++) w.set(300, y, z, reg.find("bricks")); Hit a, b, c; const V3 o{ 0.5, 5.5, 0.5 };
+        for (int x = 18; x <= 19; x++) { w.loadChunk({ x, 0, 0 }); } const size_t n0 = w.loadedCount(); int asked = 0; w.farAir = [&](I3 q) { asked++; return q.y >= 0 && q.x != 18; };
+        const bool near1 = w.raycast(o, { 1, 0, 0 }, 400, a), far1 = w.rayFar(o, { 1, 0, 0 }, 400, b); const size_t n1 = w.loadedCount(); w.set(300, 5, 0, AIR); const bool past = w.rayFar(o, { 1, 0, 0 }, 400, c);
+        CHECK(!near1 && far1 && b.x == 300 && b.nx == -1 && std::fabs(b.t - 299.5) < 1e-4 && std::fabs(b.px - 300) < 1e-4 && n1 == n0 && !past && asked > 5, "a shot past the loaded chunks meets the wall 300 blocks off (%d at %.2f), %zu chunks read for it, and goes through the hole in it", b.x, b.t, n1 - n0);
+        Hit d; const V3 dn = normalize(V3{ 1, -0.05, 0.31 }); w.farAir = nullptr; const bool g1 = w.rayFar(o, dn, 400, d); CHECK(g1 && d.y == -1 && d.ny == 1 && std::fabs(d.py) < 1e-4, "a slanted shot meets the ground far off (%d, %d, %d)", d.x, d.y, d.z);
+        World v(reg); flat(v, reg); v.loadChunk({ 40, 0, 0 }); v.loadChunk({ 44, 0, 0 }); v.holds.push_back({ { 39, -1, -1 }, { 41, 1, 1 } }); v.stream({ 0, 0, 0 }, 2, 1, 1000); CHECK(v.chunk({ 40, 0, 0 }) && !v.chunk({ 44, 0, 0 }) && v.needBox({ 640, 2, 2 }, { 660, 3, 3 }, 1) && v.chunk({ 41, 0, 0 }) && !v.needBox({ 900, 0, 0 }, { 960, 1, 1 }, 2), "chunks round an enemy far off stay, others go");
+    }
     // ---- streaming: loads nearest first, unloads far chunks
     {
         World w(reg); flat(w, reg);

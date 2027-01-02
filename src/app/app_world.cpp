@@ -753,12 +753,12 @@ void App::DrawObject(const WorldObject& o, int pass, V3 cam, const ModelGpu* use
             if (cullOn) {   // culling: a part (16 x 16 x 16 of the model) outside this view, or past the fog, is not drawn
                 V3 cs[8]; boxCorners(org, ax * (double)CS, ay * (double)CS, az * (double)CS, cs);
                 V3 mid = org + (ax + ay + az) * (CS * 0.5); double r = length(ax + ay + az) * CS * 0.5;
-                if ((cullFar > 0 && length(mid) - r > cullFar) || !cornersVisible(cullVP, cs)
-                    || (cullCave && o.kind != ObjKind::Door && !CaveSeen(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))
-                    || (cullCave && settings.hideHidden && hizHave && !cookBake.on && !HizVisible(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))) { if (cullCount) partsCulled++; continue; }   // (behind walls: the hidden-things check, as for chunks)   // (and inside rock / behind walls; not doors: they sit in walls)
+                if ((cullFar > 0 && !drawAlways && length(mid) - r > cullFar) || !cornersVisible(cullVP, cs)
+                    || (cullCave && !drawAlways && o.kind != ObjKind::Door && !CaveSeen(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))
+                    || (cullCave && !drawAlways && settings.hideHidden && hizHave && !cookBake.on && !HizVisible(mid + cam - V3{ r, r, r }, mid + cam + V3{ r, r, r }))) { if (cullCount) partsCulled++; continue; }   // (behind walls: the hidden-things check, as for chunks)   // (and inside rock / behind walls; not doors: they sit in walls)
                 if (cullCount) partsDrawn++;
             }
-            ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { (float)ax.x, (float)ax.y, (float)ax.z, 0 }, { (float)ay.x, (float)ay.y, (float)ay.z, 0 }, { (float)az.x, (float)az.y, (float)az.z, 0 } };
+            ChunkCB cc{ { (float)org.x, (float)org.y, (float)org.z, 0 }, { (float)ax.x, (float)ax.y, (float)ax.z, drawAlways ? 1.f : 0.f }, { (float)ay.x, (float)ay.y, (float)ay.z, 0 }, { (float)az.x, (float)az.y, (float)az.z, 0 } };
             ctx->UpdateSubresource(cbChunk.Get(), 0, nullptr, &cc, 0, 0);
             UINT stride = sizeof(Vtx), off = 0;
             ctx->IASetVertexBuffers(0, 1, light || pass == 0 ? gc.vbO.GetAddressOf() : pass == 1 ? gc.vbC.GetAddressOf() : gc.vbW.GetAddressOf(), &stride, &off);
@@ -1594,7 +1594,13 @@ void App::UpdateTarget() {
     }
 
 void App::ScheduleMeshing(I3 pc) {
+        for (auto it = farDirty.begin(); it != farDirty.end();) { if (!world->chunk(*it)) it = farDirty.erase(it); else if (!FarChunk(*it, pc)) { world->dirty.insert(*it); it = farDirty.erase(it); } else ++it; }   // (near now: it needs a real mesh)
         if (world->dirty.empty()) return;
+        {   // far off: no mesh; what was changed there goes into the far copies at once (shot to pieces at any distance)
+            std::vector<I3> far1; for (const I3& c : world->dirty) if (FarChunk(c, pc)) far1.push_back(c); const auto tf = std::chrono::steady_clock::now();
+            for (const I3& c : far1) { const Chunk* ch = world->chunk(c); if (ch && lodK && (ch->modified || ch->version)) { if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tf).count() > (loadingOn ? 30 : 1.5)) continue; LodSetSummary(c, lodSummarize(reg, *ch)); } world->dirty.erase(c); if (ch && !chunkMeshed.count(c)) farDirty.insert(c); }
+            if (world->dirty.empty()) return;
+        }
         std::vector<std::pair<int, I3>> todo; todo.reserve(world->dirty.size());
         for (auto& c : world->dirty) { int dx = c.x - pc.x, dy = c.y - pc.y, dz = c.z - pc.z; todo.push_back({ dx * dx + dy * dy + dz * dz, c }); }
         std::sort(todo.begin(), todo.end(), [](auto& a, auto& b) { return a.first < b.first; });

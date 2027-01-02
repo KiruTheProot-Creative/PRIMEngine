@@ -6,6 +6,7 @@
 #include "storage.h"
 #include "terrain.h"
 #include "smooth.h"
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -72,6 +73,11 @@ public:
 
     // queries
     bool raycast(V3 origin, V3 dir, double maxT, Hit& hit) const;
+    // the same past the loaded chunks (shots, aiming: what is drawn far off as a simpler copy is hit too): a chunk in the way is loaded, unless `farAir`
+    // knows there is nothing in it. maxLoads: no more than this many (then it ends there; the next look goes on)
+    std::function<bool(I3)> farAir; bool rayFar(V3 origin, V3 dir, double maxT, Hit& hit, int maxLoads = 64);
+    bool needBox(V3 lo, V3 hi, int maxLoads = 1 << 30);   // the chunks this box touches are loaded (true: all of them are now)
+    struct Hold { I3 lo, hi; }; std::vector<Hold> holds;   // chunks kept though nobody is near them (around an enemy far off)
     bool solidAt(int x, int y, int z) const;          // unloaded chunks count as solid so you never fall through
     bool boxFree(V3 feet, double halfW, double height) const;   // also checks objectSolids
     bool groundBelow(V3 feet, double halfW, double down) const;   // something to stand on within `down` below (or half a block above: a slope) - blocks, objects, and smooth ground, which is only a surface

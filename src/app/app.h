@@ -1757,6 +1757,9 @@ struct App {
     void WaterSplash(V3 at, float strength, bool shot);
     void UpdateWater(double dt);
     void BreakBlock(int x, int y, int z);
+    std::unordered_set<I3, I3Hash> farDirty;   // (loaded by a shot or for an enemy, too far off to get a mesh: the far copies show them. When you come near they get theirs)
+    bool FarChunk(I3 c, I3 pc) const { const int dx = c.x - pc.x, dz = c.z - pc.z, R = settings.renderDistance + 2; return dx * dx + dz * dz > R * R || std::abs(c.y - pc.y) > settings.verticalDistance + 2; }
+    bool drawAlways = false;   // (enemies: no distance, no hidden-things check leaves them out)
     void RestoreBroken() { for (auto it = broken.rbegin(); it != broken.rend(); ++it) world->set(it->x, it->y, it->z, it->was); broken.clear(); destruct.clear(); }
     bool TryBreak(int x, int y, int z, const std::string& weapon, bool missile, bool charged);
     // ZS-Engine: the third-person hero. The mouse turns the camera (player.yaw / pitch, as before); walking goes where the camera looks, and the
