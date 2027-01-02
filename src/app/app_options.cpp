@@ -16,12 +16,12 @@ void App::GameFontStep() {   // (between frames: ImGui takes new fonts then)
 
 static const char* nextChar(const char* p) { unsigned c = 0; int n = ImTextCharFromUtf8(&c, p, nullptr); return p + std::max(1, n); }
 float App::SpacedWidth(float size, const char* s, float track) {
-        ImFont* f = fontGame ? fontGame : ImGui::GetFont(); float w = 0; int n = 0;
+        ImFont* f = spacedFont ? spacedFont : fontGame ? fontGame : ImGui::GetFont(); float w = 0; int n = 0;
         for (const char* p = s; *p; p = nextChar(p)) { w += f->CalcTextSizeA(size, FLT_MAX, 0, p, nextChar(p)).x; n++; }
         return w + (n > 1 ? (n - 1) * track * size : 0);
     }
 void App::SpacedText(ImDrawList* dl, float size, ImVec2 at, ImU32 col, const char* s, float track, float align) {   // align: 0 left, 0.5 middle, 1 right of `at`
-        ImFont* f = fontGame ? fontGame : ImGui::GetFont();
+        ImFont* f = spacedFont ? spacedFont : fontGame ? fontGame : ImGui::GetFont();
         float x = std::round(at.x - SpacedWidth(size, s, track) * align), y = std::round(at.y - size * 0.5f);
         for (const char* p = s; *p; p = nextChar(p)) { const char* q = nextChar(p); dl->AddText(f, size, ImVec2(x, y), col, p, q); x += f->CalcTextSizeA(size, FLT_MAX, 0, p, q).x + track * size; }
     }
@@ -106,15 +106,15 @@ void App::OptionsFrame(float dt, ImDrawList* inMenu, const uik::MenuSpace* ms) {
         const float H = io.DisplaySize.y, W = io.DisplaySize.x; uik::MenuSpace M; if (inMenu) M = *ms; else { M.s = std::min(H / 1080.f, W / 1400.f); M.ox = (W - 1920 * M.s) * 0.5f - 260 * M.s; M.oy = (H - 1080 * M.s) * 0.5f; }   // (alone on the screen: the same panel, in the middle)
         const float s = M.s; using namespace uik; auto X = [&](float x) { return M.P(x, 0).x; }; auto Y = [&](float y) { return M.P(0, y).y; }; const float L = 652, R = 1788, V0 = 1040, V1 = 1640;   // (the rows: labels from L, values V0 to V1, numbers to R)
         // the mech game's menu wears steel and light (app_hangar.cpp): the same page, its pieces drawn by these
-        const bool e1 = hg.on && !inMenu; const float big = e1 ? 1.3f : 1.f;   // (its font is smaller in its line)
-        auto col = [&](uint32_t c, float a = 1) { if (e1) c = c == pal::textBright ? 0xE9F7FF : c == pal::text ? 0xA6DCFF : c == pal::textMuted ? 0x6FA9CF : c == 0xECCE96 ? 0xE0A13A : c == 0xF4EFE2 ? 0xA6DCFF : c == 0x6A6F7A ? 0xA6DCFF : c; return uik::col(c, a); };
+        const bool e1 = hg.on && !inMenu; const float big = e1 ? 1.2f : 1.f; struct FontNow { App* a; ~FontNow() { a->spacedFont = nullptr; } } fontNow{ this }; spacedFont = e1 ? hg.font[1] : nullptr; if (e1) { M.ox = (W - 1920 * std::min(W / 1920, H / 1080)) * 0.5f - 532 * M.s; }   // (at the left, the mech beside it)
+        auto col = [&](uint32_t c, float a = 1) { if (e1) c = c == pal::textBright || c == 0xFFFFFF ? 0xF1F8F4 : c == pal::text ? 0xA9B6AF : c == pal::textMuted ? 0x7F8B85 : c == 0xECCE96 ? 0xE3B063 : c == 0xF4EFE2 ? 0x050706 : c == 0x6A6F7A ? 0xA9B6AF : c; return uik::col(c, a); };
         auto SpacedText = [&](ImDrawList* d, float size, ImVec2 at, ImU32 c, const char* t, float track, float align = 0.5f) { App::SpacedText(d, size * big, at, c, t, track, align); }; auto SpacedWidth = [&](float size, const char* t, float track) { return App::SpacedWidth(size * big, t, track); };
         auto UiWrap = [&](const std::string& t, float size, float w) { return App::UiWrap(t, size * big, w); };
-        auto UiButton = [&](ImDrawList* d, ImVec2 a, ImVec2 b, bool on, const char* label, float size, float k, float alpha = 1, uint32_t rgb1 = 0) { if (e1) HgOptField(d, a, b, on ? 2 : 0, label, size, k, alpha); else if (rgb1) App::UiButton(d, a, b, on, label, size, k, alpha, rgb1); else App::UiButton(d, a, b, on, label, size, k, alpha); };
+        auto UiButton = [&](ImDrawList* d, ImVec2 a, ImVec2 b, bool on, const char* label, float size, float k, float alpha = 1, uint32_t rgb1 = 0) { if (e1) HgOptField(d, a, b, rgb1 && std::string(label).rfind("Apply", 0) == 0 ? (on ? 4 : 0) : on ? 2 : 0, label, size, k, alpha); else if (rgb1) App::UiButton(d, a, b, on, label, size, k, alpha, rgb1); else App::UiButton(d, a, b, on, label, size, k, alpha); };
         auto IronBox = [&](ImDrawList* d, const char* name, ImVec2 a, ImVec2 b, float k, ImU32 tint) { if (e1) HgOptField(d, a, b, std::string(name) == "slot_on" ? 1 : 0, "", 0, k, ((tint >> 24) & 255) / 255.f); else App::IronBox(d, name, a, b, k, tint); };
-        auto UiArrow = [&](ImDrawList* d, ImVec2 c, int dir, bool on, float k, float alpha) { if (!e1) { App::UiArrow(d, c, dir, on, k, alpha); return; } const ImU32 q = col(on ? 0xFFFFFF : 0xE9F7FF, alpha); d->AddTriangleFilled(ImVec2(c.x + dir * 7 * k, c.y), ImVec2(c.x - dir * 5 * k, c.y - 12 * k), ImVec2(c.x - dir * 5 * k, c.y + 12 * k), q); };
-        auto UiSlider = [&](ImDrawList* d, ImVec2 a, ImVec2 b, float v, float k, bool on, float alpha) { if (!e1) { App::UiSlider(d, a, b, v, k, on, alpha); return; } for (float x = a.x; x < b.x - 2; x += 20 * k) { const float x1 = std::min(x + 15 * k, b.x), f = a.x + (b.x - a.x) * v; d->AddRectFilled(ImVec2(x, a.y), ImVec2(x1, b.y), col(0x6EB4E1, 0.2f * alpha)); if (f > x) d->AddRectFilled(ImVec2(x, a.y), ImVec2(std::min(x1, f), b.y), col(on ? 0xE9F7FF : 0xA6DCFF, alpha)); } };
-        auto UiRule = [&](ImDrawList* d, ImVec2 a, float w, float k, float alpha) { if (e1) d->AddRectFilled(a, ImVec2(a.x + w, a.y + 3 * k), col(0x78C3F0, 0.34f * alpha)); else App::UiRule(d, a, w, k, alpha); };
+        auto UiArrow = [&](ImDrawList* d, ImVec2 c, int dir, bool on, float k, float alpha) { if (!e1) { App::UiArrow(d, c, dir, on, k, alpha); return; } const ImU32 q = col(on ? 0xFFFFFF : 0x7F8B85, alpha); d->AddLine(ImVec2(c.x + dir * 5 * k, c.y), ImVec2(c.x - dir * 4 * k, c.y - 9 * k), q, 2 * k); d->AddLine(ImVec2(c.x + dir * 5 * k, c.y), ImVec2(c.x - dir * 4 * k, c.y + 9 * k), q, 2 * k); };
+        auto UiSlider = [&](ImDrawList* d, ImVec2 a, ImVec2 b, float v, float k, bool on, float alpha) { if (!e1) { App::UiSlider(d, a, b, v, k, on, alpha); return; } const float y = std::round((a.y + b.y) * 0.5f), t = std::max(1.f, std::round(2 * k)); d->AddRectFilled(ImVec2(a.x, y), ImVec2(b.x, y + 1), col(0xCDE2D7, 0.2f * alpha)); d->AddRectFilled(ImVec2(a.x, y - t * 0.5f), ImVec2(a.x + (b.x - a.x) * v, y + t), col(on ? 0xF1F8F4 : 0xA9B6AF, alpha)); };
+        auto UiRule = [&](ImDrawList* d, ImVec2 a, float w, float k, float alpha) { if (e1) d->AddRectFilled(a, ImVec2(a.x + w, a.y + 1), col(0xCDE2D7, 0.2f * alpha)); else App::UiRule(d, a, w, k, alpha); };
         auto UiCaps = [&](ImDrawList* d, float size, ImVec2 at, ImU32 c, const char* t, float align = 0.5f) -> float { if (!e1) return App::UiCaps(d, size, at, c, t, align); App::SpacedText(d, size * big, at, c, t, 0, align); return App::SpacedWidth(size * big, t, 0); };
         auto UiPanel = [&](ImDrawList* d, ImVec2 a, ImVec2 b, float k, bool sel = false, float alpha = 1) { if (e1) HgOptField(d, a, b, 3, "", 0, k, alpha); else App::UiPanel(d, a, b, k, sel, alpha); };
         auto UiKeyHints = [&](ImDrawList* d, ImVec2 at, const std::vector<std::pair<std::string, std::string>>& ks, float k, float align, float alpha) { return e1 ? HgOptHint(d, at, ks[0].first, ks[0].second, k, alpha) : App::UiKeyHints(d, at, ks, k, align, alpha); };

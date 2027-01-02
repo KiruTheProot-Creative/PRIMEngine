@@ -65,7 +65,7 @@ void App::MechShellsStep(double dt) {
 ScreenNow App::CockpitScreens() {
         ScreenNow n; n.time = mechScreenT; n.heat = mechDef.heatMax > 0 ? mech.heat / mechDef.heatMax : 0; n.legs = -mech.torso; n.zones.assign(std::max<size_t>(1, mechDef.zones.size()), 1.f);   // (nothing hurts him yet)
         for (size_t s = 0; s < mechDef.sockets.size() && s < 6; s++) { const MechSocket& k = mechDef.sockets[s]; ScreenGun q; const MechGun* g = mechBook.gun(k.gun); if (!g || s >= 2) { q.none = true; n.guns.push_back(q); continue; }
-            q.name = g->name; q.left = mech.left(mechDef, mechBook, (int)s); q.full = mech.full(mechDef, mechBook, (int)s); q.barrels = g->barrels; q.both = k.full; if (g->cannon()) { q.ready = mech.spin[s]; q.firing = mech.gunT[s] > 0 && !mech.gunClip[s].empty() && mech.gunT[s] < 0.45f; } else { q.firing = mech.firing[s]; q.spinning = mech.spin[s] > 0.02f && !mech.firing[s]; } n.guns.push_back(q); }
+            q.name = g->brief.empty() ? g->name : g->brief; q.left = mech.left(mechDef, mechBook, (int)s); q.full = mech.full(mechDef, mechBook, (int)s); q.barrels = g->barrels; q.both = k.full; if (g->cannon()) { q.ready = mech.spin[s]; q.firing = mech.gunT[s] > 0 && !mech.gunClip[s].empty() && mech.gunT[s] < 0.45f; } else { q.firing = mech.firing[s]; q.spinning = mech.spin[s] > 0.02f && !mech.firing[s]; } n.guns.push_back(q); }
         for (size_t i = 0; i + 1 < n.guns.size(); i += 2) if (!mechDef.sockets[i].left && mechDef.sockets[i + 1].left) std::swap(n.guns[i], n.guns[i + 1]);   // (his left side first)
         return n;
     }

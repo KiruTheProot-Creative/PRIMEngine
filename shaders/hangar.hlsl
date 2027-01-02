@@ -1,15 +1,15 @@
-// hangar.hlsl : the mech game's menu (app_hangar.cpp): the hall with its four lamps, the mech as steel below the line of light and as a
-// hologram above it, the light cone over his turntable. The hall's space: one unit is a pixel of the mech. Written straight to the screen's colours.
+// hangar.hlsl : the mech game's menu (app_hangar.cpp): a dark room with its tubes, the mech as he is below the line of light and as an x-ray
+// above it, what glows inside him. The room's space: one unit is a pixel of a mech of size 4. Written straight to the screen's colours.
 tbuffer Chunk : register(t123) { float4 gOffset; float4 gAxisX; float4 gAxisY; float4 gAxisZ; };
 cbuffer Hangar : register(b2)
 {
     row_major float4x4 gVP; row_major float4x4 gShadowVP;
     float4 gEye;        // xyz, w: seconds
     float4 gTint;       // rgb: the picture's tint, w: shines by itself this strong
-    float4 gCut;        // x: the line's height, y: flashing lights 0..1, z: exposure, w: the cone's strength
+    float4 gCut;        // x: the line's height, y: flashing lights 0..1, z: exposure, w: how strong the x-ray is
     float4 gLampAt[4];  // xyz, w: 1 casts shadows
     float4 gLampCol[4];
-    float4 gMore;       // x: sky light, y: the light from the front, z: the hologram's light, w: the warm one on the door
+    float4 gMore;       // x: sky light, y: the light from the front, z, w: where the black fog begins and ends
 };
 Texture2D gPic : register(t0);
 Texture2D<float> gShadow : register(t1);
@@ -48,39 +48,30 @@ float4 PS_Hangar(VSOut i) : SV_Target
 {
     const float4 t = gPic.Sample(gSamp, i.uv); clip(t.a - 0.4); clip(gCut.x - i.w.y); const float3 base = t.rgb * gTint.rgb;
     if (gTint.w > 0.5) return float4(gTint.rgb, 1);                                          // (a lamp's glass, the ring: as they are)
-    const float metal = 0.35 - gTint.w * 2, rough = 0.62; const float3 v = normalize(gEye.xyz - i.w); float3 n = normalize(i.n); n = dot(n, v) < 0 ? -n : n; const float3 dull = base * (1 - metal), shine = lerp(0.04, base, metal);
-    float3 c = base * gTint.w + lerp(float3(0.0232, 0.0203, 0.0176), float3(0.521, 0.631, 0.791), n.y * 0.5 + 0.5) * gMore.x * (dull + shine * 0.3) / 3.14159;
+    const float metal = 0.2, rough = 0.66; const float3 v = normalize(gEye.xyz - i.w); float3 n = normalize(i.n); n = dot(n, v) < 0 ? -n : n; const float3 dull = base * (1 - metal), shine = lerp(0.04, base, metal);
+    float3 c = lerp(float3(0.018, 0.020, 0.018), float3(0.60, 0.68, 0.64), n.y * 0.5 + 0.5) * gMore.x * (dull + shine * 0.3) / 3.14159;
     const float sh = sunlit(i.w, normalize(i.n));
     [unroll] for (int k = 0; k < 4; k++)
     {
-        const float3 to = gLampAt[k].xyz - i.w; const float d = length(to); const float3 l = to / d, aim = normalize(gLampAt[k].xyz - float3(0, 12, 0)); const float cone = smoothstep(0.8139, 0.9694, dot(l, aim));
-        c += lit(gLampCol[k].rgb * (gone(d, 260, 2) * cone * (gLampAt[k].w > 0.5 ? sh : 1)), l, n, v, dull, shine, rough);
+        const float3 to = gLampAt[k].xyz - i.w; const float d = length(to); const float3 l = to / d, aim = normalize(gLampAt[k].xyz - float3(0, 8, 0)); const float cone = smoothstep(0.80, 0.965, dot(l, aim));
+        c += lit(gLampCol[k].rgb * (gone(d, 320, 2) * cone * (gLampAt[k].w > 0.5 ? sh : 1)), l, n, v, dull, shine, rough);
     }
-    c += lit(float3(0.738, 0.815, 1) * gMore.y, normalize(float3(-30, 46, -90)), n, v, dull, shine, rough);
-    { const float3 to = float3(0, 16, -22) - i.w; const float d = length(to); c += lit(float3(0.202, 0.578, 1) * (gMore.z * gone(d, 120, 1.3)), to / d, n, v, dull, shine, rough); }
-    { const float3 to = float3(0, 30, 74) - i.w; const float d = length(to); c += lit(float3(1, 0.456, 0.102) * (gMore.w * gone(d, 110, 1.4)), to / d, n, v, dull, shine, rough); }
-    c = lerp(c, float3(0.0021, 0.0027, 0.0037), saturate((length(gEye.xyz - i.w) - 90) / 240)); return float4(film(c), 1);
+    c += lit(float3(0.82, 0.90, 0.85) * gMore.y, normalize(float3(-30, 46, -90)), n, v, dull, shine, rough) * saturate(1 - length(i.w.xz) / 60);
+    const float fog = saturate((length(gEye.xyz - i.w) - gMore.z) / (gMore.w - gMore.z)); return float4(lerp(film(c), float3(5, 7, 6) / 255, fog), 1);
 }
-// the hologram: light, added. Its lines run up him, now and then a line jumps aside
-VSOut VS_Holo(VSIn i)
+// the x-ray: every face, front and back, is added up. Now and then a line jumps aside
+VSOut VS_Xray(VSIn i)
 {
-    VSOut o = place(i); const float b = floor(o.w.y * 1.5), g = step(0.985, frac(sin(floor(gEye.w * 9) * 12.99 + b * 4.1) * 437.5)) * gCut.y; o.w.x += g * 1.1; o.pos = mul(float4(o.w, 1), gVP); return o;
+    VSOut o = place(i); const float b = floor(o.w.y * 1.5), g = step(0.992, frac(sin(floor(gEye.w * 9) * 12.99 + b * 4.1) * 437.5)) * gCut.y; o.w.x += g * 0.5; o.pos = mul(float4(o.w, 1), gVP); return o;
 }
-void PS_HoloDepth(VSOut i) { clip(i.w.y - gCut.x); clip(gPic.Sample(gSamp, i.uv).a - 0.4); }
-float4 PS_Holo(VSOut i) : SV_Target
+float4 PS_Xray(VSOut i) : SV_Target
 {
-    clip(i.w.y - gCut.x); const float4 t = gPic.Sample(gSamp, i.uv); clip(t.a - 0.4);
-    const float l = dot(t.rgb, float3(0.4, 0.5, 0.3)), e = 1 - abs(dot(normalize(i.n), normalize(gEye.xyz - i.w))), s = 0.62 + 0.38 * step(0.5, frac(i.w.y * 2.2 - gEye.w * 0.7)), f = 1 - gCut.y * 0.1 * step(0.8, frac(sin(floor(gEye.w * 14) * 7.7) * 91)), b = smoothstep(1.1, 0, i.w.y - gCut.x);
-    return float4(lerp(float3(0.26, 0.58, 0.84), float3(0.72, 0.92, 1), e) * (0.3 + l * 3.4 + e * e * 0.8) * s * f + float3(0.9, 1, 1) * b, 1);
+    clip(i.w.y - gCut.x); const float4 x = gPic.Sample(gSamp, i.uv); clip(x.a - 0.4); const float3 t = pow(x.rgb, 1 / 2.2);
+    const float l = dot(t, float3(0.4, 0.5, 0.3)), e = 1 - abs(dot(normalize(i.n), normalize(gEye.xyz - i.w))), g = frac(sin(dot(floor(i.pos.xy * 0.5), float2(12.9, 78.2)) + floor(gEye.w * 12)) * 43758.5), b = smoothstep(0.9, 0, i.w.y - gCut.x);
+    const float d = 0.026 + min(l, 0.5) * 0.2 + pow(e, 3) * 0.27; return float4((lerp(float3(0.62, 0.78, 0.74), float3(0.93, 1, 0.97), d * 1.6) * d * (0.9 + 0.2 * g) + float3(0.9, 1, 0.95) * b * 0.6) * gCut.w, 1);
 }
+float4 PS_Glow(VSOut i) : SV_Target { const float e = abs(dot(normalize(i.n), normalize(gEye.xyz - i.w))); return float4(gTint.rgb * (0.45 + 0.75 * e), 1); }   // a box inside him
 float4 PS_Thumb(VSOut i) : SV_Target   // his small picture in the list: white, as bright as he would be as light
 {
-    const float4 t = gPic.Sample(gSamp, i.uv); clip(t.a - 0.4); const float l = dot(t.rgb, float3(0.4, 0.5, 0.3)), e = 1 - abs(dot(normalize(i.n), normalize(gEye.xyz - i.w))), s = 0.62 + 0.38 * step(0.5, frac(i.w.y * 2.2)); const float3 c = lerp(float3(0.26, 0.58, 0.84), float3(0.72, 0.92, 1), e) * (0.3 + l * 3.4 + e * e * 0.8) * s; return float4(1, 1, 1, saturate(max(c.r, max(c.g, c.b)) * 1.3));
+    const float4 t = gPic.Sample(gSamp, i.uv); clip(t.a - 0.4); const float l = dot(t.rgb, float3(0.4, 0.5, 0.3)), e = 1 - abs(dot(normalize(i.n), normalize(gEye.xyz - i.w))), s = 0.62 + 0.38 * step(0.5, frac(i.w.y * 2.2)); const float3 c = lerp(float3(0.62, 0.78, 0.74), float3(0.93, 1, 0.97), e) * (0.3 + l * 3.4 + e * e * 0.8) * s; return float4(1, 1, 1, saturate(max(c.r, max(c.g, c.b)) * 1.3));
 }
-struct ConeOut { float4 pos : SV_Position; float h : TEXCOORD0; };
-ConeOut VS_Cone(uint id : SV_VertexID)   // 16 sides, 2 triangles each
-{
-    const uint side = id / 6, k = id % 6; const bool right1 = k == 1 || k == 2 || k == 4, top = k == 0 || k == 1 || k == 3; const float a = (side + (right1 ? 1 : 0)) * 6.2831853 / 16, r = top ? 23 : 21.5;
-    ConeOut o; o.h = top ? 1 : 0; o.pos = mul(float4(gOffset.xyz + (gAxisX.xyz * sin(a) + gAxisZ.xyz * cos(a)) * r + float3(0, top ? 46 : 0, 0), 1), gVP); return o;
-}
-float4 PS_Cone(ConeOut i) : SV_Target { return float4(float3(0.32, 0.62, 0.85) * (pow(1 - saturate(i.h), 2.2) * 0.34 * gCut.w), 1); }

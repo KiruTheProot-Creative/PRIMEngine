@@ -1091,6 +1091,7 @@ void App::OnKey(WPARAM k, bool repeat) {
             return;
         }
         if (k == VK_F4 && !repeat && !(GetAsyncKeyState(VK_MENU) & 0x8000)) { showHitbox = !showHitbox; if (playMode) Toast(showHitbox ? "Hitbox shown (F4 hides it)" : "Hitbox hidden"); return; }
+        if (k >= '1' && k <= '3' && mechOn && playMode && hg.deployed && mechBoot < 0 && !paused && !menuOn && !repeat) { if (const MechDef* d = hg.choice.def(mechBook)) { hg.choice.setLoad(*d, (int)k - '1'); HgSave(); MechQuiet(); mechDef = hg.choice.worn(*d); mech.load(mechDef, mechBook); Toast("Loadout " + std::to_string((int)k - '0')); } return; }   // (the three from the workshop, in the sandbox)
         if (k == VK_F2 && mechOn && playMode && !paused && !repeat) { mechCockpit = !mechCockpit; mechCamSet = false; return; }   // from behind <-> his cockpit
         if (BossHealthKey(k)) return;
         if (k == VK_F3) { showF3 = !showF3; return; }

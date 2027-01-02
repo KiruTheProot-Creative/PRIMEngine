@@ -28,7 +28,7 @@ struct MechGun {
     float rpm = 600, spinUp = 1, spinDown = 2, barrelTurn = 1200;   // shots a minute; seconds until it fires, until it stands; how fast the barrels turn (degrees a second)
     float damage = 5, range = 400, spread = 0.35f, kick = 0.6f;     // kick: pixels it jumps back
     bool heavy = false, tracer = true;                   // heavy: the body takes the big recoil
-    std::string mask, group = "Ballistic";               // mask: which of its pixels wear the paint of the mech that carries it (hangar.h); group: where the menu lists it
+    std::string mask, group = "Ballistic", brief;               // mask: which of its pixels wear the paint of the mech that carries it (hangar.h); group: where the menu lists it; brief: its name where there is little room
     // what it takes and gives (the workshop's numbers): size "small", "medium" or "heavy"; shots: in the gun itself; ammo: the kind its boxes hold; heat: of one shot
     std::string size = "medium", ammo; int shots = 0; float tons = 0, heat = 0;   // (shots 0 and no ammo: it never runs dry)
     std::vector<float> cooldown;                         // a cannon: seconds from its last shell to the next shot, one for each tier (empty: it fires by rpm, its barrels turn)
