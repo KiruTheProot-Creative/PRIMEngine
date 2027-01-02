@@ -5,6 +5,7 @@ void App::UpdateGame(double dt) {
         player.applySize(game.player);   // the size from the player rules (editor camera too)
         const bool inMech = MechActive(); if (!inMech && mechOn) MechStop(); if (inMech && mechOn) MechSize();   // (E1: he drives a mech)
         bool frozen = Frozen() || ((bench.on || bench.loading) && !bench.replay);   // (loading, booting up, the benchmark: nothing moves, nothing can be done - a replay: the game runs)
+        if (loadingOn && playMode && loadT > 0.15) MechWarm();
         ZoneStep(dt);   // (loading zones: also while the other map loads)
         if (!frozen) PlayKeys();
         if (!inMech) UpdateWheel(dt); dt *= WheelTimeScale();   // the magic wheel (held: the world at a quarter speed, the mouse points instead of looking)

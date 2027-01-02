@@ -650,7 +650,7 @@ void App::CollectLights() {
             if (!playMode) for (const auto& ch : edChanged) { V3 d = ch.first - l.p; if (d.x * d.x + d.y * d.y + d.z * d.z < (reach + ch.second) * (reach + ch.second)) { slot.staticOk = false; n.baked = false; break; } }   // (the editor: an object changed near it - baked again)
             if (info.lightStyle == LightStyle::Prime) { n.moving = false; planOf[li] = (int)needs.size(); needs.push_back(n); continue; }   // PRIME: lamp shadows baked once, from the blocks - never a moving copy
             for (const auto& mv : lshMovers) if (!n.moving) { V3 d = mv.first - l.p; n.moving = d.x * d.x + d.y * d.y + d.z * d.z < (reach + mv.second) * (reach + mv.second); }
-            n.waited = slot.waited; n.lastLook = !n.moving && slot.hadMover;   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
+            n.waited = slot.waited; n.lastLook = !n.moving && slot.hadMover; if (n.moving && n.baked && !n.changed && slot.valid && mechOn && l.type != 1) { const int every = l.dist > 70 ? 5 : l.dist > 30 ? 3 : 2; if ((frameNo + (uint32_t)sI) % every) n.moving = n.lastLook = false; }   // (mechs reach far into the light of many lamps: these take turns)   // (what moved near it is gone - the ball unmorphed, a crate broke, an enemy died: once more without it)
             planOf[li] = (int)needs.size(); needs.push_back(n);
         }
         std::vector<LshPlan> plan = planLampShadows(needs, faceBudget, loadingOn);

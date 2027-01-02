@@ -35,6 +35,7 @@ struct MechGun {
     bool twoShots() const { return cannon() && barrels > 1; }   // (a cannon with two barrels: burst or full)
     int barrels = 1; float gap = 0.4f;                   // up to four; a gun that fires by rpm takes them in turn. A cannon's two: one after the other, so many seconds between ("burst"), or both at once ("full", set at the mount)
     float speed = 0, splash = 0, blocks = 0;             // speed: blocks a second (0: there at once); splash: how far around it hurts (blocks); blocks: what it does to a block it hits (0: its damage)
+    float loud = 1;                                      // how loud its shots are heard
     float beam = 0; uint32_t beamColor = 0xff3a20;       // a laser: there at once, each pulse is seen for so many seconds (0: no laser)
     bool cannon() const { return !cooldown.empty(); } bool laser() const { return beam > 0; }
     float wait(int tier = 0) const { return cooldown.empty() ? 0 : cooldown[std::min((size_t)std::max(0, tier), cooldown.size() - 1)]; }
@@ -89,7 +90,7 @@ struct MechRig {                                         // the model's bones by
 // the foot on the ground slides back as fast as he should go forward. Returns how many were measured
 int measureClips(const MeshModel& m, const MechRig& rig, MechClips& c);
 struct Mech {
-    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land, Boot, Off };
+    enum Move { Idle, Start, Loop, Stop, Turn, Fall, Land, Boot, Off, Stagger };
     V3 feet{ 0, 0, 0 }, vel{ 0, 0, 0 }; double heading = 0; bool onGround = true;   // heading: radians, 0 looks toward +Z
     Move move = Idle; std::string clip = "mech_idle"; float t = 0, run = 0; bool back = false; float press = 0;   // run: 0 walking .. 1 running
     float torso = 0, pitch[2] = { 0, 0 }, side[2] = { 0, 0 }, spin[2] = { 0, 0 }, barrel[2] = { 0, 0 }, cool[2] = { 0, 0 }, kick[2] = { 0, 0 };   // degrees, + to his right / up
@@ -108,7 +109,11 @@ struct Mech {
     float whole(const MechDef& d, int zone) const { return zone < 0 || zone >= (int)hp.size() ? 1.f : std::clamp(hp[zone] / std::max(1.f, d.zones[zone].hp), 0.f, 1.f); }
     bool gone(int zone) const { return zone >= 0 && zone < (int)hp.size() && hp[zone] <= 0; }
     struct Hurt { int zone = -1, was = 0, now = 0; bool dead = false; };   // 0 whole, 1 damaged (below 0.7), 2 critical (below 0.3), 3 gone
+    bool armOff(const MechDef& d, int socket) const { return socket >= 0 && socket < (int)d.sockets.size() && d.sockets[socket].kind == "arm" && gone(d.armZone(socket)); }   // shot off: it isn't there any more
     Hurt hurt(const MechDef& d, int zone, float damage);   // what a part that is gone doesn't take any more goes on into his core, half of it
+    bool falls = false; float joltSum = 0, joltT = 0, heavySum = 0, heavyT = 0;   // falls: he has just been destroyed
+    // what a hit does to the way he stands: a jolt from its side; a lot of it at once and he staggers. from: where the shot came from. Returns 0 nothing, 1 jolt, 2 stagger
+    int feel(const MechDef& d, const MechClips& c, V3 from, float damage, bool ram = false);
     void shutDown();                                     // everything off (too hot, or destroyed): he stands there until somebody starts him (powerOn)
     bool canStart(const MechDef& d) const { return move == Off && !wreck && heat <= d.heatMax * kStartAt; }
     std::string gunClip[2]; float gunT[2] = { 0, 0 }, pending[2] = { -1, -1 };   // a cannon's own clip; pending: seconds until the second shell of a burst

@@ -43,8 +43,8 @@ void screenWeapons(ScreenPic& p, const ScreenNow& n) {
         const ScreenGun& g = n.guns[i]; const int x = (cols > 1 ? (int)(i % 2) * W : 0) + 4, y = (int)(i / cols) * H + 3, in = W - 8; if (g.none) { p.text(x, y + H / 2 - 7, cols > 1 ? "-" : "No weapon", DARK); continue; }
         const float part = g.full > 0 ? (float)g.left / g.full : 1; const uint32_t c = g.left == 0 ? RED : part < 0.2f ? AMBER : g.firing ? LIT : TEXT; const int room = in - (g.barrels > 1 ? 9 : 0); std::string nm = g.name; if (ScreenPic::wide(nm) > room) nm = nm.substr(0, nm.find(' ')); while (ScreenPic::wide(nm) > room && nm.size() > 2) nm.pop_back();
         p.text(x, y, nm, g.firing ? LIT : QUIET); if (g.barrels > 1) { const int mx = x + in - 7; if (g.both) { p.box(mx, y + 1, 2, 5, c); p.box(mx + 4, y + 1, 2, 5, c); } else { p.box(mx, y, 6, 2, c); p.box(mx, y + 4, 6, 2, c); } }   // (burst: one above the other; full: side by side)
-        char b[16]; snprintf(b, sizeof b, g.left < 0 ? "--" : "%d", g.left); const int big = H >= 30 ? 2 : 1; p.text(x + in - ScreenPic::wide(b, big), y + 9, b, c, big);
-        const int by = y + 9 + 8 * big, bw = in, fill = (int)std::lround(bw * std::clamp(g.ready >= 0 ? g.ready : part, 0.f, 1.f)); if (by + 2 < (int)(i / cols + 1) * H) { p.box(x, by, bw, 2, DARK); p.box(x, by, fill, 2, g.ready >= 0 && g.ready < 0.999f ? QUIET : c); }
+        char b[16]; snprintf(b, sizeof b, g.left < 0 ? "--" : "%d", g.left); if (g.laser && g.left < 0) snprintf(b, sizeof b, "%s", g.ready >= 0.999f ? "Ready" : "Charge"); const int big = H >= 30 && !g.laser ? 2 : 1; p.text(x + in - ScreenPic::wide(b, big), y + 9, b, c, big);
+        const int by = y + 9 + 8 * (g.laser && H >= 30 ? 2 : big), bw = in, fill = (int)std::lround(bw * std::clamp(g.ready >= 0 ? g.ready : part, 0.f, 1.f)); if (by + 2 < (int)(i / cols + 1) * H) { p.box(x, by, bw, 2, DARK); p.box(x, by, fill, 2, g.ready >= 0 && g.ready < 0.999f ? QUIET : c); }
     }
 }
 void screenMech(ScreenPic& p, const ScreenNow& n, const MechFace& f) {

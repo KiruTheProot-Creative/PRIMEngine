@@ -16,7 +16,7 @@ struct ScreenPic {
     void text(int x, int y, const std::string& t, uint32_t rgb, int big = 1, float k = 1);   // small letters, 5 x 7 pixels each (big: times that)
     static int wide(const std::string& t, int big = 1) { return t.empty() ? 0 : ((int)t.size() * 6 - 1) * big; }
 };
-struct ScreenGun { std::string name; bool none = false, firing = false, spinning = false; int left = 0, full = 0; float ready = -1; int barrels = 1; bool both = false; };   // ready: a cannon's, 0 just fired .. 1 (-1: no cannon)
+struct ScreenGun { std::string name; bool none = false, firing = false, spinning = false; int left = 0, full = 0; bool laser = false; float ready = -1; int barrels = 1; bool both = false; };   // ready: a cannon's, 0 just fired .. 1 (-1: no cannon)
 struct ScreenNow { std::vector<ScreenGun> guns; std::vector<float> zones; float legs = 0, heat = 0; double time = 0; };   // zones: how whole each part is, 1 .. 0; legs: degrees his legs point to the right of his torso; heat: 1 - he overheats
 // how he looks from the front: for every pixel how bright he is there, and which of his parts it is (255: none)
 struct MechFace { int w = 0, h = 0; std::vector<uint8_t> zone; std::vector<float> light; void make(const MechDef& d, const MechBook& book, const MechRig& rig, const MeshModel* const gun[2], int W, int H); };
